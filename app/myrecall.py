@@ -11,7 +11,6 @@ from __future__ import annotations
 import asyncio
 import collections
 import ctypes
-import ctypes.wintypes as wt
 import hashlib
 import http.client
 import http.server
@@ -35,6 +34,12 @@ import urllib.request
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
+
+import osenv  # noqa: F401  (sets LOCALAPPDATA on macOS/Linux before the modules below read it)
+from osenv import EXE, IS_WINDOWS
+
+if IS_WINDOWS:
+    import ctypes.wintypes as wt
 
 import mss
 import numpy as np
@@ -232,11 +237,11 @@ class State:
 
     def skip_next_clip(self):
         with self.lock:
-            self._skip_clip_after = ctypes.windll.user32.GetClipboardSequenceNumber()
+            self._skip_clip_after = _clipboard_sequence()
 
     def ignore_clipboard_notification(self):
         with self.lock:
-            sequence = ctypes.windll.user32.GetClipboardSequenceNumber()
+            sequence = _clipboard_sequence()
             if self._skip_clip_after is not None:
                 if sequence != self._skip_clip_after:
                     self._skip_clip_after = None
@@ -257,30 +262,31 @@ class State:
 # --------------------------------------------------------------------------- DPAPI encryption
 
 
-class _BLOB(ctypes.Structure):
-    _fields_ = [("cbData", wt.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+if IS_WINDOWS:
+    class _BLOB(ctypes.Structure):
+        _fields_ = [("cbData", wt.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
 
 
-_crypt32 = ctypes.windll.crypt32
-_kernel32 = ctypes.windll.kernel32
-_ENTROPY = b"MyRecall-v1"
+    _crypt32 = ctypes.windll.crypt32
+    _kernel32 = ctypes.windll.kernel32
+    _ENTROPY = b"MyRecall-v1"
 
 
-def _python_dpapi(data: bytes, protect: bool) -> bytes:
-    # keep the source buffers referenced until the call returns
-    in_buf = ctypes.create_string_buffer(data, len(data))
-    ent_buf = ctypes.create_string_buffer(_ENTROPY, len(_ENTROPY))
-    blob_in = _BLOB(len(data), ctypes.cast(in_buf, ctypes.POINTER(ctypes.c_char)))
-    blob_ent = _BLOB(len(_ENTROPY), ctypes.cast(ent_buf, ctypes.POINTER(ctypes.c_char)))
-    out = _BLOB()
-    fn = _crypt32.CryptProtectData if protect else _crypt32.CryptUnprotectData
-    ok = fn(ctypes.byref(blob_in), None, ctypes.byref(blob_ent), None, None, 0x1, ctypes.byref(out))
-    if not ok:
-        raise ctypes.WinError()
-    try:
-        return ctypes.string_at(out.pbData, out.cbData)
-    finally:
-        _kernel32.LocalFree(out.pbData)
+    def _python_dpapi(data: bytes, protect: bool) -> bytes:
+        # keep the source buffers referenced until the call returns
+        in_buf = ctypes.create_string_buffer(data, len(data))
+        ent_buf = ctypes.create_string_buffer(_ENTROPY, len(_ENTROPY))
+        blob_in = _BLOB(len(data), ctypes.cast(in_buf, ctypes.POINTER(ctypes.c_char)))
+        blob_ent = _BLOB(len(_ENTROPY), ctypes.cast(ent_buf, ctypes.POINTER(ctypes.c_char)))
+        out = _BLOB()
+        fn = _crypt32.CryptProtectData if protect else _crypt32.CryptUnprotectData
+        ok = fn(ctypes.byref(blob_in), None, ctypes.byref(blob_ent), None, None, 0x1, ctypes.byref(out))
+        if not ok:
+            raise ctypes.WinError()
+        try:
+            return ctypes.string_at(out.pbData, out.cbData)
+        finally:
+            _kernel32.LocalFree(out.pbData)
 
 
 def _dpapi(data: bytes, protect: bool) -> bytes:
@@ -301,50 +307,72 @@ def decrypt(b: bytes) -> bytes:
 
 # --------------------------------------------------------------------------- Win32 helpers
 
-_user32 = ctypes.windll.user32
-try:
-    ctypes.windll.shcore.SetProcessDpiAwareness(2)  # physical pixels, so window rects match mss
-except Exception:
-    pass
+if IS_WINDOWS:
+    _user32 = ctypes.windll.user32
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)  # physical pixels, so window rects match mss
+    except Exception:
+        pass
 
 
-class _LASTINPUTINFO(ctypes.Structure):
-    _fields_ = [("cbSize", wt.UINT), ("dwTime", wt.DWORD)]
+    class _LASTINPUTINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wt.UINT), ("dwTime", wt.DWORD)]
 
 
-def idle_seconds() -> float:
-    lii = _LASTINPUTINFO(ctypes.sizeof(_LASTINPUTINFO), 0)
-    _user32.GetLastInputInfo(ctypes.byref(lii))
-    return (_kernel32.GetTickCount() - lii.dwTime) / 1000.0
+    def idle_seconds() -> float:
+        lii = _LASTINPUTINFO(ctypes.sizeof(_LASTINPUTINFO), 0)
+        _user32.GetLastInputInfo(ctypes.byref(lii))
+        return (_kernel32.GetTickCount() - lii.dwTime) / 1000.0
 
 
-def foreground_window() -> dict | None:
-    hwnd = _user32.GetForegroundWindow()
-    if not hwnd or _user32.IsIconic(hwnd):
+    def foreground_window() -> dict | None:
+        hwnd = _user32.GetForegroundWindow()
+        if not hwnd or _user32.IsIconic(hwnd):
+            return None
+        n = _user32.GetWindowTextLengthW(hwnd)
+        buf = ctypes.create_unicode_buffer(n + 1)
+        _user32.GetWindowTextW(hwnd, buf, n + 1)
+        pid = wt.DWORD()
+        _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        exe = ""
+        h = _kernel32.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if h:
+            size = wt.DWORD(1024)
+            pbuf = ctypes.create_unicode_buffer(1024)
+            if _kernel32.QueryFullProcessImageNameW(h, 0, pbuf, ctypes.byref(size)):
+                exe = pbuf.value
+            _kernel32.CloseHandle(h)
+        rect = wt.RECT()
+        _user32.GetWindowRect(hwnd, ctypes.byref(rect))
+        return {
+            "hwnd": hwnd,
+            "title": buf.value,
+            "exe": exe,
+            "app": Path(exe).name if exe else "",
+            "cx": (rect.left + rect.right) // 2,
+            "cy": (rect.top + rect.bottom) // 2,
+        }
+
+else:  # macOS / Linux: no Win32. Screen history and window tracking come with the native platform layer (PORTING.md).
+    def idle_seconds() -> float:
+        """Seconds since the last keyboard/mouse input (macOS: IOHIDSystem's HIDIdleTime). 0 when unknown."""
+        if sys.platform == "darwin":
+            try:
+                out = subprocess.run(["/usr/sbin/ioreg", "-c", "IOHIDSystem", "-d", "4"], capture_output=True,
+                                     text=True, timeout=5).stdout
+                m = re.search(r'"HIDIdleTime" = (\d+)', out)
+                if m:
+                    return int(m.group(1)) / 1e9
+            except (OSError, subprocess.SubprocessError):
+                pass
+        return 0.0
+
+    def foreground_window() -> dict | None:
         return None
-    n = _user32.GetWindowTextLengthW(hwnd)
-    buf = ctypes.create_unicode_buffer(n + 1)
-    _user32.GetWindowTextW(hwnd, buf, n + 1)
-    pid = wt.DWORD()
-    _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-    exe = ""
-    h = _kernel32.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
-    if h:
-        size = wt.DWORD(1024)
-        pbuf = ctypes.create_unicode_buffer(1024)
-        if _kernel32.QueryFullProcessImageNameW(h, 0, pbuf, ctypes.byref(size)):
-            exe = pbuf.value
-        _kernel32.CloseHandle(h)
-    rect = wt.RECT()
-    _user32.GetWindowRect(hwnd, ctypes.byref(rect))
-    return {
-        "hwnd": hwnd,
-        "title": buf.value,
-        "exe": exe,
-        "app": Path(exe).name if exe else "",
-        "cx": (rect.left + rect.right) // 2,
-        "cy": (rect.top + rect.bottom) // 2,
-    }
+
+
+def _clipboard_sequence() -> int:
+    return ctypes.windll.user32.GetClipboardSequenceNumber() if IS_WINDOWS else 0
 
 
 # --------------------------------------------------------------------------- OCR (Windows.Media.Ocr)
@@ -503,7 +531,7 @@ class Embedder:
             raise PermissionError("Embeddings require the installed embedding endpoint.")
         if _port_open(self.cfg["embed_port"]):
             return
-        exe = ROOT / "bin" / "llama-server.exe"
+        exe = ROOT / "bin" / f"llama-server{EXE}"
         model = ROOT / self.cfg["embed_model"]
         shieldlocal.engine(exe, shieldlocal.EMBED)
         shieldlocal.model_file(model)
@@ -1176,7 +1204,8 @@ class HelloLock:
 
     def __init__(self):
         self.until = 0.0
-        self.available: str | None = None  # "Available" or why not; None = not checked yet
+        # "Available" or why not; None = not checked yet. No Windows Hello off Windows (see check()).
+        self.available: str | None = None if IS_WINDOWS else "DeviceNotPresent"
         self._verify = threading.Lock()
         self._cancelled = threading.Event()
 
@@ -1187,6 +1216,12 @@ class HelloLock:
         return (r.stdout or "").strip().splitlines()[-1] if r.stdout.strip() else (r.stderr or "error").strip()[:120]
 
     def check(self):
+        if not IS_WINDOWS:
+            # Touch ID (LocalAuthentication) is not wired up yet: behave like a PC without Hello set up, so the web UI
+            # works (it still needs the access token). The macOS platform layer replaces this (PORTING.md).
+            self.available = "DeviceNotPresent"
+            log.info("Windows Hello: not on this OS (Touch ID unlock not implemented yet)")
+            return
         try:
             self.available = self._ps("check", timeout=30)
         except Exception as e:
@@ -1689,7 +1724,7 @@ def ensure_deep() -> str | None:
             return None
         if not deep_available():
             return "Deep think isn't installed yet."
-        cmd = [str(ROOT / "bin" / "llama-server.exe"), "-m", str(DEEP_DIR / "Inkling-2-Mini-UD-Q4_K_XL.gguf"),
+        cmd = [str(ROOT / "bin" / f"llama-server{EXE}"), "-m", str(DEEP_DIR / "Inkling-2-Mini-UD-Q4_K_XL.gguf"),
                "--host", "127.0.0.1", "--port", str(DEEP_PORT), "-c", "32768", "-t", "10", "--jinja", "--no-webui",
                "--temp", "1.0", "--top-p", "1.0", "--top-k", "0", "--min-p", "0.0", "--alias", "inkling-2-mini"]
         shieldlocal.engine(cmd[0], DEEP_PORT)
@@ -1823,6 +1858,8 @@ _agent_start_lock = threading.Lock()
 
 
 def start_agent(task, cfg, embedder, careful=False, *, overrides=None):
+    if not IS_WINDOWS:
+        raise ValueError("\"Do it for me\" is only available on Windows for now.")
     import agent
 
     class InteractiveRun(agent.AgentRun):
@@ -2385,7 +2422,13 @@ def helper_alive(name: str) -> bool:
 HOTKEY_KEYS = ("hub_hotkey", "clicktodo_hotkey", "captions_hotkey", "files_hotkey", "minibar_hotkey", "clipboard_hotkey")
 
 
+# Helpers that run on macOS / Linux today. The others are Win32 overlays and hotkeys (PORTING.md).
+PORTABLE_HELPERS = {"fileindex"}
+
+
 def helper_enabled(name: str, cfg: dict) -> bool:
+    if not IS_WINDOWS and name not in PORTABLE_HELPERS:
+        return False
     if name == "clippicker":
         return cfg.get("clipboard_hotkey", "ctrl+shift+c") not in ("off", "", None)
     return bool(cfg.get(name))
@@ -3154,7 +3197,7 @@ def utility_context(cfg, embedder, stop=None):
         import embedfmt
         payload = {"input": embedfmt.adapt(texts, cfg.get("embed_model", ""))}
         result = trustedlocal.post(cfg["embed_port"], "/v1/embeddings", payload,
-                                   [ROOT / "bin" / "llama-server.exe"], unlocked, embedder.proc)
+                                   [ROOT / "bin" / f"llama-server{EXE}"], unlocked, embedder.proc)
         rows = sorted(result["data"], key=lambda row: row["index"])
         vectors = np.array([row["embedding"] for row in rows], dtype=np.float32)
         return vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-6)
@@ -3486,7 +3529,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                                        "lock": LOCK.status(cfg), "shield": shieldpolicy.status(),
                                        "pending_embeddings": pending, "disk_mb": round(size / 1e6, 1),
                                        "last_capture": state.last_capture, "skip_reason": state.last_skip_reason,
-                                       "retention_days": cfg["retention_days"], "llm_running": _port_open(urllib.parse.urlparse(cfg["llm_url"]).port or 80)})
+                                       "retention_days": cfg["retention_days"], "llm_running": _port_open(urllib.parse.urlparse(cfg["llm_url"]).port or 80),
+                                       "capture_available": IS_WINDOWS})  # no screen capture on macOS / Linux yet
                 if u.path == "/api/timeline":
                     try:
                         before = float(qs.get("before", [time.time() + 1])[0])
@@ -4544,6 +4588,13 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
 
 def main():
     shieldpolicy.install()
+    if not IS_WINDOWS:  # stop cleanly (model servers, meeting notes) on SIGTERM / SIGINT, even when started with nohup &
+        import signal
+
+        def _interrupt(signum, frame):
+            raise KeyboardInterrupt
+        signal.signal(signal.SIGTERM, _interrupt)
+        signal.signal(signal.SIGINT, _interrupt)
     DATA.mkdir(parents=True, exist_ok=True)
     FRAMES.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(filename=DATA / "myrecall.log", level=logging.INFO,
@@ -4583,10 +4634,11 @@ def main():
     meetings.configure(cfg, encrypt, decrypt, DATA, ensure_llm,
                        prompt=lambda app: trigger_helper("clicktodo", "callprompt " + app), quiet=lambda: quiet(cfg))
     threading.Thread(target=meetings.REC.resume_unfinished, name="meeting-resume", daemon=True).start()
-    threading.Thread(target=meetings.WATCH.run, args=(stop,), name="call-watch", daemon=True).start()
     threading.Thread(target=LOCK.check, name="hello-check", daemon=True).start()
-    state.clipboard_watcher = make_clip_watcher(cfg, state)
-    threading.Thread(target=state.clipboard_watcher.run, args=(stop,), name="clipboard", daemon=True).start()
+    if IS_WINDOWS:  # call detection (WASAPI) and the clipboard listener are Win32 for now (PORTING.md)
+        threading.Thread(target=meetings.WATCH.run, args=(stop,), name="call-watch", daemon=True).start()
+        state.clipboard_watcher = make_clip_watcher(cfg, state)
+        threading.Thread(target=state.clipboard_watcher.run, args=(stop,), name="clipboard", daemon=True).start()
     import convo
     import settings_agent
 
@@ -4606,7 +4658,7 @@ def main():
         "file_answer": lambda q, deep: indexed_answer(cfg, embedder, q, deep),
         "memory_command": lambda q: memory_command(cfg, q), "memory_block": lambda q: memory_block(cfg, q),
         "briefing": lambda: __import__("briefing").build(cfg, briefing_ctx(cfg), intro=False),
-        "screen": lambda q, fresh: cfg.get("screen_aware", True) and __import__("screenctx").is_screen_question(q, fresh),
+        "screen": lambda q, fresh: IS_WINDOWS and cfg.get("screen_aware", True) and __import__("screenctx").is_screen_question(q, fresh),
         "screen_context": lambda q: __import__("screenctx").context(q, cfg, ocr, excluded)})
 
     def on_wake():  # "Hey Capy": start talking, and show the conversation in the Capy Space window
@@ -4618,7 +4670,8 @@ def main():
         HUB_INBOX.append({"text": "", "nav": "talk", "t": time.time()})
         import hubwin
         threading.Thread(target=hubwin.show_hub, args=(cfg,), daemon=True).start()
-    threading.Thread(target=WAKE.run, args=(cfg, stop, on_wake), name="wakeword", daemon=True).start()
+    if IS_WINDOWS:  # the offline Windows speech recognizer; openWakeWord on macOS later
+        threading.Thread(target=WAKE.run, args=(cfg, stop, on_wake), name="wakeword", daemon=True).start()
     import websearch
     import scorefeed
     threading.Thread(target=scorefeed.run, args=(stop,), name="sports-plugin", daemon=True).start()
@@ -4633,8 +4686,9 @@ def main():
     import briefing
     threading.Thread(target=briefing.nudge_loop, args=(lambda: cfg, lambda: briefing_ctx(cfg), idle_seconds, stop),
                      name="nudges", daemon=True).start()
-    import screenctx
-    threading.Thread(target=screenctx.tracker, args=(foreground_window, stop), name="fg-tracker", daemon=True).start()
+    if IS_WINDOWS:  # UI Automation; the Accessibility API on macOS later
+        import screenctx
+        threading.Thread(target=screenctx.tracker, args=(foreground_window, stop), name="fg-tracker", daemon=True).start()
 
     def warm_llm():  # load Gemma onto the NPU now, so the first question doesn't wait for it
         for attempt in range(12):  # the server answers 503 while it is still loading the model: keep trying for ~1 min
@@ -4657,21 +4711,27 @@ def main():
                 restart_llm_for_power(cfg)
             except Exception as e:
                 log.info("power modes: %s", e)
-    threading.Thread(target=power_loop, name="power-modes", daemon=True).start()
-    import hubwin
-    if cfg.get("hub_style") == "active":
-        try:
-            COMPANION.open(ROOT)
-        except OSError:
-            log.exception("Active Overlay could not start")
-    if hubwin.overlay_on():  # start the overlay host hidden, so the first Copilot key press is instant
-        threading.Thread(target=hubwin.overlay_cmd, args=("", cfg), daemon=True).start()
+    if IS_WINDOWS:  # power plans (powercfg), the overlay and the Active Overlay are Windows-only for now
+        threading.Thread(target=power_loop, name="power-modes", daemon=True).start()
+        import hubwin
+        if cfg.get("hub_style") == "active":
+            try:
+                COMPANION.open(ROOT)
+            except OSError:
+                log.exception("Active Overlay could not start")
+        if hubwin.overlay_on():  # start the overlay host hidden, so the first Copilot key press is instant
+            threading.Thread(target=hubwin.overlay_cmd, args=("", cfg), daemon=True).start()
     threading.Thread(target=deep_idle_loop, args=(stop,), name="deep-idle", daemon=True).start()
     threading.Thread(target=SELFCHECK.schedule, args=(cfg, embedder, selfcheck_ctx(), stop), name="selfcheck", daemon=True).start()
     HEALTH["started"] = time.time()
     log.info("Capy Space started on http://127.0.0.1:%d", cfg["web_port"])
     try:
-        capture_loop(cfg, state, stop)  # OCR (WinRT) runs on the main thread
+        if IS_WINDOWS:
+            capture_loop(cfg, state, stop)  # OCR (WinRT) runs on the main thread
+        else:  # headless on macOS / Linux: server and web UI only; screen history needs ScreenCaptureKit + Vision
+            print(f"Capy Space is running: http://127.0.0.1:{cfg['web_port']}/?t={token}", flush=True)
+            while not stop.wait(3600):
+                pass
     except KeyboardInterrupt:
         pass
     finally:

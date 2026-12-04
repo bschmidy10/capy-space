@@ -54,6 +54,20 @@ and shows its source and size:
 | [EmbeddingGemma 2](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF) + projector (optional) | photo search by look | 825 MB | Apache-2.0 |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) server | runs the models | ~15-40 MB | MIT |
 
+### macOS (preview: server and web UI)
+
+On a Mac (Apple Silicon recommended) the Python server and web UI run headless: chat on llama.cpp with Metal, search
+by meaning, Capy's memory, web answers, briefings and file search. Screen history, the overlay, hotkeys and Touch ID
+unlock are not ported yet; see [PORTING.md](PORTING.md).
+
+```bash
+git clone https://github.com/bschmidy10/capy-space ~/Library/Application\ Support/MyRecall
+cd ~/Library/Application\ Support/MyRecall
+./install-mac.sh --check   # what's installed and what's missing; changes nothing
+./install-mac.sh           # Python packages, llama.cpp (Metal) and the same models, asking before each download
+./myrecall.sh open         # opens the web UI; ./myrecall.sh stop|start|status
+```
+
 Voice, image creation and editing, the larger "deep think" model and live captions use further optional models that
 are not set up by the installer yet; see [THIRD-PARTY.md](THIRD-PARTY.md).
 

@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 
 log = logging.getLogger("agent")
-user32 = ctypes.windll.user32
+user32 = ctypes.windll.user32 if os.name == "nt" else None  # "Do it for me" drives Win32 UI; Accessibility API on macOS later
 SAFE = {"list_windows", "read_window", "search_files", "search_history", "read_file", "list_folder", "done", "ask_user",
         "web_search", "read_page"}
 CHANGES = {"open_app", "focus_window", "click", "type_text", "press_keys", "rename_file", "move_file", "open_url"}

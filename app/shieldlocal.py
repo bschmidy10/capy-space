@@ -6,12 +6,13 @@ import os
 from pathlib import Path
 import re
 
+from osenv import EXE
 import shieldpolicy
 import trustedlocal
 
 
 ROOT = Path(__file__).absolute().parents[1]
-CPU = ROOT / "bin" / "llama-server.exe"
+CPU = ROOT / "bin" / f"llama-server{EXE}"  # on macOS: the Metal build (llmbackend)
 GPU_DIRS = ("llama-vulkan", "llama-cuda", "llama-opencl")
 GPU = tuple(CPU.parent / variant / CPU.name for variant in GPU_DIRS)
 GENIE = Path(os.environ["LOCALAPPDATA"]) / "GenieX CLI" / "geniex.exe"
