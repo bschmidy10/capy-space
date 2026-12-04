@@ -137,6 +137,39 @@ jobs:
           if find "build/Capy Space.app" -newer "$root/stamp" | grep -q .; then
             echo "The server wrote into the app bundle:"; find "build/Capy Space.app" -newer "$root/stamp" | head; exit 1
           fi
+      - name: Render a test image with the bundled engine and pinned models
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[mac-image-smoke]')
+        timeout-minutes: 20
+        working-directory: macos
+        run: |
+          export MYRECALL_ROOT="$(cd "$(mktemp -d)" && pwd -P)"
+          export USERPROFILE="$MYRECALL_ROOT" PYTHONDONTWRITEBYTECODE=1
+          RES="$PWD/build/Capy Space.app/Contents/Resources"
+          export CAPY_BIN_DIR="$RES/capy/bin" PYTHONPATH="$RES/capy/app"
+          /bin/bash "$RES/capy/install-mac.sh" --image-models-only --yes
+          "$RES/python/bin/python3" - <<'PY'
+          import time
+          from PIL import Image
+          import imagegen
+
+          job = imagegen.start_job("A red sailboat on blue water under a white cloud, watercolor", seed=17, size=512)
+          deadline = time.monotonic() + 600
+          while True:
+              result = imagegen.public(imagegen.JOBS[job["id"]])
+              if result["status"] != "running":
+                  break
+              if time.monotonic() >= deadline:
+                  imagegen.cancel(job["id"])
+                  raise TimeoutError("Image creation exceeded ten minutes")
+              time.sleep(1)
+          if result["status"] != "done":
+              raise RuntimeError(result.get("error", result["status"]))
+          rendered, = result["images"]
+          with Image.open(imagegen.OUT_DIR / rendered["name"]) as image:
+              assert image.size == (512, 512)
+              assert any(high > low for low, high in image.convert("RGB").getextrema())
+          print(f"Generated and reopened a 512×512 PNG in {rendered['seconds']} seconds.")
+          PY
       - name: Disk image
         working-directory: macos
         run: ./make-dmg.sh
