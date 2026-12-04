@@ -1,0 +1,84 @@
+# Capy Space for macOS (menu-bar app)
+
+A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRecallOverlay`) and the tray
+(`app/tray.py`) do on Windows: it keeps Capy Space's web UI (`app/web`, served by the local hub) loaded in a
+`WKWebView` and shows it over the screen with a global shortcut.
+
+## What it does
+
+- **Menu-bar item** (no Dock icon): Open Capy Space, Clipboard, Meeting notes, Live Captions, Pause/Resume recording,
+  Preferences & privacy, Restart the service, Screen Recording & Accessibility settings, Show logs, Open at login, Quit.
+- **Runs the server**: starts `venv/bin/python app/myrecall.py` from the install folder, restarts it if it crashes,
+  and stops it (SIGTERM, so meeting notes are saved) when you quit. If you started the server yourself with
+  `./myrecall.sh`, the app uses that one instead. Because the server is the app's child, macOS asks for Screen
+  Recording and Accessibility for "Capy Space".
+- **Glass panel**: the panel is a live blur of the desktop (NSVisualEffectView) with the page tinted on top, like the
+  Windows overlay's blurred screenshot but without needing a screenshot. Reduce Transparency makes it solid.
+- **Clipboard shortcut**: ⌃⌥V opens the clipboard view (`"mac_clipboard_hotkey"`, or `"off"`).
+- **Live Captions**: ⌃⌥L (`"mac_captions_hotkey"`, or `"off"`), the menu, or the hub's Captions button shows a
+  floating caption bar (`CaptionPanel.swift`). The server listens and translates (`app/captions_mac.py`); the bar
+  polls `/api/captions/state` while open and stops captions when closed. It never takes focus and is kept out of
+  screenshots.
+- **Server control**: the server shows and hides the panel through `data/overlay.sock` (owner-only; callers from
+  other user accounts are refused), e.g. after "Open as a window" or the wake word.
+- **Global shortcut:** ⌥Space by default. Change it with `"mac_hotkey": "cmd+shift+space"` in `config.json`
+  (modifiers `cmd`, `shift`, `option`, `ctrl`; F-keys may be used alone). It uses Carbon `RegisterEventHotKey`, so it
+  needs no Accessibility or Input Monitoring permission. If another app already owns the shortcut, the menu says so.
+- **Full-screen panel** on the screen with the pointer. It hides on Esc, the ✕ button, or a click into another app,
+  and gives focus back to the app you were in. Between uses the page stays loaded, so it appears instantly.
+- **`capy:` links** (and the older `myrecall:`): `open "capy:what%20did%20I%20work%20on%20today"` sends the question to
+  Capy, then opens it, exactly like `app/launch.py` on Windows. A bare `capy:` just opens Capy Space. The schemes are
+  declared in `Resources/Info.plist`, so macOS registers them when the app is first opened.
+- **The web UI is unchanged.** It talks to its host through WebView2's `window.chrome.webview`; the app injects an
+  object with the same shape (`WebBridge.swift`), so `ui.js` runs its overlay mode as it does on Windows.
+
+## Same safety rules as the Windows host
+
+`CapyCore/HubOrigin.swift` is a port of `HubOrigin.cs`:
+
+- The page can only be `http://127.0.0.1:<web_port>/`; every other navigation is cancelled and every other load is
+  blocked by a WebKit content rule list (only the hub, its own blobs and inline images get through). If those rules
+  can't be compiled, nothing loads.
+- Only the hub's home page in the main frame can send `hide` / `ready` to the app.
+- Capy's own images open in the page's lightbox; no other pop-up windows open.
+- The panel has `sharingType = .none`, the Mac equivalent of `WDA_EXCLUDEFROMCAPTURE`, so it stays out of
+  screenshots and screen sharing. (ScreenCaptureKit on recent macOS versions may still capture such windows; Capy's own
+  Mac screen capture should skip its window explicitly when it's built.)
+
+## Where it looks for Capy
+
+`~/Library/Application Support/MyRecall` (the Mac counterpart of `%LOCALAPPDATA%\MyRecall`), or `$CAPY_ROOT`:
+`config.json` for `web_port` (default 18200) and `mac_hotkey`, and `data/token.txt` for the launcher token. Until the
+hub answers there, the menu shows "Waiting for the Capy Space service…" and the app retries in the background.
+
+Two ways to install:
+
+- **The disk image** (GitHub release): Python, Capy's code and llama.cpp are inside the app and run from there
+  (`ServiceSupervisor.swift`, `bundle-runtime.sh`). The data folder holds only settings, history and models. The app
+  keeps the data key in the Keychain (`DataKey.swift`, item `data-key-v2`, readable without a prompt only by this app)
+  and hands it to the server on stdin; it also cleans the server's environment (no `DYLD_*`, `PYTHON*`).
+- **A clone** in that folder: `install-mac.sh` puts `venv/` and `app/` there and builds this app, which then runs the
+  clone's code.
+
+## Build
+
+Needs Xcode 15 or later (or the Command Line Tools). The app runs on macOS 14 (Sonoma) or later: screen history uses ScreenCaptureKit's SCScreenshotManager.
+
+```bash
+cd macos
+swift test                # origin rules, config, capy: links, shortcut parsing
+./build-app.sh            # build/Capy Space.app, universal, ad-hoc signed
+./build-app.sh --install  # also copy to ~/Applications and register capy: links
+```
+
+Set `CODESIGN_IDENTITY` to a Developer ID to sign for distribution. CI builds the app on every change under `macos/`
+(`.github/workflows/macos.yml`) and uploads it as an artifact. It signs with the certificate in the
+`MACOS_SIGNING_P12` secret when there is one (`tools/mac-signing-cert.sh` makes it once), so every build keeps the
+same identity and macOS keeps its permissions across updates; without it, ad hoc. The disk image goes on a release
+for a pushed `v*` tag, or a commit on main with `[release-dmg]`, with its `.sha256` beside it.
+
+## Not done yet
+
+- Click to Do, the mini bar and the Active Overlay (Windows-only helpers).
+- A notarized release build (Developer ID). Local ad-hoc builds still lose their Screen Recording grant when rebuilt:
+  remove and re-add Capy Space in System Settings after `./build-app.sh`.

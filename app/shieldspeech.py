@@ -1,4 +1,5 @@
-"""Offline dictation using the inbox US English Windows Desktop Speech engine."""
+"""Offline dictation: the inbox US English Windows Desktop Speech engine; on macOS, Apple's on-device recognizer
+(speech_mac.py)."""
 from __future__ import annotations
 
 import ctypes
@@ -6,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import stat
+import sys
 import threading
 
 import shieldpolicy
@@ -36,6 +38,12 @@ def _system_directory():
 
 def require_available():
     """Check the specific machine-installed engine before opening a microphone."""
+    if sys.platform == "darwin":  # Apple's on-device recognizer
+        import speech_mac
+        try:
+            return speech_mac.require_available()
+        except speech_mac.Unavailable as exc:
+            raise OfflineSpeechError(str(exc)) from None
     if os.name != "nt":
         raise OfflineSpeechError(_MISSING)
     import winreg
@@ -88,6 +96,23 @@ def start_wake_listener(*, permitted=lambda: True):
     """Start only after the wake supervisor's opt-in and power checks. Caller owns the child."""
     if not permitted():
         raise PermissionError("Wake listening stopped.")
+    if sys.platform == "darwin":  # Apple's on-device recognizer in a small listener process (wake_mac.py)
+        import speech_mac
+        try:
+            speech_mac.require_available()
+        except speech_mac.Unavailable as exc:
+            raise OfflineSpeechError(str(exc)) from None
+        helper = Path(__file__).absolute().with_name("wake_mac.py")
+        proc = subprocess.Popen([sys.executable, str(helper)], cwd=str(helper.parent), stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        try:
+            proc.stdin.write("LISTEN\n")
+            proc.stdin.flush()
+        except OSError:
+            proc.kill()
+            proc.wait()
+            raise
+        return proc
     command = _command()
     native = len(command) == 1 and not _dictation_only(command[0])
     if native:
@@ -124,6 +149,12 @@ def transcribe(pcm: bytes) -> str:
     """Accept up to 60 s of mono, signed little-endian PCM16 at 16 kHz."""
     if type(pcm) is not bytes or not 0 < len(pcm) <= 2 * MAX_FRAMES or len(pcm) % 2:
         raise OfflineSpeechError("Offline dictation requires up to 60 seconds of 16 kHz mono PCM16 audio.")
+    if sys.platform == "darwin":
+        import speech_mac
+        try:
+            return speech_mac.transcribe(pcm, RATE)
+        except speech_mac.Unavailable as exc:
+            raise OfflineSpeechError(str(exc)) from None
     require_available()
     try:
         cmd = _command()

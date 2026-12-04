@@ -1,0 +1,140 @@
+import AppKit
+import CapyCore
+
+/// First launch of the disk-image build: Capy's AI models aren't in the app (they're several GB), so offer to download
+/// them. The download is install-mac.sh --models-only, which checks every file against its pinned SHA-256 and refuses
+/// a mismatch. Progress goes to data/setup.log; the service restarts when the models are in place.
+@MainActor
+final class ModelSetup {
+    private let paths: CapyPaths
+    private let installer: URL
+    private var process: Process?
+    var onChange: ((String?) -> Void)?
+    var onFinished: ((Bool) -> Void)?
+
+    init(paths: CapyPaths, installer: URL) {
+        self.paths = paths
+        self.installer = installer
+    }
+
+    var isRunning: Bool { process != nil }
+    var log: URL { paths.root.appendingPathComponent("data/setup.log") }
+
+    /// The search model in the data folder and the chat model where llmbackend.py looks for it.
+    var modelsMissing: Bool {
+        let fm = FileManager.default
+        let embed = paths.root.appendingPathComponent("models/embeddinggemma-300M-Q8_0.gguf")
+        let chat = URL(fileURLWithPath: NSHomeDirectory())
+            .appendingPathComponent(".cache/geniex/models/local/capy-chat-vl/capy-chat-Q4_0.gguf")
+        return !fm.fileExists(atPath: embed.path) || !fm.fileExists(atPath: chat.path)
+    }
+
+    var canInstall: Bool { FileManager.default.fileExists(atPath: installer.path) }
+
+    /// Ask, then download. Nothing is downloaded without "Accept and Download".
+    func offer() {
+        guard !isRunning, canInstall, modelsMissing else { return }
+        let small = ProcessInfo.processInfo.physicalMemory <= 8 << 30
+        let alert = NSAlert()
+        alert.messageText = "Download Capy Space's AI models?"
+        alert.informativeText = """
+        Capy Space runs its AI on this Mac. It needs two models from Hugging Face:
+        • Chat: Gemma 4 \(small ? "E2B (about 3.4 GB)" : "E4B (about 5.2 GB)"), Apache-2.0
+        • Search: EmbeddingGemma 300M (about 330 MB), under Google's Gemma Terms of Use (ai.google.dev/gemma/terms)
+
+        Each file is checked against a pinned SHA-256 before it's used. After that, nothing you ask leaves your Mac.
+        """
+        alert.addButton(withTitle: "Accept and Download")
+        alert.addButton(withTitle: "Not Now")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        start()
+    }
+
+    private func start() {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if !fm.fileExists(atPath: log.path) {
+            fm.createFile(atPath: log.path, contents: nil, attributes: [.posixPermissions: 0o600])
+        }
+        let output = try? FileHandle(forWritingTo: log)
+        output?.seekToEndOfFile()
+
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/bash")
+        child.arguments = [installer.path, "--models-only", "--yes"]
+        var environment = ServiceSupervisor.sanitized(ProcessInfo.processInfo.environment)
+        environment["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
+        environment["MYRECALL_ROOT"] = paths.root.path
+        child.environment = environment
+        child.currentDirectoryURL = paths.root
+        child.standardInput = FileHandle.nullDevice
+        child.standardOutput = output ?? FileHandle.nullDevice
+        child.standardError = output ?? FileHandle.nullDevice
+        child.terminationHandler = { [weak self] ended in
+            let ok = ended.terminationStatus == 0
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.finished(ok) } }
+        }
+        do {
+            try? fm.removeItem(at: progressFile)
+            try child.run()
+            process = child
+            onChange?("Downloading AI models…")
+            startProgress()
+        } catch {
+            onChange?(nil)
+            fail()
+        }
+    }
+
+    // MARK: Progress: install-mac.sh writes "label<TAB>bytes<TAB>file.part" for the file it's downloading.
+
+    private var progressTimer: Timer?
+    var progressFile: URL { paths.root.appendingPathComponent("data/setup-progress.tsv") }
+
+    private func startProgress() {
+        progressTimer?.invalidate()
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reportProgress() }
+        }
+        RunLoop.main.add(timer, forMode: .common)  // keeps counting while the menu is open
+        progressTimer = timer
+    }
+
+    private func reportProgress() {
+        guard isRunning else { return }
+        guard let line = try? String(contentsOf: progressFile, encoding: .utf8) else { return }
+        let fields = line.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\t")
+        guard fields.count == 3, let total = Double(fields[1]) else { return }
+        let done = (try? FileManager.default.attributesOfItem(atPath: fields[2])[.size] as? NSNumber)?.doubleValue ?? 0
+        let label = fields[0].prefix(1).uppercased() + fields[0].dropFirst()
+        if total > 0 {
+            let percent = Int(min(99, done / total * 100))
+            onChange?("Downloading \(label)… \(percent)%")
+        } else {
+            onChange?("Downloading \(label)… \(Int(done / 1_048_576)) MB")
+        }
+    }
+
+    private func finished(_ ok: Bool) {
+        progressTimer?.invalidate()
+        progressTimer = nil
+        process = nil
+        onChange?(nil)
+        onFinished?(ok && !modelsMissing)
+        if !ok || modelsMissing { fail() }
+    }
+
+    private func fail() {
+        let alert = NSAlert()
+        alert.messageText = "The models didn't finish downloading"
+        alert.informativeText = "Check your connection, then choose “Download AI models…” in the Capy Space menu to try again. Details are in \(log.path)."
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
+
+    /// SIGTERM: install-mac.sh stops its curl too, and the next download resumes from the .part file.
+    func cancel() {
+        process?.terminate()
+    }
+}

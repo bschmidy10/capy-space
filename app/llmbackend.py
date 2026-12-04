@@ -2,7 +2,8 @@
 
   geniex    Snapdragon X (Hexagon NPU) through Qualcomm's GenieX: what this PC uses.
   llamacpp  Everything else: llama.cpp's llama-server with the same Gemma GGUF (+ vision projector), on the GPU when the
-            build has a GPU backend (Vulkan/CUDA/OpenCL) or else the CPU. Intel/AMD NPU engines (OpenVINO GenAI,
+            build has a GPU backend (Vulkan/CUDA/OpenCL) or else the CPU. On macOS the llama.cpp build in bin/ is the
+            Metal build (Apple's GPU, all layers offloaded); Apple Silicon's unified memory makes that the fast path. Intel/AMD NPU engines (OpenVINO GenAI,
             AMD Lemonade/ONNX) can slot in here later: they also serve an OpenAI-style /v1/chat/completions.
 
 Everything above this file talks to the model the same way (OpenAI-style HTTP on cfg["llm_url"]), so switching
@@ -24,13 +25,18 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from osenv import EXE, IS_MAC, IS_WINDOWS, bin_dir
+
 ROOT = Path(os.environ["LOCALAPPDATA"]) / "MyRecall"
+LLAMA = f"llama-server{EXE}"
 
 
 @functools.lru_cache(maxsize=1)
 def hardware() -> dict:
     """CPU vendor/arch, NPUs (Windows lists them as ComputeAccelerator devices) and GPUs. Cached for the process."""
     hw = {"arch": (os.environ.get("PROCESSOR_ARCHITECTURE") or platform.machine()).upper(), "cpu": "", "npu": [], "gpu": []}
+    if not IS_WINDOWS:
+        return _posix_hardware(hw)
     try:
         ps = ("$c = (Get-CimInstance Win32_Processor | Select -First 1).Name;"
               "$g = @(Get-CimInstance Win32_VideoController | % Name);"
@@ -48,6 +54,32 @@ def hardware() -> dict:
     return hw
 
 
+def _posix_hardware(hw: dict) -> dict:
+    """macOS: the CPU name from sysctl; Apple Silicon always has a Metal GPU. Its Neural Engine is not an LLM target
+    for llama.cpp, so npu_kind stays None and the chat model runs on llama.cpp (Metal)."""
+    if IS_MAC:
+        try:
+            hw["cpu"] = subprocess.run(["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True,
+                                       text=True, timeout=5).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+        if hw["arch"] == "ARM64":
+            hw["gpu"] = ["Apple GPU (Metal)"]
+    else:
+        try:
+            hw["cpu"] = next((ln.split(":", 1)[1].strip() for ln in Path("/proc/cpuinfo").read_text().splitlines()
+                              if ln.startswith("model name")), "")
+        except OSError:
+            pass
+    hw["npu_kind"] = None
+    return hw
+
+
+def metal() -> bool:
+    """llama.cpp's macOS arm64 build has Metal compiled in: offload every layer to the GPU."""
+    return IS_MAC and hardware()["arch"] == "ARM64"
+
+
 def choose(cfg) -> str:
     """cfg llm_backend: 'auto' (default), 'geniex' or 'llamacpp'.
     Auto on Snapdragon: measured 2026-11-27 with the same Gemma GGUF, llama.cpp on the Oryon CPU writes ~26 tok/s vs
@@ -57,7 +89,7 @@ def choose(cfg) -> str:
     if want in ("geniex", "llamacpp"):
         return want
     if hardware()["npu_kind"] == "qualcomm" and Path(cfg.get("geniex_exe", "")).exists():
-        if cfg.get("llm_fast_cpu", True) and gguf_paths(cfg)[0] and (ROOT / "bin" / "llama-server.exe").exists():
+        if cfg.get("llm_fast_cpu", True) and gguf_paths(cfg)[0] and (bin_dir(ROOT) / LLAMA).exists():
             try:
                 import power
                 import powermodes
@@ -72,13 +104,16 @@ def choose(cfg) -> str:
 
 
 def llamacpp_exe(cfg) -> Path:
-    """A GPU build if one is installed (bin\\llama-vulkan, bin\\llama-cuda, bin\\llama-opencl), else the CPU build."""
+    """A GPU build if one is installed (bin\\llama-vulkan, bin\\llama-cuda, bin\\llama-opencl), else the CPU build.
+    macOS: always bin/llama-server, which is the Metal build there."""
+    if IS_MAC:
+        return bin_dir(ROOT) / LLAMA
     dirs = cfg.get("llama_gpu_dirs")
     for sub in ("llama-vulkan", "llama-cuda", "llama-opencl") if dirs is None else dirs:  # [] = CPU only
-        p = ROOT / "bin" / sub / "llama-server.exe"
+        p = bin_dir(ROOT) / sub / LLAMA
         if p.exists():
             return p
-    return ROOT / "bin" / "llama-server.exe"
+    return bin_dir(ROOT) / LLAMA
 
 
 def gguf_paths(cfg) -> tuple[Path | None, Path | None]:
@@ -93,8 +128,14 @@ def gguf_paths(cfg) -> tuple[Path | None, Path | None]:
             m = next((p for p in ggufs if not "mmproj" in p.name.lower()), None)
             v = v or next((p for p in ggufs if "mmproj" in p.name.lower()), None)
     if not m:
-        ggufs = [p for p in (ROOT / "models").glob("gemma*.gguf") if "embedding" not in p.name.lower()]
+        ggufs = [p for p in (ROOT / "models").glob("gemma*.gguf")
+                 if "embedding" not in p.name.lower() and "mmproj" not in p.name.lower()]
         m = max(ggufs, key=lambda p: p.stat().st_size) if ggufs else None
+        if m and not v:  # its vision projector, if one was dropped next to it
+            projectors = sorted((ROOT / "models").glob("mmproj*gemma*.gguf")) + \
+                sorted(p for p in (ROOT / "models").glob("gemma*mmproj*.gguf"))
+            projectors = [p for p in projectors if "embedding" not in p.name.lower()]
+            v = projectors[0] if projectors else None
     return m, v
 
 
@@ -114,7 +155,7 @@ def command(cfg, port: int, npu_mode: str = "burst") -> tuple[list[str], dict]:
     model, mmproj = gguf_paths(cfg)
     if not model:
         raise FileNotFoundError("no chat model (GGUF) found for llama.cpp - set llm_gguf in config.json")
-    gpu = exe.parent.name.startswith("llama-") and exe.parent != ROOT / "bin"
+    gpu = metal() or (exe.parent.name.startswith("llama-") and exe.parent != bin_dir(ROOT))
     cmd = [str(exe), "-m", str(model), "--host", "127.0.0.1", "--port", str(port), "-c", "8192", "--jinja",
            "--reasoning", "off", "--chat-template-kwargs", '{"enable_thinking": false}',  # like GenieX's --think=false
            "-ngl", "99" if gpu else "0", "--threads", str(max(2, (os.cpu_count() or 4) - 2))]
@@ -143,10 +184,11 @@ def attribution(proc=None, response_model=None):
     model = arg("-m") or arg("--model")
     artifact = Path(model).name if model else None
     quant = re.search(r"(?:^|[-.:_])((?:I?Q|F)\d[\w]*)(?:\.gguf|$)", artifact or "", re.I)
-    cpu_build = bool(cmd and Path(cmd[0]) == ROOT / "bin" / "llama-server.exe")
+    cpu_build = bool(cmd and Path(cmd[0]) == bin_dir(ROOT) / LLAMA) and not metal()
     return {"model": response_model or artifact, "artifact": artifact, "quantization": quant[1] if quant else None,
             "backend": {"llama-server": "llamacpp", "geniex": "geniex"}.get(backend),
-            "device": "CPU" if arg("-ngl") == "0" or cpu_build else "NPU" if arg("-c") == "npu" else None,
+            "device": ("CPU" if arg("-ngl") == "0" or cpu_build else "NPU" if arg("-c") == "npu"
+                       else "GPU (Metal)" if backend == "llama-server" and metal() else None),
             "context": arg("--nctx") or (arg("-c") if backend == "llama-server" else None),
             "settings": {flag: arg(flag) for flag in ("--spec-type", "--power-mode", "-ngl", "--threads", "-t", "--reasoning")
                          if flag in cmd}}
@@ -316,5 +358,5 @@ def describe(cfg) -> dict:
     out = {"backend": b, **hw}
     if b == "llamacpp":
         m, v = gguf_paths(cfg)
-        out.update(exe=str(llamacpp_exe(cfg)), model=str(m) if m else None, vision=bool(v))
+        out.update(exe=str(llamacpp_exe(cfg)), model=str(m) if m else None, vision=bool(v), metal=metal())
     return out

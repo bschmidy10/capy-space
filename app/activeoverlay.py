@@ -6,6 +6,7 @@ from ctypes import wintypes as wt
 from dataclasses import dataclass
 from http.client import HTTPException
 import json
+import sys
 import os
 from pathlib import Path
 import queue
@@ -396,7 +397,18 @@ def panel_palette(pref, high_contrast, light_system):
 
 
 def windows_appearance():
-    """Read the per-user Windows preferences. A failed query selects opaque material."""
+    """Read the per-user Windows preferences. A failed query selects opaque material.
+    macOS: (high contrast off, light unless Dark appearance is on, no transparency)."""
+    if sys.platform == "darwin":
+        import subprocess
+        try:
+            dark = subprocess.run(["/usr/bin/defaults", "read", "-g", "AppleInterfaceStyle"], capture_output=True,
+                                  text=True, timeout=5).stdout.strip() == "Dark"
+        except (OSError, subprocess.SubprocessError):
+            dark = False
+        return False, not dark, False
+    if sys.platform != "win32":
+        return False, True, False
     import winreg
     hc = HighContrast(size=ct.sizeof(HighContrast))
     query = native(ct.windll.user32, "SystemParametersInfoW", wt.BOOL, wt.UINT, wt.UINT, ct.c_void_p, wt.UINT)

@@ -6,12 +6,13 @@ import os
 from pathlib import Path
 import re
 
+from osenv import EXE, bin_dir, data_root
 import shieldpolicy
 import trustedlocal
 
 
 ROOT = Path(__file__).absolute().parents[1]
-CPU = ROOT / "bin" / "llama-server.exe"
+CPU = bin_dir(ROOT) / f"llama-server{EXE}"  # on macOS: the Metal build (llmbackend)
 GPU_DIRS = ("llama-vulkan", "llama-cuda", "llama-opencl")
 GPU = tuple(CPU.parent / variant / CPU.name for variant in GPU_DIRS)
 GENIE = Path(os.environ["LOCALAPPDATA"]) / "GenieX CLI" / "geniex.exe"
@@ -63,7 +64,7 @@ def launch_inputs(cfg):
         raise PermissionError("Invalid engine keepalive.")
     if shieldpolicy.enabled():
         cached = Path.home() / ".cache" / "geniex" / "models" / cfg["llm_model"].split(":")[0]
-        for directory in (cached, ROOT / "models"):
+        for directory in (cached, data_root(ROOT) / "models"):
             shieldpolicy.require_local_path(directory)
             for candidate in directory.glob("*.gguf"):
                 shieldpolicy.require_local_path(candidate)

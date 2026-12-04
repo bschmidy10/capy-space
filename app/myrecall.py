@@ -8,10 +8,8 @@ and semantic search, and answers questions with a local LLM. Everything stays on
 """
 from __future__ import annotations
 
-import asyncio
 import collections
 import ctypes
-import ctypes.wintypes as wt
 import hashlib
 import http.client
 import http.server
@@ -36,7 +34,8 @@ from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
-import mss
+import osenv  # noqa: F401  (sets LOCALAPPDATA on macOS/Linux before the modules below read it)
+from osenv import EXE, IS_WINDOWS, bin_dir
 import numpy as np
 from PIL import Image, ImageChops, ImageOps, UnidentifiedImageError
 
@@ -55,6 +54,7 @@ import trustedlocal
 import shieldlocal
 import shieldpolicy
 import power
+import capyplatform
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # sibling modules (upscale.py)
 
@@ -94,7 +94,7 @@ def native_fingerprint(directory):
     return hashes
 
 
-STARTUP_NATIVE_FILES = native_fingerprint(ROOT / "bin")
+STARTUP_NATIVE_FILES = native_fingerprint(bin_dir(ROOT))
 # Only execution settings are fingerprinted. Personal preferences and credentials stay outside the release record.
 POLICY_KEYS = ("llm_model", "llm_spec", "sim_auto", "sim_mode", "sim_proposer", "grounding_profiles",
                "grounding_ambiguity_profiles", "lock_with_hello", "lock_minutes", "web_auto")
@@ -191,6 +191,16 @@ DEFAULT_CONFIG = {
         "Bitwarden", "1Password", "KeePass", "MyRecall", *DISPLAY_NAMES,
     ],
 }
+if sys.platform == "darwin":
+    DEFAULT_CONFIG["wake_word"] = False  # opt-in on a Mac: it keeps the microphone (and its menu-bar light) on
+    # On a Mac, exclude_processes also matches bundle ids (and app names). Password managers, the system's own
+    # password and login windows, and Capy Space itself are never recorded.
+    DEFAULT_CONFIG["exclude_processes"] = [
+        "com.1password.1password", "com.agilebits.onepassword7", "com.bitwarden.desktop", "me.proton.pass.electron",
+        "org.keepassxc.keepassxc", "com.apple.keychainaccess", "com.apple.Passwords", "com.apple.loginwindow",
+        "com.apple.SecurityAgent", "com.apple.ScreenSaver.Engine", "io.github.bschmidy10.capyspace",
+        "1Password", "Bitwarden", "Proton Pass", "KeePassXC", "Keychain Access", "Passwords",
+    ]
 
 log = logging.getLogger("myrecall")
 
@@ -232,11 +242,11 @@ class State:
 
     def skip_next_clip(self):
         with self.lock:
-            self._skip_clip_after = ctypes.windll.user32.GetClipboardSequenceNumber()
+            self._skip_clip_after = _clipboard_sequence()
 
     def ignore_clipboard_notification(self):
         with self.lock:
-            sequence = ctypes.windll.user32.GetClipboardSequenceNumber()
+            sequence = _clipboard_sequence()
             if self._skip_clip_after is not None:
                 if sequence != self._skip_clip_after:
                     self._skip_clip_after = None
@@ -254,41 +264,13 @@ class State:
             STATE_PATH.write_text(json.dumps(self.data))
 
 
-# --------------------------------------------------------------------------- DPAPI encryption
-
-
-class _BLOB(ctypes.Structure):
-    _fields_ = [("cbData", wt.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
-
-
-_crypt32 = ctypes.windll.crypt32
-_kernel32 = ctypes.windll.kernel32
-_ENTROPY = b"MyRecall-v1"
-
-
-def _python_dpapi(data: bytes, protect: bool) -> bytes:
-    # keep the source buffers referenced until the call returns
-    in_buf = ctypes.create_string_buffer(data, len(data))
-    ent_buf = ctypes.create_string_buffer(_ENTROPY, len(_ENTROPY))
-    blob_in = _BLOB(len(data), ctypes.cast(in_buf, ctypes.POINTER(ctypes.c_char)))
-    blob_ent = _BLOB(len(_ENTROPY), ctypes.cast(ent_buf, ctypes.POINTER(ctypes.c_char)))
-    out = _BLOB()
-    fn = _crypt32.CryptProtectData if protect else _crypt32.CryptUnprotectData
-    ok = fn(ctypes.byref(blob_in), None, ctypes.byref(blob_ent), None, None, 0x1, ctypes.byref(out))
-    if not ok:
-        raise ctypes.WinError()
-    try:
-        return ctypes.string_at(out.pbData, out.cbData)
-    finally:
-        _kernel32.LocalFree(out.pbData)
+# --------------------------------------------------------------------------- encryption at rest (platform layer)
 
 
 def _dpapi(data: bytes, protect: bool) -> bytes:
-    import nativestorage
-    result = nativestorage.try_dpapi(data, protect, profile=nativestorage.HISTORY)
-    if result is None:  # The native DLL has not been staged for this installation.
-        return _python_dpapi(data, protect)
-    return result
+    # Name kept for callers; on Windows this is still DPAPI with entropy b"MyRecall-v1" (see platform_windows.py).
+    crypto = capyplatform.current().crypto
+    return crypto.protect(data, capyplatform.HISTORY) if protect else crypto.unprotect(data, capyplatform.HISTORY)
 
 
 def encrypt(b: bytes) -> bytes:
@@ -299,91 +281,38 @@ def decrypt(b: bytes) -> bytes:
     return _dpapi(b, False)
 
 
-# --------------------------------------------------------------------------- Win32 helpers
+# --------------------------------------------------------------------------- foreground window and idle time
 
-_user32 = ctypes.windll.user32
-try:
-    ctypes.windll.shcore.SetProcessDpiAwareness(2)  # physical pixels, so window rects match mss
-except Exception:
-    pass
-
-
-class _LASTINPUTINFO(ctypes.Structure):
-    _fields_ = [("cbSize", wt.UINT), ("dwTime", wt.DWORD)]
+if sys.platform == "win32":
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)  # physical pixels, before any window exists
+    except Exception:
+        pass
 
 
 def idle_seconds() -> float:
-    lii = _LASTINPUTINFO(ctypes.sizeof(_LASTINPUTINFO), 0)
-    _user32.GetLastInputInfo(ctypes.byref(lii))
-    return (_kernel32.GetTickCount() - lii.dwTime) / 1000.0
+    return capyplatform.current().capture.idle_seconds()
 
 
 def foreground_window() -> dict | None:
-    hwnd = _user32.GetForegroundWindow()
-    if not hwnd or _user32.IsIconic(hwnd):
-        return None
-    n = _user32.GetWindowTextLengthW(hwnd)
-    buf = ctypes.create_unicode_buffer(n + 1)
-    _user32.GetWindowTextW(hwnd, buf, n + 1)
-    pid = wt.DWORD()
-    _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-    exe = ""
-    h = _kernel32.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
-    if h:
-        size = wt.DWORD(1024)
-        pbuf = ctypes.create_unicode_buffer(1024)
-        if _kernel32.QueryFullProcessImageNameW(h, 0, pbuf, ctypes.byref(size)):
-            exe = pbuf.value
-        _kernel32.CloseHandle(h)
-    rect = wt.RECT()
-    _user32.GetWindowRect(hwnd, ctypes.byref(rect))
-    return {
-        "hwnd": hwnd,
-        "title": buf.value,
-        "exe": exe,
-        "app": Path(exe).name if exe else "",
-        "cx": (rect.left + rect.right) // 2,
-        "cy": (rect.top + rect.bottom) // 2,
-    }
+    """{"hwnd", "title", "exe", "app", "cx", "cy"} of the frontmost window (see capyplatform.ScreenCapture)."""
+    return capyplatform.current().capture.foreground_window()
 
 
-# --------------------------------------------------------------------------- OCR (Windows.Media.Ocr)
+def _clipboard_sequence() -> int:
+    if IS_WINDOWS:
+        return ctypes.windll.user32.GetClipboardSequenceNumber()
+    if sys.platform == "darwin":
+        import clipboard_mac
+        return clipboard_mac.sequence()
+    return 0
 
-_ocr_engine = None
 
-
-async def _ocr_async(img: Image.Image) -> str:
-    global _ocr_engine
-    from winrt.windows.graphics.imaging import BitmapAlphaMode, BitmapPixelFormat, SoftwareBitmap
-    from winrt.windows.media.ocr import OcrEngine
-    from winrt.windows.storage.streams import DataWriter
-
-    if _ocr_engine is None:
-        _ocr_engine = OcrEngine.try_create_from_user_profile_languages()
-    r, g, b = img.convert("RGB").split()
-    a = Image.new("L", img.size, 255)
-    bgra = Image.merge("RGBA", (b, g, r, a)).tobytes()
-    w = DataWriter()
-    w.write_bytes(bgra)
-    sb = SoftwareBitmap.create_copy_from_buffer(
-        w.detach_buffer(), BitmapPixelFormat.BGRA8, img.width, img.height, BitmapAlphaMode.PREMULTIPLIED
-    )
-    res = await _ocr_engine.recognize_async(sb)
-    lines = []
-    for line in res.lines:
-        words = []
-        for w in line.words:
-            r = w.bounding_rect
-            words.append({"text": w.text, "x": r.x, "y": r.y, "w": r.width, "h": r.height})
-        lines.append({"text": line.text, "words": words})
-    return lines
-
+# --------------------------------------------------------------------------- OCR (Windows.Media.Ocr / Vision)
 
 def ocr_lines(img: Image.Image) -> list[dict]:
     """[{"text", "words": [{"text", "x", "y", "w", "h"}]}] in image pixels."""
-    import nativevision
-    result = nativevision.lines(img)
-    return result if result is not None else asyncio.run(_ocr_async(img))
+    return capyplatform.current().ocr.lines(img)
 
 
 def ocr(img: Image.Image) -> str:
@@ -503,7 +432,7 @@ class Embedder:
             raise PermissionError("Embeddings require the installed embedding endpoint.")
         if _port_open(self.cfg["embed_port"]):
             return
-        exe = ROOT / "bin" / "llama-server.exe"
+        exe = bin_dir(ROOT) / f"llama-server{EXE}"
         model = ROOT / self.cfg["embed_model"]
         shieldlocal.engine(exe, shieldlocal.EMBED)
         shieldlocal.model_file(model)
@@ -712,8 +641,8 @@ def _words(t: str) -> set[str]:
 
 
 def excluded(cfg, fg: dict) -> str | None:
-    app = fg["app"].lower()
-    if any(app == p.lower() for p in cfg["exclude_processes"]):
+    names = {fg["app"].lower(), (fg.get("bundle") or "").lower()} - {""}
+    if any(p.lower() in names for p in cfg["exclude_processes"]):
         return f"excluded app {fg['app']}"
     title = fg["title"].lower()
     # Saved keyword lists can predate either branding; never capture our own branded windows.
@@ -728,10 +657,42 @@ def excluded(cfg, fg: dict) -> str | None:
         fg["url"] = b["url"]
         if b["browser"] and want_private and b["private"]:
             return "private browsing window"
+        if b["browser"] and want_private and b.get("private_unknown"):  # macOS: fail closed
+            return f"can't confirm {fg['app']} isn't a private window"
+        if b["browser"] and sites and b.get("url_unknown"):  # macOS: fail closed
+            return "couldn't read the website address"
         hit = browser.site_matches(b["host"], b["url"], sites)
         if hit:
             return f"excluded website {hit}"
     return None
+
+
+CAPTURE_OS = IS_WINDOWS or sys.platform == "darwin"  # screen history, clipboard history, "what's on my screen"
+
+
+def capture_available() -> bool:
+    if not CAPTURE_OS:
+        return False
+    try:
+        return capyplatform.current().capture.permitted()
+    except Exception:
+        return False
+
+
+def _request_mac_permissions():
+    """First run on a Mac: macOS shows its Screen Recording and Accessibility prompts once. Capy keeps running
+    without them (no screen history / OCR instead of app text) and picks them up after a restart."""
+    try:
+        if not capyplatform.current().capture.request_permission():
+            log.info("Screen Recording permission not granted yet: screen history is off until it is")
+    except Exception as e:
+        log.info("screen permission: %s", e)
+    if _CFG.get("screen_aware", True):
+        try:
+            import platform_macos
+            platform_macos.accessibility_trusted(prompt=True)
+        except Exception as e:
+            log.info("accessibility permission: %s", e)
 
 
 def capture_loop(cfg, state: State, stop: threading.Event):
@@ -739,7 +700,7 @@ def capture_loop(cfg, state: State, stop: threading.Event):
     last_small = None
     last_words: set[str] = set()
     last_title = None
-    with mss.MSS() as sct:
+    with capyplatform.current().capture.open() as grabber:
         while not stop.is_set():
             pm = power.mode(cfg)
             # battery-aware: half as many checks on battery (each one is a screenshot + compare, sometimes OCR)
@@ -762,11 +723,7 @@ def capture_loop(cfg, state: State, stop: threading.Event):
                 if reason:
                     state.last_skip_reason = reason
                     continue
-                mon = next((m for m in sct.monitors[1:]
-                            if m["left"] <= fg["cx"] < m["left"] + m["width"]
-                            and m["top"] <= fg["cy"] < m["top"] + m["height"]), sct.monitors[1])
-                shot = sct.grab(mon)
-                img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+                img = grabber.grab_display_at(fg["cx"], fg["cy"])
                 small = np.asarray(img.convert("L").resize((64, 40)), dtype=np.float32)
                 if (last_small is not None and fg["title"] == last_title
                         and float(np.abs(small - last_small).mean()) < cfg["min_change"]):
@@ -789,6 +746,11 @@ def capture_loop(cfg, state: State, stop: threading.Event):
                 last_small, last_words, last_title = small, words, fg["title"]
                 state.last_capture = time.time()
                 state.last_skip_reason = ""
+            except PermissionError as e:  # macOS: Screen Recording not granted (yet), or macOS 13
+                state.last_skip_reason = ("needs macOS 14 or later" if "macOS 14" in str(e)
+                                          else "needs Screen Recording permission")
+                log.info("capture: %s", e)
+                stop.wait(30)
             except Exception:
                 log.exception("capture")
                 stop.wait(5)
@@ -1168,44 +1130,43 @@ def files_search(embedder: Embedder, q: str, limit=40) -> dict:
 
 # --------------------------------------------------------------------------- Ask my files (answers from your documents)
 
-# --------------------------------------------------------------------------- Windows Hello lock
+# --------------------------------------------------------------------------- device lock (Windows Hello / Touch ID)
 
 class HelloLock:
-    """Windows Hello protects local data until the session ends or an optional timer expires."""
-    PS = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    """A local device check (Windows Hello, Touch ID) protects local data until the OS session ends or an optional
+    timer expires. The OS part lives in the platform layer (capyplatform.Unlocker)."""
 
     def __init__(self):
         self.until = 0.0
-        self.available: str | None = None  # "Available" or why not; None = not checked yet
+        # "Available" or why not; None = not checked yet.
+        self.available: str | None = None
         self._verify = threading.Lock()
         self._cancelled = threading.Event()
 
-    def _ps(self, *args, timeout=150) -> str:
-        r = subprocess.run([str(self.PS), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                            str(Path(__file__).with_name("hello.ps1")), *args],
-                           capture_output=True, text=True, timeout=timeout, creationflags=0x08000000)
-        return (r.stdout or "").strip().splitlines()[-1] if r.stdout.strip() else (r.stderr or "error").strip()[:120]
+    @staticmethod
+    def _unlocker():
+        return capyplatform.current().unlock
 
     def check(self):
+        name = "Device unlock"
         try:
-            self.available = self._ps("check", timeout=30)
+            unlocker = self._unlocker()
+            name = unlocker.name
+            self.available = unlocker.check()
         except Exception as e:
             self.available = f"error: {e}"
-        log.info("Windows Hello: %s", self.available)
+        log.info("%s: %s", name, self.available)
 
     def required(self, cfg) -> bool:
         # Keep configured protections closed while availability is being checked.
-        return bool(cfg.get("lock_with_hello", True)) and self.available not in {
-            "NotConfiguredForUser", "DeviceNotPresent", "DisabledByPolicy"
-        }
+        return bool(cfg.get("lock_with_hello", True)) and self.available not in capyplatform.UNPROTECTABLE
 
     def locked(self, cfg) -> bool:
         if not self.required(cfg):
             return False
         if self._cancelled.is_set() or (int(cfg.get("lock_minutes", 0)) > 0 and time.monotonic() >= self.until):
             return True
-        import hello_session
-        return not hello_session.active()
+        return not self._unlocker().session_active()
 
     def unlock(self, cfg) -> dict:
         if not self.required(cfg):
@@ -1214,39 +1175,39 @@ class HelloLock:
             return {"unlocked": False, "result": "already asking"}
         try:
             self._cancelled.clear()
-            import hello_session
+            unlocker = self._unlocker()
             if not self.locked(cfg):
                 return {"unlocked": True, "result": "Verified"}
             minutes = int(cfg.get("lock_minutes", 0))
             if minutes > 0 and time.monotonic() >= self.until:
-                hello_session.revoke()
-            result = hello_session.unlock()
+                unlocker.session_revoke()
+            result = unlocker.session_unlock()
             if self._cancelled.is_set():
-                hello_session.revoke()
+                unlocker.session_revoke()
                 return {"unlocked": False, "result": "Locked"}
             if result == "Verified" and minutes > 0:
                 self.until = time.monotonic() + minutes * 60
             unlocked = result == "Verified" and not self.locked(cfg)
             return {"unlocked": unlocked, "result": result if unlocked or result != "Verified" else "Locked"}
         except Exception:
-            log.exception("Windows Hello verification failed")
+            log.exception("Device unlock verification failed")
             return {"unlocked": False, "result": "Verification unavailable"}
         finally:
             self._verify.release()
 
     def confirm(self) -> bool:
-        # Disabling protection requires a fresh Hello check even during a valid session.
+        # Disabling protection requires a fresh device check even during a valid session.
+        unlocker = self._unlocker()
         try:
-            return self._ps("verify", "Confirm with Windows Hello to turn off Capy Space protection") == "Verified"
+            return unlocker.verify(f"Confirm with {unlocker.name} to turn off Capy Space protection") == "Verified"
         except Exception:
-            log.exception("Windows Hello confirmation failed")
+            log.exception("%s confirmation failed", unlocker.name)
             return False
 
     def lock(self):
         self._cancelled.set()
         self.until = 0.0
-        import hello_session
-        hello_session.revoke()
+        self._unlocker().session_revoke()
 
     def status(self, cfg):
         minutes = int(cfg.get("lock_minutes", 0))
@@ -1549,8 +1510,16 @@ def make_clip_handler(cfg, state, source=None):
     return store
 
 
-def make_clip_watcher(cfg, state, *, ignore_next=None):
+def _clipboard_module():
+    if sys.platform == "darwin":
+        import clipboard_mac
+        return clipboard_mac
     import clipboard
+    return clipboard
+
+
+def make_clip_watcher(cfg, state, *, ignore_next=None):
+    clipboard = _clipboard_module()
     consume_skip = ignore_next or getattr(state, "ignore_clipboard_notification", None)
     origin = None
 
@@ -1674,11 +1643,43 @@ DEEP_PORT = 18192
 _deep = {"proc": None, "last": 0.0, "lock": threading.Lock()}
 
 
+DEEP_MIN_RAM = 48 * 2**30  # the 18 GB model plus a 32K context, beside chat, embeddings and speech
+
+
+def total_ram() -> int:
+    """Physical memory in bytes (0 when unknown)."""
+    try:
+        if sys.platform == "darwin":
+            return int(subprocess.run(["/usr/sbin/sysctl", "-n", "hw.memsize"], capture_output=True, text=True,
+                                      timeout=5).stdout.strip() or 0)
+        if IS_WINDOWS:
+            class _MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+            status = _MEMORYSTATUSEX()
+            status.dwLength = ctypes.sizeof(status)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                return int(status.ullTotalPhys)
+            return 0
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 0
+
+
+def deep_ram_ok() -> bool:
+    ram = total_ram()
+    return ram == 0 or ram >= DEEP_MIN_RAM  # unknown: don't block (Windows PCs that shipped with it already work)
+
+
 def deep_available() -> bool:
     p = DEEP_DIR / "Inkling-2-Mini-UD-Q4_K_XL.gguf"
     shieldlocal.model_file(p)
     shieldpolicy.require_local_path(DEEP_DIR / "downloading")
-    return p.exists() and p.stat().st_size > 17_000_000_000 and not (DEEP_DIR / "downloading").exists()
+    return (deep_ram_ok() and p.exists() and p.stat().st_size > 17_000_000_000
+            and not (DEEP_DIR / "downloading").exists())
 
 
 def ensure_deep() -> str | None:
@@ -1687,9 +1688,11 @@ def ensure_deep() -> str | None:
         _deep["last"] = time.time()
         if _port_open(DEEP_PORT):
             return None
+        if not deep_ram_ok():
+            return f"Deep think needs {DEEP_MIN_RAM // 2**30} GB of memory; this computer has {total_ram() // 2**30} GB."
         if not deep_available():
             return "Deep think isn't installed yet."
-        cmd = [str(ROOT / "bin" / "llama-server.exe"), "-m", str(DEEP_DIR / "Inkling-2-Mini-UD-Q4_K_XL.gguf"),
+        cmd = [str(bin_dir(ROOT) / f"llama-server{EXE}"), "-m", str(DEEP_DIR / "Inkling-2-Mini-UD-Q4_K_XL.gguf"),
                "--host", "127.0.0.1", "--port", str(DEEP_PORT), "-c", "32768", "-t", "10", "--jinja", "--no-webui",
                "--temp", "1.0", "--top-p", "1.0", "--top-k", "0", "--min-p", "0.0", "--alias", "inkling-2-mini"]
         shieldlocal.engine(cmd[0], DEEP_PORT)
@@ -1708,7 +1711,7 @@ def ensure_deep() -> str | None:
         for _ in range(240):
             time.sleep(1)
             if _deep["proc"].poll() is not None:
-                return "Deep think couldn't start (see data\\deepthink.log)."
+                return f"Deep think couldn't start (see {DATA / 'deepthink.log'})."
             try:
                 req = urllib.request.Request(f"http://127.0.0.1:{DEEP_PORT}/health")
                 with shieldlocal.open_model(req, timeout=2) as r:
@@ -1823,6 +1826,8 @@ _agent_start_lock = threading.Lock()
 
 
 def start_agent(task, cfg, embedder, careful=False, *, overrides=None):
+    if not (IS_WINDOWS or sys.platform == "darwin"):  # Windows: UI Automation; Mac: Accessibility (agent_mac.py)
+        raise ValueError("\"Do it for me\" is only available on Windows and macOS for now.")
     import agent
 
     class InteractiveRun(agent.AgentRun):
@@ -2385,7 +2390,13 @@ def helper_alive(name: str) -> bool:
 HOTKEY_KEYS = ("hub_hotkey", "clicktodo_hotkey", "captions_hotkey", "files_hotkey", "minibar_hotkey", "clipboard_hotkey")
 
 
+# Helpers that run on macOS / Linux today. The others are Win32 overlays and hotkeys (PORTING.md).
+PORTABLE_HELPERS = {"fileindex"}
+
+
 def helper_enabled(name: str, cfg: dict) -> bool:
+    if not IS_WINDOWS and name not in PORTABLE_HELPERS:
+        return False
     if name == "clippicker":
         return cfg.get("clipboard_hotkey", "ctrl+shift+c") not in ("off", "", None)
     return bool(cfg.get(name))
@@ -2453,6 +2464,8 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
 PREF_CHOICES = {"meetings_detect": ("ask", "auto", "off"), "captions_source": ("system", "mic"), "theme": ("auto", "dark", "light"),
                 "hub_style": ("overlay", "active", "window"), "web_units": ("us", "metric"), "sim_proposer": ("hybrid", "gemma", "inkling"),
                 "sim_mode": ("auto", "suggest")}
+if not IS_WINDOWS:  # the Active Overlay companion is a Windows helper (pythonw.exe + Win32); not offered elsewhere
+    PREF_CHOICES["hub_style"] = ("overlay", "window")
 
 
 def get_prefs(cfg: dict) -> dict:
@@ -2461,6 +2474,7 @@ def get_prefs(cfg: dict) -> dict:
     if out.get("web_brave_key"):
         out["web_brave_key"] = MASK  # never handed back to the page
     out["files_roots_effective"] = cfg.get("files_roots") or fileindex.default_roots()
+    out["hub_styles"] = list(PREF_CHOICES["hub_style"])  # what this OS offers (no Active Overlay off Windows)
     return out
 
 
@@ -2574,8 +2588,23 @@ def health(cfg: dict) -> dict:
             "storage_mb": {k: round(v / 1e6, 1) for k, v in storage.items()}, "recent_problems": errors}
 
 
+_CAPTIONS = None
+
+
+def mac_captions(cfg: dict):
+    """Live Captions on a Mac run in this process; the menu-bar app draws them (captions_mac.py)."""
+    global _CAPTIONS
+    if _CAPTIONS is None:
+        import captions_mac
+        _CAPTIONS = captions_mac.CaptionService(cfg)
+    return _CAPTIONS
+
+
 def trigger_helper(name: str, command: str) -> bool:
     """Send a one-line command to a helper's control socket (clicktodo: 'clicktodo'/'hub'; captions: 'toggle')."""
+    if sys.platform == "darwin" and name == "livecaptions":  # the menu-bar app owns the caption panel
+        import hubmac
+        return hubmac.overlay_cmd("captions")
     try:
         with socket.create_connection(("127.0.0.1", HELPER_PORTS[name]), timeout=2) as s:
             s.sendall((command + "\n").encode())
@@ -3026,6 +3055,8 @@ def _port_open(port: int) -> bool:
 
 
 def active_overlay_request(action, body, cfg, embedder, stop, grant_id):
+    if not IS_WINDOWS:
+        return {"error": "The Active Overlay is only available on Windows."}, 409
     if action == "toggle-mode":
         if body:
             raise ValueError("Mode switch takes no arguments")
@@ -3147,14 +3178,13 @@ def utility_context(cfg, embedder, stop=None):
             return None
         if not LOCK.required(cfg):
             return b"protection-disabled"
-        import hello_session
-        return hello_session.grant_id()
+        return capyplatform.current().unlock.session_grant()
 
     def private_vectors(texts):
         import embedfmt
         payload = {"input": embedfmt.adapt(texts, cfg.get("embed_model", ""))}
         result = trustedlocal.post(cfg["embed_port"], "/v1/embeddings", payload,
-                                   [ROOT / "bin" / "llama-server.exe"], unlocked, embedder.proc)
+                                   [bin_dir(ROOT) / f"llama-server{EXE}"], unlocked, embedder.proc)
         rows = sorted(result["data"], key=lambda row: row["index"])
         vectors = np.array([row["embedding"] for row in rows], dtype=np.float32)
         return vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-6)
@@ -3247,6 +3277,10 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
             # Only a valid root launch can repair a stale cookie. Other requests keep cookie precedence.
             if root_launch and query_token and query_token.isascii() and secrets.compare_digest(query_token, token):
                 return True
+            if root_launch and "c" in qs:  # a one-time launch code ("Open as a window" on a Mac: launchcodes.py)
+                import launchcodes
+                if launchcodes.consume(qs["c"][0]):
+                    return True
             given = (m.group(1) if m else None) or query_token or self.headers.get("X-MyRecall-Token")
             return bool(given and given.isascii() and secrets.compare_digest(given, token))
 
@@ -3391,7 +3425,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                                 raise KeyError(cid)
                         if not current():
                             return self._json(locked, 423)
-                        import clipboard
+                        clipboard = _clipboard_module()
                         plain = op == "copy-result" or body.get("plain", False)
                         sequence = clipboard.restore_entry_with_sequence(*item, plain=plain, allowed=current)
                         if not current():
@@ -3422,7 +3456,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     cookie = {"Set-Cookie": f"myrecall={token}; HttpOnly; SameSite=Strict; Path=/"}
                     # Keep other fields byte-for-byte. Browsers carry the fragment across the redirect.
                     fields = u.query.split("&")
-                    kept = [field for field in fields if urllib.parse.unquote_plus(field.partition("=")[0]) != "t"]
+                    kept = [field for field in fields if urllib.parse.unquote_plus(field.partition("=")[0]) not in ("t", "c")]
                     if len(kept) != len(fields):
                         query = "&".join(kept)
                         location = "/?" + query if query else "/"
@@ -3471,6 +3505,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     return self._send(200, p.read_bytes(), "image/png", {"Cache-Control": "max-age=604800"})
                 if u.path == "/api/shield/status":
                     return self._json(shieldpolicy.status())
+                if u.path == "/api/captions/state" and sys.platform == "darwin":
+                    return self._json(mac_captions(cfg).state())
                 if u.path == "/api/status":
                     n, oldest, newest, pending = historydb.rows(c, "stats")[0]
                     size = frame_storage_bytes(FRAMES)
@@ -3486,7 +3522,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                                        "lock": LOCK.status(cfg), "shield": shieldpolicy.status(),
                                        "pending_embeddings": pending, "disk_mb": round(size / 1e6, 1),
                                        "last_capture": state.last_capture, "skip_reason": state.last_skip_reason,
-                                       "retention_days": cfg["retention_days"], "llm_running": _port_open(urllib.parse.urlparse(cfg["llm_url"]).port or 80)})
+                                       "retention_days": cfg["retention_days"], "llm_running": _port_open(urllib.parse.urlparse(cfg["llm_url"]).port or 80),
+                                       "capture_available": capture_available()})
                 if u.path == "/api/timeline":
                     try:
                         before = float(qs.get("before", [time.time() + 1])[0])
@@ -3876,7 +3913,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     if shieldpolicy.enabled():
                         return self._json({"error": "Shield blocks opening this external source while protection is on."}, 403)
                     with shieldpolicy.unprotected_operation():
-                        os.startfile(url)
+                        capyplatform.open_path(url)
                     return self._json({"ok": True})
                 if u.path == "/api/pause":
                     state.set("paused", True)
@@ -4351,9 +4388,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     if h:
                         hubwin.hide_hub()
                         time.sleep(0.45)
-                    with mss.MSS() as sct:
-                        shot = sct.grab(sct.monitors[1])
-                    img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+                    with capyplatform.current().capture.open() as grabber:
+                        img = grabber.grab_main()
                     if h:
                         threading.Thread(target=hubwin.show_hub, args=(cfg,), daemon=True).start()
                     img.thumbnail((1600, 1600))
@@ -4459,10 +4495,15 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                             p = Path(str(body.get("path", "")))
                             shieldpolicy.require_local_path(p)
                             if p.suffix.lower() == ".mrbak" and p.is_file():
-                                subprocess.Popen(["explorer.exe", "/select,", str(p)])
+                                capyplatform.reveal(str(p))
                             return self._json({"ok": p.is_file()})
                     except ValueError as e:
                         return self._json({"error": str(e)}, 400)
+                if u.path in ("/api/captions/start", "/api/captions/stop") and sys.platform == "darwin":
+                    if u.path.endswith("start") and not cfg.get("livecaptions", True):
+                        return self._json({"error": "Live Captions are turned off in Preferences."}, 409)
+                    service = mac_captions(cfg)
+                    return self._json(service.start() if u.path.endswith("start") else service.stop())
                 if u.path == "/api/selfcheck/run":
                     threading.Thread(target=SELFCHECK.run, args=(cfg, embedder, selfcheck_ctx()), daemon=True).start()
                     return self._json({"started": True})
@@ -4494,7 +4535,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     import imagegen
                     p = imagegen.OUT_DIR / os.path.basename(str(body.get("name", "")))
                     if p.is_file():
-                        subprocess.Popen(["explorer.exe", "/select,", str(p)])
+                        capyplatform.reveal(str(p))
                     return self._json({"ok": p.is_file()})
                 if u.path == "/api/files/open":
                     fc = files_db()
@@ -4510,16 +4551,16 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                         return self._json({"error": "file not found"}, 404)
                     page = int(body.get("page") or 0)
                     if body.get("reveal"):
-                        subprocess.Popen(["explorer.exe", "/select,", r["path"]])
+                        capyplatform.reveal(r["path"])
                     elif page > 0 and r["path"].lower().endswith(".pdf"):
                         import hubwin  # Edge's PDF viewer can jump to a page (the default app can't be told to)
                         uri = Path(r["path"]).as_uri() + f"#page={page}"
                         if hubwin.EDGE:
                             subprocess.Popen([str(hubwin.EDGE), uri])
                         else:
-                            os.startfile(r["path"])
+                            capyplatform.open_path(r["path"])
                     else:
-                        os.startfile(r["path"])
+                        capyplatform.open_path(r["path"])
                     return self._json({"ok": True})
                 if u.path == "/api/delete":
                     if "id" in body:
@@ -4543,8 +4584,21 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
 
 
 def main():
+    if sys.platform == "darwin":  # first: the Mac app hands the data key over on stdin (before any helper starts)
+        import platform_macos
+        platform_macos.accept_handed_key()
     shieldpolicy.install()
+    if not IS_WINDOWS:  # stop cleanly (model servers, meeting notes) on SIGTERM / SIGINT, even when started with nohup &
+        import signal
+
+        def _interrupt(signum, frame):
+            raise KeyboardInterrupt
+        signal.signal(signal.SIGTERM, _interrupt)
+        signal.signal(signal.SIGINT, _interrupt)
     DATA.mkdir(parents=True, exist_ok=True)
+    if not IS_WINDOWS:  # the token and the search database: owner-only (Linux homes are often group-readable)
+        os.umask(0o077)
+        os.chmod(DATA, 0o700)
     FRAMES.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(filename=DATA / "myrecall.log", level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(threadName)s %(message)s")
@@ -4555,6 +4609,8 @@ def main():
         return
     if not TOKEN_PATH.exists():
         TOKEN_PATH.write_text(secrets.token_urlsafe(24))
+    if not IS_WINDOWS:
+        os.chmod(TOKEN_PATH, 0o600)
     token = TOKEN_PATH.read_text().strip()
     init_db()
     state = State()
@@ -4583,10 +4639,12 @@ def main():
     meetings.configure(cfg, encrypt, decrypt, DATA, ensure_llm,
                        prompt=lambda app: trigger_helper("clicktodo", "callprompt " + app), quiet=lambda: quiet(cfg))
     threading.Thread(target=meetings.REC.resume_unfinished, name="meeting-resume", daemon=True).start()
-    threading.Thread(target=meetings.WATCH.run, args=(stop,), name="call-watch", daemon=True).start()
     threading.Thread(target=LOCK.check, name="hello-check", daemon=True).start()
-    state.clipboard_watcher = make_clip_watcher(cfg, state)
-    threading.Thread(target=state.clipboard_watcher.run, args=(stop,), name="clipboard", daemon=True).start()
+    if IS_WINDOWS:  # call detection (WASAPI) is Win32 for now (PORTING.md)
+        threading.Thread(target=meetings.WATCH.run, args=(stop,), name="call-watch", daemon=True).start()
+    if CAPTURE_OS:  # clipboard history: WM_CLIPBOARDUPDATE on Windows, NSPasteboard on macOS
+        state.clipboard_watcher = make_clip_watcher(cfg, state)
+        threading.Thread(target=state.clipboard_watcher.run, args=(stop,), name="clipboard", daemon=True).start()
     import convo
     import settings_agent
 
@@ -4606,7 +4664,7 @@ def main():
         "file_answer": lambda q, deep: indexed_answer(cfg, embedder, q, deep),
         "memory_command": lambda q: memory_command(cfg, q), "memory_block": lambda q: memory_block(cfg, q),
         "briefing": lambda: __import__("briefing").build(cfg, briefing_ctx(cfg), intro=False),
-        "screen": lambda q, fresh: cfg.get("screen_aware", True) and __import__("screenctx").is_screen_question(q, fresh),
+        "screen": lambda q, fresh: CAPTURE_OS and cfg.get("screen_aware", True) and __import__("screenctx").is_screen_question(q, fresh),
         "screen_context": lambda q: __import__("screenctx").context(q, cfg, ocr, excluded)})
 
     def on_wake():  # "Hey Capy": start talking, and show the conversation in the Capy Space window
@@ -4618,7 +4676,8 @@ def main():
         HUB_INBOX.append({"text": "", "nav": "talk", "t": time.time()})
         import hubwin
         threading.Thread(target=hubwin.show_hub, args=(cfg,), daemon=True).start()
-    threading.Thread(target=WAKE.run, args=(cfg, stop, on_wake), name="wakeword", daemon=True).start()
+    if CAPTURE_OS:  # "Hey Capy": the Windows speech recognizer, or Apple's on-device one (wake_mac.py)
+        threading.Thread(target=WAKE.run, args=(cfg, stop, on_wake), name="wakeword", daemon=True).start()
     import websearch
     import scorefeed
     threading.Thread(target=scorefeed.run, args=(stop,), name="sports-plugin", daemon=True).start()
@@ -4633,8 +4692,9 @@ def main():
     import briefing
     threading.Thread(target=briefing.nudge_loop, args=(lambda: cfg, lambda: briefing_ctx(cfg), idle_seconds, stop),
                      name="nudges", daemon=True).start()
-    import screenctx
-    threading.Thread(target=screenctx.tracker, args=(foreground_window, stop), name="fg-tracker", daemon=True).start()
+    if CAPTURE_OS:  # which window you were using, for "what's on my screen"
+        import screenctx
+        threading.Thread(target=screenctx.tracker, args=(foreground_window, stop), name="fg-tracker", daemon=True).start()
 
     def warm_llm():  # load Gemma onto the NPU now, so the first question doesn't wait for it
         for attempt in range(12):  # the server answers 503 while it is still loading the model: keep trying for ~1 min
@@ -4657,21 +4717,30 @@ def main():
                 restart_llm_for_power(cfg)
             except Exception as e:
                 log.info("power modes: %s", e)
-    threading.Thread(target=power_loop, name="power-modes", daemon=True).start()
-    import hubwin
-    if cfg.get("hub_style") == "active":
-        try:
-            COMPANION.open(ROOT)
-        except OSError:
-            log.exception("Active Overlay could not start")
-    if hubwin.overlay_on():  # start the overlay host hidden, so the first Copilot key press is instant
-        threading.Thread(target=hubwin.overlay_cmd, args=("", cfg), daemon=True).start()
+    if IS_WINDOWS:  # power plans (powercfg), the overlay and the Active Overlay are Windows-only for now
+        threading.Thread(target=power_loop, name="power-modes", daemon=True).start()
+        import hubwin
+        if cfg.get("hub_style") == "active":
+            try:
+                COMPANION.open(ROOT)
+            except OSError:
+                log.exception("Active Overlay could not start")
+        if hubwin.overlay_on():  # start the overlay host hidden, so the first Copilot key press is instant
+            threading.Thread(target=hubwin.overlay_cmd, args=("", cfg), daemon=True).start()
     threading.Thread(target=deep_idle_loop, args=(stop,), name="deep-idle", daemon=True).start()
     threading.Thread(target=SELFCHECK.schedule, args=(cfg, embedder, selfcheck_ctx(), stop), name="selfcheck", daemon=True).start()
     HEALTH["started"] = time.time()
     log.info("Capy Space started on http://127.0.0.1:%d", cfg["web_port"])
     try:
-        capture_loop(cfg, state, stop)  # OCR (WinRT) runs on the main thread
+        if CAPTURE_OS:
+            if not IS_WINDOWS:
+                print(f"Capy Space is running: http://127.0.0.1:{cfg['web_port']}/?t={token}", flush=True)
+                _request_mac_permissions()
+            capture_loop(cfg, state, stop)  # OCR (WinRT) runs on the main thread
+        else:  # headless on Linux: server and web UI only
+            print(f"Capy Space is running: http://127.0.0.1:{cfg['web_port']}/?t={token}", flush=True)
+            while not stop.wait(3600):
+                pass
     except KeyboardInterrupt:
         pass
     finally:

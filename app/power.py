@@ -8,13 +8,47 @@ mode(cfg) -> "full"    plugged in (or no battery, or the feature is off): everyt
 from __future__ import annotations
 
 import ctypes
-import ctypes.wintypes as wt
+import re
+import subprocess
+import sys
 import time
+from pathlib import Path
+
+if sys.platform == "win32":
+    import ctypes.wintypes as wt
+
+    class _SPS(ctypes.Structure):
+        _fields_ = [("ACLineStatus", ctypes.c_ubyte), ("BatteryFlag", ctypes.c_ubyte), ("BatteryLifePercent", ctypes.c_ubyte),
+                    ("SystemStatusFlag", ctypes.c_ubyte), ("BatteryLifeTime", wt.DWORD), ("BatteryFullLifeTime", wt.DWORD)]
 
 
-class _SPS(ctypes.Structure):
-    _fields_ = [("ACLineStatus", ctypes.c_ubyte), ("BatteryFlag", ctypes.c_ubyte), ("BatteryLifePercent", ctypes.c_ubyte),
-                ("SystemStatusFlag", ctypes.c_ubyte), ("BatteryLifeTime", wt.DWORD), ("BatteryFullLifeTime", wt.DWORD)]
+_NO_BATTERY = {"ac": True, "percent": None, "saver": False, "battery": False}
+
+
+def _mac_status() -> dict:
+    """pmset: 'Now drawing from 'Battery Power'' / '-InternalBattery-0 ... 85%;' and Low Power Mode."""
+    try:
+        batt = subprocess.run(["/usr/bin/pmset", "-g", "batt"], capture_output=True, text=True, timeout=5).stdout
+        settings = subprocess.run(["/usr/bin/pmset", "-g"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return dict(_NO_BATTERY)
+    pct = re.search(r"InternalBattery[^\n]*?(\d{1,3})%", batt)
+    if not pct:
+        return dict(_NO_BATTERY)
+    return {"ac": "AC Power" in batt, "percent": min(100, int(pct.group(1))),
+            "saver": bool(re.search(r"lowpowermode\s+1", settings)), "battery": True}
+
+
+def _linux_status() -> dict:
+    root = Path("/sys/class/power_supply")
+    try:
+        bats = [d for d in root.iterdir() if (d / "type").read_text().strip() == "Battery"]
+        if not bats:
+            return dict(_NO_BATTERY)
+        on_battery = (bats[0] / "status").read_text().strip() == "Discharging"
+        return {"ac": not on_battery, "percent": int((bats[0] / "capacity").read_text()), "saver": False, "battery": True}
+    except (OSError, ValueError):
+        return dict(_NO_BATTERY)
 
 
 _cache = {"t": 0.0, "v": None}
@@ -27,6 +61,10 @@ def status() -> dict:
         return {"battery": True, **_override}
     if time.time() - _cache["t"] < 5 and _cache["v"]:
         return _cache["v"]
+    if sys.platform != "win32":
+        v = _mac_status() if sys.platform == "darwin" else _linux_status()
+        _cache.update(t=time.time(), v=v)
+        return v
     s = _SPS()
     if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(s)):
         v = {"ac": True, "percent": None, "saver": False, "battery": False}

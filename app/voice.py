@@ -9,6 +9,7 @@ from voiceinput import voice_stream
 
 import logging
 import re
+import sys
 import threading
 import time
 import warnings
@@ -114,6 +115,10 @@ class Voice:
     def _ensure_model(self, revision=None):
         with self.lock:
             revision = shieldpolicy.require_unprotected(revision)
+            if self.model is None and sys.platform == "darwin":
+                # macOS: Apple's on-device recognizer streams like the Foundry model (speech_mac.LiveModel)
+                import speech_mac
+                self.model = speech_mac.LiveModel()
             if self.model is None:
                 from foundry_local_sdk import Configuration, FoundryLocalManager
                 try:
@@ -130,8 +135,8 @@ class Voice:
 
     def transcribe(self, pcm: bytes, *, revision=None) -> str:
         current = shieldpolicy.revision()
-        if shieldpolicy.enabled() or (revision is not None and revision != current):
-            return shieldspeech.transcribe(pcm)
+        if shieldpolicy.enabled() or (revision is not None and revision != current) or sys.platform == "darwin":
+            return shieldspeech.transcribe(pcm)  # on a Mac, always Apple's on-device recognizer
         revision = current
         model = self._ensure_model(revision)
         shieldpolicy.require_unprotected(revision)

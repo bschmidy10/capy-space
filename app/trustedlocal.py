@@ -8,7 +8,10 @@ import os
 from pathlib import Path
 import socket
 import struct
+import sys
 from urllib.parse import urlsplit
+
+from osenv import EXE, bin_dir
 
 
 @lru_cache(maxsize=1)
@@ -43,6 +46,8 @@ def _server_identity(sock):
         if not 0 < length < len(path) or pid.value == 0:
             raise PermissionError("Windows could not verify the local inference connection.")
         return pid.value, Path(path.value)
+    if os.name != "nt":
+        return _posix_server_identity(server_ip, server_port, client_port)
     table = ctypes.windll.iphlpapi.GetExtendedTcpTable
     size = wintypes.DWORD()
     for _ in range(4):
@@ -81,6 +86,48 @@ def _server_identity(sock):
     raise PermissionError("The local model executable could not be verified.")
 
 
+def _posix_server_identity(server_ip, server_port, client_port):
+    """macOS / Linux: the same check as Windows' TCP table. lsof lists the sockets on server_port; keep the process whose
+    socket is server_port -> client_port, or, while the server has not accept()ed yet (the connection still sits in the
+    listen backlog, owned by no process), the one process listening on server_port. Then read that process's executable
+    path from the kernel (macOS: libproc proc_pidpath, Linux: /proc/<pid>/exe)."""
+    import subprocess
+    lsof = next((p for p in ("/usr/sbin/lsof", "/usr/bin/lsof") if Path(p).is_file()), None)
+    if lsof is None:
+        raise PermissionError("This system could not verify the local inference connection (lsof is missing).")
+    try:
+        out = subprocess.run([lsof, "-nP", "-w", f"-iTCP:{server_port}", "-Fpn"],
+                             capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        raise PermissionError("This system could not verify the local inference connection.") from None
+    connected = f"{server_ip}:{server_port}->{server_ip}:{client_port}"
+    listening = (f"{server_ip}:{server_port}", f"*:{server_port}")
+    owners, listeners = set(), set()
+    pid = None
+    for line in out.splitlines():
+        if line.startswith("p") and line[1:].isdecimal():
+            pid = int(line[1:])
+        elif line.startswith("n") and pid:
+            if line[1:] == connected:
+                owners.add(pid)
+            elif line[1:] in listening:
+                listeners.add(pid)
+    pids = owners or listeners
+    if len(pids) != 1:
+        raise PermissionError("The local model connection could not be identified.")
+    pid = pids.pop()
+    try:
+        if sys.platform == "darwin":
+            libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
+            buf = ctypes.create_string_buffer(4096)
+            if libproc.proc_pidpath(pid, buf, len(buf)) <= 0:
+                raise OSError
+            return pid, Path(os.fsdecode(buf.value))
+        return pid, Path(os.readlink(f"/proc/{pid}/exe"))
+    except OSError:
+        raise PermissionError("The local model executable could not be verified.") from None
+
+
 def endpoint_port(base):
     u = urlsplit(base)
     if (u.scheme != "http" or u.hostname not in ("localhost", "127.0.0.1") or
@@ -90,6 +137,12 @@ def endpoint_port(base):
     return u.port
 
 
+# macOS / Linux: lsof takes 0.1-1 s, so remember a verified (port -> engine process) pair while that process lives.
+# A live process's listening socket can't be taken over by another one (llama-server doesn't set SO_REUSEPORT), and
+# the cache is dropped as soon as the owner exits or a different process or engine list is passed.
+_VERIFIED: dict[int, tuple] = {}
+
+
 def post(port, path, payload, engines, unlocked, owner, timeout=90, max_bytes=2_000_000):
     if not unlocked():
         raise PermissionError("Capy is locked.")
@@ -97,10 +150,14 @@ def post(port, path, payload, engines, unlocked, owner, timeout=90, max_bytes=2_
     try:
         conn.connect()
         conn.auto_open = False
-        pid, executable = _server_identity(conn.sock)
-        if (owner is None or owner.poll() is not None or pid != owner.pid
-                or not any(executable == allowed.absolute() for allowed in engines)):
-            raise PermissionError("The listening process is not a trusted Capy model engine.")
+        if not (os.name != "nt" and owner is not None and owner.poll() is None
+                and _VERIFIED.get(port) == (owner.pid, tuple(engines))):
+            pid, executable = _server_identity(conn.sock)
+            if (owner is None or owner.poll() is not None or pid != owner.pid
+                    or not any(executable == allowed.absolute() for allowed in engines)):
+                raise PermissionError("The listening process is not a trusted Capy model engine.")
+            if os.name != "nt":
+                _VERIFIED[port] = (owner.pid, tuple(engines))
         if not unlocked():
             raise PermissionError("Capy is locked.")
         conn.request("POST", path, json.dumps(payload).encode("utf-8"),
@@ -119,8 +176,8 @@ def post(port, path, payload, engines, unlocked, owner, timeout=90, max_bytes=2_
 def chat(cfg, root, ensure, get_owner, unlocked, messages, max_tokens=650, *, response_schema=None):
     port = endpoint_port(cfg["llm_url"])
     genie = Path(os.environ["LOCALAPPDATA"]) / "GenieX CLI" / "geniex.exe"
-    cpu = root / "bin" / "llama-server.exe"
-    gpu = [root / "bin" / variant / "llama-server.exe"
+    cpu = bin_dir(root) / f"llama-server{EXE}"
+    gpu = [bin_dir(root) / variant / f"llama-server{EXE}"
            for variant in ("llama-cuda", "llama-vulkan", "llama-opencl")]
     # Limit launches, too. A custom path or arbitrary forwarding process must
     # never receive the user's private messages.

@@ -31,8 +31,11 @@ _sess: dict[str, object] = {}
 
 def _onnx_path(key: str) -> Path:
     name = {"sam_enc": "encoder.onnx", "sam_dec": "decoder.onnx"}.get(key)
-    files = list(MODELS[key].rglob(name or "*.onnx"))
-    return [f for f in files if not f.name.endswith("_ctx.onnx")][0]
+    files = [f for f in MODELS[key].rglob(name or "*.onnx") if not f.name.endswith("_ctx.onnx")] \
+        if MODELS[key].is_dir() else []
+    if not files:
+        raise ValueError("Photo editing isn't installed on this computer (its models are missing).")
+    return files[0]
 
 
 def _session(key: str):

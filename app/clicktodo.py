@@ -485,7 +485,7 @@ class ActionPanel:
 
     def open_entity(self, url):
         if self.handoff_allowed():
-            os.startfile(url)
+            __import__("capyplatform").open_path(url)
 
     def clip(self, s: str, msg: str):
         if not self.handoff_allowed():
@@ -630,7 +630,7 @@ class ActionPanel:
             with open(path, "w", encoding="utf-8", newline="") as fh:
                 fh.write(make_ics(ev))
             shieldpolicy.require_unprotected()
-            os.startfile(path)  # opens in your calendar app so you can review before saving
+            __import__("capyplatform").open_path(path)  # opens in your calendar app so you can review before saving
             self.status.configure(text=f"Opened “{ev.get('title')}” in your calendar app - review and save it there.")
         except Exception as e:
             self.status.configure(text=f"Couldn't read an event from that text ({e}).")

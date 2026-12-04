@@ -22,12 +22,79 @@ so engines are interchangeable.
 Config: `llm_backend` = `auto` (default) | `geniex` | `llamacpp`; `llm_gguf` / `llm_mmproj` point at the model files
 when there's no GenieX cache (any non-Snapdragon PC); `llm_fast_cpu: false` keeps Snapdragon on the NPU always.
 
+## macOS: what runs today (2026-12)
+
+Install: the disk image on the GitHub release (Python, code and llama.cpp run from inside the signed app; it
+downloads the models on first launch), or clone to `~/Library/Application Support/MyRecall`, run `./install-mac.sh`. It sets up Python, llama.cpp
+(Metal) and the models, builds `Capy Space.app` (menu bar) and opens it; the app starts and supervises the server.
+Verified on Linux (server, unit tests); first run on a real Mac still to do.
+
+- **Menu-bar app** (`macos/`): ⌥Space shows the hub as a full-screen panel over a live blur of the desktop
+  (NSVisualEffectView; the page gets `bg: "native"` and only adds a tint), ⌃⌥V opens the clipboard
+  (`mac_hotkey`, `mac_clipboard_hotkey` in config.json), `capy:` links, open at login (SMAppService).
+  It runs `venv/bin/python app/myrecall.py` as a child, restarts it if it crashes (gives up after 5 crashes in
+  3 minutes) and stops it with SIGTERM on Quit. A server started with `./myrecall.sh` is left alone.
+- **Server → panel**: `app/hubmac.py` (installed as `hubwin` by `osenv`) sends `show [view]` / `toggle` / `hide`
+  over `data/overlay.sock` (0600; the app checks the caller's uid with getpeereid). Opens the app if it isn't running.
+- **Screen history**: the capture loop runs on macOS through the platform layer (ScreenCaptureKit + Vision). The
+  frontmost window comes from CGWindowList (NSWorkspace doesn't update without a run loop). Capy's own windows are
+  excluded by pid and bundle id. Without Screen Recording permission the loop idles with "needs Screen Recording
+  permission" as the skip reason.
+- **Exclusions**: `exclude_processes` matches bundle ids as well as app names; Mac defaults cover 1Password,
+  Bitwarden, Proton Pass, KeePassXC, Keychain Access, Passwords and the login window. Private windows and excluded
+  sites: Chrome-family browsers via AppleScript (`mode` = incognito, active tab URL), Safari URL via AppleScript,
+  otherwise the window title (`browser.py`).
+- **"What's on my screen"**: `screenctx` grabs the window you were using (ScreenCaptureKit, even under the panel) and
+  reads its text with the Accessibility API (`platform_macos.window_text`), falling back to Vision OCR.
+- **Clipboard history**: `app/clipboard_mac.py` polls NSPasteboard's changeCount; text only. Copies marked
+  `org.nspasteboard.ConcealedType` / `TransientType` (password managers) are never stored; restores are marked
+  transient.
+- **Encryption at rest**: one implementation, `platform_macos.KeychainAesGcm` (Security.framework, key never on a
+  command line); `nativestorage.try_dpapi` routes to it on macOS. `app/keystore.py` (key file) is Linux only.
+- **Touch ID**: `LOCK` uses the platform layer's `TouchId` (password fallback); the session ends when the screen locks.
+- **Backups**: same PBKDF2 + AES-GCM record format via `cryptography`. A backup holds decrypted records sealed with
+  the passphrase, and restore re-encrypts them with this device's key, so a Mac backup restores on Windows and back.
+  (The data folder itself does not move: its records are sealed with a per-device key.)
+- **Linux**: `platform_headless.py` (no capture, key-file encryption, no unlock): server and web UI only.
+- `app/osenv.py`, engine, `trustedlocal`, Shield's local-drive rule, battery/idle/dark mode: as before.
+- **Speech on the Mac**: Apple's on-device recognizer (`speech_mac.py`, SFSpeechRecognizer with
+  requiresOnDeviceRecognition) replaces Foundry Local's models for voice input, meeting notes, live captions and the
+  wake word. Long sessions hand over to a fresh recognizer every 55 s (`RollingSession`).
+- **Meeting / system audio**: ScreenCaptureKit audio (`audio_mac.py`, needs Screen Recording, which capture already
+  uses). Call detection (Teams/Zoom/Meet starting a call) is still Windows-only: start notes from the hub.
+- **Wake word** ("Hey Capy"): `wake_mac.py` listener process on the on-device recognizer. Off by default on a Mac
+  (`wake_word` in Preferences) because it keeps the microphone open.
+- **Live captions**: the caption engine runs in the server (`captions_mac.py`); the menu-bar app draws the caption
+  bar (`macos/Sources/CapySpace/CaptionPanel.swift`, ⌃⌥L, `mac_captions_hotkey`). Translation uses the local chat model.
+- **"Do it for me"**: `agent_mac.py` does the desktop half through the Accessibility API (windows, controls, AXPress,
+  AXValue) and Quartz key events; `agent.py` keeps the plan, the approvals and the rails. Needs the Accessibility
+  permission. The pointed Active Overlay flow is Windows-only.
+- **Still Windows-only**: Click to Do, the mini bar, the Active Overlay, call detection, power plans, rich-text/image
+  clipboard entries.
+
 ## Portable already
 
 Python server and web UI (`myrecall.py` HTTP + `app/web`), web answers (`websearch.py`), SIM (`sim.py`), Capy's memory
 logic (`capymem.py`, except encryption), briefing logic, file text extraction and search index, embeddings
 (llama.cpp `llama-server`), Kokoro TTS, Whisper ASR (onnx/ctranslate2), image models (stable-diffusion.cpp builds exist
 for every OS).
+
+## The platform layer (macOS started)
+
+`app/capyplatform.py` defines one interface for the OS services the server needs; `capyplatform.current()` loads
+`app/platform_windows.py` or `app/platform_macos.py`. `myrecall.py`, `capymem.py` and `sim.py` no longer call
+Win32, DPAPI, Windows OCR or Windows Hello directly.
+
+| Service | Interface | Windows | macOS |
+|---|---|---|---|
+| Screen capture | `ScreenCapture` (`open()` -> `grab_display_at`/`grab_main`, `foreground_window`, `idle_seconds`, `permitted`) | mss + Win32 (unchanged) | ScreenCaptureKit `SCScreenshotManager` (macOS 14+), NSWorkspace + CGWindowList, CGEventSource; Capy's own windows are excluded |
+| Screen text | `TextRecognizer.lines(img)` | capy_vision.dll, else Windows.Media.Ocr (unchanged) | Vision `VNRecognizeTextRequest` (accurate), per-word boxes |
+| Encryption at rest | `DataProtector.protect/unprotect(data, profile)` with `HISTORY` / `MEMORY_AND_SIM` | DPAPI, same flags and entropy (unchanged) | AES-256-GCM; one 256-bit key in the login Keychain (encrypted with your login password; trusted to the Python that created it, so other scripts using that same Python can read it), an HKDF subkey per profile, profile bound as associated data. Envelope: `CSK1` + 12-byte nonce + ciphertext and tag |
+| Unlock | `Unlocker` (`check`, `verify`, `session_unlock/active/revoke/grant`) | hello.ps1 + hello_session broker (unchanged) | LocalAuthentication `DeviceOwnerAuthentication` (Touch ID, password fallback); the session ends when the screen locks or the user switches away |
+
+macOS Python packages: `requirements-macos.txt`. Unit tests for the OS-independent parts: `tests/test_capyplatform.py`.
+Done on macOS since: data paths (`osenv`), bundle-id exclusions, private-browsing detection, `screenctx.py`
+(Accessibility API), the overlay, hotkeys and clipboard history (see the section above).
 
 ## Windows-specific pieces and their replacements
 
@@ -37,25 +104,25 @@ for every OS).
 | Screen text (`screenctx.py`, `myrecall.ocr`) | UI Automation TextPattern, Windows OCR | same | Accessibility API (AXUIElement), Vision OCR | AT-SPI, Tesseract/PaddleOCR | AccessibilityService, ML Kit |
 | Encryption at rest (`capymem.py`, `backup.py`, `sim.py`: DPAPI) | DPAPI (entropy `b"MyRecall-v1"`, keep as is) | same | Keychain-wrapped key + AES-GCM | libsecret-wrapped key | Android Keystore |
 | Unlock (`hello.ps1`, `HelloLock`) | Windows Hello | same | Touch ID (LocalAuthentication) | polkit / password | BiometricPrompt |
-| Overlay window (`overlay/` .NET WinForms + WebView2) | WebView2, DWM cloak, capture exclusion | rebuild for x64 (`-p:Platform=x64`) | Swift + WKWebView, or Tauri | Tauri / GTK WebKit | the app itself |
-| Tray, hotkeys, Copilot key (`tray.py`, `hubwin.py`, `clicktodo.py`) | Win32 | same | menu-bar app, CGEvent tap | AppIndicator, global shortcuts portal | quick-settings tile |
+| Overlay window (`overlay/` .NET WinForms + WebView2) | WebView2, DWM cloak, capture exclusion | rebuild for x64 (`-p:Platform=x64`) | Swift + WKWebView menu-bar app (`macos/`) | Tauri / GTK WebKit | the app itself |
+| Tray, hotkeys, Copilot key (`tray.py`, `hubwin.py`, `clicktodo.py`) | Win32 | same | menu-bar app + Carbon hotkey (`macos/`) | AppIndicator, global shortcuts portal | quick-settings tile |
 | Mini bar (`minibar.py`, Tk) | Tk + Win32 tweaks | same | Tk works; tweaks differ | Tk works | n/a |
 | Settings agent (`settings_agent.py`) | ms-settings:, WMI, WinRT radios | same | System Settings URLs, `osascript` | gsettings / nmcli / bluetoothctl | Settings intents |
 | Power modes (`powermodes.py`) | power plans via powercfg (CPU caps, EPP) | same + real TDP: Intel (RAPL) / AMD (ryzenadj) | `pmset` (low power mode) | power-profiles-daemon, RAPL | n/a |
 | Battery telemetry (`power.py`) | GetSystemPowerStatus, root\wmi BatteryStatus | same | IOKit (IOPSCopyPowerSourcesInfo) | /sys/class/power_supply | BatteryManager |
-| "Do it for me" agent (`agent.py`) | UI Automation + SendInput | same | Accessibility API + CGEvent | AT-SPI + xdotool/ydotool | AccessibilityService |
-| System audio for meetings (`wasapi_loopback.py`) | WASAPI loopback | same | ScreenCaptureKit audio | PipeWire monitor | not allowed for other apps |
-| Wake word (`wakeword.ps1`) | Windows offline speech recognizer | same | (port) openWakeWord | openWakeWord | openWakeWord |
-| Live captions, Click to Do (`livecaptions.py`, `clicktodo.py`) | Win32 overlays | same | NSPanel | layer-shell / X11 | overlay permission |
+| "Do it for me" agent (`agent.py`) | UI Automation + SendInput | same | Accessibility API + CGEvent (`agent_mac.py`) | AT-SPI + xdotool/ydotool | AccessibilityService |
+| System audio for meetings (`wasapi_loopback.py`) | WASAPI loopback | same | ScreenCaptureKit audio (`audio_mac.py`) | PipeWire monitor | not allowed for other apps |
+| Wake word (`wakeword.ps1`) | Windows offline speech recognizer | same | on-device SFSpeechRecognizer (`wake_mac.py`) | openWakeWord | openWakeWord |
+| Live captions, Click to Do (`livecaptions.py`, `clicktodo.py`) | Win32 overlays | same | captions: NSPanel in the menu-bar app (`captions_mac.py`); Click to Do: not yet | layer-shell / X11 | overlay permission |
 | Command Palette extension (`cmdpal/`) | Windows only | x64 build | Spotlight/Raycast extension | KRunner / Ulauncher | n/a |
-| Shortcuts, `capy:` links (`myrecall.ps1`) | Start menu, registry | same | `.app` bundle, URL scheme in Info.plist | `.desktop` file, `x-scheme-handler` | intent filter |
-| Python env (`install.ps1`, `requirements.txt`) | ARM64 wheels | x64 wheels (simpler) | universal2 / arm64 | manylinux | (not Python: Kotlin) |
+| Shortcuts, `capy:` links (`myrecall.ps1`) | Start menu, registry | same | `.app` bundle, URL scheme in Info.plist (`macos/`) | `.desktop` file, `x-scheme-handler` | intent filter |
+| Python env (`install.ps1`, `requirements.txt`) | ARM64 wheels | x64 wheels (simpler) | arm64 (`install-mac.sh`; Windows-only packages have `sys_platform` markers) | manylinux | (not Python: Kotlin) |
 
 ## Order of work
 
 1. **x64 Windows** (cheapest): x64 Python venv, x64 llama.cpp build (+ Vulkan), `llm_gguf` download in the installer,
    rebuild the overlay and Command Palette for x64. Everything Windows-specific above already works.
-2. **macOS**: platform layer for capture, OCR, accessibility, Keychain, Touch ID; overlay in Swift or Tauri.
+2. **macOS**: platform layer for capture, OCR, Keychain, Touch ID (started, see above); then accessibility, data paths; overlay in Swift or Tauri.
 3. **Linux**: the same layer with AT-SPI / portals / libsecret.
 4. **Android**: a separate native app reusing the web UI and server logic ideas, not the Python code.
 

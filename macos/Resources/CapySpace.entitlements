@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The server the app runs (its child) records the microphone for dictation and meeting notes. With the
+	     hardened runtime, macOS attributes that to this app, which must declare it. -->
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+	<!-- The server asks browsers which site is open (AppleScript), to honour excluded sites and private windows. -->
+	<key>com.apple.security.automation.apple-events</key>
+	<true/>
+</dict>
+</plist>

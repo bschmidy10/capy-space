@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import shieldlocal
 import shieldpolicy
-import nativeglass
 
 import ctypes
 import json
@@ -21,15 +20,19 @@ import re
 import sys
 import threading
 import time
-import tkinter as tk
 import urllib.request
 import warnings
 from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(__file__))
 import myrecall as mr  # noqa: E402  (config, DPI awareness, LLM autostart)
-from clicktodo import hotkey_thread  # noqa: E402
 from voiceinput import run_caption_capture  # noqa: E402
+
+if sys.platform == "win32":  # the caption bar window; on a Mac the menu-bar app draws it (captions_mac.py)
+    import tkinter as tk
+
+    import nativeglass
+    from clicktodo import hotkey_thread
 
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
@@ -95,21 +98,25 @@ class Engine:
         self.history = []
         try:
             check()
-            from foundry_local_sdk import Configuration, FoundryLocalManager
             self.ui_q.put(("status", "Loading speech model…"))
-            try:
-                FoundryLocalManager.initialize(Configuration(app_name="MyRecall"))
-            except Exception:
-                pass  # already initialised in this process
-            mgr = FoundryLocalManager.instance
-            check()
-            self.model = mgr.catalog.get_model(ASR_ALIAS)
-            if not self.model.is_cached:
-                self.ui_q.put(("status", "Speech model not downloaded - run get_asr_model.py"))
-                owner.clear()
-                return
-            check()
-            self.model.load()
+            if sys.platform == "darwin":  # Apple's on-device recognizer, the same session calls
+                import speech_mac
+                self.model = speech_mac.LiveModel()
+            else:
+                from foundry_local_sdk import Configuration, FoundryLocalManager
+                try:
+                    FoundryLocalManager.initialize(Configuration(app_name="MyRecall"))
+                except Exception:
+                    pass  # already initialised in this process
+                mgr = FoundryLocalManager.instance
+                check()
+                self.model = mgr.catalog.get_model(ASR_ALIAS)
+                if not self.model.is_cached:
+                    self.ui_q.put(("status", "Speech model not downloaded - run get_asr_model.py"))
+                    owner.clear()
+                    return
+                check()
+                self.model.load()
             client = self.model.get_audio_client()
             s = self.session = client.create_live_transcription_session()
             s.settings.sample_rate, s.settings.channels = 16000, 1

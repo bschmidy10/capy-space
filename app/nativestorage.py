@@ -56,7 +56,16 @@ def _installed():
 
 
 def try_dpapi(data: bytes, protect: bool, *, profile=HISTORY) -> bytes | None:
-    """None means the DLL has not been installed. Native validation/DPAPI errors propagate."""
+    """None means the DLL has not been installed. Native validation/DPAPI errors propagate.
+    On macOS there is no DPAPI: records are sealed by the platform layer (AES-256-GCM, key in the login Keychain,
+    platform_macos.KeychainAesGcm). On Linux, app/keystore.py seals them with a per-user key file."""
+    if sys.platform == "darwin":
+        import capyplatform
+        crypto = capyplatform.current().crypto
+        return crypto.protect(data, profile) if protect else crypto.unprotect(data, profile)
+    if sys.platform != "win32":
+        import keystore
+        return keystore.transform(data, protect, profile)
     bridge = _installed()
     return None if bridge is None else bridge.dpapi(data, protect, profile)
 

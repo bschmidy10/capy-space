@@ -1,0 +1,574 @@
+"""The macOS port's OS-independent pieces: hub control socket, exclusions by bundle id, clipboard listener,
+browser checks and portable backups. Native calls are faked, so this runs on any OS."""
+import os
+import socket
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+APP = Path(__file__).resolve().parents[1] / "app"
+sys.path.insert(0, str(APP))
+os.environ.setdefault("LOCALAPPDATA", tempfile.mkdtemp())
+
+import backup  # noqa: E402
+import browser  # noqa: E402
+import clipboard_mac  # noqa: E402
+import hubmac  # noqa: E402
+
+
+class HubControlSocket(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(dir="/tmp")
+        self.path = Path(self.dir) / "overlay.sock"
+        self.got = []
+        self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.server.bind(str(self.path))
+        self.server.listen(4)
+
+        def serve():
+            while True:
+                try:
+                    conn, _ = self.server.accept()
+                except OSError:
+                    return
+                with conn:
+                    self.got.append(conn.recv(64).decode())
+                    conn.sendall(b"ok\n")
+        threading.Thread(target=serve, daemon=True).start()
+
+    def tearDown(self):
+        self.server.close()
+
+    def test_commands_reach_the_app(self):
+        with patch.object(hubmac, "SOCKET", self.path), patch.object(hubmac.subprocess, "Popen") as popen:
+            hubmac.show_hub({}, "prefs")
+            hubmac.toggle_hub({})
+            hubmac.hide_hub()
+        self.assertEqual(["show prefs\n", "toggle\n", "hide\n"], self.got)
+        popen.assert_not_called()
+
+    def test_unknown_views_are_dropped(self):
+        with patch.object(hubmac, "SOCKET", self.path):
+            hubmac.overlay_cmd("show https://example.com")
+        self.assertEqual([], self.got)
+
+    def test_launches_the_app_when_nothing_listens(self):
+        missing = Path(self.dir) / "none.sock"
+        with patch.object(hubmac, "SOCKET", missing), patch.object(hubmac.subprocess, "Popen") as popen, \
+                patch.object(hubmac.time, "sleep"):
+            hubmac.overlay_cmd("show")
+            hubmac.overlay_cmd("hide")  # never launches just to hide
+        self.assertEqual(1, popen.call_count)
+        self.assertIn(hubmac.BUNDLE_ID, popen.call_args[0][0])
+
+
+class Exclusions(unittest.TestCase):
+    def test_bundle_id_or_name(self):
+        import myrecall
+        cfg = dict(myrecall.DEFAULT_CONFIG, exclude_processes=["com.1password.1password", "Passwords"],
+                   exclude_sites=[], exclude_private=False)
+        fg = {"app": "1Password", "bundle": "com.1password.1password", "title": "Vault", "hwnd": 1}
+        self.assertIn("excluded app", myrecall.excluded(cfg, fg))
+        fg = {"app": "Passwords", "bundle": "com.apple.Passwords", "title": "All", "hwnd": 2}
+        self.assertIn("excluded app", myrecall.excluded(cfg, fg))
+        fg = {"app": "Mail", "bundle": "com.apple.mail", "title": "Inbox", "hwnd": 3}
+        self.assertIsNone(myrecall.excluded(cfg, fg))
+
+
+class FakeBoard:
+    def __init__(self):
+        self.count, self.items = 0, {}
+
+    def changeCount(self):
+        return self.count
+
+    def types(self):
+        return list(self.items)
+
+    def stringForType_(self, kind):
+        return self.items.get(kind)
+
+    def clearContents(self):
+        self.items = {}
+        self.count += 1
+
+    def setString_forType_(self, text, kind):
+        self.items[kind] = text
+        return True
+
+    def copy(self, text, *extra):
+        self.items = {clipboard_mac._TEXT: text, **{k: "" for k in extra}}
+        self.count += 1
+
+
+class MacClipboard(unittest.TestCase):
+    def setUp(self):
+        self.board = FakeBoard()
+        patcher = patch.object(clipboard_mac, "_board", lambda: self.board)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_text_is_delivered_and_concealed_copies_are_not(self):
+        got = []
+        watcher = clipboard_mac.ClipWatcher(got.append)
+        self.board.copy("hello")
+        watcher._update()
+        self.board.copy("hunter2", "org.nspasteboard.ConcealedType")
+        watcher._update()
+        self.assertEqual(["hello"], got)
+        self.assertEqual("marked private by the app", watcher.skipped)
+
+    def test_ignore_next_and_disabled(self):
+        got = []
+        clipboard_mac.ClipWatcher(got.append, ignore_next=lambda: True)._update()
+        clipboard_mac.ClipWatcher(got.append, allow_text=lambda: False)._update()
+        self.assertEqual([], got)
+
+    def test_restore_marks_transient_and_returns_sequence(self):
+        seq = clipboard_mac.restore_entry_with_sequence("text", "again", None)
+        self.assertEqual(self.board.count, seq)
+        self.assertEqual("again", self.board.items[clipboard_mac._TEXT])
+        self.assertIn("org.nspasteboard.TransientType", self.board.items)
+        self.assertEqual(0, clipboard_mac.restore_entry_with_sequence("text", "x", None, allowed=lambda: False))
+
+    def test_listener_polls_change_count(self):
+        got, stop = [], threading.Event()
+        watcher = clipboard_mac.ClipWatcher(got.append)
+        with patch.object(clipboard_mac, "POLL_SECONDS", 0.01):
+            thread = threading.Thread(target=watcher.run, args=(stop,))
+            thread.start()
+            while not watcher.listening:
+                pass
+            self.board.copy("polled")
+            for _ in range(200):
+                if got:
+                    break
+                threading.Event().wait(0.01)
+            stop.set()
+            thread.join()
+        self.assertEqual(["polled"], got)
+
+
+class MacBrowser(unittest.TestCase):
+    def test_chrome_incognito_and_safari_url(self):
+        answers = {'tell application "Google Chrome" to get mode of front window': "incognito"}
+        with patch.object(browser.sys, "platform", "darwin"), \
+                patch.object(browser, "_osascript", lambda s: answers.get(s, "https://bank.example.com/x")):
+            browser._cache.clear()
+            self.assertTrue(browser.inspect(1, "Google Chrome", "t", True, True)["private"])
+            safari = browser.inspect(2, "Safari", "t", True, False)
+            self.assertEqual("bank.example.com", safari["host"])
+            self.assertFalse(browser.inspect(3, "Mail", "t", True, True)["browser"])
+
+
+class MacBrowserFailsClosed(unittest.TestCase):
+    def inspect(self, app, answers, url=True, private=True):
+        with patch.object(browser.sys, "platform", "darwin"), \
+                patch.object(browser, "_osascript", lambda s: answers.get(s, "")):
+            browser._cache.clear()
+            return browser.inspect(9, app, "t", url, private)
+
+    def test_denied_automation_counts_as_private(self):
+        b = self.inspect("Google Chrome", {})  # permission denied / timeout: osascript prints nothing
+        self.assertTrue(b["private_unknown"])
+        self.assertIsNone(b["url"])
+
+    def test_normal_chrome_window_is_confirmed(self):
+        b = self.inspect("Google Chrome", {'tell application "Google Chrome" to get mode of front window': "normal",
+                                           'tell application "Google Chrome" to get URL of active tab of front window':
+                                               "https://example.com/"})
+        self.assertFalse(b["private"] or b["private_unknown"] or b["url_unknown"])
+        self.assertEqual("example.com", b["host"])
+
+    def test_safari_and_firefox_cannot_be_confirmed(self):
+        for app in ("Safari", "firefox"):
+            self.assertTrue(self.inspect(app, {}, url=False)["private_unknown"])
+
+    def test_excluded_skips_unconfirmed_windows_and_unknown_sites(self):
+        import myrecall
+        cfg = dict(myrecall.DEFAULT_CONFIG, exclude_processes=[], exclude_title_keywords=[])
+        fg = {"app": "Safari", "bundle": "com.apple.Safari", "title": "News", "hwnd": 5}
+        with patch.object(browser.sys, "platform", "darwin"), patch.object(browser, "_osascript", lambda s: ""):
+            browser._cache.clear()
+            self.assertIn("private window", myrecall.excluded(dict(cfg, exclude_private=True, exclude_sites=[]), fg))
+            browser._cache.clear()
+            self.assertEqual("couldn't read the website address",
+                             myrecall.excluded(dict(cfg, exclude_private=False, exclude_sites=["bank.com"]), fg))
+            browser._cache.clear()
+            self.assertIsNone(myrecall.excluded(dict(cfg, exclude_private=False, exclude_sites=[]), fg))
+
+
+class OpenAndReveal(unittest.TestCase):
+    def test_commands_per_os(self):
+        import capyplatform as cp
+        with patch.object(cp.subprocess, "Popen") as popen, patch.object(cp.sys, "platform", "darwin"):
+            cp.open_path("/tmp/a.pdf")
+            cp.reveal("-x.txt")
+        self.assertEqual(["/usr/bin/open", "/tmp/a.pdf"], popen.call_args_list[0][0][0])
+        self.assertEqual(["/usr/bin/open", "-R", "./-x.txt"], popen.call_args_list[1][0][0])
+        with self.assertRaises(ValueError):
+            cp.open_path("")
+
+
+class KeyFile(unittest.TestCase):
+    def test_race_and_damage(self):
+        import keystore
+        folder = Path(tempfile.mkdtemp()) / "MyRecall" / "data"
+        folder.mkdir(parents=True)
+        key_path = folder / ".storage-key"
+        with patch.dict(os.environ, LOCALAPPDATA=str(folder.parents[1])):
+            real_open = os.open
+
+            def racing_open(path, flags, mode=0o777):  # another process wins the O_EXCL create
+                if str(path) == str(key_path) and not key_path.exists():
+                    key_path.write_text("ab" * 32)
+                    raise FileExistsError(path)
+                return real_open(path, flags, mode)
+            with patch.object(keystore.os, "open", racing_open):
+                self.assertEqual(bytes.fromhex("ab" * 32), keystore._file_key())
+            key_path.write_text("not a key")
+            with self.assertRaisesRegex(OSError, "damaged"):
+                keystore._file_key()
+            self.assertEqual("not a key", key_path.read_text())  # never silently replaced
+
+
+class MacSettings(unittest.TestCase):
+    def test_deep_think_needs_memory(self):
+        import myrecall
+        with patch.object(myrecall, "total_ram", return_value=16 * 2**30):
+            self.assertFalse(myrecall.deep_ram_ok())
+        with patch.object(myrecall, "total_ram", return_value=64 * 2**30):
+            self.assertTrue(myrecall.deep_ram_ok())
+
+    def test_no_active_overlay_off_windows(self):
+        import myrecall
+        if sys.platform == "win32":
+            self.skipTest("Windows offers it")
+        self.assertNotIn("active", myrecall.PREF_CHOICES["hub_style"])
+        result, status = myrecall.active_overlay_request("toggle-mode", {}, {}, None, threading.Event(), None)
+        self.assertEqual(409, status)
+
+
+class PortableBackup(unittest.TestCase):
+    def test_same_record_format_as_windows(self):
+        if backup._bc is not None:
+            self.skipTest("Windows uses CNG")
+        key = backup.derive_key("correct horse", b"s" * 16, 1000)
+        gcm = backup.Gcm(key)
+        sealed = gcm.seal(b"record", b"\x00" * 8)
+        self.assertEqual(12 + len(b"record") + 16, len(sealed))  # nonce | ciphertext | tag
+        self.assertEqual(b"record", gcm.open(sealed, b"\x00" * 8))
+        with self.assertRaisesRegex(ValueError, "wrong passphrase"):
+            backup.Gcm(backup.derive_key("wrong", b"s" * 16, 1000)).open(sealed, b"\x00" * 8)
+
+
+
+class MacSpeechPieces(unittest.TestCase):
+    """Pure-Python parts of the on-device speech, wake word and meeting audio modules."""
+
+    def test_wake_phrase(self):
+        import wake_mac
+        for heard in ("hey capy", "Okay Cappy space", "hi kappy what's up"):
+            self.assertTrue(wake_mac.PHRASE.search(heard), heard)
+        for heard in ("happy days", "hey copy that", "capybara"):
+            self.assertFalse(wake_mac.PHRASE.search(heard), heard)
+
+    def test_live_session_emits_stable_words_once(self):
+        import queue
+
+        import speech_mac
+        s = speech_mac.LiveSession()
+        s._results = queue.Queue()
+        s._deliver("one two three", False)
+        s._deliver("one two three four", False)
+        s._deliver("one two three four five", True)
+        s._results.put(None)
+        pieces = [r.content[0].text for r in s.get_stream()]
+        self.assertEqual("".join(pieces), " one two three four five")
+        self.assertTrue(all(p.startswith(" ") for p in pieces))
+        self.assertFalse(any(r for r in pieces if not r.strip()))
+
+    def test_resample(self):
+        import numpy as np
+
+        import audio_mac
+        x = np.sin(np.linspace(0, 20, 48000)).astype(np.float32)
+        y = audio_mac.resample(x, 48000, 16000)
+        self.assertEqual(len(y), 16000)
+        self.assertEqual(y.dtype, np.float32)
+        self.assertEqual(len(audio_mac.resample(x, 16000, 16000)), len(x))
+
+
+class MacLiveCaptions(unittest.TestCase):
+    def test_service_renders_engine_events(self):
+        import captions_mac
+
+        class FakeEngine:
+            def __init__(self, cfg, ui_q):
+                self.ui_q, self.started, self.stopped = ui_q, 0, 0
+
+            def start(self):
+                self.started += 1
+                self.ui_q.put(("status", "live"))
+
+            def stop(self):
+                self.stopped += 1
+
+        cfg = {"captions_translate_to": "English", "captions_source": "system", "captions_show_original": True}
+        service = captions_mac.CaptionService(cfg, engine_factory=FakeEngine)
+        state = service.start()
+        self.assertTrue(state["live"])
+        self.assertIn("Mac audio", state["label"])
+        self.assertTrue(state["hint"])
+        q = service.ui_q
+        q.put(("final", 1, "hola a todos", "es"))
+        q.put(("final", 2, "good morning", None))
+        q.put(("same", 2))
+        q.put(("translated", 1, "hello everyone"))
+        q.put(("partial", "and wel"))
+        state = service.state()
+        self.assertEqual(state["lines"], [{"text": "hello everyone", "sub": "hola a todos"},
+                                          {"text": "good morning", "sub": ""}])
+        self.assertEqual(state["partial"], "and wel")
+        version = state["version"]
+        self.assertEqual(service.state()["version"], version)  # nothing new
+        stopped = service.stop()
+        self.assertEqual(service._engine.stopped, 1)
+        self.assertEqual(stopped["lines"], [])
+
+    def test_untranslated_line_waits(self):
+        import captions_mac
+        out = captions_mac.render({"captions_translate_to": "French"}, "live", [{"orig": "hi", "lang": None, "trans": None}], "")
+        self.assertEqual(out["lines"], [{"text": "hi", "sub": "translating…"}])
+        out = captions_mac.render({"captions_translate_to": "Off"}, "live", [{"orig": "hi", "lang": None}], "")
+        self.assertEqual(out["lines"], [{"text": "hi", "sub": ""}])
+
+    def test_transcript_restart_after_pause(self):
+        import queue
+
+        import speech_mac
+        s = speech_mac.LiveSession()
+        s._results = queue.Queue()
+        s._deliver("the first sentence is long enough", True)
+        s._deliver("Next one", True)  # the recognizer started over after a pause
+        s._results.put(None)
+        self.assertEqual("".join(r.content[0].text for r in s.get_stream()),
+                         " the first sentence is long enough Next one")
+
+    def test_rolling_session_hands_over(self):
+        import speech_mac
+
+        made = []
+
+        class Inner:
+            def __init__(self):
+                import queue
+                self.q, self.audio, self.settings = queue.Queue(), [], None
+                made.append(self)
+
+            def start(self):
+                pass
+
+            def append(self, pcm):
+                self.audio.append(pcm)
+                self.q.put(speech_mac._Result(f" w{len(made)}"))
+
+            def get_stream(self):
+                while (item := self.q.get()) is not None:
+                    yield item
+
+            def stop(self):
+                self.q.put(None)
+
+        rolling = speech_mac.RollingSession(factory=Inner)
+        rolling.start()
+        rolling.append(b"a")
+        rolling._opened -= rolling.ROLL_SECONDS + 1
+        rolling.append(b"b")
+        rolling.stop()
+        self.assertEqual(len(made), 2)
+        self.assertEqual([m.audio for m in made], [[b"a"], [b"b"]])
+        self.assertIs(made[1].settings, rolling.settings)
+        self.assertEqual(sorted(r.content[0].text for r in rolling.get_stream()), [" w1", " w2"])
+
+
+class MacDoItForMe(unittest.TestCase):
+    def test_key_combos(self):
+        import agent_mac
+        self.assertEqual(agent_mac.parse_combo("cmd+s"), (1, 1 << 20))
+        self.assertEqual(agent_mac.parse_combo("ctrl+shift+Tab"), (48, (1 << 18) | (1 << 17)))
+        self.assertEqual(agent_mac.parse_combo("Enter"), (36, 0))
+        for bad in ("cmd", "cmd+a+b", "hyper+k", ""):
+            with self.assertRaises(ValueError):
+                agent_mac.parse_combo(bad)
+
+    def test_text_pieces(self):
+        import agent_mac
+        self.assertEqual(list(agent_mac._pieces("hello\nworld\tx", size=3)), ["hel", "lo", "\n", "wor", "ld", "\t", "x"])
+        self.assertEqual("".join(agent_mac._pieces("é😀" * 20)), "é😀" * 20)
+
+    def test_move_never_replaces(self):
+        import agent
+        with tempfile.TemporaryDirectory() as d:
+            a, b = Path(d, "a.txt"), Path(d, "b.txt")
+            a.write_text("one")
+            b.write_text("two")
+            with self.assertRaises(OSError):
+                agent._move_no_replace(a, b)
+            self.assertEqual(b.read_text(), "two")
+            c = Path(d, "c.txt")
+            agent._move_no_replace(a, c)
+            self.assertFalse(a.exists())
+            self.assertEqual(c.read_text(), "one")
+
+    def test_mac_prompt(self):
+        import agent
+        with patch.object(agent, "MAC", True):
+            prompt = agent._platform_prompt()
+        self.assertIn("on the user's Mac", prompt)
+        self.assertIn("cmd+s", prompt)
+        self.assertNotIn("Start menu", prompt)
+
+    def test_tools_route_to_the_mac_desktop(self):
+        import agent
+        import agent_mac
+
+        class FakeDesktop:
+            def __init__(self):
+                self.win = agent_mac.Window(42, "W", "Notes — Shopping", "Notes")
+                self.calls = []
+                self.front = None
+
+            def windows(self):
+                return [self.win]
+
+            def frontmost(self):
+                return self.front
+
+            def is_front(self, w):
+                return self.front == w
+
+            def focus(self, w):
+                self.front = w
+                return True
+
+            def read(self, w):
+                return [(agent_mac.Element("B", "AXButton", "Save", False), "button: Save"),
+                        (agent_mac.Element("F", "AXTextField", "Password", True), "field: Password (password field)")]
+
+            def alive(self, el):
+                return True
+
+            def is_secure(self, el):
+                return el.secure
+
+            def press(self, el, check):
+                check()
+                self.calls.append(("press", el.label))
+                return f"clicked {el.label}"
+
+            def set_value(self, el, text, check):
+                self.calls.append(("set", el.label, text))
+                return True
+
+            def type_text(self, text, check):
+                self.calls.append(("type", text))
+
+            def press_keys(self, keys, check):
+                self.calls.append(("keys", keys))
+
+        run = object.__new__(agent.AgentRun)
+        run.elements, run._next_element = {}, 0
+        run.mac = FakeDesktop()
+        with patch.object(agent, "MAC", True), patch.object(agent.shieldpolicy, "require_unprotected", lambda *a: None), \
+             patch.object(agent.shieldpolicy, "enabled", lambda: False):
+            self.assertIn("Notes — Shopping  (Notes)", run.t_list_windows())
+            self.assertEqual(run.t_focus_window("shopping"), "focused Notes — Shopping")
+            listing = run.t_read_window("Shopping")
+            self.assertIn("e1 button: Save", listing)
+            self.assertIn("e2 field: Password (password field)", listing)
+            self.assertEqual(run._blocked("type_text", {"id": "e2", "text": "milk"}),
+                             "that is a password field - please type it yourself")
+            args = {"id": "e1"}
+            self.assertIsNone(run._blocked("click", args))
+            self.assertEqual(args["_label"], "Save")
+            self.assertEqual(run.t_click("e1"), "clicked Save")
+            run.t_type_text("milk", id="e1")
+            run.t_press_keys("cmd+s")
+            self.assertEqual(run.t_type_text("eggs"), "typed")
+        self.assertEqual(run.mac.calls, [("press", "Save"), ("set", "Save", "milk"), ("keys", "cmd+s"), ("type", "eggs")])
+
+
+class BundledAppRuntime(unittest.TestCase):
+    """The disk-image app runs code and llama.cpp from its bundle and hands the data key over on stdin."""
+
+    def test_bin_dir_follows_the_app(self):
+        import osenv
+        with patch.dict(os.environ, {"CAPY_BIN_DIR": "/Applications/Capy Space.app/Contents/Resources/capy/bin"}):
+            self.assertEqual(osenv.bin_dir("/data"), Path("/Applications/Capy Space.app/Contents/Resources/capy/bin"))
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("CAPY_BIN_DIR", None)
+            self.assertEqual(osenv.bin_dir("/data"), Path("/data/bin"))
+
+    def test_data_root(self):
+        import osenv
+        with patch.dict(os.environ, {"MYRECALL_ROOT": "/data"}):
+            self.assertEqual(osenv.data_root("/code"), Path("/data"))
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("MYRECALL_ROOT", None)
+            self.assertEqual(osenv.data_root("/code"), Path("/code"))
+
+    def test_handed_key(self):
+        import io
+        import platform_macos
+        key = bytes(range(32))
+        try:
+            with patch.dict(os.environ, {"CAPY_DATA_KEY_ON_STDIN": "1"}):
+                self.assertTrue(platform_macos.accept_handed_key(io.BytesIO(key.hex().encode() + b"\n")))
+                self.assertNotIn("CAPY_DATA_KEY_ON_STDIN", os.environ)  # helpers started later don't look for it
+            self.assertEqual(platform_macos.KeychainKeyStore().get_or_create(), key)
+            with patch.dict(os.environ, {"CAPY_DATA_KEY_ON_STDIN": "1"}):
+                self.assertFalse(platform_macos.accept_handed_key(io.BytesIO(b"\n")))  # the app had no key
+            with patch.dict(os.environ, {"CAPY_DATA_KEY_ON_STDIN": "1"}):
+                self.assertFalse(platform_macos.accept_handed_key(io.BytesIO(b"abcd\n")))  # wrong length
+            self.assertFalse(platform_macos.accept_handed_key(io.BytesIO(key.hex().encode())))  # not asked to read
+        finally:
+            platform_macos._HANDED_KEY["key"] = None
+
+    def test_no_second_key_when_the_app_holds_one(self):
+        import platform_macos
+        store = platform_macos.KeychainKeyStore()
+        with patch.object(store, "_read", lambda: None), patch.object(store, "_app_key_exists", lambda: True):
+            with self.assertRaises(OSError):
+                store.get_or_create()
+
+
+class LaunchCodes(unittest.TestCase):
+    def test_one_time(self):
+        import launchcodes
+        code = launchcodes.mint()
+        self.assertNotEqual(code, launchcodes.mint())
+        self.assertTrue(launchcodes.consume(code))
+        self.assertFalse(launchcodes.consume(code))
+        self.assertFalse(launchcodes.consume("nope"))
+        self.assertFalse(launchcodes.consume(None))
+
+    def test_expires(self):
+        import launchcodes
+        code = launchcodes.mint(ttl=-1)
+        self.assertFalse(launchcodes.consume(code))
+
+    def test_open_window_never_puts_the_token_in_the_address(self):
+        opened = []
+        with patch.object(hubmac.subprocess, "Popen", lambda args, **kw: opened.append(args)):
+            hubmac.open_window({"web_port": 18200}, "prefs")
+        url = opened[0][-1]
+        self.assertTrue(url.startswith("http://127.0.0.1:18200/?c="), url)
+        self.assertNotIn("t=", url)
+        self.assertTrue(url.endswith("&view=prefs"))
+
+if __name__ == "__main__":
+    unittest.main()

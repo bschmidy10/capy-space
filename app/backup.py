@@ -37,7 +37,7 @@ ITERATIONS = 600_000
 CHECK = b"MyRecall backup passphrase check"
 
 # ----------------------------------------------------------------------------- Windows CNG (bcrypt.dll)
-_bc = ctypes.windll.bcrypt
+_bc = ctypes.windll.bcrypt if os.name == "nt" else None  # elsewhere: the `cryptography` versions below
 _H = ctypes.c_void_p
 
 
@@ -112,6 +112,34 @@ class Gcm:
     def close(self):
         _bc.BCryptDestroyKey(self.key)
         _bc.BCryptCloseAlgorithmProvider(self.alg, 0)
+
+
+if _bc is None:
+    # macOS / Linux: the same PBKDF2-HMAC-SHA256 and AES-256-GCM (nonce | ciphertext | tag) from the `cryptography`
+    # package, so a backup made on a Mac restores on Windows and the other way round.
+    def derive_key(passphrase: str, salt: bytes, iterations: int = ITERATIONS) -> bytes:  # noqa: F811
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+        return PBKDF2HMAC(hashes.SHA256(), 32, salt, iterations).derive(passphrase.encode("utf-8"))
+
+    class Gcm:  # noqa: F811
+        def __init__(self, key: bytes):
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+            self._aes = AESGCM(key)
+
+        def seal(self, data: bytes, aad: bytes) -> bytes:
+            nonce = os.urandom(12)
+            return nonce + self._aes.encrypt(nonce, data, aad)  # ciphertext already ends with the 16-byte tag
+
+        def open(self, blob: bytes, aad: bytes) -> bytes:
+            from cryptography.exceptions import InvalidTag
+            try:
+                return self._aes.decrypt(blob[:12], blob[12:], aad)
+            except (InvalidTag, ValueError):
+                raise ValueError("wrong passphrase, or the backup file is damaged") from None
+
+        def close(self):
+            pass
 
 
 # ----------------------------------------------------------------------------- jobs

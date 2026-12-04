@@ -15,6 +15,7 @@ import shieldpolicy
 import json
 import os
 import shutil
+import sys
 import sqlite3
 import threading
 import time
@@ -118,6 +119,8 @@ class SelfCheck:
 
     @staticmethod
     def _speech():
+        if sys.platform == "darwin":
+            return "ok", "Speech uses the Mac's on-device recognizer."
         if shieldpolicy.enabled():
             return "warn", "Speech catalog check paused by Capy Shield."
         import warnings

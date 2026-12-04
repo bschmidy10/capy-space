@@ -17,9 +17,12 @@ from datetime import datetime
 import hashlib
 import json
 import logging
+import errno
 import os
 import re
+import shutil
 import stat
+import sys
 import uuid
 import subprocess
 import threading
@@ -27,7 +30,9 @@ import time
 from pathlib import Path
 
 log = logging.getLogger("agent")
-user32 = ctypes.windll.user32
+user32 = ctypes.windll.user32 if os.name == "nt" else None  # "Do it for me" drives Win32 UI; agent_mac.py on macOS
+MAC = sys.platform == "darwin"
+UNLOCK = "Touch ID" if MAC else "Windows Hello"
 SAFE = {"list_windows", "read_window", "search_files", "search_history", "read_file", "list_folder", "done", "ask_user",
         "web_search", "read_page"}
 CHANGES = {"open_app", "focus_window", "click", "type_text", "press_keys", "rename_file", "move_file", "open_url"}
@@ -98,6 +103,16 @@ def _bad_url(url: str, *, resolve: bool = True) -> str | None:
     return None
 
 
+def _platform_prompt() -> str:
+    if not MAC:
+        return SYSTEM
+    return (SYSTEM.replace("on the user's Windows PC", "on the user's Mac")
+            .replace("<app as in the Start menu, e.g. Notepad, Calculator, File Explorer>",
+                     "<app as in the Applications folder, e.g. TextEdit, Calculator, Finder>")
+            .replace('{"keys": "ctrl+s"} : a key combination (Enter, Tab, ctrl+a ...',
+                     '{"keys": "cmd+s"} : a key combination (Enter, Tab, cmd+a ... ; Mac shortcuts use cmd'))
+
+
 def system_prompt() -> str:
     """The agent's instructions plus any rules SIM learned for it (harness spec: prompt_rules.agent)."""
     try:
@@ -105,7 +120,7 @@ def system_prompt() -> str:
         rules = [r for r in (sim.harness().get("prompt_rules") or {}).get("agent", []) if isinstance(r, str)]
     except Exception:
         rules = []
-    return SYSTEM + ("\nLearned rules:\n" + "\n".join(f"- {r}" for r in rules[:12]) if rules else "")
+    return _platform_prompt() + ("\nLearned rules:\n" + "\n".join(f"- {r}" for r in rules[:12]) if rules else "")
 
 
 def plan_first_step(task: str, think) -> dict | None:
@@ -267,7 +282,8 @@ class _FileMove:
     @staticmethod
     def fingerprint(path):
         st = path.lstat()
-        if not stat.S_ISREG(st.st_mode) or not st.st_ino or st.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        if (not stat.S_ISREG(st.st_mode) or not st.st_ino
+                or getattr(st, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)):
             raise ValueError("The source must be a regular file with an observable file ID.")
         return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
 
@@ -277,6 +293,8 @@ class _FileMove:
             raise ValueError("Only files in your user folders can be moved.")
         identity = cls.fingerprint(source)
         already = source == dest and source.name == dest.name
+        if os.name != "nt" and source != dest and os.path.lexists(dest) and os.path.samefile(source, dest):
+            raise ValueError("Changing only the capital letters of a name isn't supported here. Rename it yourself.")
         if not already and os.path.lexists(dest) and source != dest:
             raise ValueError("The destination already exists. No file was replaced.")
         parent = dest.parent
@@ -421,7 +439,7 @@ class AgentRun:
                 hide_pointed = not self._pointed_available()
             if hide_pointed or self._locked():
                 return {"task": "", "run_id": self.run_id, "state": self.state, "outcome": self.outcome,
-                        "summary": (self._pointed.reason or "Task cancelled.") if hide_pointed else "Unlock with Windows Hello to view the task.",
+                        "summary": (self._pointed.reason or "Task cancelled.") if hide_pointed else f"Unlock with {UNLOCK} to view the task.",
                         "receipts": [], "steps": [],
                         "pending": None, "model_calls": self.model_calls, "elapsed": round(time.time() - self.started)}
             return {"task": self.task, "run_id": self.run_id, "state": self.state, "outcome": self.outcome,
@@ -465,6 +483,11 @@ class AgentRun:
             return self._approved and not self.stopped
 
     def _init_desktop(self):
+        if MAC:
+            if getattr(self, "mac", None) is None:
+                import agent_mac
+                self.mac = agent_mac.Desktop()
+            return
         if hasattr(self, "uia"):
             return
         import comtypes.client
@@ -515,7 +538,7 @@ class AgentRun:
             return
         try:
             if self._locked():
-                self._finish("refused", "Capy Space is locked. Unlock with Windows Hello to start this task.")
+                self._finish("refused", f"Capy Space is locked. Unlock with {UNLOCK} to start this task.")
                 return
             if re.search(r"\b(type|enter|fill in)\b.*\b(password|passcode|pin|card number)\b", self.task, re.I):
                 self._finish("refused", "Please enter that secret yourself.")
@@ -561,7 +584,7 @@ class AgentRun:
                 if self.stopped:
                     break
                 if self._locked():
-                    self._finish("refused", "Capy Space is locked. Unlock with Windows Hello to continue.")
+                    self._finish("refused", f"Capy Space is locked. Unlock with {UNLOCK} to continue.")
                     return
                 self.state = "thinking"
                 if direct_call:
@@ -573,7 +596,7 @@ class AgentRun:
                 if self.stopped:
                     break
                 if self._locked():
-                    self._finish("refused", "Capy Space is locked. Unlock with Windows Hello to continue.")
+                    self._finish("refused", f"Capy Space is locked. Unlock with {UNLOCK} to continue.")
                     return
                 if not call:
                     messages += [{"role": "assistant", "content": str(reply)[:400]},
@@ -631,7 +654,7 @@ class AgentRun:
                 if self.stopped:
                     break
                 if self._locked():
-                    self._finish("refused", "Capy Space is locked. Unlock with Windows Hello to continue.")
+                    self._finish("refused", f"Capy Space is locked. Unlock with {UNLOCK} to continue.")
                     return
                 self.state = "acting"
                 if tool in ("click", "type_text"):
@@ -724,12 +747,12 @@ class AgentRun:
             return summary, receipt, matches
         if self.stopped or self._locked():
             raise ValueError("The task was stopped or locked before dispatch.")
-        if tool in ("read_window", "click", "type_text"):
+        if tool in ("read_window", "click", "type_text") or (MAC and tool in _MAC_DESKTOP_TOOLS):
             self._init_desktop()
         if tool == "focus_window":
             handle, title = self._find(args["title"])
             self._run(tool, args)
-            if user32.GetForegroundWindow() != handle:
+            if (not self.mac.is_front(handle)) if MAC else user32.GetForegroundWindow() != handle:
                 raise ValueError("The requested window is not in the foreground.")
             summary = "Focused " + title + "."
             return summary, {"window": title, "summary": summary}, (
@@ -787,7 +810,12 @@ class AgentRun:
             if el is None:
                 return "unknown control ID - read the window again"
             try:
-                args["_label"] = (el.CurrentName or el.CurrentAutomationId or "")[:80]
+                if MAC:
+                    if not self.mac.alive(el):
+                        raise ValueError
+                    args["_label"] = el.label
+                else:
+                    args["_label"] = (el.CurrentName or el.CurrentAutomationId or "")[:80]
             except Exception:
                 return "the control is no longer available"
         if tool == "type_text":
@@ -797,7 +825,7 @@ class AgentRun:
             el = self.elements.get(str(args.get("id", "")))
             if el is not None:
                 try:
-                    if el.GetCurrentPropertyValue(self.UIA.UIA_IsPasswordPropertyId):
+                    if self.mac.is_secure(el) if MAC else el.GetCurrentPropertyValue(self.UIA.UIA_IsPasswordPropertyId):
                         return "that is a password field - please type it yourself"
                 except Exception:
                     return "could not check whether this field is a password field"
@@ -826,6 +854,9 @@ class AgentRun:
         return f(**{k: v for k, v in a.items() if not k.startswith("_")})
 
     def _windows(self):
+        if MAC:
+            self._init_desktop()
+            return [(w, w.title, w.pid) for w in self.mac.windows()]
         out = []
 
         @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
@@ -854,11 +885,19 @@ class AgentRun:
         return matches[0]
 
     def t_list_windows(self):
+        if MAC:
+            return "\n".join(f"- {name}  ({w.app})" for w, name, _ in self._windows()[:40])
         import calls
         return "\n".join(f"- {name}  ({os.path.basename(calls.exe_of(pid))})" for h, name, pid in self._windows()[:40])
 
     def t_focus_window(self, title):
         h, name = self._find(title)
+        if MAC:
+            shieldpolicy.require_unprotected()
+            if not self.mac.focus(h):
+                raise ValueError(f"couldn't bring {name} to the front")
+            self.target = h
+            return f"focused {name}"
         if user32.IsIconic(h):
             user32.ShowWindow(h, 9)
         user32.SetForegroundWindow(h)
@@ -868,6 +907,18 @@ class AgentRun:
 
     def t_read_window(self, title=""):
         self.elements.clear()
+        if MAC:
+            h = self._find(title)[0] if title else self.mac.frontmost()
+            if h is None:
+                raise ValueError("no window is in front - name the window to read")
+            self.target = h
+            lines = []
+            for el, line in self.mac.read(h):
+                self._next_element += 1
+                eid = f"e{self._next_element}"
+                self.elements[eid] = el
+                lines.append(f"{eid} {line}")
+            return f"Window: {h.title} ({h.app})\n" + "\n".join(lines)
         h, name = self._find(title) if title else (user32.GetForegroundWindow(), "foreground window")
         self.target = h
         UIA = self.UIA
@@ -912,6 +963,8 @@ class AgentRun:
         return e
 
     def t_click(self, id):
+        if MAC:
+            return self.mac.press(self._el(id), shieldpolicy.require_unprotected)
         e, UIA = self._el(id), self.UIA
         for pat, itf, call in ((UIA.UIA_InvokePatternId, UIA.IUIAutomationInvokePattern, "Invoke"),
                                (UIA.UIA_TogglePatternId, UIA.IUIAutomationTogglePattern, "Toggle"),
@@ -940,6 +993,12 @@ class AgentRun:
     def _to_target(self):
         """Keys and typed text only ever go to the window the agent is working in (never wherever focus wandered)."""
         h = getattr(self, "target", None)
+        if MAC:
+            if h is None:
+                raise ValueError("no window to type into - open, focus or read a window first")
+            if not self.mac.is_front(h) and not self.mac.focus(h):
+                raise ValueError("couldn't bring the window to the front, so nothing was typed")
+            return
         if not h or not user32.IsWindow(h):
             raise ValueError("no window to type into - open, focus or read a window first")
         if user32.GetForegroundWindow() != h:
@@ -949,6 +1008,15 @@ class AgentRun:
                 raise ValueError("couldn't bring the window to the front, so nothing was typed")
 
     def t_type_text(self, text, id=None):
+        if MAC:
+            self._to_target()
+            if id:
+                el = self._el(id)
+                if self.mac.set_value(el, str(text), shieldpolicy.require_unprotected):
+                    return "text entered"
+                self.mac.focus_element(el)
+            self.mac.type_text(str(text), shieldpolicy.require_unprotected)
+            return "typed"
         if not id:
             self._to_target()
         if id:
@@ -970,11 +1038,19 @@ class AgentRun:
 
     def t_press_keys(self, keys):
         self._to_target()
+        if MAC:
+            self.mac.press_keys(str(keys), shieldpolicy.require_unprotected)
+            time.sleep(0.4)
+            return f"pressed {keys}"
         _send_combo(str(keys))
         time.sleep(0.4)
         return f"pressed {keys}"
 
     def t_open_app(self, name):
+        if MAC:
+            result = self.mac.open_app(str(name), shieldpolicy.require_unprotected)
+            self.target = self.mac.frontmost()
+            return result
         # the name travels as data (an environment variable), never inside the PowerShell command text
         ps = ("$n = $env:CAPY_APP; $a = Get-StartApps | Where-Object { $_.Name -like ('*' + [WildcardPattern]::Escape($n) + '*') } "
               "| Select-Object -First 1; if ($a) { Start-Process ('shell:AppsFolder\\' + $a.AppID); $a.Name } else { 'not found' }")
@@ -992,7 +1068,8 @@ class AgentRun:
         if why:
             raise ValueError(why)
         shieldpolicy.require_unprotected()
-        os.startfile(url)
+        import capyplatform
+        capyplatform.open_path(url)
         time.sleep(1.5)
         return f"opened {url}"
 
@@ -1019,7 +1096,7 @@ class AgentRun:
 
     def t_search_history(self, q):
         if self.ctx["locked"]():
-            return "screen history is locked (the user must unlock Capy Space with Windows Hello)"
+            return f"screen history is locked (the user must unlock Capy Space with {UNLOCK})"
         return "\n".join(f"- {r['when']} {r['app']}: {r['text'][:200]}" for r in self.ctx["search_history"](q)[:8]) or "nothing found"
 
     def _score_evidence(self):
@@ -1040,11 +1117,17 @@ class AgentRun:
 
     def t_rename_file(self, path, new_name):
         source, dest = _file_paths("rename_file", {"path": path, "new_name": new_name})
-        source.rename(dest)  # Windows rename refuses an existing destination.
+        if os.name == "nt":
+            source.rename(dest)  # Windows rename refuses an existing destination.
+        else:
+            _move_no_replace(source, dest)
 
     def t_move_file(self, path, to_folder):
         source, dest = _file_paths("move_file", {"path": path, "to_folder": to_folder})
         dest.parent.mkdir(parents=True, exist_ok=True)
+        if os.name != "nt":
+            _move_no_replace(source, dest)
+            return
         # MOVEFILE_COPY_ALLOWED supports other volumes. Omitting REPLACE_EXISTING
         # leaves collision protection in the OS even if another writer races us.
         move = ctypes.WinDLL("kernel32", use_last_error=True).MoveFileExW
@@ -1052,6 +1135,36 @@ class AgentRun:
         move.restype = wt.BOOL
         if not move(str(source), str(dest), 2):
             raise ctypes.WinError(ctypes.get_last_error())
+
+
+_MAC_DESKTOP_TOOLS = frozenset({"list_windows", "focus_window", "read_window", "click", "type_text", "press_keys",
+                                "open_app"})
+
+
+def _move_no_replace(source: Path, dest: Path):
+    """POSIX rename and replace would overwrite a file that appeared at the destination: refuse that, like Windows'
+    MoveFileEx without REPLACE_EXISTING. Another volume: copy to a file that must not exist yet, then remove the source."""
+    if MAC:
+        libc = ctypes.CDLL(None, use_errno=True)
+        renamex = libc.renamex_np
+        renamex.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
+        if renamex(os.fsencode(source), os.fsencode(dest), 0x4) == 0:  # RENAME_EXCL
+            return
+        err = ctypes.get_errno()
+        if err != errno.EXDEV:
+            raise OSError(err, os.strerror(err), str(dest))
+    else:
+        try:
+            os.link(source, dest)  # fails if dest exists
+            os.unlink(source)
+            return
+        except OSError as exc:
+            if exc.errno not in (errno.EXDEV, errno.EPERM, errno.ENOTSUP):
+                raise
+    with open(source, "rb") as src, open(dest, "xb") as out:
+        shutil.copyfileobj(src, out)
+    shutil.copystat(source, dest)
+    os.unlink(source)
 
 
 def _parse(reply: str) -> dict | None:

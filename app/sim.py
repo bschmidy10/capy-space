@@ -14,7 +14,7 @@ invariants must pass on both the baseline and candidate. Sealed results are repo
 separately. Approval binds the evaluated edit to its exact base harness and evidence.
 
 Privacy: everything that can contain your words (question log, 👎 reports and tests, memory, round history, tests
-made from your files, pending suggestions) is encrypted with Windows DPAPI. Nothing goes online except the same
+made from your files, pending suggestions) is encrypted for this user on this device only (DPAPI on Windows, a Keychain key on macOS). Nothing goes online except the same
 live-data lookups answers use (plus Wikidata for the general-knowledge checks).
 """
 from __future__ import annotations
@@ -22,8 +22,6 @@ from __future__ import annotations
 import base64
 import concurrent.futures as cf
 import copy
-import ctypes
-import ctypes.wintypes as wt
 import hashlib
 import json
 import logging
@@ -103,29 +101,12 @@ FACTS = {
 
 # --------------------------------------------------------------------------- storage (DPAPI for anything personal)
 
-class _BLOB(ctypes.Structure):
-    _fields_ = [("cbData", wt.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
-
-
 def _dpapi(data: bytes, protect: bool) -> bytes:
-    import nativestorage
-    result = nativestorage.try_dpapi(data, protect, profile=nativestorage.MEMORY_AND_SIM)
-    if result is None:
-        return _python_dpapi(data, protect)
-    return result
-
-
-def _python_dpapi(data: bytes, protect: bool) -> bytes:
-    c32, k32 = ctypes.windll.crypt32, ctypes.windll.kernel32
-    buf = ctypes.create_string_buffer(data, len(data))
-    blob_in, out = _BLOB(len(data), buf), _BLOB()
-    fn = c32.CryptProtectData if protect else c32.CryptUnprotectData
-    if not fn(ctypes.byref(blob_in), None, None, None, None, 0x1, ctypes.byref(out)):
-        raise ctypes.WinError()
-    try:
-        return ctypes.string_at(out.pbData, out.cbData)
-    finally:
-        k32.LocalFree(out.pbData)
+    # Name kept for callers; on Windows this is still DPAPI without entropy (see platform_windows.py).
+    import capyplatform
+    crypto = capyplatform.current().crypto
+    return (crypto.protect(data, capyplatform.MEMORY_AND_SIM) if protect
+            else crypto.unprotect(data, capyplatform.MEMORY_AND_SIM))
 
 
 SECURE = {"reports.json", "memory.json", "history.json", "user_tasks.json", "files_tasks.json", "pending.json",

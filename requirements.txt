@@ -1,12 +1,15 @@
+# Shared by every OS. Windows-only packages carry a sys_platform marker, so pip skips them on macOS and Linux.
+# (onnxruntime-qnn = Snapdragon NPU, winrt = Windows OCR/radios, comtypes = UI Automation, pyreadline3 = console)
 annotated-types==0.8.0
 anyio==4.16.0
 certifi==2026.11.20
 cffi==2.1.1
 charset-normalizer==3.5.3
 coloredlogs==15.0.1
-comtypes==1.5.0
+comtypes==1.5.0; sys_platform == "win32"
+cryptography==51.0.0; sys_platform != "win32"
 flatbuffers==25.12.19
-foundry-local-sdk==2.5.0
+foundry-local-sdk==2.5.0; sys_platform != "darwin"  # Foundry Local speech; a Mac uses Apple's recognizer
 h11==0.16.0
 httpcore2==2.16.2
 httpx2==2.16.2
@@ -17,9 +20,9 @@ mpmath==1.3.0
 mss==10.2.0
 numpy==2.4.6
 onnxruntime==1.32.0
-onnxruntime-genai-core==0.20.0
-onnxruntime-qnn==2.8.0
-openai==3.60.0
+onnxruntime-genai-core==0.20.0; sys_platform != "darwin"  # Foundry Local speech; a Mac uses Apple's recognizer
+onnxruntime-qnn==2.8.0; sys_platform == "win32"
+openai==3.60.0; sys_platform != "darwin"  # Foundry Local speech; a Mac uses Apple's recognizer
 packaging==26.4
 pillow==13.0.0
 protobuf==7.36.2
@@ -27,7 +30,7 @@ pycparser==3.12
 pydantic==2.14.4
 pydantic_core==2.50.5
 pypdf==7.2.0
-pyreadline3==3.5.6
+pyreadline3==3.5.6; sys_platform == "win32"
 pystray==0.19.5
 requests==2.34.2
 six==1.17.0
@@ -38,11 +41,11 @@ truststore==0.10.5
 typing-inspection==0.4.5
 typing_extensions==4.16.0
 urllib3==2.8.0
-winrt-runtime==4.2.1
-winrt-Windows.Devices.Radios==4!10.0.28000.2957
-winrt-Windows.Foundation==4!10.0.28000.2957
-winrt-Windows.Foundation.Collections==4!10.0.28000.2957
-winrt-Windows.Globalization==4!10.0.28000.2957
-winrt-Windows.Graphics.Imaging==4!10.0.28000.2957
-winrt-Windows.Media.Ocr==4!10.0.28000.2957
-winrt-Windows.Storage.Streams==4!10.0.28000.2957
+winrt-runtime==4.2.1; sys_platform == "win32"
+winrt-Windows.Devices.Radios==4!10.0.28000.2957; sys_platform == "win32"
+winrt-Windows.Foundation==4!10.0.28000.2957; sys_platform == "win32"
+winrt-Windows.Foundation.Collections==4!10.0.28000.2957; sys_platform == "win32"
+winrt-Windows.Globalization==4!10.0.28000.2957; sys_platform == "win32"
+winrt-Windows.Graphics.Imaging==4!10.0.28000.2957; sys_platform == "win32"
+winrt-Windows.Media.Ocr==4!10.0.28000.2957; sys_platform == "win32"
+winrt-Windows.Storage.Streams==4!10.0.28000.2957; sys_platform == "win32"
