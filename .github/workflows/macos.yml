@@ -2,7 +2,10 @@ name: macOS app
 
 on:
   push:
-    tags: ["v*"]  # a version tag builds the disk image for that release (path filters don't apply to tags)
+    # Both lists are needed: with only tags, GitHub ignores branch pushes. A version tag builds the disk image for
+    # that release (path filters don't apply to tags).
+    branches: ["**"]
+    tags: ["v*"]
     paths: ["macos/**", "app/**", "tests/**", "install-mac.sh", "tools/mac-download-hashes.sh", ".github/workflows/macos.yml"]
   pull_request:
     paths: ["macos/**", "app/**", "tests/**", "install-mac.sh", "tools/mac-download-hashes.sh", ".github/workflows/macos.yml"]
