@@ -51,7 +51,7 @@ jobs:
         run: |
           RES="$PWD/build/Capy Space.app/Contents/Resources"
           "$RES/capy/bin/llama-server" --version
-          root="$(mktemp -d)"; cp -R "$RES/capy/." "$root/"   # what the app does on first launch
+          root="$(cd "$(mktemp -d)" && pwd -P)"; cp -R "$RES/capy/." "$root/"   # what the app does on first launch (no /var link)
           MYRECALL_ROOT="$root" PYTHONNOUSERSITE=1 PYTHONPYCACHEPREFIX="$root/data/pycache" \
             "$RES/python/bin/python3" "$root/app/myrecall.py" > "$root/server.log" 2>&1 &
           pid=$!
