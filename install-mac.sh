@@ -17,6 +17,28 @@ ROOT="$HOME/Library/Application Support/MyRecall"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 VENV="$ROOT/venv"
 PY="$VENV/bin/python"
+# --- pinned downloads: every file is checked against its SHA-256 and refused on a mismatch ---------------------------
+# Refresh with tools/mac-download-hashes.sh (CI prints it in the "Download pins" step). llama.cpp b10734 or newer is
+# needed for M5 Macs.
+LLAMA_TAG="b12966"
+LLAMA_URL="https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_TAG/llama-$LLAMA_TAG-bin-macos-arm64.tar.gz"
+LLAMA_SHA="0824b467b62c9b65924624924fbd3b18cab04d6dadba7fc862314c5fba8507a2"
+HF="https://huggingface.co/ggml-org"
+EMBED_URL="$HF/embeddinggemma-300M-GGUF/resolve/main/embeddinggemma-300M-Q8_0.gguf"
+EMBED_SHA="b5ce9d77a3fc4b3b39ccb5643c36777911cc4eb46a66962eadfa3f5f60490d63"
+E4B_URL="$HF/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q4_0.gguf"
+E4B_SHA="a555b900214b477d8880e7832e0b8925e139b0159640036b09fe472b6f2097f2"
+E4B_PROJ_URL="$HF/gemma-4-E4B-it-GGUF/resolve/main/mmproj-gemma-4-E4B-it-Q8_0.gguf"
+E4B_PROJ_SHA="9257f21a0f5358204b4a612cff83fad2e56412f4f607f0049331ce60c0cf9d34"
+E2B_URL="$HF/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_0.gguf"
+E2B_SHA="8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52"
+E2B_PROJ_URL="$HF/gemma-4-E2B-it-GGUF/resolve/main/mmproj-gemma-4-E2B-it-Q8_0.gguf"
+E2B_PROJ_SHA="042cc2561806cd3b5cb5efb25cab76911e3100c43cc09d854904f921924b1429"
+PHOTO_URL="$HF/embeddinggemma-2-GGUF/resolve/main/embeddinggemma-2-Q8_0.gguf"
+PHOTO_SHA="2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135"
+PHOTO_PROJ_URL="$HF/embeddinggemma-2-GGUF/resolve/main/mmproj-embeddinggemma-2-Q8_0.gguf"
+PHOTO_PROJ_SHA="0531309472a6bc6f4b146c3736eee7795ec9db1903c25490d3c937490cef6dd8"
+
 BIN="$ROOT/bin"
 MODELS="$ROOT/models"
 CHAT_DIR="$HOME/.cache/geniex/models/local/capy-chat-vl"   # same layout as Windows: llmbackend finds it there
@@ -40,11 +62,19 @@ ARCH="$(uname -m)"
 
 ask() { [ "$YES" = 1 ] && return 0; read -r -p "$1 [y/N] " r; [[ "$r" =~ ^([yY]|[yY][eE][sS])$ ]]; }
 size_mb() { curl -sIL "$1" | awk 'tolower($1)=="content-length:"{n=$2} END{printf "%d", n/1048576}' | tr -d '\r'; }
-get_file() {  # url dest label
-  local mb; mb="$(size_mb "$1")"
+get_file() {  # url dest label sha256
+  local mb got; mb="$(size_mb "$1")"
   if ! ask "Download $3 (${mb:-?} MB) from $1 ?"; then echo "  skipped $3"; return 1; fi
-  curl -L --fail -sS -A capy-installer -o "$2.part" "$1" && mv "$2.part" "$2"
+  curl -L --fail -sS -A capy-installer -o "$2.part" "$1" || { rm -f "$2.part"; echo "  download failed: $3"; return 1; }
+  got="$(shasum -a 256 "$2.part" | awk '{print $1}')"
+  if [ "$got" != "$4" ]; then
+    rm -f "$2.part"
+    echo "  REFUSED $3: its SHA-256 is $got, expected $4. Nothing was installed."
+    return 1
+  fi
+  mv "$2.part" "$2"
 }
+RAM_GB=$(( $(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1073741824 ))
 status() { printf "%-26s %s\n" "$1" "$2"; }
 
 # 3.11 to 3.14: the Foundry Local SDK in requirements.txt has no build for 3.15 yet.
@@ -62,7 +92,7 @@ status python "$([ $PY_OK = 1 ] && echo "$("$SYS_PY" -V) ($SYS_PY)" || echo 'mis
 status environment "$([ -x "$PY" ] && echo "ok ($VENV)" || echo 'missing (created by the installer)')"
 status "llama.cpp (Metal)" "$([ -x "$BIN/llama-server" ] && echo ok || echo missing)"
 status "search model" "$([ -f "$EMBED" ] && echo ok || echo missing)"
-status "chat model" "$([ -f "$CHAT" ] && echo "ok ($(basename "$CHAT"))" || echo 'missing (Gemma 4 E4B, ~4.9 GB)')"
+status "chat model" "$([ -f "$CHAT" ] && echo "ok ($(basename "$CHAT"))" || { [ "$RAM_GB" -gt 0 ] && [ "$RAM_GB" -le 8 ] && echo 'missing (Gemma 4 E2B, ~2.8 GB)' || echo 'missing (Gemma 4 E4B, ~4.6 GB)'; })"
 status "photo search (optional)" "$([ -f "$PHOTO" ] && [ -f "$PHOTO_PROJ" ] && echo ok || echo 'not installed (825 MB, optional)')"
 [ "$CHECK" = 1 ] && exit 0
 
@@ -77,25 +107,18 @@ echo "Installing packages (this can take a few minutes)…"
 
 # --- llama.cpp: the macOS arm64 release build has Metal built in --------------------------------------------------
 if [ ! -x "$BIN/llama-server" ]; then
-  want="bin-macos-$([ "$ARCH" = arm64 ] && echo arm64 || echo x64)"
-  url="$(curl -sL -A capy-installer 'https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=15' |
-         "$SYS_PY" -c "import json,sys
-for r in json.load(sys.stdin):
-    for a in r.get('assets', []):
-        if '$want' in a['name'] and a['name'].endswith(('.zip', '.tar.gz')):
-            print(a['browser_download_url']); sys.exit()")"
-  if [ -z "$url" ]; then
-    echo "  couldn't find a llama.cpp macOS build ($want); install it by hand into $BIN"
+  if [ "$ARCH" != arm64 ]; then
+    echo "  Intel Mac: install llama.cpp by hand (brew install llama.cpp, then link llama-server into $BIN)"
   else
-    tmp="$(mktemp -d)"; arc="$tmp/$(basename "$url")"
-    if get_file "$url" "$arc" "llama.cpp ($want, Metal)"; then
+    tmp="$(mktemp -d)"; arc="$tmp/$(basename "$LLAMA_URL")"
+    if get_file "$LLAMA_URL" "$arc" "llama.cpp $LLAMA_TAG (Metal)" "$LLAMA_SHA"; then
       mkdir -p "$tmp/x" "$BIN"
-      case "$arc" in *.zip) unzip -q "$arc" -d "$tmp/x" ;; *) tar -xzf "$arc" -C "$tmp/x" ;; esac
+      tar -xzf "$arc" -C "$tmp/x"
       server="$(find "$tmp/x" -type f -name llama-server | head -1)"
       if [ -n "$server" ]; then
         cp -R "$(dirname "$server")"/. "$BIN"/   # the server and the dylibs next to it
         xattr -dr com.apple.quarantine "$BIN" 2>/dev/null || true
-        echo "  llama.cpp installed in $BIN"
+        echo "  llama.cpp $LLAMA_TAG installed in $BIN"
       else
         echo "  the llama.cpp archive had no llama-server"
       fi
@@ -109,21 +132,23 @@ mkdir -p "$MODELS" "$CHAT_DIR"
 if [ ! -f "$EMBED" ]; then
   echo "The search model EmbeddingGemma 300M is provided under Google's Gemma Terms of Use: https://ai.google.dev/gemma/terms"
   if ask "Do you accept the Gemma Terms of Use for this model?"; then
-    get_file "https://huggingface.co/ggml-org/embeddinggemma-300M-GGUF/resolve/main/embeddinggemma-300M-Q8_0.gguf" "$EMBED" "search model EmbeddingGemma 300M" || true
+    get_file "$EMBED_URL" "$EMBED" "search model EmbeddingGemma 300M" "$EMBED_SHA" || true
   else
     echo "  skipped: search by meaning stays off until the model is installed"
   fi
 fi
 if [ ! -f "$CHAT" ]; then
-  hf="https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/main"
-  if get_file "$hf/gemma-4-E4B-it-Q4_0.gguf" "$CHAT" "chat model Gemma 4 E4B (Apache-2.0)"; then
-    get_file "$hf/mmproj-gemma-4-E4B-it-Q8_0.gguf" "$CHAT_DIR/capy-chat-mmproj-Q8_0.gguf" "Gemma 4 E4B vision projector" || true
+  if [ "$RAM_GB" -gt 0 ] && [ "$RAM_GB" -le 8 ]; then  # 8 GB Macs: the smaller model leaves room for everything else
+    get_file "$E2B_URL" "$CHAT" "chat model Gemma 4 E2B (Apache-2.0, for ${RAM_GB} GB Macs)" "$E2B_SHA" &&
+      { get_file "$E2B_PROJ_URL" "$CHAT_DIR/capy-chat-mmproj-Q8_0.gguf" "Gemma 4 E2B vision projector" "$E2B_PROJ_SHA" || true; }
+  else
+    get_file "$E4B_URL" "$CHAT" "chat model Gemma 4 E4B (Apache-2.0)" "$E4B_SHA" &&
+      { get_file "$E4B_PROJ_URL" "$CHAT_DIR/capy-chat-mmproj-Q8_0.gguf" "Gemma 4 E4B vision projector" "$E4B_PROJ_SHA" || true; }
   fi
 fi
 if [ ! -f "$PHOTO" ] || [ ! -f "$PHOTO_PROJ" ]; then
-  hf="https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/main"
-  if get_file "$hf/embeddinggemma-2-Q8_0.gguf" "$PHOTO" "optional photo search model EmbeddingGemma 2 (Apache-2.0)"; then
-    get_file "$hf/mmproj-embeddinggemma-2-Q8_0.gguf" "$PHOTO_PROJ" "EmbeddingGemma 2 image projector" || true
+  if get_file "$PHOTO_URL" "$PHOTO" "optional photo search model EmbeddingGemma 2 (Apache-2.0)" "$PHOTO_SHA"; then
+    get_file "$PHOTO_PROJ_URL" "$PHOTO_PROJ" "EmbeddingGemma 2 image projector" "$PHOTO_PROJ_SHA" || true
   fi
 fi
 
