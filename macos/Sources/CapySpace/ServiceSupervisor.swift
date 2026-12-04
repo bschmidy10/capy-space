@@ -54,6 +54,7 @@ final class ServiceSupervisor {
         var environment = ProcessInfo.processInfo.environment
         environment["PYTHONUNBUFFERED"] = "1"
         environment["CAPY_HOST"] = "mac-app"
+        environment["MYRECALL_ROOT"] = paths.root.path  // the server and this app agree on one folder (CAPY_ROOT too)
         child.environment = environment
         child.standardInput = FileHandle.nullDevice
         child.standardOutput = output ?? FileHandle.nullDevice

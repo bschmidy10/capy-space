@@ -17,7 +17,9 @@ import time
 import urllib.request
 from pathlib import Path
 
-ROOT = Path(os.environ["LOCALAPPDATA"]) / "MyRecall"
+# The server's own root (myrecall.ROOT): MYRECALL_ROOT, else ~/Library/Application Support/MyRecall.
+ROOT = Path(os.environ.get("MYRECALL_ROOT")
+            or Path(os.environ.get("LOCALAPPDATA") or Path.home() / "Library" / "Application Support") / "MyRecall")
 SOCKET = ROOT / "data" / "overlay.sock"
 BUNDLE_ID = "io.github.bschmidy10.capyspace"
 EDGE = None  # no Edge app window on a Mac: "open as a window" uses the default browser
