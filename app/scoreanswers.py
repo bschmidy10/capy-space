@@ -362,10 +362,15 @@ def answer(question, previous, snapshot):
     def result(text, outcome="answered", observations=(), leagues=None):
         leagues = scope if leagues is None else leagues
         stale, missing, partial, times = set(), set(), set(), set()
+        checked_at = None
         for lg in leagues:
             feed = feeds.get(lg, {})
             values = [g for g in observations if g["league"] == lg]
-            stamps = [_stamp(g.get("fetched_at")) for g in values] if values else [_stamp(feed.get("fetched_at"))]
+            raw_times = [g.get("fetched_at") for g in values] if values else [feed.get("fetched_at")]
+            stamps = [_stamp(value) for value in raw_times]
+            for value, stamp in zip(raw_times, stamps):
+                if stamp and (checked_at is None or value > checked_at):
+                    checked_at = value
             times.update(s for s in stamps if s)
             if not any(stamps):
                 missing.add(lg.upper())
@@ -386,8 +391,11 @@ def answer(question, previous, snapshot):
             note += " · partial coverage "+", ".join(sorted(partial))
         ids = [(g["league"], g["id"]) for g in (context_games or observations)]
         lg = focus[0] if focus else leagues[0] if len(leagues) == 1 else None
-        return {"answer": text+"\n"+note+".", "outcome": outcome,
-                "turn": _remember(lg, focus, ids, choices) if outcome != "source_disabled" else None}
+        reply = {"answer": text+"\n"+note+".", "outcome": outcome,
+                 "turn": _remember(lg, focus, ids, choices) if outcome != "source_disabled" else None}
+        if live:
+            reply["freshness"] = {"checked_at": checked_at, "missing": sorted(missing), "partial": sorted(partial)}
+        return reply
 
     if not scope:
         return result("Scores for that league are turned off. Open Plugins → Sports Scores → choose leagues → Apply.",

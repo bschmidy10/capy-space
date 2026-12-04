@@ -9,7 +9,7 @@ import CapyCore
 @MainActor
 final class ServiceSupervisor {
     enum Status: Equatable {
-        case starting, running, external, crashed, notInstalled, stopped
+        case waitingForKeychain, starting, running, external, crashed, notInstalled, stopped
     }
 
     private let paths: CapyPaths
@@ -81,9 +81,9 @@ final class ServiceSupervisor {
         guard runsFromBundle else { launch(); return }
         // Keychain (it may ask once), quarantine and old copies: off the main thread, so the menu bar stays responsive.
         preparing = true
-        status = .starting
         let root = paths.root
         let needsKey = dataKey == nil
+        status = needsKey ? .waitingForKeychain : .starting
         DispatchQueue.global(qos: .userInitiated).async {
             Self.prepareBundle(dataRoot: root)
             let key = needsKey ? DataKey.load() : nil

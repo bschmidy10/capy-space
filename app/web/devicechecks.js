@@ -41,17 +41,17 @@
     return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
   }
 
-  window.mountDeviceChecks = box => {
+  window.mountDeviceChecks = (box, mac = false) => {
     disposePrevious?.();
     if (!box) return;
     box.innerHTML = `
       <h3 tabindex="0">Capy microphone check</h3>
-      <p>Focus the heading to check Narrator. To test the microphone, say “the sky is blue” during the five-second countdown.</p>
+      <p>${mac ? "" : "Focus the heading to check Narrator. "}To test the microphone, say “the sky is blue” during the five-second countdown.</p>
       <button type="button" class="btn" data-check="microphone">Test microphone</button>
       <p data-input hidden><span data-count role="timer"></span> · <span id="deviceLevelLabel">Input level</span>
         <meter aria-labelledby="deviceLevelLabel" min="0" max="3" value="0" aria-valuetext="Quiet"></meter> <span data-level></span></p>
-      <h3>Windows Hello</h3>
-      <button type="button" class="btn" data-check="hello">Verify with Windows Hello</button>
+      <h3>${mac ? "Touch ID or Mac password" : "Windows Hello"}</h3>
+      <button type="button" class="btn" data-check="hello">Verify with ${mac ? "Touch ID or Mac password" : "Windows Hello"}</button>
       <p role="status" aria-live="polite" aria-atomic="true"></p>
       <button type="button" class="btn" data-cancel hidden>Cancel check</button>`;
     const buttons = [...box.querySelectorAll("[data-check]")];
@@ -69,6 +69,7 @@
       return box.isConnected && !box.closest("[hidden], details:not([open])") && !document.querySelector(".lockov");
     }
     function present(message) {
+      if (mac) message = message.replace(/(?:the )?Windows Hello prompt/g, "the macOS prompt").replace(/Windows Hello/g, "Device authentication");
       if (status.textContent !== message) status.textContent = message;
     }
     function release(message, sendCancel, restoreFocus = false) {

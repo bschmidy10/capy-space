@@ -153,6 +153,63 @@ async function conversation(page) {
   await page.getByRole("heading", {name:"Fixture Sports Scores"}).waitFor();
 }
 
+async function chatLifecycle(page) {
+  await page.evaluate(() => showHome(null, true));
+  await page.evaluate(() => {
+    window.requests = [];
+    window.fetch = async (_, {body, signal}) => {
+      const messages = JSON.parse(body).messages;
+      const prompt = messages.at(-1).content;
+      requests.push(prompt);
+      if (prompt === "Private fixture") {
+        return new Response('{"private_context":true}\n{"t":"Synthetic protected reply"}\n');
+      }
+      if (prompt === "Late fixture") {
+        return new Response(new ReadableStream({start(controller) {
+          window.finishLate = () => {
+            controller.enqueue(new TextEncoder().encode('{"private_context":true}\n{"t":"Late private reply"}\n'));
+            controller.close();
+          };
+        }}));
+      }
+      if (prompt === "Stop fixture" && requests.filter(q => q === prompt).length === 1) {
+        return new Response(new ReadableStream({start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"t":"Some text"}\n'));
+          signal.addEventListener("abort", () => controller.error(new DOMException("Stopped", "AbortError")), {once:true});
+        }}));
+      }
+      return new Response('{"t":"Public answer"}\n');
+    };
+  });
+  const q = get(page,"hubq");
+  const ask = async question => { await q.fill(question); await q.press("Enter"); };
+  await ask("Public fixture");
+  await textIs(page, ".msg.ai", "Public answer");
+  await ask("Private fixture");
+  await textIs(page, ".msg.ai", "Synthetic protected reply");
+  await ask("Late fixture");
+  await page.waitForFunction(() => !!window.finishLate);
+  await page.evaluate(() => { window.syncCapyChatAccess(false, true); finishLate(); });
+  assert.equal(await page.locator(".msg.ai").count(), 1);
+  assert.equal(await page.getByText("Synthetic protected reply").count(), 0);
+  assert.equal(await page.getByText("Late private reply").count(), 0);
+  await ask("Stop fixture");
+  await textIs(page, ".msg.ai", "Some text");
+  await get(page,"chatStop").click();
+  await textIs(page, ".msg.ai", "Reply stopped.");
+  if (!(await get(page,"chatDetails").isVisible())) await get(page,"chatDetailsToggle").click();
+  await get(page,"chatDetailsRegenerate").click();
+  await page.waitForFunction(() => requests.filter(q => q === "Stop fixture").length === 2);
+  assert.equal(await page.locator(".msg.me").count(), 2);
+  if (await get(page,"chatDetails").evaluate(el => el.matches(":modal"))) await page.keyboard.press("Escape");
+  await q.fill("Keep this draft");
+  await page.evaluate(() => showHome(null, true));
+  assert.equal(await q.inputValue(), "Keep this draft");
+  await get(page,"chatNew").click();
+  assert.equal(await page.locator(".msg.ai").count(), 0);
+  assert.equal(await q.inputValue(), "Keep this draft");
+}
+
 async function chatLayout(page) {
   await page.setViewportSize({width:1200,height:640});
   await page.evaluate(() => showHome());
@@ -490,7 +547,7 @@ async function jobs(page) {
     });
     if (cfg.case === "settings") await page.addStyleTag({path:path.join(cfg.web,"settings-workspace.css")});
     await page.addScriptTag({path:path.join(cfg.web,"hub.js")});
-    await ({home,conversation,chatLayout,settings,tools,jobs})[cfg.case](page);
+    await ({home,conversation,chatLifecycle,chatLayout,settings,tools,jobs})[cfg.case](page);
     assert.deepEqual(errors, []);
     assert.deepEqual(unexpected, []);
   } finally { await browser.close(); }

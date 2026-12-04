@@ -250,7 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func availabilityChanged(_ up: Bool) {
         if up { supervisor?.markRunning() }
         pauseItem?.isEnabled = up
-        if !hotkeyTaken && !(models?.isRunning ?? false) {
+        if !hotkeyTaken && !(models?.isRunning ?? false), up || supervisor?.status == .starting {
             stateItem?.title = up ? "Ready (\(hotkeySpec))" : "Waiting for the Capy Space service…"
         }
         if let image = Bundle.main.image(forResource: up ? "tray-normal" : "tray-starting") {
@@ -266,6 +266,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             stateItem?.title = "Not installed: download Capy Space from the GitHub release, or run install-mac.sh"
         case .crashed:
             stateItem?.title = "The service stopped: see data/console.log"
+        case .waitingForKeychain:
+            stateItem?.title = "Waiting for the Capy Space data key in Keychain…"
         case .starting:
             stateItem?.title = "Starting the Capy Space service…"
             overlay?.reload()

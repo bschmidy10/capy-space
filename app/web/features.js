@@ -25,6 +25,7 @@ async function doLifeInline(q, msg) {
     if (el) el.innerHTML = cite(text) + list() + `<div class="via">${esc(msg.via)}</div>`;
   });
   const used = new Set([...text.matchAll(/\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]/g)].flatMap((m) => m[1].split(/\s*,\s*/).map(Number)));
+  msg.evidence = src.filter((_, i) => used.has(i + 1)).map(({type, id, page, ts, label}) => ({type, id, page, ts, label}));
   msg.content = text; msg.spoken = text.replace(/\[\d+\]/g, "");
   msg.html = cite(text.trim()) + (used.size ? `<div class="muted" style="margin-top:10px;font-size:12.5px">Sources</div>` + list(used) : "");
   renderConv();
@@ -34,11 +35,14 @@ document.addEventListener("click", (e) => {  // open a cited source: snapshot, f
   const m = a.closest(".msg"); const idx = m ? +m.id.slice(1) : -1;
   const s = lifeSources.get(hub.chat[idx])?.[+a.dataset.src]; if (!s) return;
   e.stopPropagation();
-  if (s.type === "screen") openViewer(s.id, s.ts);
-  else if (s.type === "file") api("/api/files/open", { id: s.id, page: s.page || 0 });
-  else if (s.type === "meeting") showMeeting(s.id);
-  else if (s.type === "clip") showClipboard("", s.id);
+  openLifeSource(s);
 }, true);
+function openLifeSource(s) {
+  if (s.type === "screen") return openViewer(s.id, s.ts);
+  if (s.type === "file") return api("/api/files/open", {id:s.id, page:s.page || 0});
+  if (s.type === "meeting") return showMeeting(s.id);
+  if (s.type === "clip") return showClipboard("", s.id);
+}
 document.addEventListener("keydown", e => {
   if (e.target.matches('.msg [data-src][role="button"]') && ["Enter"," "].includes(e.key)) {
     e.preventDefault(); e.target.click();

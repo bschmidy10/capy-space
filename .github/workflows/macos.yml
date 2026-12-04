@@ -69,6 +69,19 @@ jobs:
           export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)"
           /tmp/venv/bin/python -m unittest discover -s tests -p 'test_score*.py'
           /tmp/venv/bin/python -m unittest discover -s tests -p test_m4_grounding.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Backup, chat and keyboard regressions
+        run: |
+          export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)"
+          /tmp/venv/bin/python -m unittest discover -s tests -p test_backup_recovery.py
+          npm install --prefix "$RUNNER_TEMP/capy-ui" --no-audit --no-fund playwright@1.58.2
+          export NODE_PATH="$RUNNER_TEMP/capy-ui/node_modules"
+          "$RUNNER_TEMP/capy-ui/node_modules/.bin/playwright" install chromium
+          export CAPY_TEST_BROWSER="$(node -p "require('playwright').chromium.executablePath()")"
+          test -x "$CAPY_TEST_BROWSER"
+          /tmp/venv/bin/python -m unittest discover -s tests -p test_hub_quality_ui.py
       - name: Download pins (informational)
         continue-on-error: true
         env:

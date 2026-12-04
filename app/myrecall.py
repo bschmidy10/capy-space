@@ -2458,6 +2458,7 @@ def watchdog(cfg: dict, embedder, stop: threading.Event):
 
 PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "interval_seconds": (int, 1, 60), "idle_pause_seconds": (int, 30, 7200), "retention_days": (int, 1, 3650),
+    "llm_context_tokens": (int, 4096, 32768), "llm_threads": (int, 0, 128),
     "exclude_processes": (list, None, None), "exclude_title_keywords": (list, None, None),
     "clicktodo": (bool, None, None), "livecaptions": (bool, None, None), "fileindex": (bool, None, None),
     "files_roots": (list, None, None), "captions_translate_to": (str, None, None), "captions_source": (str, None, None),
@@ -2492,6 +2493,7 @@ def get_prefs(cfg: dict) -> dict:
     out["files_roots_effective"] = cfg.get("files_roots") or fileindex.default_roots()
     out["hub_styles"] = list(PREF_CHOICES["hub_style"])  # what this OS offers (no Active Overlay off Windows)
     out["auth_method"] = LOCK._unlocker().name
+    out["platform"] = capyplatform.current().name
     return out
 
 
@@ -2586,7 +2588,7 @@ def health(cfg: dict) -> dict:
         if n not in procs:
             procs[n] = "not started" if helper_enabled(n, cfg) else "turned off"
     procs["embeddings"] = "running" if _port_open(cfg["embed_port"]) else "stopped"
-    procs["npu_chat_model"] = "loaded" if _port_open(urllib.parse.urlparse(cfg["llm_url"]).port or 80) else "starts on first use"
+    procs["chat_model"] = "loaded" if _port_open(urllib.parse.urlparse(cfg["llm_url"]).port or 80) else "starts on first use"
     pw = power.describe(cfg)
     procs["power"] = ("plugged in" if pw["ac"] else f"on battery {pw['percent']}%") + (
         " · saving battery" if pw["mode"] != "full" else "" if pw["ac"] else " · battery-aware mode off")
@@ -2602,7 +2604,11 @@ def health(cfg: dict) -> dict:
     except OSError:
         pass
     return {"components": procs, "restarts": HEALTH["restarts"], "uptime": round(time.time() - HEALTH.get("started", time.time())),
-            "storage_mb": {k: round(v / 1e6, 1) for k, v in storage.items()}, "recent_problems": errors}
+            "storage_mb": {k: round(v / 1e6, 1) for k, v in storage.items()}, "recent_problems": errors,
+            "platform": capyplatform.current().name, "python": sys.version.split()[0],
+            "chat_backend": __import__("llmbackend").choose(cfg),
+            "screen_capture": "allowed" if CAPTURE_OS and capyplatform.current().capture.permitted() else "unavailable",
+            "device_lock": "locked" if LOCK.locked(cfg) else "unlocked"}
 
 
 _CAPTIONS = None
@@ -2677,8 +2683,11 @@ CAPY = (CAPY_CORE + " What you can do in Capy Space (suggest one only when the u
 
 
 def stream_chat(cfg, messages: list, write, system: str | None = None, limit: int = 4000, deep: bool = False,
-                max_tokens: int = 900):
+                max_tokens: int = 900, ordinary_chat: bool = False):
     import llmbackend
+    if ordinary_chat:
+        context = min(8192, llmbackend.llama_context(cfg)) if llmbackend.choose(cfg) == "llamacpp" else 8192
+        messages = shieldlocal.recent_chat(messages[-12:], context, max_tokens)
     if deep and (deep_available() or _port_open(DEEP_PORT)):
         return stream_deep(messages, write, system, limit)
     if not llmbackend.local_url(cfg["llm_url"]):
@@ -2830,7 +2839,8 @@ def memory_command(cfg, q: str) -> dict | None:
         if not lines:
             return {"reply": "I don't remember anything about you yet. Tell me things like “remember that I prefer metric units” "
                              "or “my team is the Lakers”, and I'll keep them here on this PC."}
-        return {"reply": "Here's what I remember (you can change it in Preferences → Capy's memory):\n" + "\n".join(f"- {x}" for x in lines)}
+        return {"reply": "Here's what I remember (you can change it in Preferences → Capy's memory):\n" + "\n".join(f"- {x}" for x in lines),
+                "private_context": True}
     if c["action"] == "forget":
         gone = capymem.forget_matching(c["what"])
         said = c["what"].lower()
@@ -4230,6 +4240,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     try:
                         mc = memory_command(cfg, q) if q and not has_image else None
                         if mc:  # "remember that…", "my team is…", "forget…", "what do you remember about me?"
+                            if mc.get("private_context"):
+                                emit({"private_context": True})
                             if mc.get("saved"):
                                 emit({"memory": {"saved": [mc["saved"]]}})
                             write(mc["reply"])
@@ -4259,6 +4271,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                         if q and not has_image:
                             if quick_private_route(q) == "files":
                                 mc = {"files": True}
+                                emit({"private_context": True})
                                 result = indexed_answer(cfg, embedder, q, deep)
                                 emit({"grounding": {k: result[k] for k in ("outcome", "work")}})
                                 write(result["answer"])
@@ -4267,7 +4280,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                         if info:
                             research = info["research"]
                             emit({"web": {k: info.get(k) for k in
-                                  ("kind", "cards", "sources", "ms", "read", "turn", "q", "research", "outcome", "work")} |
+                                  ("kind", "cards", "sources", "ms", "read", "turn", "q", "research", "outcome", "work", "freshness")} |
                                   {"instant": bool(info.get("answer")) and not research}})
                             if info.get("need"):
                                 write(info["need"])
@@ -4279,9 +4292,12 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                                                system=websearch.system_prompt(q, info, deep=research),
                                                limit=4000, deep=deep, max_tokens=1400 if research else 260)
                         else:
-                            work = stream_chat(cfg, msgs, write, deep=deep,
+                            memory = memory_block(cfg, q)
+                            if memory:
+                                emit({"private_context": True})
+                            work = stream_chat(cfg, msgs, write, deep=deep, ordinary_chat=True,
                                                system=CAPY + " Be concise and direct. " + f"Today is {datetime.now():%A %B %d, %Y}." +
-                                               memory_block(cfg, q))
+                                               memory)
                         if work:
                             emit({"model_work": work})
                     except (ConnectionError, OSError):
@@ -4632,7 +4648,7 @@ def main():
     if _port_open(cfg["web_port"]):
         print("Capy Space is already running.")
         return
-    if not TOKEN_PATH.exists():
+    if mac_host or not TOKEN_PATH.exists():
         TOKEN_PATH.write_text(secrets.token_urlsafe(24))
     if not IS_WINDOWS:
         os.chmod(TOKEN_PATH, 0o600)
@@ -4762,11 +4778,11 @@ def main():
     try:
         if CAPTURE_OS:
             if not IS_WINDOWS:
-                print(f"Capy Space is running: http://127.0.0.1:{cfg['web_port']}/?t={token}", flush=True)
+                print(f"Capy Space is running on local port {cfg['web_port']}.", flush=True)
                 _request_mac_permissions()
             capture_loop(cfg, state, stop)  # OCR (WinRT) runs on the main thread
         else:  # headless on Linux: server and web UI only
-            print(f"Capy Space is running: http://127.0.0.1:{cfg['web_port']}/?t={token}", flush=True)
+            print(f"Capy Space is running on local port {cfg['web_port']}.", flush=True)
             while not stop.wait(3600):
                 pass
     except KeyboardInterrupt:

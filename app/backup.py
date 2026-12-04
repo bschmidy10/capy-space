@@ -516,7 +516,9 @@ def _publish_restore(ctx, stage, manifest, db, config, check):
                     continue
                 target.parent.mkdir(parents=True, exist_ok=True)
                 try:
-                    incoming.rename(target)  # Windows refuses replacement of an existing file.
+                    # Staging is inside the data directory. Publish the complete file only
+                    # if the destination name is still free, on both Windows and POSIX.
+                    os.link(incoming, target)
                 except FileExistsError:
                     if meta["type"] == "meeting" or ctx["decrypt"](target.read_bytes()) != ctx["decrypt"](incoming.read_bytes()):
                         raise ValueError("A file changed during restore. Retry after other work finishes.") from None

@@ -1155,7 +1155,10 @@ async function refreshStatus() {
     const s = await api("/api/status");
     if (momentCheck < lastStatusResponse) return;
     lastStatusResponse = momentCheck;
-    if (momentCheck === momentStatusVersion) setMomentAccess(s.lock?.locked === false);
+    if (momentCheck === momentStatusVersion) {
+      setMomentAccess(s.lock?.locked === false);
+      if (s.lock?.locked != null) window.syncCapyChatAccess?.(s.lock.locked === false);
+    }
     window.applyWindowsTransparency?.(s.transparency_reduced === true);
     const mode = $("#pref-hub_style");
     if (mode && s.hub_style && mode.value === mode.dataset.applied) {
@@ -1214,7 +1217,10 @@ async function refreshStatus() {
   } catch {
     if (momentCheck < lastStatusResponse) return;
     lastStatusResponse = momentCheck;
-    if (momentCheck === momentStatusVersion) setMomentAccess(false);
+    if (momentCheck === momentStatusVersion) {
+      setMomentAccess(false);
+      window.syncCapyChatAccess?.(false);
+    }
     window.hideClipboard?.();
     displayShield(null);
     displayHistoryStatus(null);
@@ -1270,6 +1276,7 @@ $("#menuBtn").addEventListener("click", () => $("#menu").classList.toggle("open"
 $("#lockBtn").addEventListener("click", async () => {
   ++momentStatusVersion;
   window.hideClipboard?.();
+  window.syncCapyChatAccess?.(false, true);
   setMomentAccess(false);
   closeViewer();
   await api("/api/lock", {}); refreshStatus(); if (window.showHome) showHome();

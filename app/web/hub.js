@@ -146,7 +146,7 @@ function mountLocalComposer(item, revision, q, status) {
   }, {signal});
 }
 
-async function showHome(localItem = null, skipBriefing = false, draft = "") {
+async function showHome(localItem = null, skipBriefing = false, draft = null) {
   clearLocalComposer?.();
   setNav(hub.navFrom || "home");
   hub.navFrom = null;
@@ -154,7 +154,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = "") {
   const preferences = localItem ? null : api("/api/hub/prefs").catch(() => null);
   const hr = new Date().getHours();
   const greet = hr < 5 ? "Hello" : hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
-  const homeTitle = mode => ({files:"Ask your files",recall:"Ask about your history",settings:"Change a Windows setting"}[mode] || greet + ".");
+  const homeTitle = mode => ({files:"Ask your files",recall:"Ask about your history",settings:"Change a device setting"}[mode] || greet + ".");
   main.innerHTML = `<div class="hub home-hub">
     <style>
       .home-hub .hero-mark {max-width:50%}
@@ -174,6 +174,8 @@ async function showHome(localItem = null, skipBriefing = false, draft = "") {
     ${localItem ? '<div id="localItemReply" role="log" aria-label="Questions and answers about this item" aria-relevant="additions"></div>' : `
       <div class="chat-thread">
         <div class="chat-toolbar">
+          <button class="btn sm" id="chatNew" type="button">New chat</button>
+          <button class="btn sm" id="chatStop" type="button" hidden>Stop reply</button>
           <button class="btn sm" id="chatDetailsToggle" type="button" aria-controls="chatDetails" aria-expanded="false">Show details</button>
         </div>
         <div id="chatTranscript" class="chat-transcript" role="region" aria-label="Conversation" tabindex="0"><div id="conv"></div></div>
@@ -203,15 +205,18 @@ async function showHome(localItem = null, skipBriefing = false, draft = "") {
       <div class="chat-details-heading"><h2 id="chatDetailsTitle">Conversation details</h2>
         <button type="button" class="btn sm" id="chatDetailsClose" aria-label="Close conversation details">×</button></div>
       <section><label for="chatDetailsTurn"><b>Answer to inspect</b></label>
+        <input type="search" id="chatDetailsSearch" class="hkrec" aria-label="Search conversation questions" placeholder="Search questions…">
         <select id="chatDetailsTurn" class="hkrec"><option value="latest">Latest answer</option></select>
         <p class="muted" id="chatDetailsAnswer"></p>
         <div class="chat-detail-actions">
           <button type="button" class="btn sm" id="chatDetailsJump">Jump to answer</button>
           <button type="button" class="btn sm" id="chatDetailsCopy">Copy text</button>
+          <button type="button" class="btn sm" id="chatDetailsRegenerate" hidden>Regenerate</button>
+          <button type="button" class="btn sm" id="chatDetailsPin" aria-pressed="false">Pin answer</button>
         </div>
         <p class="muted" id="chatDetailsCopyStatus" role="status"></p></section>
-      <section><h3>Web sources</h3>
-        <p class="muted" id="chatDetailsNoSources">No web sources for this answer.</p>
+      <section><h3>Sources</h3>
+        <p class="muted" id="chatDetailsNoSources">No sources for this answer.</p>
         <ul id="chatDetailSources" class="chat-detail-sources" hidden></ul></section>
       <section><label for="chatDetailsMode"><b>Answer mode</b></label>
         <select id="chatDetailsMode" class="hkrec">${MODES.map(([v, label]) => `<option value="${v}" ${hub.mode === v ? "selected" : ""}>${label}</option>`).join("")}</select></section>
@@ -220,16 +225,30 @@ async function showHome(localItem = null, skipBriefing = false, draft = "") {
     </dialog>`}
     ${localItem ? "" : '<details id="homeRecent" class="home-recent home-start"><summary>Recent activity</summary><div id="recentbox"></div></details>'}</div>`;
   const q = $("#hubq");
-  q.value = draft;
+  q.value = draft ?? (localItem ? "" : hub.draft || "");
   let attachmentVersion = 0, attaching = false;
   const attachmentStatus = $("#attachmentStatus");
   q.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); q.form?.requestSubmit(); } });
   if (localItem) return mountLocalComposer(localItem, revision, q, attachmentStatus);
+  hub.draft = q.value;
+  q.addEventListener("input", () => { hub.draft = q.value; });
   const recent = document.getElementById("homeRecent");
   recent.ontoggle = () => { if (recent.open) renderRecent(); };
   const followConversation = watchConversationScroll(mountChatDetails());
   renderConv();
   q.focus();
+  $("#chatNew").onclick = () => {
+    discardChatFrom(0);
+    q.focus({preventScroll:true});
+  };
+  $("#chatStop").onclick = () => {
+    const message = hub.chat.findLast(item => item.request && !item.request.signal.aborted);
+    if (!message) return;
+    message.request.abort();
+    message.html = mdLite(message.content) + '<p class="muted" role="status">Reply stopped.</p>';
+    renderConv();
+    q.focus({preventScroll:true});
+  };
   $("#hubform").addEventListener("submit", (e) => {
     e.preventDefault(); const t = q.value.trim();
     if (revision !== navRevision || !q.isConnected) return;
@@ -238,7 +257,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = "") {
     attachmentStatus.textContent = "";
     const image = hub.image;
     if (image) setImage(null);
-    q.value = "";
+    hub.draft = q.value = "";
     handle(t, hub.mode, false, image);
     if (q.isConnected) {
       followConversation();
@@ -292,7 +311,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = "") {
       q.focus();
       return;
     }
-    q.value = msg.retry.question;
+    hub.draft = q.value = msg.retry.question;
     if (msg.retry.image) setImage(msg.retry.image);
     selectMode(msg.retry.mode);
   });
@@ -409,12 +428,52 @@ function failedReply(msg, error, question, mode, image = null) {
   renderConv();
 }
 
+function discardChatFrom(index) {
+  for (const message of hub.chat.splice(index)) {
+    message.request?.abort();
+    clearInterval(message.liveTimer);
+  }
+  renderConv();
+}
+
+let chatUnlocked;
+window.syncCapyChatAccess = (unlocked, force = false) => {
+  const revoke = force || (chatUnlocked !== false && !unlocked);
+  chatUnlocked = unlocked;
+  if (!revoke) return;
+  if (hub.image) setImage(null);
+  const first = hub.chat.findIndex(message => message.privateContext || message.pending);
+  if (first < 0) return;
+  ++_voice.gen;
+  _voice.audio?.pause();
+  window.speechSynthesis?.cancel();
+  // Drop follow-ups too, since Capy may have used the private reply as model context.
+  discardChatFrom(hub.chat[first].role === "assistant" ? Math.max(0, first - 1) : first);
+};
+
 async function handleVision(q, image) {
   hub.chat.push({ role: "user", content: q, image });
-  const msg = { role: "assistant", content: "", html: `<span class="spinner"></span>Reading the image…`, via: "Vision" };
+  const msg = { role: "assistant", content: "", html: `<span class="spinner"></span>Reading the image…`, via: "Vision",
+    privateContext: true, pending: true, request: new AbortController(),
+    generation: {question:q, image, deep:!!hub.deep, web:!!hub.web} };
   hub.chat.push(msg); renderConv();
-  try { await doChat(msg); } catch (e) { failedReply(msg, e, q, "chat", image); }
-  if (hub.speak) speak(msg.content);
+  await finishAnswer(msg, () => doChat(msg), q, "chat", image, hub.speak);
+}
+
+async function finishAnswer(msg, run, q, mode, image, readAloud) {
+  try {
+    await run();
+  } catch (error) {
+    if (!msg.request?.signal.aborted && hub.chat.includes(msg)) failedReply(msg, error, q, mode, image);
+  } finally {
+    const stopped = msg.request?.signal.aborted;
+    msg.pending = false;
+    msg.request = null;
+    if (hub.chat.includes(msg)) {
+      renderConv();
+      if (!stopped && readAloud) speak(msg.spoken || msg.content);
+    }
+  }
 }
 
 // ---------------------------------------------------------------- voice: mic button, Copilot-key inbox, spoken replies
@@ -452,7 +511,7 @@ async function speak(text) {
       _voice.audio = new Audio(URL.createObjectURL(blob));
       await new Promise((res) => { _voice.audio.onended = res; _voice.audio.onerror = res; _voice.audio.play().catch(res); });
     }
-  } catch { speakWindows(text); }  // natural voice not installed: Windows voices
+  } catch { if (g === _voice.gen) speakWindows(text); }  // natural voice not installed: Windows voices
 }
 function speakWindows(text) {
   if (!text || !window.speechSynthesis) return;
@@ -489,7 +548,7 @@ setInterval(async () => {  // incoming voice messages and app shortcuts
     if (!$("#conv")) await showHome();
     if (m.link && linkNeedsEnter(m.text)) {  // a capy: link that would act: you confirm it with Enter
       const box = $("#hubq");
-      if (box) { box.value = m.text; box.focus(); box.title = "From a capy: link - press Enter to run it"; }
+      if (box) { hub.draft = box.value = m.text; box.focus(); box.title = "From a capy: link - press Enter to run it"; }
       continue;
     }
     await handle(m.text, "auto", m.voice);
@@ -610,7 +669,8 @@ function mountChatDetails() {
   const picker = $("#chatDetailsTurn"), status = $("#chatDetailsCopyStatus");
   const home = panel.closest(".home-hub");
   const desktop = matchMedia("(min-width:1120px)");
-  chatDetailsState.set(panel, {turnCount: -1, answer: null, sources: null});
+  const state = {turnCount: -1, answer: null, webSources: null, localSources: null};
+  chatDetailsState.set(panel, state);
   const reflect = () => {
     home.classList.toggle("details-docked", desktop.matches && panel.open);
     toggle.setAttribute("aria-expanded", String(panel.open));
@@ -618,12 +678,12 @@ function mountChatDetails() {
   };
   const layout = () => {
     if (panel.matches(":modal")) panel.close();
-    panel.open = desktop.matches && !hub.detailsClosed;
+    panel.open = desktop.matches && localStorage.getItem("capy.chatDetails.closed") !== "1";
     reflect();
   };
   const close = () => {
     if (desktop.matches) {
-      hub.detailsClosed = true;
+      localStorage.setItem("capy.chatDetails.closed", "1");
       panel.open = false;
     } else panel.close();
     reflect();
@@ -632,7 +692,7 @@ function mountChatDetails() {
   toggle.addEventListener("click", () => {
     if (panel.open) return close();
     if (desktop.matches) {
-      hub.detailsClosed = false;
+      localStorage.removeItem("capy.chatDetails.closed");
       panel.open = true;
     } else panel.showModal();
     reflect();
@@ -641,6 +701,30 @@ function mountChatDetails() {
   panel.addEventListener("cancel", event => { event.preventDefault(); close(); });
   $("#chatDetailsClose").addEventListener("click", close);
   picker.addEventListener("change", updateChatDetails);
+  $("#chatDetailsSearch").addEventListener("input", () => {
+    state.turnCount = -1;
+    updateChatDetails();
+  });
+  $("#chatDetailsPin").addEventListener("click", () => {
+    const answer = inspectedAnswer(picker);
+    if (!answer) return;
+    answer.pinned = !answer.pinned;
+    if (answer.pinned) picker.value = String(hub.chat.indexOf(answer));
+    state.turnCount = -1;
+    updateChatDetails();
+  });
+  $("#chatDetailSources").addEventListener("click", async event => {
+    const button = event.target.closest("[data-chat-evidence]");
+    if (!button) return;
+    const source = inspectedAnswer(picker)?.evidence?.[Number(button.dataset.chatEvidence)];
+    if (!source) return;
+    const lock = await api("/api/lock/status").catch(() => null);
+    if (lock?.locked !== false || !panel.isConnected || !panel.open ||
+        !inspectedAnswer(picker)?.evidence?.includes(source)) return;
+    if (panel.matches(":modal")) close();
+    try { await openLifeSource(source); }
+    catch { status.textContent = "Couldn’t open this source."; }
+  });
   $("#chatDetailsJump").addEventListener("click", () => {
     const bubble = conversationRows.get(inspectedAnswer(picker))?.row.querySelector(".msg.ai");
     if (!bubble) return;
@@ -662,6 +746,11 @@ function mountChatDetails() {
     }
     if (panel.isConnected && inspectedAnswer(picker) === answer) status.textContent = message;
   });
+  $("#chatDetailsRegenerate").addEventListener("click", () => {
+    const answer = inspectedAnswer(picker);
+    if (!answer?.generation || answer.pending || answer !== hub.chat.at(-1)) return;
+    restartChatAnswer(answer);
+  });
   $("#chatDetailsAttach").addEventListener("click", () => {
     if (panel.matches(":modal")) close();
     $("#hubatt").click();
@@ -678,14 +767,18 @@ function updateChatDetails() {
   const picker = $("#chatDetailsTurn");
   if (state.turnCount !== hub.chat.length) {
     const selected = picker.value;
-    const options = ['<option value="latest">Latest answer</option>'];
+    const search = $("#chatDetailsSearch").value.trim().toLowerCase();
+    const pinned = [], options = [];
     for (let i = hub.chat.length - 1; i >= 0; i--) {
       if (hub.chat[i].role !== "assistant") continue;
       const question = hub.chat[i - 1]?.content?.trim().replace(/\s+/g, " ") || "Image question";
+      if (search && !question.toLowerCase().includes(search) && String(i) !== selected) continue;
       const label = question.length > 64 ? question.slice(0, 64) + "…" : question;
-      options.push(`<option value="${i}">${Math.ceil(i / 2)}. ${esc(label)}</option>`);
+      const choice = `<option value="${i}">${Math.ceil(i / 2)}. ${esc(label)}</option>`;
+      (hub.chat[i].pinned ? pinned : options).push(choice);
     }
-    picker.innerHTML = options.join("");
+    picker.innerHTML = '<option value="latest">Latest answer</option>' +
+      (pinned.length ? `<optgroup label="Pinned answers">${pinned.join("")}</optgroup>` : "") + options.join("");
     picker.value = hub.chat[Number(selected)]?.role === "assistant" ? selected : "latest";
     state.turnCount = hub.chat.length;
   }
@@ -701,14 +794,24 @@ function updateChatDetails() {
   if (attachment.textContent !== image) attachment.textContent = image;
   $("#chatDetailsJump").disabled = !answer;
   $("#chatDetailsCopy").disabled = !answer?.content?.trim();
-  const sources = answer?.web?.sources || null;
-  if (state.sources === sources) return;
-  state.sources = sources;
+  $("#chatDetailsRegenerate").hidden = !answer?.generation || answer.pending || answer !== hub.chat.at(-1);
+  const pin = $("#chatDetailsPin");
+  pin.disabled = !answer;
+  const pressed = String(!!answer?.pinned);
+  if (pin.getAttribute("aria-pressed") !== pressed) {
+    pin.setAttribute("aria-pressed", pressed);
+    pin.textContent = answer?.pinned ? "Unpin answer" : "Pin answer";
+  }
+  const sources = answer?.web?.sources || null, local = answer?.evidence || null;
+  if (state.webSources === sources && state.localSources === local) return;
+  state.webSources = sources;
+  state.localSources = local;
   const list = $("#chatDetailSources");
   const links = (sources || []).filter(s => /^https?:\/\//i.test(s.url || "")).slice(0, 8);
-  list.hidden = !links.length;
-  $("#chatDetailsNoSources").hidden = !!links.length;
-  list.innerHTML = links.map(s => `<li><a ${sourceLink(s.url)}>${esc(s.title || s.site || "Source")}</a></li>`).join("");
+  list.hidden = !(links.length || local?.length);
+  $("#chatDetailsNoSources").hidden = !list.hidden;
+  list.innerHTML = links.map(s => `<li><a ${sourceLink(s.url)}>${esc(s.title || s.site || "Source")}</a></li>`).join("") +
+    (local || []).map((s,i) => `<li><button class="btn sm" type="button" data-chat-evidence="${i}">${esc(s.label)}${s.page ? ` · page ${esc(s.page)}` : ""}</button></li>`).join("");
 }
 
 function watchConversationScroll(disposeDetails) {
@@ -761,6 +864,8 @@ const conversationRows = new WeakMap();
 function renderConv() {
   const c = $("#conv"); if (!c) return;
   c.closest(".hub")?.classList.toggle("in-chat", hub.chat.length > 0);
+  const stop = $("#chatStop");
+  if (stop) stop.hidden = !hub.chat.some(message => message.request && !message.request.signal.aborted);
   const visible = new Set();
   hub.chat.forEach((m, i) => {
     let entry = conversationRows.get(m);
@@ -801,7 +906,8 @@ function aiBody(m) {
     <b>${esc((m.screen.title || "").slice(0, 70))}</b><i>${esc((m.screen.app || "").replace(/\.exe$/i, ""))}</i></span></div>` : "";
   const scoresSetup = m.web?.kind === "scoreboard" && m.web.outcome === "source_disabled" ?
     '<div class="row"><button type="button" class="btn" data-scoreboard-settings>Choose leagues</button></div>' : "";
-  return see + (m.web ? webCards(m.web.cards) : "") + text + scoresSetup + (m.web ? webSources(m.web.sources) : "") + mem +
+  const scoreboard = m.web?.kind === "scoreboard" ? liveScoreHeader(m) : "";
+  return see + scoreboard + (m.web ? webCards(m.web.cards) : "") + text + scoresSetup + (m.web ? webSources(m.web.sources) : "") + mem +
     (m.via || fb ? `<div class="via">${esc(m.via || "")}${fb}</div>` : "");
 }
 
@@ -868,6 +974,16 @@ const WEB_LABEL = { sports: "Live scores · ESPN", weather: "Weather · Open-Met
 const sourceLink = url => /^https?:\/\//i.test(url || "")
   ? `href="#" data-source-url="${esc(url)}"` : `aria-disabled="true"`;
 main.addEventListener("click", async event => {
+  const refresh = event.target.closest("[data-refresh-live-scores]");
+  if (refresh) {
+    const index = Number(refresh.closest(".msg.ai")?.id.slice(1));
+    const message = hub.chat[index];
+    if (message?.web?.kind === "scoreboard" && !message.pending && message.generation) {
+      await restartChatAnswer(message);
+      document.getElementById("m" + index)?.querySelector("[data-refresh-live-scores]")?.focus({preventScroll:true});
+    }
+    return;
+  }
   if (event.target.closest("[data-scoreboard-settings]")) {
     await showScoreboard();
     return;
@@ -881,6 +997,16 @@ main.addEventListener("click", async event => {
     if (!r.ok) throw new Error((await r.json()).error || "The source could not be opened.");
   } catch (err) { alert(err.message); }
 });
+function liveScoreHeader(msg) {
+  const freshness = msg.web.freshness;
+  const checkedAt = Number(freshness?.checked_at);
+  const time = checkedAt > 0 ? new Date(checkedAt * 1000).toLocaleTimeString([], {hour:"numeric", minute:"2-digit", second:"2-digit"}) : "";
+  const coverage = [...(freshness?.missing || []), ...(freshness?.partial || [])];
+  const state = time ? "Checked " + time : "Fresh result unavailable";
+  return `<div class="chat-detail-actions"><b>ESPN live scores</b>
+    <span class="muted">${esc(state)}${coverage.length ? " · Incomplete coverage for " + esc(coverage.join(", ")) : ""}</span>
+    ${msg.generation ? `<button class="btn sm" type="button" data-refresh-live-scores ${msg.pending ? "disabled" : ""}>Refresh live scores</button>` : ""}</div>`;
+}
 const logo = (u) => u ? `<img class="tlogo" src="/api/web/img?u=${encodeURIComponent(u)}" alt="" loading="lazy">` : `<span class="tlogo"></span>`;
 
 function gameStatus(g) {
@@ -998,45 +1124,63 @@ async function handle(q, mode, voice = false, image = null) {
   let kind = mode === "auto" ? route(q, hub.chat.at(-1)?.web) : mode;
   if (kind === "files" && isQuestion(q.toLowerCase()) && !/^(where|which)\b/i.test(q)) kind = "askfiles";  // a question, not a lookup
   hub.chat.push({ role: "user", content: (voice ? "🎙 " : "") + q, question: q });
-  const msg = { role: "assistant", content: "", html: thinking(), via: "" };
+  const msg = { role: "assistant", content: "", html: thinking(), via: "", pending: true,
+    privateContext: ["files", "askfiles", "recall", "meetstart", "meetstop", "meetask"].includes(kind),
+    request: kind === "chat" ? new AbortController() : null,
+    generation: kind === "chat" ? {question:q, image:null, deep:!!hub.deep, web:!!hub.web} : null };
   hub.chat.push(msg); renderConv();
   const label = { chat: "Chat", recall: "Ask my life · screen history, files, meetings and clipboard", files: "Files · found by name and meaning", create: "Image Creator · NPU", settings: "Settings agent",
     meetstart: "Meeting notes", meetstop: "Meeting notes", meetask: "Meeting notes", askfiles: "Files · indexed passages" }[kind];
   msg.via = `${label}${mode === "auto" ? " · chosen automatically" : ""}`;
-  try {
-    if (kind.startsWith("meet")) await doMeetingInline(kind, q, msg);
-    else if (kind === "askfiles") await doAskFilesInline(q, msg);
-    else if (kind === "chat") await doChat(msg);
-    else if (kind === "settings") await doSettings(q, msg);
-    else if (kind === "files") await doFilesInline(q, msg);
-    else if (kind === "recall") await doLifeInline(q, msg);  // screen history + files + meetings + clipboard
-    else if (kind === "create") await doCreateInline(q, msg);
-  } catch (e) { failedReply(msg, e, q, mode); }
-  if (voice || hub.speak) speak(msg.spoken || msg.content);
+  await finishAnswer(msg, () => {
+    if (kind.startsWith("meet")) return doMeetingInline(kind, q, msg);
+    if (kind === "askfiles") return doAskFilesInline(q, msg);
+    if (kind === "chat") return doChat(msg);
+    if (kind === "settings") return doSettings(q, msg);
+    if (kind === "files") return doFilesInline(q, msg);
+    if (kind === "recall") return doLifeInline(q, msg);
+    if (kind === "create") return doCreateInline(q, msg);
+  }, q, mode, null, voice || hub.speak);
 }
 
 function workLabel(work) {
   return [work?.model, work?.backend, work?.device, work?.ms != null ? work.ms + " ms" : ""].filter(Boolean).join(" · ");
 }
 
+async function restartChatAnswer(answer) {
+  const index = hub.chat.indexOf(answer);
+  if (index < 0) return;
+  const {question, image} = answer.generation;
+  clearInterval(answer.liveTimer);
+  const next = {role:"assistant", content:"", html:thinking(), via:answer.via, pinned:answer.pinned,
+    privateContext:answer.privateContext, generation:answer.generation, pending:true, request:new AbortController()};
+  hub.chat[index] = next;
+  renderConv();
+  await finishAnswer(next, () => doChat(next), question, "chat", image, hub.speak);
+}
+
 async function doChat(msg) {
+  const signal = msg.request?.signal;
   const turn = hub.chat.indexOf(msg);
-  const prior = hub.chat.slice(0, turn).filter(m => m.role === "user" || (m.content && !m.html?.includes("card")));
+  const prior = hub.chat.slice(Math.max(0, turn - 12), turn)
+    .filter(m => m.role === "user" || (m.content && !m.html?.includes("card")));
   const last = prior[prior.length - 1];
   // only the newest image is sent (older ones would waste the model's context)
   const history = prior.map((m) => (m === last && m.image)
     ? { role: m.role, content: [{ type: "text", text: m.content }, { type: "image_url", image_url: { url: m.image } }] }
     : { role: m.role, content: m.question || m.content });
   const lastQ = String(last?.question || last?.content || "");
-  const deep = !!(hub.deep || /\b(think (hard|carefully|deeply|it through)|deep think|step by step|take your time|prove|derive)\b/i.test(lastQ));
-  const research = /^\s*(deep research|research|investigate|dig into|do (some )?research on)\b/i.test(lastQ) || (deep && hub.web);
+  const web = msg.generation?.web ?? !!hub.web;
+  const deep = !!((msg.generation?.deep ?? hub.deep) || /\b(think (hard|carefully|deeply|it through)|deep think|step by step|take your time|prove|derive)\b/i.test(lastQ));
+  const research = /^\s*(deep research|research|investigate|dig into|do (some )?research on)\b/i.test(lastQ) || (deep && web);
   if (deep && !research) { msg.via = "Deep think"; msg.html = `<span class="spinner"></span>Preparing Deep Think…`; renderConv(); }
   if (research) { msg.html = `<span class="spinner"></span>Researching: searching the web and reading pages…`; renderConv(); }
   const previousReply = hub.chat[hub.chat.indexOf(msg) - 2];
   const previousTurn = previousReply?.role === "assistant" ? previousReply.web?.turn : null;
-  const r = await fetch("/api/webchat", { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" },
-    body: JSON.stringify({ messages: history, deep, web: !!hub.web, previous_turn: previousTurn,
-      fresh: prior.filter((x) => x.role === "user").length <= 1 }) });  // a bare "this" = your screen only at the start
+  const r = await fetch("/api/webchat", { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" }, signal,
+    body: JSON.stringify({ messages: history, deep, web, previous_turn: previousTurn,
+      fresh: turn === 1 }) });  // a bare "this" = your screen only at the start
+  if (signal?.aborted) return;
   if (!r.ok) throw new Error(r.status === 423 ? "Unlock Capy and try again." : `Capy couldn’t load the answer (HTTP ${r.status}).`);
   if (!r.body) throw new Error("Capy returned an empty reply. Try again.");
   const reader = r.body.getReader(), dec = new TextDecoder();
@@ -1048,6 +1192,7 @@ async function doChat(msg) {
     if (pendingPaint) return;
     pendingPaint = requestAnimationFrame(() => {
       pendingPaint = 0;
+      if (signal?.aborted) return;
       const el = document.getElementById(replyId);
       if (el && hub.chat[turn] === msg) el.innerHTML = aiBody(msg);
       updateChatDetails();
@@ -1055,12 +1200,14 @@ async function doChat(msg) {
   };
   for (;;) {
     const { value, done } = await reader.read();
+    if (signal?.aborted) { await reader.cancel(); return; }
     buf += done ? dec.decode() + "\n" : dec.decode(value, {stream: true});
     let nl;
     while ((nl = buf.indexOf("\n")) >= 0) {
       const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
       if (!line.trim()) continue;
       let ev; try { ev = JSON.parse(line); } catch { throw new Error("Capy returned an incomplete reply. Try again."); }
+      if (ev.private_context || ev.screen || ev.briefing || ev.memory) msg.privateContext = true;
       if (ev.web) {  // the live data is here: show the cards right away, the AI's sentence follows
         msg.web = ev.web;
         const w = ev.web, n = (w.sources || []).length;
@@ -1251,6 +1398,7 @@ async function doAskFilesInline(q, msg) {
     if (el) el.innerHTML = msg.html + `<div class="via">${esc(msg.via)}</div>`;
   }
   const used = new Set([...text.matchAll(/\[(\d{1,2})\]/g)].map((m) => +m[1]));
+  msg.evidence = ps.filter((_, i) => used.has(i + 1)).map(p => ({type:"file", id:p.file_id, page:p.page, label:p.name}));
   msg.content = text;
   msg.spoken = text.replace(/\[\d+\]/g, "");
   msg.html = cite(text.trim()) + (used.size ? `<div class="muted" style="margin-top:10px;font-size:12.5px">Sources</div>` + sourceList(ps, used)
@@ -1558,7 +1706,8 @@ function renderMorePrefs(p, shortcuts) {
   const tog = (k, label, desc) => `<label class="pref pref-switch"><span class="pref-copy"><b id="label-${k}">${label}</b><span id="help-${k}" class="muted">${desc}</span></span>
     <input type="checkbox" id="pref-${k}" data-pk="${k}" aria-labelledby="label-${k}" aria-describedby="help-${k}" ${p[k] ? "checked" : ""}></label>`;
   const box = $("#prefGroups");
-  const mac = p.auth_method === "Touch ID";
+  const mac = p.platform === "macos" || p.auth_method === "Touch ID";
+  const windows = p.platform ? p.platform === "windows" : !mac;
   box.innerHTML = `
     <section class="pref-group" id="prefs-privacy" data-icon="lock" aria-labelledby="prefs-privacy-title" hidden><h2 id="prefs-privacy-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("lock")}</span>Privacy &amp; recording</h2>
     <div class="pref-body">
@@ -1655,9 +1804,11 @@ function renderMorePrefs(p, shortcuts) {
       <div class="pref"><div class="pref-copy"><label for="pref-voice_name"><b>Spoken answers voice</b></label><span class="muted" style="flex:1">Natural voice made on this PC (Kokoro)</span></div>
         <select id="pref-voice_name" data-pk="voice_name" class="hkrec" style="width:220px">${[["af_heart", "Heart (US, warm)"], ["af_bella", "Bella (US)"], ["af_nicole", "Nicole (US, soft)"], ["am_michael", "Michael (US)"], ["am_fenrir", "Fenrir (US, deep)"], ["bf_emma", "Emma (UK)"], ["bm_george", "George (UK)"]].map(([v, l]) => `<option value="${v}" ${(p.voice_name || "af_heart") === v ? "selected" : ""}>${l}</option>`).join("")}</select>
         <button class="btn" type="button" id="vtest">Test voice</button><span role="status" id="vtestStatus"></span></div>
-      ${tog("wake_word", "“Hey Capy” wake word", "Say “Hey Capy” (or “Hey Recall”) to start a voice conversation. Listens with Windows' offline recognizer; nothing is recorded or sent. Off in energy saver")}
+      ${tog("wake_word", "“Hey Capy” wake word", mac ? "Uses the Mac’s on-device speech recognizer while listening."
+        : "Say “Hey Capy” (or “Hey Recall”) to start a voice conversation using the offline recognizer. Off in energy saver.")}
     </div>
     <h3>Meeting notes</h3><div class="prefs">
+      ${windows ? `
       <div class="pref"><div class="pref-copy"><label for="pref-meetings_detect"><b>When a call starts</b></label><span class="muted" style="flex:1">Teams, Zoom, Meet in a browser, Slack, Discord… start using the microphone</span></div>
         <select id="pref-meetings_detect" data-pk="meetings_detect" class="hkrec" style="width:250px">
           ${[["ask", "Ask: “Take meeting notes?”"], ["auto", "Start notes automatically"], ["off", "Do nothing"]].map(([v, l]) => `<option value="${v}" ${p.meetings_detect === v ? "selected" : ""}>${l}</option>`).join("")}
@@ -1665,19 +1816,20 @@ function renderMorePrefs(p, shortcuts) {
       ${tog("meetings_detect_browsers", "Also ask for browser calls", "Google Meet, web Teams… in Edge, Chrome or Firefox. Off by default because browsers also use the microphone for dictation")}
       ${tog("meetings_autostop", "Stop when the call ends", "Notes started for a call stop by themselves once the app lets go of the microphone (manual recordings never stop by themselves)")}
       <div class="pref" style="align-items:flex-start"><label for="pref-meetings_detect_ignore"><b>Never ask for these apps<br><span class="muted" style="font-weight:400">one per line, e.g. Chrome, Discord</span></b></label>
-        <textarea id="pref-meetings_detect_ignore" data-pk="meetings_detect_ignore" data-list="1" rows="3" class="hkrec" style="width:340px">${lines(p.meetings_detect_ignore)}</textarea></div>
+        <textarea id="pref-meetings_detect_ignore" data-pk="meetings_detect_ignore" data-list="1" rows="3" class="hkrec" style="width:340px">${lines(p.meetings_detect_ignore)}</textarea></div>`
+      : '<div class="pref">Start recording from Meeting notes. Choose the microphone, system audio, or both.</div>'}
     </div>
     </div></section>
     <section class="pref-group" id="prefs-features" data-icon="capyplugins" aria-labelledby="prefs-features-title" hidden><h2 id="prefs-features-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("capyplugins")}</span>Features &amp; power</h2>
     <div class="pref-body">
     <div class="prefs">
-      ${tog("clicktodo", "Click to Do", "Hotkey overlay to act on anything on screen")}
+      ${windows ? tog("clicktodo", "Click to Do", "Hotkey overlay to act on anything on screen") : ""}
       ${tog("livecaptions", "Live captions", "Caption and translate audio")}
       ${tog("fileindex", "File search indexing", "Index documents and images in your folders")}
       ${tog("clipboard_history", "Clipboard history", "Save copied text on this PC. Capy skips excluded apps, private windows, and recognized secrets.")}
       ${tog("clipboard_auto_paste", "Paste when selecting in the Clipboard picker", "Paste into the app you opened the picker from. When off, Enter copies and Alt+Enter pastes.")}
-      ${tog("clipboard_images", "Save copied images", "Save copied images in Clipboard history. Images may contain private details.")}
-      ${tog("clipboard_media", "Save formatting and file lists", "Keep supported text formatting and the paths of copied files in Clipboard history.")}
+      ${windows ? tog("clipboard_images", "Save copied images", "Save copied images in Clipboard history. Images may contain private details.") +
+        tog("clipboard_media", "Save formatting and file lists", "Keep supported text formatting and the paths of copied files in Clipboard history.") : ""}
       <div class="pref" style="align-items:flex-start"><label for="pref-files_roots"><b>Folders to index<br><span class="muted" style="font-weight:400">one per line; empty = Documents, Desktop, Downloads, Pictures, OneDrive</span></b></label>
         <textarea id="pref-files_roots" data-pk="files_roots" data-list="1" rows="4" class="hkrec" style="width:340px" placeholder="${esc((p.files_roots_effective || []).join("\n"))}">${lines(p.files_roots)}</textarea></div>
     </div>
@@ -1686,9 +1838,9 @@ function renderMorePrefs(p, shortcuts) {
       ${tog("power_pause_history_on_saver", "Pause screen history in energy saver", "Like Windows Recall: no snapshots while energy saver is on or the battery is low")}
       <div class="pref"><label for="pref-power_low_percent"><b>Treat the battery as low at</b></label><span class="pref-measure"><input type="number" id="pref-power_low_percent" data-pk="power_low_percent" min="5" max="60" value="${p.power_low_percent ?? 20}" class="hkrec" style="width:80px"> %</span></div>
     </div>
-    <details class="pref-sub" id="prefs-power"><summary>Windows power modes</summary>
+    ${windows ? `<details class="pref-sub" id="prefs-power"><summary>Windows power modes</summary>
     <div class="prefs" id="pwrbox"><div class="pref"><span class="spinner"></span></div></div>
-    </details>
+    </details>` : ""}
     </div></section>
     <section class="pref-group" id="prefs-advanced" data-icon="settings" aria-labelledby="prefs-advanced-title" hidden><h2 id="prefs-advanced-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("settings")}</span>Advanced &amp; diagnostics</h2>
     <div class="pref-body">
@@ -1700,6 +1852,13 @@ function renderMorePrefs(p, shortcuts) {
     <details class="pref-sub" id="prefs-selfcheck"><summary>Self-check</summary>
     <div class="prefs" id="scbox"></div>
     </details>
+    <details class="pref-sub"><summary>Local model tuning</summary><div class="prefs">
+      <div class="pref"><label for="pref-llm_context_tokens"><b>llama.cpp context size</b></label>
+        <span class="pref-measure"><input id="pref-llm_context_tokens" data-pk="llm_context_tokens" type="number" min="4096" max="32768" value="${p.llm_context_tokens ?? 8192}" class="hkrec"> tokens</span></div>
+      <div class="pref"><label for="pref-llm_threads"><b>llama.cpp CPU threads</b></label>
+        <input id="pref-llm_threads" data-pk="llm_threads" type="number" min="0" max="128" value="${p.llm_threads ?? 0}" class="hkrec"></div>
+      <p class="muted">Use 0 for automatic CPU threads. Changes take effect after the Capy service restarts.</p>
+    </div></details>
     <details class="pref-sub" id="prefs-sim"><summary>Self-improvement (SIM)</summary>
     <div class="prefs">
       ${tog("sim_auto", "Improve answers by itself", "While plugged in and idle, Capy tests changes that could improve its answers.")}
@@ -1722,7 +1881,7 @@ function renderMorePrefs(p, shortcuts) {
   function mountDeviceChecks() {
     if (!devicePanel.open || !devicePanel.isConnected || !window.mountDeviceChecks) return;
     const host = devicePanel.querySelector("#deviceChecks");
-    window.mountDeviceChecks(host);
+    window.mountDeviceChecks(host, mac);
     if (document.activeElement === devicePanel.querySelector("summary")) {
       const heading = host.querySelector("h2, h3, h4");
       const start = [...host.querySelectorAll("button:enabled")].find(button => /^start\b/i.test(button.textContent.trim()));
@@ -1895,14 +2054,37 @@ function renderMorePrefs(p, shortcuts) {
 
 async function renderPrefsHealth() {
   const el = $("#prefsHealth");
-  const h = await api("/api/health");
+  if (!el) return;
+  let h;
+  try { h = await api("/api/health"); }
+  catch {
+    if (!el.isConnected) return;
+    el.innerHTML = '<div class="pref"><span role="status">The local service is unavailable.</span><button class="btn" type="button">Try again</button></div>';
+    el.querySelector("button").onclick = renderPrefsHealth;
+    return;
+  }
   if (!el.isConnected) return;
   el.innerHTML = `<div class="pref" style="display:block">
       ${Object.entries(h.components).map(([k, v]) => `<div class="row" style="justify-content:space-between"><span>${esc(k.replace(/_/g, " "))}</span>
         <span style="color:${/running|loaded|plugged in/.test(v) ? "var(--ok)" : /turned off|first use|battery/.test(v) ? "var(--muted)" : "var(--rec)"}">${esc(v)}${h.restarts[k] ? ` · restarted ${h.restarts[k]}×` : ""}</span></div>`).join("")}
       <div class="muted" style="margin-top:8px">Up ${Math.round(h.uptime / 60)} min · storage: ${Object.entries(h.storage_mb).map(([k, v]) => `${esc(k)} ${v >= 1000 ? (v / 1000).toFixed(1) + " GB" : v + " MB"}`).join(" · ")}</div>
       ${h.recent_problems.length ? `<details style="margin-top:8px"><summary class="muted">Recent warnings (${h.recent_problems.length})</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(h.recent_problems.join("\n"))}</pre></details>` : ""}
+      <div class="chat-detail-actions"><button class="btn" type="button" id="copyCapyDiagnostics">Copy diagnostics</button><span role="status"></span></div>
     </div>`;
+  const copy = $("#copyCapyDiagnostics");
+  copy.onclick = async () => {
+    const snapshot = {
+      platform:h.platform, python:h.python, modelBackend:h.chat_backend,
+      screenCapture:h.screen_capture, deviceLock:h.device_lock, uptimeSeconds:h.uptime,
+      components:h.components, storageMB:h.storage_mb
+    };
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(snapshot, null, 2));
+      copy.nextElementSibling.textContent = "Diagnostics copied.";
+    } catch {
+      copy.nextElementSibling.textContent = "Couldn’t copy diagnostics.";
+    }
+  };
 }
 
 // ---------------------------------------------------------------- power modes (whole-PC limits; only Apply changes Windows)
