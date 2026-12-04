@@ -4,16 +4,19 @@
 # What runs on macOS: the Python server and web UI, chat (llama.cpp on the GPU through Metal), search by meaning,
 # Capy's memory, web answers, briefings, file search, screen history (ScreenCaptureKit + Vision), clipboard history,
 # Touch ID unlock, and the menu-bar app (macos/) with the ⌥Space overlay, which starts the server for you.
-# Not yet on macOS: "Do it for me", meeting audio capture, wake word, live captions (see PORTING.md).
+# Also meeting notes, voice, "Hey Capy", live captions and "Do it for me". Not yet on macOS: see PORTING.md.
 #
-# Clone the repository to ~/Library/Application Support/MyRecall, then run:   ./install-mac.sh
-#   --check   only report what's installed and what's missing; change nothing
-#   --clean   rebuild the Python environment from scratch
-#   --yes     answer yes to the download questions
+# The easiest install is the disk image on the GitHub release: the app carries Python, Capy's code and llama.cpp, and
+# downloads the models itself (it runs this script with --models-only). From a clone instead:
+# clone the repository to ~/Library/Application Support/MyRecall, then run:   ./install-mac.sh
+#   --check        only report what's installed and what's missing; change nothing
+#   --clean        rebuild the Python environment from scratch
+#   --yes          answer yes to the download questions
+#   --models-only  only download the models (the app does this; the folder comes from MYRECALL_ROOT)
 # Nothing is downloaded without asking first, and your data and settings are never touched.
 set -euo pipefail
 
-ROOT="$HOME/Library/Application Support/MyRecall"
+ROOT="${MYRECALL_ROOT:-$HOME/Library/Application Support/MyRecall}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 VENV="$ROOT/venv"
 PY="$VENV/bin/python"
@@ -42,16 +45,16 @@ PHOTO_PROJ_SHA="0531309472a6bc6f4b146c3736eee7795ec9db1903c25490d3c937490cef6dd8
 BIN="$ROOT/bin"
 MODELS="$ROOT/models"
 CHAT_DIR="$HOME/.cache/geniex/models/local/capy-chat-vl"   # same layout as Windows: llmbackend finds it there
-CHECK=0; CLEAN=0; YES=0
+CHECK=0; CLEAN=0; YES=0; MODELS_ONLY=0
 for a in "$@"; do
   case "$a" in
-    --check) CHECK=1 ;; --clean) CLEAN=1 ;; --yes|-y) YES=1 ;;
+    --check) CHECK=1 ;; --clean) CLEAN=1 ;; --yes|-y) YES=1 ;; --models-only) MODELS_ONLY=1 ;;
     *) echo "unknown option: $a"; exit 2 ;;
   esac
 done
 
 if [ "$(uname -s)" != "Darwin" ]; then echo "This installer is for macOS. On Windows use install.ps1."; exit 1; fi
-if [ "$HERE" != "$ROOT" ]; then
+if [ "$MODELS_ONLY" = 0 ] && [ "$HERE" != "$ROOT" ]; then
   echo "Capy Space lives in: $ROOT"
   echo "This copy is in:     $HERE"
   echo "Clone (or move) the repository there first:  git clone <repo> \"$ROOT\""
@@ -86,6 +89,40 @@ done
 EMBED="$MODELS/embeddinggemma-300M-Q8_0.gguf"
 CHAT="$CHAT_DIR/capy-chat-Q4_0.gguf"
 PHOTO="$MODELS/embeddinggemma-2-Q8_0.gguf"; PHOTO_PROJ="$MODELS/mmproj-embeddinggemma-2-Q8_0.gguf"
+
+models_section() {
+  # --- models (same sources as install.ps1) --------------------------------------------------------------------------
+  mkdir -p "$MODELS" "$CHAT_DIR"
+  if [ ! -f "$EMBED" ]; then
+    echo "The search model EmbeddingGemma 300M is provided under Google's Gemma Terms of Use: https://ai.google.dev/gemma/terms"
+    if ask "Do you accept the Gemma Terms of Use for this model?"; then
+      get_file "$EMBED_URL" "$EMBED" "search model EmbeddingGemma 300M" "$EMBED_SHA" || true
+    else
+      echo "  skipped: search by meaning stays off until the model is installed"
+    fi
+  fi
+  if [ ! -f "$CHAT" ]; then
+    if [ "$RAM_GB" -gt 0 ] && [ "$RAM_GB" -le 8 ]; then  # 8 GB Macs: the smaller model leaves room for everything else
+      get_file "$E2B_URL" "$CHAT" "chat model Gemma 4 E2B (Apache-2.0, for ${RAM_GB} GB Macs)" "$E2B_SHA" &&
+        { get_file "$E2B_PROJ_URL" "$CHAT_DIR/capy-chat-mmproj-Q8_0.gguf" "Gemma 4 E2B vision projector" "$E2B_PROJ_SHA" || true; }
+    else
+      get_file "$E4B_URL" "$CHAT" "chat model Gemma 4 E4B (Apache-2.0)" "$E4B_SHA" &&
+        { get_file "$E4B_PROJ_URL" "$CHAT_DIR/capy-chat-mmproj-Q8_0.gguf" "Gemma 4 E4B vision projector" "$E4B_PROJ_SHA" || true; }
+    fi
+  fi
+  if [ "$MODELS_ONLY" = 0 ] && { [ ! -f "$PHOTO" ] || [ ! -f "$PHOTO_PROJ" ]; }; then  # optional: not in the app's first run
+    if get_file "$PHOTO_URL" "$PHOTO" "optional photo search model EmbeddingGemma 2 (Apache-2.0)" "$PHOTO_SHA"; then
+      get_file "$PHOTO_PROJ_URL" "$PHOTO_PROJ" "EmbeddingGemma 2 image projector" "$PHOTO_PROJ_SHA" || true
+    fi
+  fi
+}
+
+if [ "$MODELS_ONLY" = 1 ]; then
+  echo "Capy Space model download · $(date)"
+  models_section
+  if [ -f "$EMBED" ] && [ -f "$CHAT" ]; then echo "Models ready."; exit 0; fi
+  echo "Some models are still missing."; exit 1
+fi
 
 echo "Capy Space installer · macOS $(sw_vers -productVersion) · $ARCH"
 status python "$([ $PY_OK = 1 ] && echo "$("$SYS_PY" -V) ($SYS_PY)" || echo 'missing: brew install python@3.13 (3.11 to 3.14)')"
@@ -127,30 +164,7 @@ if [ ! -x "$BIN/llama-server" ]; then
   fi
 fi
 
-# --- models (same sources as install.ps1) --------------------------------------------------------------------------
-mkdir -p "$MODELS" "$CHAT_DIR"
-if [ ! -f "$EMBED" ]; then
-  echo "The search model EmbeddingGemma 300M is provided under Google's Gemma Terms of Use: https://ai.google.dev/gemma/terms"
-  if ask "Do you accept the Gemma Terms of Use for this model?"; then
-    get_file "$EMBED_URL" "$EMBED" "search model EmbeddingGemma 300M" "$EMBED_SHA" || true
-  else
-    echo "  skipped: search by meaning stays off until the model is installed"
-  fi
-fi
-if [ ! -f "$CHAT" ]; then
-  if [ "$RAM_GB" -gt 0 ] && [ "$RAM_GB" -le 8 ]; then  # 8 GB Macs: the smaller model leaves room for everything else
-    get_file "$E2B_URL" "$CHAT" "chat model Gemma 4 E2B (Apache-2.0, for ${RAM_GB} GB Macs)" "$E2B_SHA" &&
-      { get_file "$E2B_PROJ_URL" "$CHAT_DIR/capy-chat-mmproj-Q8_0.gguf" "Gemma 4 E2B vision projector" "$E2B_PROJ_SHA" || true; }
-  else
-    get_file "$E4B_URL" "$CHAT" "chat model Gemma 4 E4B (Apache-2.0)" "$E4B_SHA" &&
-      { get_file "$E4B_PROJ_URL" "$CHAT_DIR/capy-chat-mmproj-Q8_0.gguf" "Gemma 4 E4B vision projector" "$E4B_PROJ_SHA" || true; }
-  fi
-fi
-if [ ! -f "$PHOTO" ] || [ ! -f "$PHOTO_PROJ" ]; then
-  if get_file "$PHOTO_URL" "$PHOTO" "optional photo search model EmbeddingGemma 2 (Apache-2.0)" "$PHOTO_SHA"; then
-    get_file "$PHOTO_PROJ_URL" "$PHOTO_PROJ" "EmbeddingGemma 2 image projector" "$PHOTO_PROJ_SHA" || true
-  fi
-fi
+models_section
 
 echo "Checking the app compiles…"
 "$PY" -m py_compile "$ROOT"/app/*.py

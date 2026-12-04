@@ -41,6 +41,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./tools/mac-download-hashes.sh
+      - name: Bundle Python, Capy's code and llama.cpp into the app
+        working-directory: macos
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./bundle-runtime.sh
+      - name: Smoke test the bundled app
+        working-directory: macos
+        run: |
+          RES="$PWD/build/Capy Space.app/Contents/Resources"
+          "$RES/bin/llama-server" --version
+          root="$(mktemp -d)"; ln -s "$RES/bin" "$root/bin"
+          MYRECALL_ROOT="$root" PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 \
+            "$RES/python/bin/python3" "$RES/capy/app/myrecall.py" > "$root/server.log" 2>&1 &
+          pid=$!
+          for i in $(seq 90); do nc -z 127.0.0.1 18200 && break; sleep 1; done
+          if nc -z 127.0.0.1 18200; then echo "server answered"; else tail -60 "$root/server.log"; kill $pid; exit 1; fi
+          kill $pid; wait $pid || true
+          codesign --verify --deep --strict "build/Capy Space.app"
       - name: Disk image
         working-directory: macos
         run: ./make-dmg.sh

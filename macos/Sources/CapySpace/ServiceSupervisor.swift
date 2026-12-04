@@ -25,8 +25,26 @@ final class ServiceSupervisor {
         self.port = port
     }
 
-    var python: URL { paths.root.appendingPathComponent("venv/bin/python") }
-    var script: URL { paths.root.appendingPathComponent("app/myrecall.py") }
+    /// The disk-image build carries Python, Capy's code and llama.cpp in Contents/Resources (macos/bundle-runtime.sh);
+    /// an install from a clone (install-mac.sh) uses the venv and code in the data folder instead.
+    static let bundledRuntime: URL? = {
+        guard let resources = Bundle.main.resourceURL else { return nil }
+        let python = resources.appendingPathComponent("python/bin/python3")
+        let script = resources.appendingPathComponent("capy/app/myrecall.py")
+        let fm = FileManager.default
+        return fm.isExecutableFile(atPath: python.path) && fm.fileExists(atPath: script.path) ? resources : nil
+    }()
+
+    var python: URL {
+        Self.bundledRuntime?.appendingPathComponent("python/bin/python3") ?? paths.root.appendingPathComponent("venv/bin/python")
+    }
+    var script: URL {
+        Self.bundledRuntime?.appendingPathComponent("capy/app/myrecall.py") ?? paths.root.appendingPathComponent("app/myrecall.py")
+    }
+    /// install-mac.sh, which also downloads the models (--models-only).
+    var installer: URL {
+        Self.bundledRuntime?.appendingPathComponent("capy/install-mac.sh") ?? paths.root.appendingPathComponent("install-mac.sh")
+    }
     var consoleLog: URL { paths.root.appendingPathComponent("data/console.log") }
     var isInstalled: Bool {
         FileManager.default.isExecutableFile(atPath: python.path) && FileManager.default.fileExists(atPath: script.path)
@@ -47,6 +65,8 @@ final class ServiceSupervisor {
         let output = try? FileHandle(forWritingTo: consoleLog)
         output?.seekToEndOfFile()
 
+        if let resources = Self.bundledRuntime { prepareBundledRuntime(resources) }
+
         let child = Process()
         child.executableURL = python
         child.arguments = [script.path]
@@ -55,6 +75,14 @@ final class ServiceSupervisor {
         environment["PYTHONUNBUFFERED"] = "1"
         environment["CAPY_HOST"] = "mac-app"
         environment["MYRECALL_ROOT"] = paths.root.path  // the server and this app agree on one folder (CAPY_ROOT too)
+        if let resources = Self.bundledRuntime {
+            environment.removeValue(forKey: "PYTHONHOME")
+            environment.removeValue(forKey: "PYTHONPATH")
+            environment["PYTHONNOUSERSITE"] = "1"
+            environment["PYTHONDONTWRITEBYTECODE"] = "1"  // never change the signed bundle
+            let certs = resources.appendingPathComponent("python/lib/python3.13/site-packages/certifi/cacert.pem")
+            if FileManager.default.fileExists(atPath: certs.path) { environment["SSL_CERT_FILE"] = certs.path }
+        }
         child.environment = environment
         child.standardInput = FileHandle.nullDevice
         child.standardOutput = output ?? FileHandle.nullDevice
@@ -69,6 +97,31 @@ final class ServiceSupervisor {
         } catch {
             status = .crashed
         }
+    }
+
+    /// The server finds llama.cpp in <data folder>/bin: point that at the copy inside the app (the app may have moved
+    /// since last time). A real bin folder from an install-mac.sh install is left alone. Also clears the download
+    /// quarantine from the app's own files so macOS doesn't stop each bundled program on first run.
+    private func prepareBundledRuntime(_ resources: URL) {
+        let fm = FileManager.default
+        let link = paths.root.appendingPathComponent("bin")
+        let target = resources.appendingPathComponent("bin")
+        try? fm.createDirectory(at: paths.root, withIntermediateDirectories: true)
+        if let existing = try? fm.destinationOfSymbolicLink(atPath: link.path) {
+            if existing != target.path {
+                try? fm.removeItem(at: link)
+                try? fm.createSymbolicLink(at: link, withDestinationURL: target)
+            }
+        } else if !fm.fileExists(atPath: link.path) {
+            try? fm.createSymbolicLink(at: link, withDestinationURL: target)
+        }
+        let xattr = Process()
+        xattr.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
+        xattr.arguments = ["-dr", "com.apple.quarantine", Bundle.main.bundleURL.path]
+        xattr.standardOutput = FileHandle.nullDevice
+        xattr.standardError = FileHandle.nullDevice
+        try? xattr.run()
+        xattr.waitUntilExit()
     }
 
     /// The page loaded: the server is up.

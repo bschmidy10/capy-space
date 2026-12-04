@@ -25,6 +25,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var clipboardHotKey: GlobalHotKey?
     private var captionsHotKey: GlobalHotKey?
     private var captions: CaptionPanel?
+    private var models: ModelSetup?
+    private var modelsItem: NSMenuItem?
     private var supervisor: ServiceSupervisor?
     private var control: ControlServer?
     private var serviceItem: NSMenuItem?
@@ -59,8 +61,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let supervisor = ServiceSupervisor(paths: paths, port: hub.port)
         supervisor.onChange = { [weak self] status in self?.serviceChanged(status) }
         self.supervisor = supervisor
+        let models = ModelSetup(paths: paths, installer: supervisor.installer)
+        models.onChange = { [weak self] text in
+            guard let self else { return }
+            if let text { self.stateItem?.title = text } else { self.availabilityChanged(self.overlay?.isReady ?? false) }
+            self.refreshModelsItem()
+        }
+        models.onFinished = { [weak supervisor] ok in if ok { supervisor?.restart() } }
+        self.models = models
         buildStatusItem()
         supervisor.start()
+        // The disk-image build has everything but the models: offer them once the menu-bar item is up.
+        if ServiceSupervisor.bundledRuntime != nil && models.modelsMissing {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.models?.offer() }
+        }
 
         // The server shows and hides the panel through this socket (wake word, popping out to a window, ...).
         let control = ControlServer(socket: paths.root.appendingPathComponent("data/overlay.sock")) { [weak self] command in
@@ -118,6 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         terminating = true
         overlay?.hide(restoreFocus: true)
         captions?.hide()
+        models?.cancel()
         control?.stop()
         // Give the server time to save meeting notes and stop its model servers.
         supervisor.stop { NSApp.reply(toApplicationShouldTerminate: true) }
@@ -173,6 +188,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(state)
         stateItem = state
         serviceItem = add(menu, "Restart the Capy Space service", #selector(restartService))
+        let download = add(menu, "Download AI models…", #selector(downloadModels))
+        download.isHidden = !(models?.canInstall ?? false) || !(models?.modelsMissing ?? false)
+        modelsItem = download
         add(menu, "Screen Recording & Accessibility settings…", #selector(openPrivacySettings))
         add(menu, "Show logs in Finder", #selector(showLogs))
         loginItem = add(menu, "Open at login", #selector(toggleLogin))
@@ -204,7 +222,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func availabilityChanged(_ up: Bool) {
         if up { supervisor?.markRunning() }
         pauseItem?.isEnabled = up
-        if !hotkeyTaken {
+        if !hotkeyTaken && !(models?.isRunning ?? false) {
             stateItem?.title = up ? "Ready (\(hotkeySpec))" : "Waiting for the Capy Space service…"
         }
         if let image = Bundle.main.image(forResource: up ? "tray-normal" : "tray-starting") {
@@ -217,7 +235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !hotkeyTaken else { return }
         switch status {
         case .notInstalled:
-            stateItem?.title = "Not installed: run install-mac.sh in \(paths.root.path)"
+            stateItem?.title = "Not installed: download Capy Space from the GitHub release, or run install-mac.sh"
         case .crashed:
             stateItem?.title = "The service stopped: see data/console.log"
         case .starting:
@@ -230,7 +248,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         serviceItem?.isEnabled = status != .external
     }
 
+    private func refreshModelsItem() {
+        guard let models else { modelsItem?.isHidden = true; return }
+        modelsItem?.isHidden = !models.canInstall || !models.modelsMissing || models.isRunning
+    }
+
     func menuWillOpen(_ menu: NSMenu) {
+        refreshModelsItem()
         loginItem?.state = SMAppService.mainApp.status == .enabled ? .on : .off
         // tray.py polls /api/status; here it's enough to refresh when the menu opens (menus update while open).
         client?.call("/api/status") { [weak self] status in
@@ -257,6 +281,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func quit() { NSApp.terminate(nil) }
 
     @objc private func restartService() { supervisor?.restart() }
+
+    @objc private func downloadModels() { models?.offer() }
 
     @objc private func openPrivacySettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
