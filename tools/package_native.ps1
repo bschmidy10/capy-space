@@ -7,11 +7,21 @@
   downloaded zip only if every file matches the SHA-256 recorded here). Build first with native\build.ps1, and build
   the overlay with: dotnet build overlay\MyRecallOverlay -c Release -o overlay\bin
 #>
-param([string]$Version = '0.1.0')
+param([string]$Version = '0.1.0', [ValidateSet('', 'arm64', 'x64')][string]$Arch = '')
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
-$Arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
-$Release = Join-Path $Root 'native\target\release'
+$HostArch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
+if (-not $Arch) { $Arch = $HostArch }
+# A build for the machine's own architecture lands in target\release; a cross build in target\<triple>\release
+# (cargo build --release --target x86_64-pc-windows-gnullvm). The overlay: overlay\bin (native) or overlay\bin-<arch>.
+$Triple = @{ arm64 = 'aarch64-pc-windows-gnullvm'; x64 = 'x86_64-pc-windows-gnullvm' }[$Arch]
+$Release = if ($Arch -eq $HostArch) { Join-Path $Root 'native\target\release' } else { Join-Path $Root "native\target\$Triple\release" }
+$OverlayDir = if ($Arch -eq $HostArch) { Join-Path $Root 'overlay\bin' } else { Join-Path $Root "overlay\bin-$Arch" }
+$Machine = @{ arm64 = 0xAA64; x64 = 0x8664 }[$Arch]
+function Get-PeMachine([string]$Path) {
+    $b = [IO.File]::ReadAllBytes($Path)
+    return [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3c) + 4)
+}
 $Components = @('capy_audio.dll', 'capy_clipboard.dll', 'capy_find.dll', 'capy_history.dll', 'capy_model.dll', 'capy_pixels.dll',
                 'capy_platform.dll', 'capy_runtime.dll', 'capy_send.dll', 'capy_shield.dll', 'capy_storage.dll', 'capy_vision.dll',
                 'capy-faces.exe', 'capy-find.exe', 'capy-session-broker.exe', 'capy-speech.exe')
@@ -20,11 +30,13 @@ New-Item -ItemType Directory -Force (Join-Path $Stage 'bin'), (Join-Path $Stage 
 try {
     foreach ($c in $Components) {
         $src = Join-Path $Release $c
-        if (-not (Test-Path $src)) { throw "Missing $c - run native\build.ps1 first." }
+        if (-not (Test-Path $src)) { throw "Missing $c for $Arch in $Release - build it first." }
+        if ((Get-PeMachine $src) -ne $Machine) { throw "$c in $Release isn't an $Arch binary." }
         Copy-Item $src (Join-Path $Stage "bin\$c")
     }
-    $overlay = Join-Path $Root 'overlay\bin'
-    if (-not (Test-Path (Join-Path $overlay 'MyRecallOverlay.exe'))) { throw 'Missing the overlay build (overlay\bin\MyRecallOverlay.exe).' }
+    $overlay = $OverlayDir
+    if (-not (Test-Path (Join-Path $overlay 'MyRecallOverlay.exe'))) { throw "Missing the $Arch overlay build ($overlay\MyRecallOverlay.exe)." }
+    if ((Get-PeMachine (Join-Path $overlay 'MyRecallOverlay.exe')) -ne $Machine) { throw "The overlay in $overlay isn't an $Arch build." }
     Get-ChildItem $overlay -Recurse -File | Where-Object { $_.Extension -notin '.pdb', '.xml' } | ForEach-Object {
         $rel = $_.FullName.Substring($overlay.Length + 1)
         $dst = Join-Path $Stage "overlay\bin\$rel"

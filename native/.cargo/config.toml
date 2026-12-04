@@ -1,2 +1,8 @@
 [target.aarch64-pc-windows-gnullvm]
 linker = "rust-lld"
+
+# cross-build for Intel/AMD PCs: cargo build --release --target x86_64-pc-windows-gnullvm
+[target.x86_64-pc-windows-gnullvm]
+linker = "rust-lld"
+# cross builds don't search the toolchain's own MinGW libraries unless told to (rustup component rust-mingw)
+rustflags = ["-Clink-self-contained=yes"]

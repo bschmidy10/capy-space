@@ -5,8 +5,9 @@ questions about your files, meetings and clipboard, looks up live information wh
 out tasks in your apps one approved step at a time. The models run locally; your history, files and screen never
 leave the machine.
 
-> **Status: developer preview.** Built and tested on one Windows 11 laptop with a Snapdragon X Elite. Intel and AMD
-> PCs should work through llama.cpp but have not been tested yet. Expect rough edges.
+> **Status: developer preview.** Built and tested on one Windows 11 laptop with a Snapdragon X Elite. For Intel and
+> AMD PCs, x64 builds of every component are published and their tests pass under x64 emulation, but Capy Space has
+> not run on real Intel or AMD hardware yet - reports welcome. Expect rough edges.
 
 ## What it does
 
@@ -28,8 +29,11 @@ leave the machine.
 - [Git](https://git-scm.com/download/win)
 - **Snapdragon X PCs**: [GenieX CLI](https://geniex.aihub.qualcomm.com) to run the chat model on the NPU
   (optional: without it, Capy uses llama.cpp on the CPU)
-- To build the native components: the [Rust toolchain](https://rustup.rs) (prebuilt components will be published with
-  releases)
+- Prebuilt native components for ARM64 and x64 come with each release (the installer downloads and verifies them).
+  To build them yourself: the [Rust toolchain](https://rustup.rs); for an x64 build on an ARM64 PC also
+  `rustup target add x86_64-pc-windows-gnullvm` and `rustup component add rust-mingw --target x86_64-pc-windows-gnullvm`,
+  then `cargo build --release --target x86_64-pc-windows-gnullvm --workspace --exclude capy-overlay --exclude capy-hub`
+  in `native/`
 
 ## Install
 

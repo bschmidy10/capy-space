@@ -8,7 +8,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 PS51 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
-SCRIPTS = ["install.ps1", "update.ps1", "myrecall.ps1", "uninstall.ps1", "tools/package_native.ps1", "native/stage.ps1",
+SCRIPTS = ["install.ps1", "update.ps1", "myrecall.ps1", "uninstall.ps1", "tools/package_native.ps1", "tools/ship.ps1", "native/stage.ps1",
            "native/build.ps1"]
 PS7_ONLY = re.compile(r"-AsHashtable|-AsByteStream|-SkipCertificateCheck|ForEach-Object\s+-Parallel|-ResponseHeadersVariable|"
                       r"utf8NoBOM|\$PSStyle|\?\?|\?\.\w|\bTest-Json\b|\bGet-Error\b")

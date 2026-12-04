@@ -40,6 +40,10 @@ if (-not $Source) {
     $cfg = Get-Content (Join-Path $Root 'config.json') -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
     $Source = $cfg.update_source
 }
+if (-not $Source) {  # a copy cloned from the public repository updates from it unless told otherwise
+    $origin = (& $Git -C $Root remote get-url origin 2>$null)
+    if (($origin -replace '\.git$', '') -eq 'https://github.com/bschmidy10/capy-space') { $Source = $origin }
+}
 if (-not $Source) { if ($Check) { '{"available": false, "reason": "no update source set"}' } else { "No update source set (config.json: update_source)." }; exit 0 }
 
 $dirty = & $Git -C $Root status --porcelain --untracked-files=no

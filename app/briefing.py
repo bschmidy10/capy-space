@@ -277,6 +277,22 @@ def engine_check(cfg) -> dict:
 
 # --------------------------------------------------------------------------- nudges
 
+def _update_source(cfg) -> str | None:
+    """Where updates come from: config update_source, else the public repository if this copy was cloned from it."""
+    if cfg.get("update_source"):
+        return cfg["update_source"]
+    import shutil
+    import subprocess
+    root = Path(os.environ["LOCALAPPDATA"]) / "MyRecall"
+    git = shutil.which("git") or str(Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "cmd" / "git.exe")
+    try:
+        origin = subprocess.run([git, "-C", str(root), "remote", "get-url", "origin"], capture_output=True, text=True,
+                                timeout=15, creationflags=0x08000000).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return origin if origin.removesuffix(".git") == "https://github.com/bschmidy10/capy-space" else None
+
+
 def nudge_loop(get_cfg, make_ctx, idle_seconds, stop: threading.Event):
     """Every few minutes: game starting / final for followed teams, rain coming at home, and the briefing toast."""
     import websearch as w
@@ -337,7 +353,7 @@ def nudge_loop(get_cfg, make_ctx, idle_seconds, stop: threading.Event):
                         log.info("engine check: %s", e)
                     except Exception as ex:
                         log.info("engine check failed: %s", ex)
-                if not shieldpolicy.enabled() and cfg.get("update_source") and st.get("update") != today:  # once a day: new Capy Space version?
+                if not shieldpolicy.enabled() and _update_source(cfg) and st.get("update") != today:  # once a day: new Capy Space version?
                     st["update"] = today
                     try:
                         import subprocess
