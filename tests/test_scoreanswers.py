@@ -1,5 +1,6 @@
 """Offline synthetic ESPN snapshot contract and conversation regressions."""
 from copy import deepcopy
+from datetime import date
 from pathlib import Path
 import socket
 import sys
@@ -81,6 +82,18 @@ class ScoreAnswers(unittest.TestCase):
         self.assertIn("retry automatically", self.ask("What's the Bulls score today?")["answer"])
         self.snap["feeds"]["nba"].update(fetched_at=AT, error=None)
         self.assertIn("couldn't find that team", self.ask("What's the Bulls score today?")["answer"])
+
+    def test_live_route_requests_fresh_scores_only_for_public_score_questions(self):
+        import scorefeed
+        today = date.today()
+        snapshot = dict(self.snap, live=True)
+        with patch.object(scorefeed, "live_snapshot", return_value=snapshot) as fetch:
+            self.assertIsNone(qa.live_answer("What was my test score?", None))
+            fetch.assert_not_called()
+            self.assertIn("ESPN live request", qa.live_answer("NBA scores today", None)["answer"])
+            fetch.assert_called_once_with(["nba"], today, today=today)
+            self.assertIn("ESPN live request", qa.live_answer("NBA scores today", None)["answer"])
+            self.assertEqual(fetch.call_count, 2)
 
     def test_last_night_reselects_date_then_record_pins_exact_event(self):
         now = self.ask("What's the Bulls score today?")

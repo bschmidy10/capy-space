@@ -874,7 +874,7 @@ async function doChat(msg) {
       if (ev.web) {  // the live data is here: show the cards right away, the AI's sentence follows
         msg.web = ev.web;
         const w = ev.web, n = (w.sources || []).length;
-        msg.via = w.kind === "scoreboard" ? "Sports Scores · local feed" : `🌐 ${w.research ? "Research" : WEB_LABEL[w.kind] || "Web"}${w.kind === "web" ? ` · ${n} source${n === 1 ? "" : "s"}${w.read ? `, ${w.read} read` : ""}` : ""} · ${w.ms} ms${w.instant ? " · straight from the data" : ""}`;
+        msg.via = w.kind === "scoreboard" ? "Sports Scores · ESPN" : `🌐 ${w.research ? "Research" : WEB_LABEL[w.kind] || "Web"}${w.kind === "web" ? ` · ${n} source${n === 1 ? "" : "s"}${w.read ? `, ${w.read} read` : ""}` : ""} · ${w.ms} ms${w.instant ? " · straight from the data" : ""}`;
         msg.html = w.research ? `<span class="spinner"></span>Writing the report from ${n} sources…` : null;
         paint(); watchLive(msg);
       } else if (ev.model_work || ev.grounding) {

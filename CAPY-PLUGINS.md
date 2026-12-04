@@ -22,6 +22,6 @@ The result contains `rows` and `warnings`. Each row has a topic `id`, a `label`,
 
 ## Sports Scores
 
-In chat, a score question with no matching subscription offers **Choose leagues**. The same settings open when you ask Capy to set up Sports Scores. Subscriptions work with Capy Shield enabled. The feed sends the league and date to ESPN and answers score questions from its local cache.
+Chat fetches a new ESPN scoreboard for each recognized sports-score question, including when Capy Shield is enabled. Only the league and date go to ESPN. The scoreboard view uses optional league subscriptions to display periodically updated scores. Ask Capy to open Sports Scores to manage those subscriptions.
 
 The installed `sports-scores` tool is listed in `local_plugins`. Use authenticated POST actions `plugins/sports-status` and `plugins/sports-games` with an empty JSON object for the local subscription status and cached snapshot. `plugins/sports-settings` accepts exactly `{leagues:[...]}` with up to five distinct supported league IDs. An empty array opts out. These actions return the corresponding scorefeed results. The app scheduler owns feed updates.

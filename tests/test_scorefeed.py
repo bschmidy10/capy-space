@@ -356,6 +356,41 @@ class FeedTests(unittest.TestCase):
         with self.assertRaises(PermissionError), shield.approved_provider(http.client.HTTPSConnection(shield._SCORE_HOST), lambda: None):
             self.fail("ESPN cannot receive arbitrary provider requests")
 
+    def test_live_wire_is_a_single_revalidated_get_without_subscription(self):
+        raw = self.wire(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}")
+        self.assertTrue(shield.enabled())
+        with patch.dict(os.environ, HTTPS_PROXY="http://secret:credential@proxy.invalid"):
+            self.assertEqual(shield._fetch_live_scoreboard("nhl", self.day, self.stop), b"{}")
+        self.assertEqual(raw.sendall.call_args.args[0],
+                         (f"GET /apis/site/v2/sports/hockey/nhl/scoreboard?dates={self.day:%Y%m%d} HTTP/1.1\r\n"
+                          "Host: site.api.espn.com\r\nAccept: application/json\r\nAccept-Encoding: identity\r\n"
+                          "User-Agent: Capy-Scoreboard/1\r\nConnection: close\r\nCache-Control: no-cache\r\n\r\n").encode())
+        for league, day in (("https://not-espn.invalid/", self.day), ("nhl", self.day - timedelta(days=3))):
+            with self.assertRaises(ValueError):
+                shield._fetch_live_scoreboard(league, day, self.stop)
+        self.assertEqual(raw.sendall.call_count, 1)
+        self.assertFalse(feed._path().exists())
+
+    def test_live_snapshot_fetches_new_scores_and_never_reads_old_results(self):
+        self.fill(["nhl"], {("nhl", self.day): [event(self.day, scores=("99", "88"))]})
+        self.assertEqual(feed.snapshot()["games"][0]["home"]["score"], "99")
+
+        def fresh(league, day, stop):
+            self.assertEqual(league, "nhl")
+            return board(league, day, [event(day, scores=("4", "2"))] if day == self.day else [])
+
+        with patch.object(feed, "_database", side_effect=AssertionError("live query touched the cache")), \
+                patch.object(shield, "_fetch_live_scoreboard", side_effect=fresh) as fetch:
+            stats = feed.live_snapshot(["nhl"], self.day)
+            self.assertEqual(stats["games"][0]["home"]["score"], "4")
+            self.assertFalse(stats["games"][0]["stale"])
+            self.assertEqual(fetch.call_count, 3)
+            fetch.side_effect = TimeoutError("fixture outage")
+            failed = feed.live_snapshot(["nhl"], self.day)
+            self.assertEqual(failed["games"], [])
+            self.assertIsNone(failed["feeds"]["nhl"]["fetched_at"])
+            self.assertTrue(failed["feeds"]["nhl"]["error"])
+
     def test_revoke_after_tls_and_refuse_unclaimed_days(self):
         raw = self.wire(b"", on_tls=lambda: feed.configure([]))
         feed.configure(["nhl"])

@@ -19,7 +19,7 @@ leave the machine.
 - **Meetings and captions**: local transcription and notes
 - **"Do it for me"**: an agent that works your apps through Windows UI Automation and asks before every change
 - **Power modes**: battery-aware CPU limits and a battery power budget
-- **Capy Shield**: one switch that blocks recording and outbound network calls
+- **Capy Shield**: block general web requests and microphone or system-audio recording
 
 ## Requirements
 
@@ -90,9 +90,10 @@ kept unencrypted in the search database, so search works without unlocking; they
 file permissions and, if you use it, the device's disk encryption (BitLocker / FileVault). Web lookups send only the question (or a city for weather) to the sources shown in the
 answer. Nothing is uploaded anywhere else, and there is no telemetry.
 
-**Capy Shield is on after a fresh install.** While it's on, Capy doesn't go online at all (it says so instead of
-guessing) and doesn't record your microphone or system sound; screen history and everything local keep working.
-Turn Shield off in Capy Space when you want live answers, captions or meeting notes.
+**Capy Shield is on after a fresh install.** Shield blocks general web answers and microphone or system-audio recording.
+Screen history and local features keep working. Sports-score questions can fetch a fresh ESPN scoreboard with Shield
+on. ESPN receives league and date parameters, and Capy interprets your question locally. The optional Sports Scores
+subscriptions also use fixed league and date requests for the scoreboard view.
 
 ## Development
 

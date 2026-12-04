@@ -1,4 +1,4 @@
-"""Fast local scoreboard routing and answers. All facts come from scorefeed.snapshot()."""
+"""Route sports questions and answer from normalized ESPN scoreboard data."""
 from collections import OrderedDict
 import calendar
 from datetime import date, datetime, timedelta
@@ -11,7 +11,7 @@ import time
 
 LEAGUES = ("nba", "wnba", "nfl", "mlb", "nhl")
 SPORTS = {"basketball": ("nba", "wnba"), "football": ("nfl",), "baseball": ("mlb",), "hockey": ("nhl",)}
-# Routing vocabulary only. Teams, events and results are resolved from the supplied cache.
+# Routing vocabulary only. Teams, events and results are resolved from the supplied scoreboard.
 NICKNAMES = """
 hawks|celtics|nets|hornets|bulls|cavaliers|mavericks|nuggets|pistons|warriors|rockets|pacers|clippers|lakers|
 grizzlies|heat|bucks|timberwolves|pelicans|knicks|thunder|magic|76ers|suns|trail blazers|kings|spurs|raptors|jazz|wizards|
@@ -76,6 +76,11 @@ def _day(value):
         return date.fromisoformat(value) if isinstance(value, str) and len(value) == 10 else None
     except ValueError:
         return None
+
+
+def _named_leagues(question):
+    named = [lg for lg in LEAGUES if re.search(rf"\b{lg}\b", question)]
+    return named or [lg for word, ids in SPORTS.items() if re.search(rf"\b{word}\b", question) for lg in ids]
 
 
 # A turn stores only scoped identifiers. Scores, records, dates, questions and
@@ -278,24 +283,47 @@ def _summary(g):
     return f"{label} — {a['full']} at {h['full']}."
 
 
+def live_answer(question, previous):
+    """Fetch a new scoreboard for this question before resolving teams and scores on the device."""
+    if not matches(question, previous):
+        return None
+    from scorefeed import live_snapshot
+
+    today = date.today()
+    q = _text(question)
+    try:
+        day = _date_query(q, today) or today
+    except (ValueError, OverflowError):
+        return {"answer": "Which calendar date did you mean? That date is invalid.", "outcome": "clarify", "turn": None}
+    if abs((day - today).days) > 1:
+        return {"answer": "This live scoreboard checks yesterday, today, and tomorrow.",
+                "outcome": "unavailable", "turn": None}
+    scores = live_snapshot(_named_leagues(q) or LEAGUES, day, today=today)
+    return answer(question, previous, scores) or {
+        "answer": "Which league and game did you mean?", "outcome": "clarify", "turn": None}
+
+
 def answer(question, previous, snapshot):
     """Return plain answer, opaque turn handle and outcome, or None for a different route."""
     if not matches(question, previous):
         return None
     q, prev = _text(question), _turn(previous)
     snap = snapshot if isinstance(snapshot, dict) else {}
+    live = snap.get("live") is True
+    scoreboard = "live ESPN scoreboard" if live else "saved scoreboard"
     active = [lg for lg in LEAGUES if lg in (snap.get("leagues") or [])]
     feeds = snap.get("feeds") or {}
     today = _day(snap.get("today")) or date.today()
+    if snap.get("busy"):
+        return {"answer": "Capy is checking other live scores. Try this question again in a moment.",
+                "outcome": "unavailable", "turn": None}
     if snap.get("healthy") is False:
         return {"answer": "The saved ESPN scoreboard is unavailable. Its last update could not be read.",
                 "outcome": "unavailable", "turn": None}
     if not active:
         return {"answer": "Choose a league to get scores. Open Plugins → Sports Scores → choose leagues → Apply. "
                           "Capy Shield can stay on.", "outcome": "source_disabled", "turn": None}
-    named = [lg for lg in LEAGUES if re.search(rf"\b{lg}\b", q)]
-    if not named:
-        named = [lg for word, ids in SPORTS.items() if re.search(rf"\b{word}\b", q) for lg in ids]
+    named = _named_leagues(q)
     scope = [lg for lg in active if not named or lg in named]
     from scorefeed import checked_game, latest_observation
     by_id = {}
@@ -333,7 +361,7 @@ def answer(question, previous, snapshot):
 
     def result(text, outcome="answered", observations=(), leagues=None):
         leagues = scope if leagues is None else leagues
-        stale, missing, times = set(), set(), set()
+        stale, missing, partial, times = set(), set(), set(), set()
         for lg in leagues:
             feed = feeds.get(lg, {})
             values = [g for g in observations if g["league"] == lg]
@@ -341,17 +369,21 @@ def answer(question, previous, snapshot):
             times.update(s for s in stamps if s)
             if not any(stamps):
                 missing.add(lg.upper())
+            elif live and feed.get("error"):
+                partial.add(lg.upper())
             if feed.get("stale") or any(g.get("stale") for g in values):
                 stale.add(lg.upper())
         ordered = sorted(times)
-        at = "as of "+ordered[0] if ordered else "no saved update"
+        at = "as of " + ordered[0] if ordered else ("no verified response" if live else "no saved update")
         if len(ordered) > 1:
             at += " to "+ordered[-1]
-        note = "ESPN scoreboard · "+at
+        note = ("ESPN live request" if live else "ESPN scoreboard") + " · " + at
         if stale:
             note += " · stale "+", ".join(sorted(stale))
         if missing:
             note += " · unavailable "+", ".join(sorted(missing))
+        if partial:
+            note += " · partial coverage "+", ".join(sorted(partial))
         ids = [(g["league"], g["id"]) for g in (context_games or observations)]
         lg = focus[0] if focus else leagues[0] if len(leagues) == 1 else None
         return {"answer": text+"\n"+note+".", "outcome": outcome,
@@ -361,6 +393,8 @@ def answer(question, previous, snapshot):
         return result("Scores for that league are turned off. Open Plugins → Sports Scores → choose leagues → Apply.",
                       "source_disabled")
     if not games and not any(_stamp(feeds.get(lg, {}).get("fetched_at")) for lg in scope):
+        if live:
+            return result("I couldn't get a live scoreboard from ESPN. Try asking again shortly.", "unavailable")
         if any(feeds.get(lg, {}).get("error") for lg in scope):
             return result("ESPN could not load scores for the selected leagues. Capy will retry automatically.",
                           "unavailable")
@@ -369,15 +403,15 @@ def answer(question, previous, snapshot):
     if explicit_day is None and re.search(r"\b(?:last (?:week|month|season)|next week|(?:19|20)\d\d)\b", q):
         return result("Which calendar date do you mean? This scoreboard covers individual game days.", "clarify")
     if re.search(r"\b(?:who scored|player stats|box score|most points|most goals|roster|highlights)\b", q):
-        return result("Player-level details are unavailable in the saved team scoreboard.", "unavailable")
+        return result(f"Player-level details are unavailable in the {scoreboard}.", "unavailable")
     prior_key = prior.get("team")
     focus = next(iter(mentioned)) if len(mentioned) == 1 else None
     if not mentioned and prior_key in teams:
         focus = prior_key
     if prior_key and not mentioned and not focus:
-        return result("The previously selected team is unavailable in the saved scoreboard.", "unavailable")
+        return result(f"The previously selected team is unavailable in the {scoreboard}.", "unavailable")
     if old_ids and not explicit_day and intent != "overall" and len(old_games) != len(old_ids):
-        return result("The referenced game is unavailable in the saved scoreboard.", "unavailable")
+        return result(f"The referenced game is unavailable in the {scoreboard}.", "unavailable")
     if "that game" in q and not old_games and not explicit_day and focus:
         return result("Which game date did you mean?", "clarify")
     if prior.get("league") and not named and not mentioned:
@@ -396,10 +430,10 @@ def answer(question, previous, snapshot):
         focus = next(iter(groups[0]))
     opponent = re.search(r"\b(?:vs\.?|versus|against|beat)\s+(.+)", q)
     if not pair and opponent and not re.match(r"(?:last|on|yesterday|today|that day)\b", opponent[1]) and not re.search(r"\bwho\b", q):
-        return result("I couldn't identify both teams in the saved scoreboard.", "unavailable")
+        return result(f"I couldn't identify both teams in the {scoreboard}.", "unavailable")
     if not mentioned and not focus and (TEAM.search(q) or MARKETS.search(q) or
             re.search(r"\bdid (?!they\b|that team\b).+? (?:win|lose|beat)\b", q)):
-        return result(f"I couldn't find that team in the saved scoreboard for {when}.", "unavailable")
+        return result(f"I couldn't find that team in the {scoreboard} for {when}.", "unavailable")
     eligible = old_games if old_ids and not explicit_day and intent != "overall" else games
     if pick and prior:
         pos = int(pick[2])-1 if pick[2] else int(pick[1] == "second")

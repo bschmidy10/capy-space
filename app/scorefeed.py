@@ -1,4 +1,5 @@
-"""Local Sports Scores subscriptions. Only the independent scheduler dispatches HTTP."""
+"""ESPN scoreboards for explicit questions and scheduled league subscriptions."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta, timezone
 import http.client
@@ -9,6 +10,7 @@ from pathlib import Path
 import re
 import secrets
 import sqlite3
+import threading
 import time
 
 import shieldpolicy
@@ -27,6 +29,7 @@ _FAILURE = "Could not verify a fresh ESPN scoreboard."
 _STORAGE_ERRORS = (OSError, sqlite3.Error, ValueError, TypeError, KeyError, OverflowError, RecursionError)
 _SOURCE_ERRORS = _STORAGE_ERRORS + (AttributeError, http.client.HTTPException)
 _LOG = logging.getLogger("scorefeed")
+_LIVE_QUERIES = threading.BoundedSemaphore(2)
 _RECORD = re.compile(r"[0-9]{1,3}(?:-[0-9]{1,3}){1,2}")
 _SCHEMA = """CREATE TABLE IF NOT EXISTS score_pages (
     league TEXT NOT NULL REFERENCES subscriptions(league) ON DELETE CASCADE,
@@ -461,6 +464,49 @@ def status():
 
 def snapshot():
     return _read(True)
+
+
+def live_snapshot(leagues, day, *, today=None):
+    """Read only new provider responses. Keep scheduled subscriptions and their cache out of the chat path."""
+    today = today or date.today()
+    if (type(day) is not date or abs((day - today).days) > 1 or not leagues
+            or len(leagues) > len(_LEAGUES) or len(set(leagues)) != len(leagues)
+            or any(lg not in _LEAGUES for lg in leagues)):
+        raise ValueError("Choose supported leagues and a date from yesterday through tomorrow.")
+    result = {"leagues": list(leagues), "healthy": True, "feeds": {}, "games": [], "today": today.isoformat(),
+              "live": True}
+    if not _LIVE_QUERIES.acquire(blocking=False):
+        return {**result, "busy": True}
+    stop = threading.Event()
+    # ESPN pages use league calendar dates. The adjoining dates account for timezone boundaries.
+    dates = [day + timedelta(days=offset) for offset in (0, -1, 1)]
+
+    def fetch(item):
+        league, source_day = item
+        try:
+            raw = shieldpolicy._fetch_live_scoreboard(league, source_day, stop)
+            games = _games(raw, league, source_day)
+            now = time.time()
+            return league, now, [_public_game(game, league, source_day, now, False) for game in games]
+        except _SOURCE_ERRORS:
+            return league, None, []
+
+    try:
+        by_league = {league: [] for league in leagues}
+        with ThreadPoolExecutor(max_workers=5, thread_name_prefix="live-scores") as workers:
+            for league, when, games in workers.map(fetch, ((league, page) for page in dates for league in leagues)):
+                by_league[league].append(when)
+                result["games"].extend(games)
+        for league, pages in by_league.items():
+            complete = all(page is not None for page in pages)
+            result["feeds"][league] = {"stale": False, "error": None if complete else _FAILURE,
+                                       "fetched_at": max((page for page in pages if page is not None), default=None),
+                                       "start_date": day.isoformat() if complete else None,
+                                       "end_date": day.isoformat() if complete else None}
+        return result
+    finally:
+        stop.set()
+        _LIVE_QUERIES.release()
 
 
 def _claim(league, day):

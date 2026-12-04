@@ -2054,18 +2054,13 @@ def public_answer(cfg, q, previous=None, deep=False, force=False):
     import websearch
     if quick_private_route(q):
         return None
-    # A scoreboard question reads an existing public snapshot. Only the plugin's
-    # independently scheduled worker can request a feed from the provider.
+    # A recognized sports question sends only fixed ESPN league and date parameters.
     import scoreanswers
-    if scoreanswers.matches(q, previous):
-        import scorefeed
-        started = time.monotonic()
-        snapshot = scorefeed.snapshot()
-        if shieldpolicy.enabled() or snapshot.get("leagues"):
-            local = scoreanswers.answer(q, previous, snapshot)
-            if local:
-                return {**local, "kind": "scoreboard", "q": q, "research": False,
-                        "ms": round((time.monotonic() - started) * 1000), "work": []}
+    started = time.monotonic()
+    local = scoreanswers.live_answer(q, previous)
+    if local:
+        return {**local, "kind": "scoreboard", "q": q, "research": False,
+                "ms": round((time.monotonic() - started) * 1000), "work": []}
     req = websearch.resolve_request(q, previous)
     research = bool(websearch.RESEARCH_RE.search(q)) or (deep and force)
     try:
