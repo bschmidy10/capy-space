@@ -115,13 +115,14 @@ body.overlay :is(#appNav,header,footer) {
 body.overlay #main > .home-hub.in-chat {
   margin-block:0; padding:clamp(8px,1.5vw,16px);
 }
-.home-hub:not(.in-chat) :is(.chat-thread,#chatDetailsToggle,#chatDetails) { display:none; }
-.chat-thread { position:relative; grid-column:1; grid-row:1; min-height:0; }
+.home-hub:not(.in-chat) :is(.chat-thread,#chatDetails) { display:none; }
+.chat-thread { position:relative; display:flex; flex-direction:column; grid-column:1; grid-row:1; min-height:0; }
+.chat-toolbar { display:flex; flex:none; justify-content:flex-end; padding:0 4px 4px; }
 .chat-transcript {
-  height:100%; overflow:auto; overscroll-behavior-y:contain;
+  flex:1; min-height:0; overflow:auto; overscroll-behavior-y:contain;
   scrollbar-gutter:stable; padding:4px 8px 8px; scroll-padding-block:8px;
 }
-.chat-transcript:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; border-radius:8px; }
+.chat-transcript:focus-visible, #conv .msg.ai:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; border-radius:8px; }
 .chat-latest {
   position:absolute; inset:auto auto 12px 50%; transform:translateX(-50%);
   white-space:nowrap; border-radius:999px; background:var(--panel); box-shadow:var(--shadow);
@@ -150,6 +151,8 @@ body.overlay #main > .home-hub.in-chat {
 #chatDetails section:last-child { border-bottom:0; padding-bottom:0; }
 #chatDetails h3 { font-size:13px; margin:0 0 5px; }
 #chatDetails select { display:block; width:100%; margin-top:5px; }
+#chatDetailsAnswer, #chatDetailsCopyStatus:not(:empty) { margin-top:6px; }
+.chat-detail-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
 #chatDetailsAttach { margin-top:8px; }
 .chat-detail-sources { padding-inline-start:17px; margin:6px 0 0; overflow-wrap:anywhere; }
 .chat-detail-sources li { margin-top:5px; }

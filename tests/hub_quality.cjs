@@ -223,19 +223,48 @@ async function chatLayout(page) {
   }
   assert.equal(await question.evaluate(el => document.activeElement === el), true);
   const details = get(page,"chatDetails"), detailsButton = get(page,"chatDetailsToggle");
+  const picker = details.getByLabel("Answer to inspect");
   assert.equal(await detailsButton.getAttribute("aria-expanded"), "true");
   const sideBySide = await details.evaluate(panel => panel.getBoundingClientRect().left >
     document.getElementById("chatTranscript").getBoundingClientRect().right);
   assert.ok(sideBySide, "Conversation details should sit beside the transcript");
   await details.getByRole("button", {name:"Close conversation details"}).click();
   assert.equal(await details.isVisible(), false);
+  assert.equal(await detailsButton.textContent(), "Show details");
+  assert.equal(await detailsButton.evaluate(el => document.activeElement === el &&
+    el.getBoundingClientRect().bottom <= document.getElementById("chatTranscript").getBoundingClientRect().top), true);
   await detailsButton.click();
+  assert.equal(await picker.inputValue(), "latest");
+  await picker.selectOption({label:"1. Fixture reply 1"});
+  await details.getByRole("link", {name:"Fixture source"}).waitFor();
+  assert.equal(await get(page,"chatDetailsNoSources").isVisible(), false);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {configurable:true, value:{
+      writeText: async text => { window.copiedAnswer = text; }
+    }});
+  });
+  await details.getByRole("button", {name:"Copy text"}).click();
+  await textIs(page, "#chatDetailsCopyStatus", "Answer text copied.");
+  assert.match(await page.evaluate(() => window.copiedAnswer), /^Fixture reply 1 1\n[\s\S]*Fixture reply 1 34$/);
+  await question.fill("Keep this draft while inspecting");
+  await details.getByRole("button", {name:"Jump to answer"}).click();
+  await latest.waitFor();
+  assert.equal(await page.locator("#m1").evaluate(el => document.activeElement === el &&
+    Math.abs(el.getBoundingClientRect().top - document.getElementById("chatTranscript").getBoundingClientRect().top - 8) < 2), true);
+  assert.equal(await question.inputValue(), "Keep this draft while inspecting");
+  await detailsButton.click();
+  await detailsButton.click();
+  assert.equal(await picker.inputValue(), "1");
   await details.getByLabel("Answer mode").selectOption("chat");
   assert.equal(await get(page,"compactMode").inputValue(), "chat");
   await ask("Streaming fixture");
   await page.waitForFunction(() => !!window.addChatLines);
   await page.evaluate(() => addChatLines("Streaming first"));
   await textIs(page, ".msg.ai", "Streaming first 34");
+  assert.equal(await picker.inputValue(), "1");
+  await picker.selectOption("latest");
+  assert.equal(await details.getByRole("link", {name:"Fixture source"}).count(), 0);
+  assert.equal(await get(page,"chatDetailsNoSources").isVisible(), true);
   await followsTail();
   await transcript.evaluate(el => { el.scrollTop = 120; });
   await latest.waitFor();
@@ -281,6 +310,13 @@ async function chatLayout(page) {
   await details.waitFor({state:"hidden"});
   assert.equal(await question.inputValue(), "Draft inside compact chat");
   assert.equal(await detailsButton.getAttribute("aria-expanded"), "false");
+  assert.equal(await detailsButton.isVisible(), true);
+  await detailsButton.click();
+  await picker.selectOption({label:"1. Fixture reply 1"});
+  await details.getByRole("button", {name:"Jump to answer"}).click();
+  await details.waitFor({state:"hidden"});
+  assert.equal(await page.locator("#m1").evaluate(el => el === document.activeElement), true);
+  assert.equal(await question.inputValue(), "Draft inside compact chat");
 }
 
 async function settings(page) {

@@ -201,7 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             open.keyEquivalentModifierMask = modifierMask(hotkeySpec)
         }
         openItem = open
-        commandTapItem = add(menu, "Double-tap ⌘ to open Capy Space", #selector(toggleCommandTapShortcut))
+        commandTapItem = add(menu, "Double-tap ⌘ to show or hide Capy Space", #selector(toggleCommandTapShortcut))
         commandTapPermissionItem = add(menu, "Allow double-tap shortcut in Input Monitoring…",
                                        #selector(requestCommandTapPermission))
         add(menu, "Clipboard", #selector(openClipboard))
@@ -309,8 +309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             commandTapShortcut = nil
         } else if commandTapShortcut?.isActive != true {
             commandTapShortcut = GlobalCommandTap { [weak self] in
-                guard let overlay = self?.overlay, !overlay.isShown else { return }
-                overlay.show()
+                self?.overlay?.toggle()
             }
         }
         commandTapItem?.state = enabled ? .on : .off

@@ -173,6 +173,9 @@ async function showHome(localItem = null, skipBriefing = false, draft = "") {
     <div class="hello"><div class="hero-mark" aria-hidden="true">${capy(100, "still", false)}</div><h1>${localItem ? "Ask about a saved item" : homeTitle(hub.mode)}</h1></div>
     ${localItem ? '<div id="localItemReply" role="log" aria-label="Questions and answers about this item" aria-relevant="additions"></div>' : `
       <div class="chat-thread">
+        <div class="chat-toolbar">
+          <button class="btn sm" id="chatDetailsToggle" type="button" aria-controls="chatDetails" aria-expanded="false">Show details</button>
+        </div>
         <div id="chatTranscript" class="chat-transcript" role="region" aria-label="Conversation" tabindex="0"><div id="conv"></div></div>
         <button type="button" class="btn chat-latest" id="chatLatest" hidden>↓ Jump to latest</button>
       </div>`}
@@ -192,19 +195,27 @@ async function showHome(localItem = null, skipBriefing = false, draft = "") {
           <button type="button" id="hubdeep" aria-pressed="${!!hub.deep}">${icon("brain")} Deep think</button>
           <button type="button" id="hubspk" aria-pressed="${!!hub.speak}">${icon("speaker")} Read aloud</button>
           <button type="button" id="hubtalk">${icon("talk")} Voice conversation</button>
-        </div>
-        <button class="btn sm" id="chatDetailsToggle" type="button" aria-controls="chatDetails" aria-expanded="false">Details</button>`}
+        </div>`}
         <button class="btn go" type="submit">Send<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button></div></div>
     </form>
     <div id="attachmentStatus" class="muted" role="status"></div></div>
     ${localItem ? "" : `<dialog id="chatDetails" aria-labelledby="chatDetailsTitle">
       <div class="chat-details-heading"><h2 id="chatDetailsTitle">Conversation details</h2>
         <button type="button" class="btn sm" id="chatDetailsClose" aria-label="Close conversation details">×</button></div>
+      <section><label for="chatDetailsTurn"><b>Answer to inspect</b></label>
+        <select id="chatDetailsTurn" class="hkrec"><option value="latest">Latest answer</option></select>
+        <p class="muted" id="chatDetailsAnswer"></p>
+        <div class="chat-detail-actions">
+          <button type="button" class="btn sm" id="chatDetailsJump">Jump to answer</button>
+          <button type="button" class="btn sm" id="chatDetailsCopy">Copy text</button>
+        </div>
+        <p class="muted" id="chatDetailsCopyStatus" role="status"></p></section>
+      <section><h3>Web sources</h3>
+        <p class="muted" id="chatDetailsNoSources">No web sources for this answer.</p>
+        <ul id="chatDetailSources" class="chat-detail-sources" hidden></ul></section>
       <section><label for="chatDetailsMode"><b>Answer mode</b></label>
         <select id="chatDetailsMode" class="hkrec">${MODES.map(([v, label]) => `<option value="${v}" ${hub.mode === v ? "selected" : ""}>${label}</option>`).join("")}</select></section>
-      <section><h3>Latest answer</h3><p class="muted" id="chatDetailsAnswer"></p>
-        <ul id="chatDetailSources" class="chat-detail-sources" hidden></ul></section>
-      <section><h3>Attachment</h3><p class="muted" id="chatDetailsAttachment"></p>
+      <section><h3>Draft attachment</h3><p class="muted" id="chatDetailsAttachment"></p>
         <button type="button" class="btn sm" id="chatDetailsAttach">Attach image</button></section>
     </dialog>`}
     ${localItem ? "" : '<details id="homeRecent" class="home-recent home-start"><summary>Recent activity</summary><div id="recentbox"></div></details>'}</div>`;
@@ -588,13 +599,22 @@ function openTile(id) {
 }
 
 // ---------------------------------------------------------------- conversation + routing
+const chatDetailsState = new WeakMap();
+function inspectedAnswer(picker) {
+  const answer = picker.value === "latest" ? hub.chat.at(-1) : hub.chat[Number(picker.value)];
+  return answer?.role === "assistant" ? answer : null;
+}
+
 function mountChatDetails() {
   const panel = $("#chatDetails"), toggle = $("#chatDetailsToggle");
+  const picker = $("#chatDetailsTurn"), status = $("#chatDetailsCopyStatus");
   const home = panel.closest(".home-hub");
   const desktop = matchMedia("(min-width:1120px)");
+  chatDetailsState.set(panel, {turnCount: -1, answer: null, sources: null});
   const reflect = () => {
     home.classList.toggle("details-docked", desktop.matches && panel.open);
     toggle.setAttribute("aria-expanded", String(panel.open));
+    toggle.textContent = panel.open ? "Hide details" : "Show details";
   };
   const layout = () => {
     if (panel.matches(":modal")) panel.close();
@@ -620,6 +640,28 @@ function mountChatDetails() {
   panel.addEventListener("close", reflect);
   panel.addEventListener("cancel", event => { event.preventDefault(); close(); });
   $("#chatDetailsClose").addEventListener("click", close);
+  picker.addEventListener("change", updateChatDetails);
+  $("#chatDetailsJump").addEventListener("click", () => {
+    const bubble = conversationRows.get(inspectedAnswer(picker))?.row.querySelector(".msg.ai");
+    if (!bubble) return;
+    if (panel.matches(":modal")) close();
+    const transcript = $("#chatTranscript");
+    transcript.scrollTop += bubble.getBoundingClientRect().top - transcript.getBoundingClientRect().top - 8;
+    bubble.focus({preventScroll:true});
+  });
+  $("#chatDetailsCopy").addEventListener("click", async () => {
+    const answer = inspectedAnswer(picker);
+    const reply = answer?.content?.trim();
+    if (!reply) return;
+    let message;
+    try {
+      await navigator.clipboard.writeText(reply);
+      message = "Answer text copied.";
+    } catch {
+      message = "Couldn’t copy the answer text.";
+    }
+    if (panel.isConnected && inspectedAnswer(picker) === answer) status.textContent = message;
+  });
   $("#chatDetailsAttach").addEventListener("click", () => {
     if (panel.matches(":modal")) close();
     $("#hubatt").click();
@@ -629,23 +671,43 @@ function mountChatDetails() {
   return () => desktop.removeEventListener("change", layout);
 }
 
-const chatDetailSources = new WeakMap();
 function updateChatDetails() {
   const panel = $("#chatDetails");
-  if (!panel) return;
-  const last = hub.chat.findLast(item => item.role === "assistant");
-  const question = hub.chat.findLast(item => item.role === "user");
-  const answer = $("#chatDetailsAnswer"), attachment = $("#chatDetailsAttachment");
-  const via = last?.via || "Waiting for Capy’s answer…";
-  const image = hub.image ? "Image attached to your draft." : question?.image ? "Image included in the latest question." : "No image attached.";
-  if (answer.textContent !== via) answer.textContent = via;
+  const state = chatDetailsState.get(panel);
+  if (!state) return;
+  const picker = $("#chatDetailsTurn");
+  if (state.turnCount !== hub.chat.length) {
+    const selected = picker.value;
+    const options = ['<option value="latest">Latest answer</option>'];
+    for (let i = hub.chat.length - 1; i >= 0; i--) {
+      if (hub.chat[i].role !== "assistant") continue;
+      const question = hub.chat[i - 1]?.content?.trim().replace(/\s+/g, " ") || "Image question";
+      const label = question.length > 64 ? question.slice(0, 64) + "…" : question;
+      options.push(`<option value="${i}">${Math.ceil(i / 2)}. ${esc(label)}</option>`);
+    }
+    picker.innerHTML = options.join("");
+    picker.value = hub.chat[Number(selected)]?.role === "assistant" ? selected : "latest";
+    state.turnCount = hub.chat.length;
+  }
+  const answer = inspectedAnswer(picker);
+  if (state.answer !== answer) {
+    $("#chatDetailsCopyStatus").textContent = "";
+    state.answer = answer;
+  }
+  const provider = $("#chatDetailsAnswer"), attachment = $("#chatDetailsAttachment");
+  const via = answer?.via || "Waiting for Capy’s answer…";
+  const image = hub.image ? "Image attached to your draft." : "No image attached.";
+  if (provider.textContent !== via) provider.textContent = via;
   if (attachment.textContent !== image) attachment.textContent = image;
-  const sources = last?.web?.sources || null;
-  if (chatDetailSources.get(panel) === sources) return;
-  chatDetailSources.set(panel, sources);
+  $("#chatDetailsJump").disabled = !answer;
+  $("#chatDetailsCopy").disabled = !answer?.content?.trim();
+  const sources = answer?.web?.sources || null;
+  if (state.sources === sources) return;
+  state.sources = sources;
   const list = $("#chatDetailSources");
   const links = (sources || []).filter(s => /^https?:\/\//i.test(s.url || "")).slice(0, 8);
   list.hidden = !links.length;
+  $("#chatDetailsNoSources").hidden = !!links.length;
   list.innerHTML = links.map(s => `<li><a ${sourceLink(s.url)}>${esc(s.title || s.site || "Source")}</a></li>`).join("");
 }
 
@@ -707,7 +769,7 @@ function renderConv() {
       row.className = m.role === "user" ? "msg me" : "airow";
       row.innerHTML = m.role === "user"
         ? (m.image ? `<img class="msgimg" src="${esc(m.image)}" alt="Attached image">` : "") + esc(m.content)
-        : `<span class="aiav">${capy(28, "still")}</span><div class="msg ai" id="m${i}"></div>`;
+        : `<span class="aiav">${capy(28, "still")}</span><div class="msg ai" id="m${i}" tabindex="-1"></div>`;
       entry = {row};
       conversationRows.set(m, entry);
     }
