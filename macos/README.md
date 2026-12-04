@@ -24,6 +24,8 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
 - **Global shortcut:** ⌥Space by default. Change it with `"mac_hotkey": "cmd+shift+space"` in `config.json`
   (modifiers `cmd`, `shift`, `option`, `ctrl`; F-keys may be used alone). It uses Carbon `RegisterEventHotKey`, so it
   needs no Accessibility or Input Monitoring permission. If another app already owns the shortcut, the menu says so.
+- **Double-tap Command:** Two quick taps on either Command key open Capy Space. This shortcut uses
+  macOS Accessibility permission and can be switched off from the Capy Space menu.
 - **Full-screen panel** on the screen with the pointer. It hides on Esc, the ✕ button, or a click into another app,
   and gives focus back to the app you were in. Between uses the page stays loaded, so it appears instantly.
 - **`capy:` links** (and the older `myrecall:`): `open "capy:what%20did%20I%20work%20on%20today"` sends the question to

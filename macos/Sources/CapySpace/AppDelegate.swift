@@ -22,6 +22,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var overlay: OverlayController?
     private var client: HubClient?
     private var hotKey: GlobalHotKey?
+    private var commandTapShortcut: GlobalCommandTap?
+    private var commandTapItem: NSMenuItem?
+    private var commandTapPermissionItem: NSMenuItem?
+    private static let commandTapPreference = "DoubleCommandTap"
     private var clipboardHotKey: GlobalHotKey?
     private var captionsHotKey: GlobalHotKey?
     private var captions: CaptionPanel?
@@ -106,6 +110,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             openItem?.keyEquivalent = ""
             stateItem?.title = "Shortcut \(hotkeySpec) is taken: set mac_hotkey in config.json"
         }
+        refreshCommandTapShortcut()
+        if commandTapEnabled {
+            overlay.log(commandTapShortcut == nil ? "Double-tap Command shortcut unavailable"
+                                                  : "Double-tap Command shortcut ready")
+        }
 
         let clipboardSpec = HotkeySpec.clipboardFromConfig(data: try? Data(contentsOf: paths.config))
         if let clipboardSpec {
@@ -144,6 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let supervisor, !terminating else { return .terminateNow }
         terminating = true
+        commandTapShortcut = nil
         overlay?.hide(restoreFocus: true)
         captions?.hide()
         models?.cancel()
@@ -190,6 +200,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             open.keyEquivalentModifierMask = modifierMask(hotkeySpec)
         }
         openItem = open
+        commandTapItem = add(menu, "Double-tap ⌘ to open Capy Space", #selector(toggleCommandTapShortcut))
+        commandTapPermissionItem = add(menu, "Allow double-tap shortcut in Accessibility…",
+                                       #selector(openCommandTapAccessibility))
         add(menu, "Clipboard", #selector(openClipboard))
         add(menu, "Meeting notes…", #selector(openMeetings))
         add(menu, "Live Captions", #selector(toggleCaptions))
@@ -268,6 +281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        refreshCommandTapShortcut()
         refreshModelsItem()
         loginItem?.state = SMAppService.mainApp.status == .enabled ? .on : .off
         // tray.py polls /api/status; here it's enough to refresh when the menu opens (menus update while open).
@@ -283,6 +297,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openMeetings() { overlay?.show(view: "meetings") }
     @objc private func openPrefs() { overlay?.show(view: "prefs") }
     @objc private func toggleCaptions() { captions?.toggle() }
+
+    private var commandTapEnabled: Bool {
+        UserDefaults.standard.object(forKey: Self.commandTapPreference) as? Bool ?? true
+    }
+
+    private func refreshCommandTapShortcut() {
+        let enabled = commandTapEnabled
+        if !enabled || !GlobalCommandTap.isPermitted {
+            commandTapShortcut = nil
+        } else if commandTapShortcut == nil {
+            commandTapShortcut = GlobalCommandTap { [weak self] in
+                guard let overlay = self?.overlay, !overlay.isShown else { return }
+                overlay.show()
+            }
+        }
+        commandTapItem?.state = enabled ? .on : .off
+        commandTapPermissionItem?.isHidden = !enabled || commandTapShortcut != nil
+    }
+
+    @objc private func toggleCommandTapShortcut() {
+        UserDefaults.standard.set(!commandTapEnabled, forKey: Self.commandTapPreference)
+        refreshCommandTapShortcut()
+    }
+
+    @objc private func openCommandTapAccessibility() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+        else { return }
+        NSWorkspace.shared.open(url)
+    }
 
     @objc private func togglePause() {
         client?.call(paused ? "/api/resume" : "/api/pause", body: [:]) { [weak self] reply in
