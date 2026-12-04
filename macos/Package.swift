@@ -5,7 +5,7 @@ import PackageDescription
 
 let package = Package(
     name: "CapySpace",
-    platforms: [.macOS(.v13)],
+    platforms: [.macOS(.v14)],
     targets: [
         // Platform-neutral rules (origin checks, config, capy: links, hotkey parsing): Foundation only, unit-tested.
         .target(name: "CapyCore"),

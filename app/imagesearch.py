@@ -25,9 +25,11 @@ from pathlib import Path
 import numpy as np
 
 import shieldlocal
+from osenv import data_root
 
 log = logging.getLogger("imagesearch")
-ROOT = Path(__file__).absolute().parents[1]
+
+ROOT = data_root(Path(__file__).absolute().parents[1])  # models/ and data/ (the Mac app runs code from its bundle)
 MODEL = ROOT / "models" / "embeddinggemma-2-Q8_0.gguf"
 MMPROJ = ROOT / "models" / "mmproj-embeddinggemma-2-Q8_0.gguf"
 NAME = "embeddinggemma-2"  # what data/image_model.txt records for vectors made here

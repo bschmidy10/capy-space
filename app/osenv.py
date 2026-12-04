@@ -20,6 +20,20 @@ IS_LINUX = sys.platform.startswith("linux")
 EXE = ".exe" if IS_WINDOWS else ""  # suffix of native executables such as llama-server
 
 
+def bin_dir(root) -> Path:
+    """Where llama.cpp lives: <root>/bin, except in the Mac disk-image app, which runs it from inside its own signed
+    bundle (CAPY_BIN_DIR, set by Capy Space.app) so nothing it executes sits in a folder other apps can change."""
+    override = os.environ.get("CAPY_BIN_DIR")
+    return Path(override) if override else Path(root) / "bin"
+
+
+def data_root(code_root) -> Path:
+    """The folder with config.json, data/ and models/: MYRECALL_ROOT when set (the Mac app always sets it, because its
+    code runs from the app bundle), else the folder the code is in (the Windows install and a clone)."""
+    override = os.environ.get("MYRECALL_ROOT")
+    return Path(override) if override else Path(code_root)
+
+
 def app_data() -> Path:
     if IS_WINDOWS:
         return Path(os.environ["LOCALAPPDATA"])

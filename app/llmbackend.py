@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from osenv import EXE, IS_MAC, IS_WINDOWS
+from osenv import EXE, IS_MAC, IS_WINDOWS, bin_dir
 
 ROOT = Path(os.environ["LOCALAPPDATA"]) / "MyRecall"
 LLAMA = f"llama-server{EXE}"
@@ -89,7 +89,7 @@ def choose(cfg) -> str:
     if want in ("geniex", "llamacpp"):
         return want
     if hardware()["npu_kind"] == "qualcomm" and Path(cfg.get("geniex_exe", "")).exists():
-        if cfg.get("llm_fast_cpu", True) and gguf_paths(cfg)[0] and (ROOT / "bin" / LLAMA).exists():
+        if cfg.get("llm_fast_cpu", True) and gguf_paths(cfg)[0] and (bin_dir(ROOT) / LLAMA).exists():
             try:
                 import power
                 import powermodes
@@ -107,13 +107,13 @@ def llamacpp_exe(cfg) -> Path:
     """A GPU build if one is installed (bin\\llama-vulkan, bin\\llama-cuda, bin\\llama-opencl), else the CPU build.
     macOS: always bin/llama-server, which is the Metal build there."""
     if IS_MAC:
-        return ROOT / "bin" / LLAMA
+        return bin_dir(ROOT) / LLAMA
     dirs = cfg.get("llama_gpu_dirs")
     for sub in ("llama-vulkan", "llama-cuda", "llama-opencl") if dirs is None else dirs:  # [] = CPU only
-        p = ROOT / "bin" / sub / LLAMA
+        p = bin_dir(ROOT) / sub / LLAMA
         if p.exists():
             return p
-    return ROOT / "bin" / LLAMA
+    return bin_dir(ROOT) / LLAMA
 
 
 def gguf_paths(cfg) -> tuple[Path | None, Path | None]:
@@ -155,7 +155,7 @@ def command(cfg, port: int, npu_mode: str = "burst") -> tuple[list[str], dict]:
     model, mmproj = gguf_paths(cfg)
     if not model:
         raise FileNotFoundError("no chat model (GGUF) found for llama.cpp - set llm_gguf in config.json")
-    gpu = metal() or (exe.parent.name.startswith("llama-") and exe.parent != ROOT / "bin")
+    gpu = metal() or (exe.parent.name.startswith("llama-") and exe.parent != bin_dir(ROOT))
     cmd = [str(exe), "-m", str(model), "--host", "127.0.0.1", "--port", str(port), "-c", "8192", "--jinja",
            "--reasoning", "off", "--chat-template-kwargs", '{"enable_thinking": false}',  # like GenieX's --think=false
            "-ngl", "99" if gpu else "0", "--threads", str(max(2, (os.cpu_count() or 4) - 2))]
@@ -184,7 +184,7 @@ def attribution(proc=None, response_model=None):
     model = arg("-m") or arg("--model")
     artifact = Path(model).name if model else None
     quant = re.search(r"(?:^|[-.:_])((?:I?Q|F)\d[\w]*)(?:\.gguf|$)", artifact or "", re.I)
-    cpu_build = bool(cmd and Path(cmd[0]) == ROOT / "bin" / LLAMA) and not metal()
+    cpu_build = bool(cmd and Path(cmd[0]) == bin_dir(ROOT) / LLAMA) and not metal()
     return {"model": response_model or artifact, "artifact": artifact, "quantization": quant[1] if quant else None,
             "backend": {"llama-server": "llamacpp", "geniex": "geniex"}.get(backend),
             "device": ("CPU" if arg("-ngl") == "0" or cpu_build else "NPU" if arg("-c") == "npu"

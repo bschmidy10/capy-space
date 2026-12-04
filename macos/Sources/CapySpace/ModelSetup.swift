@@ -63,7 +63,8 @@ final class ModelSetup {
         let child = Process()
         child.executableURL = URL(fileURLWithPath: "/bin/bash")
         child.arguments = [installer.path, "--models-only", "--yes"]
-        var environment = ProcessInfo.processInfo.environment
+        var environment = ServiceSupervisor.sanitized(ProcessInfo.processInfo.environment)
+        environment["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
         environment["MYRECALL_ROOT"] = paths.root.path
         child.environment = environment
         child.currentDirectoryURL = paths.root
@@ -75,16 +76,49 @@ final class ModelSetup {
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.finished(ok) } }
         }
         do {
+            try? fm.removeItem(at: progressFile)
             try child.run()
             process = child
-            onChange?("Downloading AI models… (menu: Show logs)")
+            onChange?("Downloading AI models…")
+            startProgress()
         } catch {
             onChange?(nil)
             fail()
         }
     }
 
+    // MARK: Progress: install-mac.sh writes "label<TAB>bytes<TAB>file.part" for the file it's downloading.
+
+    private var progressTimer: Timer?
+    var progressFile: URL { paths.root.appendingPathComponent("data/setup-progress.tsv") }
+
+    private func startProgress() {
+        progressTimer?.invalidate()
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reportProgress() }
+        }
+        RunLoop.main.add(timer, forMode: .common)  // keeps counting while the menu is open
+        progressTimer = timer
+    }
+
+    private func reportProgress() {
+        guard isRunning else { return }
+        guard let line = try? String(contentsOf: progressFile, encoding: .utf8) else { return }
+        let fields = line.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\t")
+        guard fields.count == 3, let total = Double(fields[1]) else { return }
+        let done = (try? FileManager.default.attributesOfItem(atPath: fields[2])[.size] as? NSNumber)?.doubleValue ?? 0
+        let label = fields[0].prefix(1).uppercased() + fields[0].dropFirst()
+        if total > 0 {
+            let percent = Int(min(99, done / total * 100))
+            onChange?("Downloading \(label)… \(percent)%")
+        } else {
+            onChange?("Downloading \(label)… \(Int(done / 1_048_576)) MB")
+        }
+    }
+
     private func finished(_ ok: Bool) {
+        progressTimer?.invalidate()
+        progressTimer = nil
         process = nil
         onChange?(nil)
         onFinished?(ok && !modelsMissing)
@@ -99,6 +133,7 @@ final class ModelSetup {
         alert.runModal()
     }
 
+    /// SIGTERM: install-mac.sh stops its curl too, and the next download resumes from the .part file.
     func cancel() {
         process?.terminate()
     }

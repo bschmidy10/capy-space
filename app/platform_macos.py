@@ -120,6 +120,8 @@ class MacCapture(cp.ScreenCapture):
         import Quartz
         import ScreenCaptureKit as SCK
 
+        if not hasattr(SCK, "SCScreenshotManager"):
+            raise PermissionError("Screen history needs macOS 14 (Sonoma) or later")
         content = self._shareable()
         displays = list(content.displays())
         if not displays:
@@ -366,23 +368,57 @@ def _keychain_error(status: int, action: str) -> OSError:
     return OSError(f"Keychain {action} failed ({status})")
 
 
+_HANDED_KEY: dict[str, bytes | None] = {"key": None}
+
+
+def accept_handed_key(stdin=None) -> bool:
+    """The Mac app holds the data key in the Keychain (macos/Sources/CapySpace/DataKey.swift, item data-key-v2) and
+    writes it as one hex line on the server's standard input. Read it once, at startup, before any helper process could
+    inherit stdin, then point stdin at /dev/null. True when a key was handed over."""
+    if os.environ.pop("CAPY_DATA_KEY_ON_STDIN", "") != "1":
+        return False
+    import sys
+    stream = stdin if stdin is not None else sys.stdin.buffer
+    try:
+        line = stream.readline(200)
+    except (OSError, ValueError):
+        line = b""
+    finally:
+        if stdin is None:
+            try:
+                devnull = os.open(os.devnull, os.O_RDONLY)
+                os.dup2(devnull, 0)
+                os.close(devnull)
+            except OSError:
+                pass
+    try:
+        key = bytes.fromhex(line.strip().decode("ascii"))
+    except (UnicodeDecodeError, ValueError):
+        key = b""
+    _HANDED_KEY["key"] = key if len(key) == 32 else None
+    return _HANDED_KEY["key"] is not None
+
+
 class KeychainKeyStore:
     """The 256-bit master key, created on first use, kept as a generic password in the login Keychain.
 
     What this protects, honestly: the item lives in the file-based login keychain, so it is encrypted at rest with
-    your login password and readable only while you're logged in. Its access list trusts the Python executable that
-    created it, so another script run with that same Python can read it without a prompt; a different program
-    gets a Keychain prompt. (kSecAttrAccessibleWhenUnlockedThisDeviceOnly is requested, but macOS only enforces it in
+    your login password and readable only while you're logged in. With the Mac app (the usual case) the key is
+    data-key-v2, created by Capy Space.app itself and handed to this server on stdin (accept_handed_key), so only that
+    app reads it without a prompt. Without the app (./myrecall.sh from a clone) this class reads or creates
+    data-key-v1, whose access list trusts the Python executable that created it: another script run with that same
+    Python can read it without a prompt; a different program gets a Keychain prompt. (kSecAttrAccessibleWhenUnlockedThisDeviceOnly is requested, but macOS only enforces it in
     the data-protection keychain, which needs a signed app with an access group.) After a Python upgrade the
     executable changes and macOS asks once again; every call here is bounded so the server never hangs on that
     prompt."""
     SERVICE = "Capy Space"
     ACCOUNT = "data-key-v1"
+    APP_ACCOUNT = "data-key-v2"  # created and held by Capy Space.app (DataKey.swift)
 
-    def _query(self, **extra):
+    def _query(self, account=None, **extra):
         import Security
         q = {Security.kSecClass: Security.kSecClassGenericPassword,
-             Security.kSecAttrService: self.SERVICE, Security.kSecAttrAccount: self.ACCOUNT}
+             Security.kSecAttrService: self.SERVICE, Security.kSecAttrAccount: account or self.ACCOUNT}
         q.update({getattr(Security, k): v for k, v in extra.items()})
         return q
 
@@ -415,12 +451,25 @@ class KeychainKeyStore:
             raise _keychain_error(status, "read")
         return bytes(data)
 
-    def get_or_create(self) -> bytes:
-        import Foundation
+    def _app_key_exists(self) -> bool:
+        """Whether the app's own key (v2) exists. Attributes can be read without approval, so this never prompts."""
         import Security
+        status, _ = self._bounded(lambda: Security.SecItemCopyMatching(
+            self._query(self.APP_ACCOUNT, kSecReturnAttributes=True, kSecMatchLimit=Security.kSecMatchLimitOne),
+            None), "check")
+        return status == 0
+
+    def get_or_create(self) -> bytes:
+        if _HANDED_KEY["key"] is not None:
+            return _HANDED_KEY["key"]
         key = self._read()
         if key is not None:
             return key
+        if self._app_key_exists():  # never make a second key: everything so far is sealed with the app's
+            raise OSError("Capy Space's data key is held by the Capy Space app. Open Capy Space from Applications "
+                          "(it starts this service and hands the key over).")
+        import Foundation
+        import Security
         key = secrets.token_bytes(32)
         status, _ = self._bounded(lambda: Security.SecItemAdd(self._query(
             kSecValueData=Foundation.NSData.dataWithBytes_length_(key, len(key)),

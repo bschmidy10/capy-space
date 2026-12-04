@@ -35,7 +35,7 @@ from datetime import datetime
 from pathlib import Path
 
 import osenv  # noqa: F401  (sets LOCALAPPDATA on macOS/Linux before the modules below read it)
-from osenv import EXE, IS_WINDOWS
+from osenv import EXE, IS_WINDOWS, bin_dir
 import numpy as np
 from PIL import Image, ImageChops, ImageOps, UnidentifiedImageError
 
@@ -94,7 +94,7 @@ def native_fingerprint(directory):
     return hashes
 
 
-STARTUP_NATIVE_FILES = native_fingerprint(ROOT / "bin")
+STARTUP_NATIVE_FILES = native_fingerprint(bin_dir(ROOT))
 # Only execution settings are fingerprinted. Personal preferences and credentials stay outside the release record.
 POLICY_KEYS = ("llm_model", "llm_spec", "sim_auto", "sim_mode", "sim_proposer", "grounding_profiles",
                "grounding_ambiguity_profiles", "lock_with_hello", "lock_minutes", "web_auto")
@@ -432,7 +432,7 @@ class Embedder:
             raise PermissionError("Embeddings require the installed embedding endpoint.")
         if _port_open(self.cfg["embed_port"]):
             return
-        exe = ROOT / "bin" / f"llama-server{EXE}"
+        exe = bin_dir(ROOT) / f"llama-server{EXE}"
         model = ROOT / self.cfg["embed_model"]
         shieldlocal.engine(exe, shieldlocal.EMBED)
         shieldlocal.model_file(model)
@@ -746,8 +746,9 @@ def capture_loop(cfg, state: State, stop: threading.Event):
                 last_small, last_words, last_title = small, words, fg["title"]
                 state.last_capture = time.time()
                 state.last_skip_reason = ""
-            except PermissionError as e:  # macOS: Screen Recording not granted (yet)
-                state.last_skip_reason = "needs Screen Recording permission"
+            except PermissionError as e:  # macOS: Screen Recording not granted (yet), or macOS 13
+                state.last_skip_reason = ("needs macOS 14 or later" if "macOS 14" in str(e)
+                                          else "needs Screen Recording permission")
                 log.info("capture: %s", e)
                 stop.wait(30)
             except Exception:
@@ -1691,7 +1692,7 @@ def ensure_deep() -> str | None:
             return f"Deep think needs {DEEP_MIN_RAM // 2**30} GB of memory; this computer has {total_ram() // 2**30} GB."
         if not deep_available():
             return "Deep think isn't installed yet."
-        cmd = [str(ROOT / "bin" / f"llama-server{EXE}"), "-m", str(DEEP_DIR / "Inkling-2-Mini-UD-Q4_K_XL.gguf"),
+        cmd = [str(bin_dir(ROOT) / f"llama-server{EXE}"), "-m", str(DEEP_DIR / "Inkling-2-Mini-UD-Q4_K_XL.gguf"),
                "--host", "127.0.0.1", "--port", str(DEEP_PORT), "-c", "32768", "-t", "10", "--jinja", "--no-webui",
                "--temp", "1.0", "--top-p", "1.0", "--top-k", "0", "--min-p", "0.0", "--alias", "inkling-2-mini"]
         shieldlocal.engine(cmd[0], DEEP_PORT)
@@ -1825,8 +1826,8 @@ _agent_start_lock = threading.Lock()
 
 
 def start_agent(task, cfg, embedder, careful=False, *, overrides=None):
-    if not IS_WINDOWS:
-        raise ValueError("\"Do it for me\" is only available on Windows for now.")
+    if not (IS_WINDOWS or sys.platform == "darwin"):  # Windows: UI Automation; Mac: Accessibility (agent_mac.py)
+        raise ValueError("\"Do it for me\" is only available on Windows and macOS for now.")
     import agent
 
     class InteractiveRun(agent.AgentRun):
@@ -3183,7 +3184,7 @@ def utility_context(cfg, embedder, stop=None):
         import embedfmt
         payload = {"input": embedfmt.adapt(texts, cfg.get("embed_model", ""))}
         result = trustedlocal.post(cfg["embed_port"], "/v1/embeddings", payload,
-                                   [ROOT / "bin" / f"llama-server{EXE}"], unlocked, embedder.proc)
+                                   [bin_dir(ROOT) / f"llama-server{EXE}"], unlocked, embedder.proc)
         rows = sorted(result["data"], key=lambda row: row["index"])
         vectors = np.array([row["embedding"] for row in rows], dtype=np.float32)
         return vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-6)
@@ -3276,6 +3277,10 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
             # Only a valid root launch can repair a stale cookie. Other requests keep cookie precedence.
             if root_launch and query_token and query_token.isascii() and secrets.compare_digest(query_token, token):
                 return True
+            if root_launch and "c" in qs:  # a one-time launch code ("Open as a window" on a Mac: launchcodes.py)
+                import launchcodes
+                if launchcodes.consume(qs["c"][0]):
+                    return True
             given = (m.group(1) if m else None) or query_token or self.headers.get("X-MyRecall-Token")
             return bool(given and given.isascii() and secrets.compare_digest(given, token))
 
@@ -3451,7 +3456,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     cookie = {"Set-Cookie": f"myrecall={token}; HttpOnly; SameSite=Strict; Path=/"}
                     # Keep other fields byte-for-byte. Browsers carry the fragment across the redirect.
                     fields = u.query.split("&")
-                    kept = [field for field in fields if urllib.parse.unquote_plus(field.partition("=")[0]) != "t"]
+                    kept = [field for field in fields if urllib.parse.unquote_plus(field.partition("=")[0]) not in ("t", "c")]
                     if len(kept) != len(fields):
                         query = "&".join(kept)
                         location = "/?" + query if query else "/"
@@ -4579,6 +4584,9 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
 
 
 def main():
+    if sys.platform == "darwin":  # first: the Mac app hands the data key over on stdin (before any helper starts)
+        import platform_macos
+        platform_macos.accept_handed_key()
     shieldpolicy.install()
     if not IS_WINDOWS:  # stop cleanly (model servers, meeting notes) on SIGTERM / SIGINT, even when started with nohup &
         import signal

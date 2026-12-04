@@ -64,18 +64,31 @@ ARCH="$(uname -m)"
 [ "$ARCH" = "arm64" ] || echo "Note: this is an Intel Mac. Capy runs, but llama.cpp uses the CPU (no Metal offload)."
 
 ask() { [ "$YES" = 1 ] && return 0; read -r -p "$1 [y/N] " r; [[ "$r" =~ ^([yY]|[yY][eE][sS])$ ]]; }
-size_mb() { curl -sIL "$1" | awk 'tolower($1)=="content-length:"{n=$2} END{printf "%d", n/1048576}' | tr -d '\r'; }
+size_bytes() { curl -sIL "$1" | awk 'tolower($1)=="content-length:"{n=$2} END{printf "%d", n}' | tr -d '\r'; }
+# Downloads resume where they stopped (curl -C -) and retry on network errors. curl runs in the background so a
+# TERM (the app's Quit or Cancel) stops it too, instead of leaving it writing the .part file.
+CURL_PID=""
+trap '[ -n "$CURL_PID" ] && kill "$CURL_PID" 2>/dev/null; exit 143' TERM INT HUP
+PROGRESS=""   # --models-only: "label<TAB>bytes<TAB>file.part" for the menu-bar app's progress
 get_file() {  # url dest label sha256
-  local mb got; mb="$(size_mb "$1")"
-  if ! ask "Download $3 (${mb:-?} MB) from $1 ?"; then echo "  skipped $3"; return 1; fi
-  curl -L --fail -sS -A capy-installer -o "$2.part" "$1" || { rm -f "$2.part"; echo "  download failed: $3"; return 1; }
-  got="$(shasum -a 256 "$2.part" | awk '{print $1}')"
-  if [ "$got" != "$4" ]; then
-    rm -f "$2.part"
-    echo "  REFUSED $3: its SHA-256 is $got, expected $4. Nothing was installed."
+  local bytes got rc=0; bytes="$(size_bytes "$1")"; bytes="${bytes:-0}"
+  if ! ask "Download $3 ($(( bytes / 1048576 )) MB) from $1 ?"; then echo "  skipped $3"; return 1; fi
+  [ -n "$PROGRESS" ] && printf '%s\t%s\t%s\n' "$3" "$bytes" "$2.part" > "$PROGRESS"
+  [ -f "$2.part" ] && echo "  resuming $3"
+  curl -L --fail -sS -A capy-installer -C - --retry 5 --retry-delay 5 --retry-all-errors -o "$2.part" "$1" &
+  CURL_PID=$!
+  wait "$CURL_PID" || rc=$?
+  CURL_PID=""
+  [ -n "$PROGRESS" ] && rm -f "$PROGRESS"
+  got=""; [ -f "$2.part" ] && got="$(shasum -a 256 "$2.part" | awk '{print $1}')"
+  if [ "$got" = "$4" ]; then mv "$2.part" "$2"; return 0; fi
+  if [ "$rc" != 0 ] && [ "$rc" != 33 ] && [ "$rc" != 36 ]; then  # 33/36: the server can't resume that file
+    echo "  download stopped: $3 (curl error $rc). It picks up where it left off next time."
     return 1
   fi
-  mv "$2.part" "$2"
+  rm -f "$2.part"
+  echo "  REFUSED $3: its SHA-256 is ${got:-missing}, expected $4. Nothing was installed."
+  return 1
 }
 RAM_GB=$(( $(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1073741824 ))
 status() { printf "%-26s %s\n" "$1" "$2"; }
@@ -119,6 +132,7 @@ models_section() {
 
 if [ "$MODELS_ONLY" = 1 ]; then
   echo "Capy Space model download · $(date)"
+  mkdir -p "$ROOT/data"; PROGRESS="$ROOT/data/setup-progress.tsv"
   models_section
   if [ -f "$EMBED" ] && [ -f "$CHAT" ]; then echo "Models ready."; exit 0; fi
   echo "Some models are still missing."; exit 1
@@ -129,7 +143,7 @@ status python "$([ $PY_OK = 1 ] && echo "$("$SYS_PY" -V) ($SYS_PY)" || echo 'mis
 status environment "$([ -x "$PY" ] && echo "ok ($VENV)" || echo 'missing (created by the installer)')"
 status "llama.cpp (Metal)" "$([ -x "$BIN/llama-server" ] && echo ok || echo missing)"
 status "search model" "$([ -f "$EMBED" ] && echo ok || echo missing)"
-status "chat model" "$([ -f "$CHAT" ] && echo "ok ($(basename "$CHAT"))" || { [ "$RAM_GB" -gt 0 ] && [ "$RAM_GB" -le 8 ] && echo 'missing (Gemma 4 E2B, ~2.8 GB)' || echo 'missing (Gemma 4 E4B, ~4.6 GB)'; })"
+status "chat model" "$([ -f "$CHAT" ] && echo "ok ($(basename "$CHAT"))" || { [ "$RAM_GB" -gt 0 ] && [ "$RAM_GB" -le 8 ] && echo 'missing (Gemma 4 E2B, about 3.4 GB with its vision part)' || echo 'missing (Gemma 4 E4B, about 5.2 GB with its vision part)'; })"
 status "photo search (optional)" "$([ -f "$PHOTO" ] && [ -f "$PHOTO_PROJ" ] && echo ok || echo 'not installed (825 MB, optional)')"
 [ "$CHECK" = 1 ] && exit 0
 

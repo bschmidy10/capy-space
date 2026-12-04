@@ -2,6 +2,7 @@ name: macOS app
 
 on:
   push:
+    tags: ["v*"]  # a version tag builds the disk image for that release (path filters don't apply to tags)
     paths: ["macos/**", "app/**", "tests/**", "install-mac.sh", "tools/mac-download-hashes.sh", ".github/workflows/macos.yml"]
   pull_request:
     paths: ["macos/**", "app/**", "tests/**", "install-mac.sh", "tools/mac-download-hashes.sh", ".github/workflows/macos.yml"]
@@ -12,8 +13,32 @@ permissions:
 jobs:
   build:
     runs-on: macos-15
+    env:
+      # tools/mac-signing-cert.sh stores these. Without them the app is signed ad hoc (macOS then asks for its
+      # permissions again after every update).
+      SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
+      SIGNING_P12_PASSWORD: ${{ secrets.MACOS_SIGNING_P12_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
+      - name: Signing identity (the same one for every build)
+        run: |
+          if [ -z "$SIGNING_P12" ]; then
+            echo "::warning::No MACOS_SIGNING_P12 secret: signing ad hoc. Run tools/mac-signing-cert.sh once so updates keep macOS permissions."
+            exit 0
+          fi
+          kc="$RUNNER_TEMP/signing.keychain-db"; kcpw="$(uuidgen)"
+          security create-keychain -p "$kcpw" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$kcpw" "$kc"
+          printf '%s' "$SIGNING_P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security import "$RUNNER_TEMP/signing.p12" -k "$kc" -P "$SIGNING_P12_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/signing.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kcpw" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          identity="$(security find-identity -p codesigning "$kc" | awk '/\)/ {print $2; exit}')"
+          [ -n "$identity" ] || { echo "The signing certificate didn't import"; exit 1; }
+          echo "CODESIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+          echo "Signing with certificate $identity"
       - name: Unit tests
         working-directory: macos
         run: swift test
@@ -51,14 +76,19 @@ jobs:
         run: |
           RES="$PWD/build/Capy Space.app/Contents/Resources"
           "$RES/capy/bin/llama-server" --version
-          root="$(cd "$(mktemp -d)" && pwd -P)"; cp -R "$RES/capy/." "$root/"   # what the app does on first launch (no /var link)
-          MYRECALL_ROOT="$root" PYTHONNOUSERSITE=1 PYTHONPYCACHEPREFIX="$root/data/pycache" \
-            "$RES/python/bin/python3" "$root/app/myrecall.py" > "$root/server.log" 2>&1 &
+          # What the app does: code and llama.cpp run from the bundle, data in a separate folder (no /var link).
+          root="$(cd "$(mktemp -d)" && pwd -P)"; touch "$root/stamp"
+          MYRECALL_ROOT="$root" CAPY_BIN_DIR="$RES/capy/bin" PYTHONNOUSERSITE=1 PYTHONPYCACHEPREFIX="$root/data/pycache" \
+            "$RES/python/bin/python3" "$RES/capy/app/myrecall.py" > "$root/server.log" 2>&1 < /dev/null &
           pid=$!
           for i in $(seq 90); do nc -z 127.0.0.1 18200 && break; sleep 1; done
           if nc -z 127.0.0.1 18200; then echo "server answered"; else tail -60 "$root/server.log"; kill $pid || true; exit 1; fi
           kill $pid; wait $pid || true
+          # Nothing may be written inside the signed app.
           codesign --verify --deep --strict "build/Capy Space.app"
+          if find "build/Capy Space.app" -newer "$root/stamp" | grep -q .; then
+            echo "The server wrote into the app bundle:"; find "build/Capy Space.app" -newer "$root/stamp" | head; exit 1
+          fi
       - name: Disk image
         working-directory: macos
         run: ./make-dmg.sh
@@ -71,10 +101,13 @@ jobs:
           name: Capy-Space-macOS-dmg
           path: macos/build/Capy-Space-macOS.dmg
 
-  # Attaches the disk image to the latest GitHub release, only for a pushed commit whose message has [release-dmg].
+  # Attaches the disk image (and its SHA-256) to a release: the tag's own release for a pushed v* tag, or the latest
+  # release for a commit on main whose message has [release-dmg]. Never from another branch.
   release-dmg:
     needs: build
-    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[release-dmg]')
+    if: >-
+      github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') ||
+      (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-dmg]')))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -82,12 +115,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Capy-Space-macOS-dmg
-      - name: Upload to the latest release
+      - name: Upload to the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          tag="$(gh release view --json tagName --jq .tagName)"
-          sha256sum Capy-Space-macOS.dmg
-          gh release upload "$tag" Capy-Space-macOS.dmg --clobber
-          echo "uploaded to $tag"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then tag="${GITHUB_REF#refs/tags/}"; else tag="$(gh release view --json tagName --jq .tagName)"; fi
+          sha256sum Capy-Space-macOS.dmg | tee Capy-Space-macOS.dmg.sha256
+          gh release upload "$tag" Capy-Space-macOS.dmg Capy-Space-macOS.dmg.sha256 --clobber
+          echo "uploaded to $tag (built from $GITHUB_SHA)"

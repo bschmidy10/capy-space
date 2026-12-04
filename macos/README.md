@@ -51,11 +51,18 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
 `config.json` for `web_port` (default 18200) and `mac_hotkey`, and `data/token.txt` for the launcher token. Until the
 hub answers there, the menu shows "Waiting for the Capy Space service…" and the app retries in the background.
 
-The install folder is that same folder: `install-mac.sh` puts `venv/` and `app/` there and builds this app.
+Two ways to install:
+
+- **The disk image** (GitHub release): Python, Capy's code and llama.cpp are inside the app and run from there
+  (`ServiceSupervisor.swift`, `bundle-runtime.sh`). The data folder holds only settings, history and models. The app
+  keeps the data key in the Keychain (`DataKey.swift`, item `data-key-v2`, readable without a prompt only by this app)
+  and hands it to the server on stdin; it also cleans the server's environment (no `DYLD_*`, `PYTHON*`).
+- **A clone** in that folder: `install-mac.sh` puts `venv/` and `app/` there and builds this app, which then runs the
+  clone's code.
 
 ## Build
 
-Needs Xcode 15 or later (or the Command Line Tools) on macOS 13 or later.
+Needs Xcode 15 or later (or the Command Line Tools). The app runs on macOS 14 (Sonoma) or later: screen history uses ScreenCaptureKit's SCScreenshotManager.
 
 ```bash
 cd macos
@@ -65,10 +72,13 @@ swift test                # origin rules, config, capy: links, shortcut parsing
 ```
 
 Set `CODESIGN_IDENTITY` to a Developer ID to sign for distribution. CI builds the app on every change under `macos/`
-(`.github/workflows/macos.yml`) and uploads it as an artifact.
+(`.github/workflows/macos.yml`) and uploads it as an artifact. It signs with the certificate in the
+`MACOS_SIGNING_P12` secret when there is one (`tools/mac-signing-cert.sh` makes it once), so every build keeps the
+same identity and macOS keeps its permissions across updates; without it, ad hoc. The disk image goes on a release
+for a pushed `v*` tag, or a commit on main with `[release-dmg]`, with its `.sha256` beside it.
 
 ## Not done yet
 
 - Click to Do, the mini bar and the Active Overlay (Windows-only helpers).
-- A notarized release build (ad-hoc signed builds lose their Screen Recording grant when rebuilt: remove and re-add
-  Capy Space in System Settings after `./build-app.sh`).
+- A notarized release build (Developer ID). Local ad-hoc builds still lose their Screen Recording grant when rebuilt:
+  remove and re-add Capy Space in System Settings after `./build-app.sh`.

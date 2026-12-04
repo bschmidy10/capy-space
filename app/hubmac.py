@@ -104,9 +104,13 @@ def toggle_hub(cfg: dict, view: str = "home"):
 
 
 def open_window(cfg: dict, view: str = "home"):
-    """"Open as a window": the web UI in the default browser, beside your apps."""
-    tok = (ROOT / "data" / "token.txt").read_text().strip()
-    subprocess.Popen(["/usr/bin/open", f"http://127.0.0.1:{cfg.get('web_port', 18200)}/?t={tok}&view={view}"])
+    """"Open as a window": the web UI in the default browser, beside your apps. The address carries a one-time code,
+    never the launcher token, because browsers keep (and may sync) every address they open."""
+    import launchcodes
+    if view not in VIEWS:
+        view = "home"
+    code = launchcodes.mint()
+    subprocess.Popen(["/usr/bin/open", f"http://127.0.0.1:{cfg.get('web_port', 18200)}/?c={code}&view={view}"])
 
 
 def toggle_dock() -> str:

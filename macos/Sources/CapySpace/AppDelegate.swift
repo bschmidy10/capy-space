@@ -42,7 +42,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Links that arrive before launch finished (the app was started by opening one).
     private var queuedLinks: [URL] = []
 
+    /// Opened straight from the disk image (or from Downloads, which macOS runs from a temporary read-only copy):
+    /// "Open at login" would point at a copy that disappears.
+    private var runningOutsideApplications: Bool {
+        let path = Bundle.main.bundlePath
+        return path.contains("/AppTranslocation/") || path.hasPrefix("/Volumes/")
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        #if arch(x86_64)
+        if ServiceSupervisor.bundledRuntime != nil {  // the disk image carries Python and llama.cpp for Apple silicon only
+            fail("This download of Capy Space is for Macs with Apple silicon (M1 or later). On an Intel Mac, install it from the repository with install-mac.sh instead.")
+            return
+        }
+        #endif
+        if runningOutsideApplications && !askToContinueOutsideApplications() { NSApp.terminate(nil); return }
         try? FileManager.default.createDirectory(at: paths.token.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard let hub = HubOrigin.fromConfig(at: paths.config) else {
             fail("Capy Space couldn't read web_port in \(paths.config.path). Fix or remove the setting, then open Capy Space again.")
@@ -295,7 +309,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSWorkspace.shared.activateFileViewerSelecting([data.appendingPathComponent("myrecall.log")])
     }
 
+    private func askToContinueOutsideApplications() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Move Capy Space to your Applications folder"
+        alert.informativeText = "Capy Space is running from the disk image or a temporary copy. Quit, drag Capy Space into Applications, and open it from there. Otherwise “Open at login” can't work and macOS may ask for permissions again."
+        alert.addButton(withTitle: "Quit")
+        alert.addButton(withTitle: "Continue Anyway")
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
     @objc private func toggleLogin() {
+        if runningOutsideApplications {
+            if !askToContinueOutsideApplications() { NSApp.terminate(nil) }
+            return
+        }
         let service = SMAppService.mainApp
         do {
             if service.status == .enabled { try service.unregister() } else { try service.register() }

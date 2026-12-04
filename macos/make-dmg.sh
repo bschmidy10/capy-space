@@ -11,20 +11,23 @@ trap 'rm -rf "$stage"' EXIT
 cp -R "$APP" "$stage/"
 ln -s /Applications "$stage/Applications"
 if [ -d "$APP/Contents/Resources/python" ]; then
+build="$(cat "$APP/Contents/Resources/capy/VERSION" 2>/dev/null || echo unknown)"
 cat > "$stage/Read Me First.txt" <<'TXT'
-Capy Space for Mac (developer preview, Apple Silicon)
+Capy Space for Mac (developer preview: Apple silicon, macOS 14 Sonoma or later)
 
 1. Drag Capy Space into Applications, then open it from there.
 2. This build isn't notarized yet. If macOS says it can't check it for malware: open System Settings ›
    Privacy & Security, scroll down, and click "Open Anyway" next to Capy Space.
 3. Capy Space asks to download its AI models (about 5.5 GB, or 3.7 GB on 8 GB Macs). Each file is checked
-   against a pinned SHA-256. The menu-bar paw shows progress; it's ready when the menu says "Ready".
+   against a pinned SHA-256, and a download that stops resumes where it left off. Click the menu-bar paw to see
+   the progress; it's ready when the menu says "Ready".
 4. Allow Screen Recording when asked (and Accessibility, Microphone and Speech Recognition when you use
    those features). Press Option+Space to open Capy Space. Everything runs on your Mac.
 
-Everything the installer sets up is inside the app: Python, Capy Space's code and llama.cpp (Metal).
-Your settings and history live in ~/Library/Application Support/MyRecall.
+Everything the installer sets up is inside the app and runs from there: Python, Capy Space's code and
+llama.cpp (Metal). Your settings, history and models live in ~/Library/Application Support/MyRecall.
 TXT
+echo "Build: $build" >> "$stage/Read Me First.txt"
 else
 cat > "$stage/Read Me First.txt" <<'TXT'
 Capy Space for Mac (developer preview)

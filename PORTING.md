@@ -24,7 +24,8 @@ when there's no GenieX cache (any non-Snapdragon PC); `llm_fast_cpu: false` keep
 
 ## macOS: what runs today (2026-12)
 
-Install: clone to `~/Library/Application Support/MyRecall`, run `./install-mac.sh`. It sets up Python, llama.cpp
+Install: the disk image on the GitHub release (Python, code and llama.cpp run from inside the signed app; it
+downloads the models on first launch), or clone to `~/Library/Application Support/MyRecall`, run `./install-mac.sh`. It sets up Python, llama.cpp
 (Metal) and the models, builds `Capy Space.app` (menu bar) and opens it; the app starts and supervises the server.
 Verified on Linux (server, unit tests); first run on a real Mac still to do.
 

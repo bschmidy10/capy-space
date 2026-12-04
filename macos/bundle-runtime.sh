@@ -1,10 +1,12 @@
 #!/bin/bash
 # Makes build/Capy Space.app self-contained for the disk image (Apple Silicon): everything install-mac.sh sets up
 # except the models, which the app downloads on first launch (install-mac.sh --models-only, pinned SHA-256).
-#   Contents/Resources/python   a relocatable CPython 3.13 (python-build-standalone) with requirements*.txt installed
+#   Contents/Resources/python   a relocatable CPython 3.13 (python-build-standalone, pinned) with requirements*.txt
 #   Contents/Resources/capy     Capy Space's code (app/, the installer, requirements) and bin/: llama.cpp (Metal), the
-#                               pinned build from install-mac.sh. The app copies this folder into the data folder
-#                               (the install-mac.sh layout) when its version changes; Python stays in the app.
+#                               pinned build from install-mac.sh.
+# The app runs all of it from here, inside the signed bundle (CAPY_BIN_DIR, MYRECALL_ROOT = the data folder), never
+# from a copy in Application Support: the server holds the app's Screen Recording, Accessibility and microphone
+# permissions, so nothing it runs may sit where other programs can change it.
 # Run after ./build-app.sh. Needs network access (CI does this on macos-15).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -21,17 +23,28 @@ verify() {  # file sha256
   [ "$got" = "$2" ] || { echo "SHA-256 mismatch for $1: got $got, expected $2"; exit 1; }
 }
 
-# --- Python: the newest python-build-standalone CPython 3.13 for arm64 macOS, checked against GitHub's asset digest
+# --- Python: a pinned python-build-standalone CPython 3.13 for arm64 macOS, like llama.cpp in install-mac.sh, so the
+# same commit always bundles the same Python. Refresh the pin with tools/mac-download-hashes.sh. With no pin (or
+# PY_BUILD_LATEST=1) the newest build is used and CI prints the pin to commit.
+PY_BUILD_TAG=""
+PY_BUILD_ASSET=""
+PY_BUILD_SHA=""
 echo "Python…"
-asset="$(gh api repos/astral-sh/python-build-standalone/releases/latest --jq '
-  [.assets[] | select(.name | test("^cpython-3\\.13\\.[0-9]+\\+[0-9]+-aarch64-apple-darwin-install_only_stripped\\.tar\\.gz$"))][0]
-  | [.browser_download_url, (.digest // "" | sub("^sha256:"; ""))] | @tsv')"
-url="${asset%%$'\t'*}"; digest="${asset##*$'\t'}"
-[ -n "$url" ] || { echo "No python-build-standalone 3.13 arm64 build found"; exit 1; }
-if [ -z "$digest" ]; then  # older releases: the project's SHA256SUMS file
-  sums="$(dirname "$url")/SHA256SUMS"
-  digest="$(curl -L --fail -sS "$sums" | awk -v n="$(basename "$url" | sed 's/%2B/+/g')" '$2 == n {print $1}')"
-  [ -n "$digest" ] || { echo "No checksum for $url"; exit 1; }
+if [ -n "$PY_BUILD_TAG" ] && [ "${PY_BUILD_LATEST:-0}" != 1 ]; then
+  url="https://github.com/astral-sh/python-build-standalone/releases/download/$PY_BUILD_TAG/${PY_BUILD_ASSET//+/%2B}"
+  digest="$PY_BUILD_SHA"
+else
+  asset="$(gh api repos/astral-sh/python-build-standalone/releases/latest --jq '
+    . as $r | [.assets[] | select(.name | test("^cpython-3\\.13\\.[0-9]+\\+[0-9]+-aarch64-apple-darwin-install_only_stripped\\.tar\\.gz$"))][0]
+    | [.browser_download_url, (.digest // "" | sub("^sha256:"; "")), $r.tag_name, .name] | join("|")')"
+  IFS="|" read -r url digest tag name <<< "$asset"
+  [ -n "$url" ] || { echo "No python-build-standalone 3.13 arm64 build found"; exit 1; }
+  if [ -z "$digest" ]; then  # older releases: the project's SHA256SUMS file
+    sums="$(dirname "$url")/SHA256SUMS"
+    digest="$(curl -L --fail -sS "$sums" | awk -v n="$name" '$2 == n {print $1}')"
+    [ -n "$digest" ] || { echo "No checksum for $url"; exit 1; }
+  fi
+  echo "::warning title=Pin the bundled Python::PY_BUILD_TAG=$tag PY_BUILD_ASSET=$name PY_BUILD_SHA=$digest"
 fi
 echo "  $url"
 curl -L --fail -sS -o "$work/python.tar.gz" "$url"

@@ -21,6 +21,15 @@ for r in json.load(sys.stdin):
 if [ -n "$newest" ]; then
   tmp="$(mktemp)"; curl -sL -o "$tmp" "$newest" && echo "downloaded sha256: $(shasum -a 256 "$tmp" | cut -d" " -f1)  $newest"; rm -f "$tmp"
 fi
+echo "== python-build-standalone CPython 3.13 (arm64 macOS): the pin in macos/bundle-runtime.sh"
+curl -sL -A capy-pins ${GH_TOKEN:+-H "Authorization: Bearer $GH_TOKEN"} \
+  "https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest" | python3 -c '
+import json, re, sys
+r = json.load(sys.stdin)
+for a in r.get("assets", []):
+    if re.fullmatch(r"cpython-3\.13\.\d+\+\d+-aarch64-apple-darwin-install_only_stripped\.tar\.gz", a["name"]):
+        digest = (a.get("digest") or "").replace("sha256:", "")
+        print("PY_BUILD_TAG=\"%s\"\nPY_BUILD_ASSET=\"%s\"\nPY_BUILD_SHA=\"%s\"" % (r["tag_name"], a["name"], digest))'
 echo "== models (sha256 from Hugging Face)"
 while read -r url; do
   [ -z "$url" ] && continue

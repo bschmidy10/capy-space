@@ -11,7 +11,7 @@ import struct
 import sys
 from urllib.parse import urlsplit
 
-from osenv import EXE
+from osenv import EXE, bin_dir
 
 
 @lru_cache(maxsize=1)
@@ -176,8 +176,8 @@ def post(port, path, payload, engines, unlocked, owner, timeout=90, max_bytes=2_
 def chat(cfg, root, ensure, get_owner, unlocked, messages, max_tokens=650, *, response_schema=None):
     port = endpoint_port(cfg["llm_url"])
     genie = Path(os.environ["LOCALAPPDATA"]) / "GenieX CLI" / "geniex.exe"
-    cpu = root / "bin" / f"llama-server{EXE}"
-    gpu = [root / "bin" / variant / f"llama-server{EXE}"
+    cpu = bin_dir(root) / f"llama-server{EXE}"
+    gpu = [bin_dir(root) / variant / f"llama-server{EXE}"
            for variant in ("llama-cuda", "llama-vulkan", "llama-opencl")]
     # Limit launches, too. A custom path or arbitrary forwarding process must
     # never receive the user's private messages.

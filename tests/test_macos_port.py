@@ -501,5 +501,74 @@ class MacDoItForMe(unittest.TestCase):
             self.assertEqual(run.t_type_text("eggs"), "typed")
         self.assertEqual(run.mac.calls, [("press", "Save"), ("set", "Save", "milk"), ("keys", "cmd+s"), ("type", "eggs")])
 
+
+class BundledAppRuntime(unittest.TestCase):
+    """The disk-image app runs code and llama.cpp from its bundle and hands the data key over on stdin."""
+
+    def test_bin_dir_follows_the_app(self):
+        import osenv
+        with patch.dict(os.environ, {"CAPY_BIN_DIR": "/Applications/Capy Space.app/Contents/Resources/capy/bin"}):
+            self.assertEqual(osenv.bin_dir("/data"), Path("/Applications/Capy Space.app/Contents/Resources/capy/bin"))
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("CAPY_BIN_DIR", None)
+            self.assertEqual(osenv.bin_dir("/data"), Path("/data/bin"))
+
+    def test_data_root(self):
+        import osenv
+        with patch.dict(os.environ, {"MYRECALL_ROOT": "/data"}):
+            self.assertEqual(osenv.data_root("/code"), Path("/data"))
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("MYRECALL_ROOT", None)
+            self.assertEqual(osenv.data_root("/code"), Path("/code"))
+
+    def test_handed_key(self):
+        import io
+        import platform_macos
+        key = bytes(range(32))
+        try:
+            with patch.dict(os.environ, {"CAPY_DATA_KEY_ON_STDIN": "1"}):
+                self.assertTrue(platform_macos.accept_handed_key(io.BytesIO(key.hex().encode() + b"\n")))
+                self.assertNotIn("CAPY_DATA_KEY_ON_STDIN", os.environ)  # helpers started later don't look for it
+            self.assertEqual(platform_macos.KeychainKeyStore().get_or_create(), key)
+            with patch.dict(os.environ, {"CAPY_DATA_KEY_ON_STDIN": "1"}):
+                self.assertFalse(platform_macos.accept_handed_key(io.BytesIO(b"\n")))  # the app had no key
+            with patch.dict(os.environ, {"CAPY_DATA_KEY_ON_STDIN": "1"}):
+                self.assertFalse(platform_macos.accept_handed_key(io.BytesIO(b"abcd\n")))  # wrong length
+            self.assertFalse(platform_macos.accept_handed_key(io.BytesIO(key.hex().encode())))  # not asked to read
+        finally:
+            platform_macos._HANDED_KEY["key"] = None
+
+    def test_no_second_key_when_the_app_holds_one(self):
+        import platform_macos
+        store = platform_macos.KeychainKeyStore()
+        with patch.object(store, "_read", lambda: None), patch.object(store, "_app_key_exists", lambda: True):
+            with self.assertRaises(OSError):
+                store.get_or_create()
+
+
+class LaunchCodes(unittest.TestCase):
+    def test_one_time(self):
+        import launchcodes
+        code = launchcodes.mint()
+        self.assertNotEqual(code, launchcodes.mint())
+        self.assertTrue(launchcodes.consume(code))
+        self.assertFalse(launchcodes.consume(code))
+        self.assertFalse(launchcodes.consume("nope"))
+        self.assertFalse(launchcodes.consume(None))
+
+    def test_expires(self):
+        import launchcodes
+        code = launchcodes.mint(ttl=-1)
+        self.assertFalse(launchcodes.consume(code))
+
+    def test_open_window_never_puts_the_token_in_the_address(self):
+        opened = []
+        with patch.object(hubmac.subprocess, "Popen", lambda args, **kw: opened.append(args)):
+            hubmac.open_window({"web_port": 18200}, "prefs")
+        url = opened[0][-1]
+        self.assertTrue(url.startswith("http://127.0.0.1:18200/?c="), url)
+        self.assertNotIn("t=", url)
+        self.assertTrue(url.endswith("&view=prefs"))
+
 if __name__ == "__main__":
     unittest.main()

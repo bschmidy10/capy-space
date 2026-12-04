@@ -24,8 +24,9 @@
 	<string>1</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
+	<!-- 14: screen history uses ScreenCaptureKit's SCScreenshotManager, which macOS 13 doesn't have. -->
 	<key>LSMinimumSystemVersion</key>
-	<string>13.0</string>
+	<string>14.0</string>
 	<!-- Menu-bar app: no Dock icon, no app menu. -->
 	<key>LSUIElement</key>
 	<true/>
