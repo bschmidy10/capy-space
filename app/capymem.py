@@ -6,14 +6,12 @@
   the NPU writes it down as a short note. Every saved note is shown under the answer with an Undo - never silent.
 * Used: a small profile (name, city, teams, units) plus the notes most related to the question (picked by meaning with
   the local embedder) go into Capy's instructions; "my team" / "at home" resolve for live answers.
-* Private: one file, encrypted with Windows DPAPI (only this Windows user can read it). Nothing here goes online.
+* Private: one file, encrypted for this user on this device only (DPAPI on Windows, a Keychain key on macOS). Nothing here goes online.
   While Capy Space is locked, only the basic profile is used. Secrets (card numbers, keys, passwords) are never stored.
 """
 from __future__ import annotations
 
 import base64
-import ctypes
-import ctypes.wintypes as wt
 import hashlib
 import json
 import logging
@@ -32,29 +30,12 @@ _lock = threading.RLock()
 _cache: dict = {}
 
 
-class _BLOB(ctypes.Structure):
-    _fields_ = [("cbData", wt.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
-
-
 def _dpapi(data: bytes, protect: bool) -> bytes:
-    import nativestorage
-    result = nativestorage.try_dpapi(data, protect, profile=nativestorage.MEMORY_AND_SIM)
-    if result is None:
-        return _python_dpapi(data, protect)
-    return result
-
-
-def _python_dpapi(data: bytes, protect: bool) -> bytes:
-    c32, k32 = ctypes.windll.crypt32, ctypes.windll.kernel32
-    buf = ctypes.create_string_buffer(data, len(data))
-    blob_in, out = _BLOB(len(data), buf), _BLOB()
-    fn = c32.CryptProtectData if protect else c32.CryptUnprotectData
-    if not fn(ctypes.byref(blob_in), None, None, None, None, 0x1, ctypes.byref(out)):
-        raise ctypes.WinError()
-    try:
-        return ctypes.string_at(out.pbData, out.cbData)
-    finally:
-        k32.LocalFree(out.pbData)
+    # Name kept for callers; on Windows this is still DPAPI without entropy (see platform_windows.py).
+    import capyplatform
+    crypto = capyplatform.current().crypto
+    return (crypto.protect(data, capyplatform.MEMORY_AND_SIM) if protect
+            else crypto.unprotect(data, capyplatform.MEMORY_AND_SIM))
 
 
 def load() -> dict:
