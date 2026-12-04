@@ -271,8 +271,7 @@ async function checkHistoryStatus(page, proof) {
       assert.equal(await open.evaluate(b=>b===document.activeElement),true);
       assert.equal(await saved(),null); assert.deepEqual(await ids(),defaults);
       await choose();
-      await slots.nth(0).press("Home");
-      await slots.nth(0).press("ArrowDown"); await slots.nth(0).press("ArrowDown");
+      await slots.nth(0).selectOption("capysend");
       assert.equal(await slots.nth(0).inputValue(),"capysend");
       await slots.nth(1).selectOption("edit"); await slots.nth(2).selectOption("clipboard");
       const saveBox = await panel.getByRole("button",{name:"Save",exact:true}).boundingBox();

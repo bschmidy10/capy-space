@@ -107,6 +107,8 @@ jobs:
           test -x "$CAPY_TEST_BROWSER"
           /tmp/venv/bin/python -m unittest discover -s tests -p test_hub_quality_ui.py
           /tmp/venv/bin/python -m unittest discover -s tests -p test_secondary_tools_ui.py
+          /tmp/venv/bin/python -m unittest discover -s tests -p test_files_workspace_ui.py
+          /tmp/venv/bin/python -m unittest discover -s tests -p test_web_shell_ui.py
       - name: Download pins (informational)
         continue-on-error: true
         env:

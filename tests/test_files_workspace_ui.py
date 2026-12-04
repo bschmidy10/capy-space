@@ -31,6 +31,7 @@ const cfg = JSON.parse(fs.readFileSync(0,"utf8"));
     await page.addInitScript(lifecycle => {
       localStorage.mrBriefed = new Date().toLocaleDateString();
       if (!lifecycle) return;
+      window.chrome ??= {};
       window.chrome.webview = new EventTarget();
       // Finish the synthetic response even if the UI aborts while hidden.
       const original = window.fetch;

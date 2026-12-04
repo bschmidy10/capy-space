@@ -371,7 +371,7 @@ for (const container of [sidebar, picker, document.querySelector(".workspace-nav
   container.addEventListener("click", event => {
     if (event.detail !== 0 || !event.target.closest("[data-nav],.brand-home")) return;
     const before = navRevision;
-    requestAnimationFrame(() => {
+    queueMicrotask(() => {
       if (navRevision === before || document.querySelector("dialog:modal,.tour,.viewer.open")) return;
       const focused = document.activeElement;
       if (focused === document.body || focused === navTrigger || focused.id === "status" ||
