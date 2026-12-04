@@ -365,10 +365,18 @@ class FeedTests(unittest.TestCase):
                          (f"GET /apis/site/v2/sports/hockey/nhl/scoreboard?dates={self.day:%Y%m%d} HTTP/1.1\r\n"
                           "Host: site.api.espn.com\r\nAccept: application/json\r\nAccept-Encoding: identity\r\n"
                           "User-Agent: Capy-Scoreboard/1\r\nConnection: close\r\nCache-Control: no-cache\r\n\r\n").encode())
-        for league, day in (("https://not-espn.invalid/", self.day), ("nhl", self.day - timedelta(days=3))):
+        for league, day in (("https://not-espn.invalid/", self.day), ("nhl", self.day - timedelta(days=32))):
             with self.assertRaises(ValueError):
                 shield._fetch_live_scoreboard(league, day, self.stop)
         self.assertEqual(raw.sendall.call_count, 1)
+        self.assertFalse(feed._path().exists())
+
+    def test_historical_score_uses_a_new_provider_request(self):
+        raw = self.wire(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}")
+        earlier = self.day - timedelta(days=20)
+        self.assertEqual(shield._fetch_live_scoreboard("nhl", earlier, self.stop), b"{}")
+        self.assertIn(f"scoreboard?dates={earlier:%Y%m%d}".encode(), raw.sendall.call_args.args[0])
+        self.assertIn(b"Cache-Control: no-cache", raw.sendall.call_args.args[0])
         self.assertFalse(feed._path().exists())
 
     def test_live_snapshot_fetches_new_scores_and_never_reads_old_results(self):

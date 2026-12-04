@@ -243,7 +243,7 @@ async function chatLayout(page) {
       await page.waitForFunction(() => {
         const el = document.getElementById("chatTranscript");
         return el && el.scrollHeight > el.clientHeight && el.scrollHeight - el.clientHeight - el.scrollTop <= 2;
-      });
+      }, undefined, {polling:30, timeout:6000});
     } catch {
       const sizes = await transcript.evaluate(el => ({
         scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, scrollTop: el.scrollTop,

@@ -71,7 +71,8 @@ also tests the bundled runtime and packages the disk image.
   otherwise the window title (`browser.py`).
 - **"What's on my screen"**: `screenctx` grabs the window you were using (ScreenCaptureKit, even under the panel) and
   reads its text with the Accessibility API (`platform_macos.window_text`), falling back to Vision OCR.
-- **Clipboard history**: `app/clipboard_mac.py` polls NSPasteboard's changeCount; text only. Copies marked
+- **Clipboard history**: `app/clipboard_mac.py` polls NSPasteboard's changeCount. Text works by default, and
+  users can opt in to supported images and HTML formatting. Copies marked
   `org.nspasteboard.ConcealedType` / `TransientType` (password managers) are never stored; restores are marked
   transient.
 - **Encryption at rest**: one implementation, `platform_macos.KeychainAesGcm` (Security.framework, key never on a
@@ -95,8 +96,8 @@ also tests the bundled runtime and packages the disk image.
 - **"Do it for me"**: `agent_mac.py` does the desktop half through the Accessibility API (windows, controls, AXPress,
   AXValue) and Quartz key events; `agent.py` keeps the plan, the approvals and the rails. Needs the Accessibility
   permission. The pointed Active Overlay flow is Windows-only.
-- **Still Windows-only**: Click to Do, the mini bar, the Active Overlay, call detection, power plans, rich-text/image
-  clipboard entries.
+- **Still Windows-only**: Click to Do, the mini bar, the Active Overlay, call detection, power plans, and clipboard
+  file-list entries.
 
 ## Portable already
 

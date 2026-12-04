@@ -174,6 +174,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     ${localItem ? '<div id="localItemReply" role="log" aria-label="Questions and answers about this item" aria-relevant="additions"></div>' : `
       <div class="chat-thread">
         <div class="chat-toolbar">
+          <button class="btn sm" id="chatArchiveOpen" type="button">Saved chats</button>
           <button class="btn sm" id="chatNew" type="button">New chat</button>
           <button class="btn sm" id="chatStop" type="button" hidden>Stop reply</button>
           <button class="btn sm" id="chatDetailsToggle" type="button" aria-controls="chatDetails" aria-expanded="false">Show details</button>
@@ -237,6 +238,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   const followConversation = watchConversationScroll(mountChatDetails());
   renderConv();
   q.focus();
+  $("#chatArchiveOpen").onclick = showChatArchive;
   $("#chatNew").onclick = () => {
     discardChatFrom(0);
     q.focus({preventScroll:true});
@@ -246,7 +248,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     if (!message) return;
     message.request.abort();
     message.html = mdLite(message.content) + '<p class="muted" role="status">Reply stopped.</p>';
-    renderConv();
+    renderConv(message);
     q.focus({preventScroll:true});
   };
   $("#hubform").addEventListener("submit", (e) => {
@@ -441,6 +443,7 @@ window.syncCapyChatAccess = (unlocked, force = false) => {
   const revoke = force || (chatUnlocked !== false && !unlocked);
   chatUnlocked = unlocked;
   if (!revoke) return;
+  $("#chatArchiveDialog")?.close();
   if (hub.image) setImage(null);
   const first = hub.chat.findIndex(message => message.privateContext || message.pending);
   if (first < 0) return;
@@ -450,6 +453,88 @@ window.syncCapyChatAccess = (unlocked, force = false) => {
   // Drop follow-ups too, since Capy may have used the private reply as model context.
   discardChatFrom(hub.chat[first].role === "assistant" ? Math.max(0, first - 1) : first);
 };
+
+async function showChatArchive() {
+  if ($("#chatArchiveDialog")) return;
+  const dialog = document.createElement("dialog");
+  dialog.id = "chatArchiveDialog";
+  dialog.setAttribute("aria-labelledby", "chatArchiveTitle");
+  dialog.innerHTML = `<div class="chat-details-heading"><h2 id="chatArchiveTitle">Saved chats</h2>
+    <button class="btn sm" type="button" data-close>Close</button></div>
+    <form><label>Title <input class="hkrec" name="title" maxlength="100" required></label>
+      <button class="btn" type="submit">Save current chat</button></form>
+    <p class="muted" role="status"></p><ul class="chat-detail-sources"></ul>`;
+  const form = dialog.querySelector("form"), list = dialog.querySelector("ul");
+  const status = dialog.querySelector("[role=status]");
+  form.hidden = !hub.chat.some(message => message.role === "assistant" && message.content);
+  dialog.querySelector("[data-close]").onclick = () => dialog.close();
+  dialog.addEventListener("close", () => dialog.remove(), {once:true});
+  document.body.append(dialog);
+  dialog.showModal();
+  const active = () => dialog.isConnected && dialog.open;
+  async function loadList() {
+    const chats = await api("/api/chat-archive");
+    if (!active()) return;
+    list.innerHTML = chats.map(chat => `<li><b>${esc(chat.title)}</b>
+      <div class="chat-detail-actions">
+      <button type="button" class="btn sm" data-action="open" data-id="${esc(chat.id)}">Open</button>
+      <button type="button" class="btn sm" data-action="copy" data-id="${esc(chat.id)}">Copy transcript</button>
+      <button type="button" class="btn sm" data-action="delete" data-id="${esc(chat.id)}">Delete</button></div></li>`).join("");
+    if (!chats.length) list.innerHTML = "<li>No saved conversations.</li>";
+  }
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (hub.chat.some(message => message.pending)) {
+      status.textContent = "Wait for the current reply before saving.";
+      return;
+    }
+    const button = form.querySelector("button");
+    button.disabled = true;
+    try {
+      const messages = hub.chat.map(({role, content}) => ({role, content}));
+      await api("/api/chat-archive", {action:"save", title:form.elements.title.value, messages});
+      form.reset();
+      status.textContent = "Chat saved.";
+      await loadList();
+    } catch { status.textContent = "Couldn’t save this chat."; }
+    finally { button.disabled = false; }
+  });
+  list.addEventListener("click", async event => {
+    const button = event.target.closest("[data-action]");
+    if (!button || !active()) return;
+    const {action, id} = button.dataset;
+    if (action === "open" && hub.chat.length) {
+      status.textContent = "Start a new chat before opening a saved conversation.";
+      return;
+    }
+    if (action === "delete" && !confirm("Permanently delete this saved conversation?")) return;
+    button.disabled = true;
+    try {
+      if (action === "delete") {
+        await api("/api/chat-archive", {action, id});
+        status.textContent = "Saved chat deleted.";
+        await loadList();
+        return;
+      }
+      const chat = await api("/api/chat-archive?id=" + encodeURIComponent(id));
+      if (!active()) return;
+      if (action === "copy") {
+        const text = chat.messages.map(message => (message.role === "user" ? "You: " : "Capy: ") + message.content).join("\n\n");
+        await navigator.clipboard.writeText(text);
+        status.textContent = "Transcript copied.";
+        return;
+      }
+      if (hub.chat.length) return;
+      hub.chat.push(...chat.messages.map(message => ({...message, privateContext:true})));
+      dialog.close();
+      renderConv();
+      $("#hubq")?.focus({preventScroll:true});
+    } catch { status.textContent = "Couldn’t complete that saved chat action."; }
+    finally { button.disabled = false; }
+  });
+  try { await loadList(); }
+  catch { if (active()) status.textContent = "Couldn’t load saved chats."; }
+}
 
 async function handleVision(q, image) {
   hub.chat.push({ role: "user", content: q, image });
@@ -470,7 +555,7 @@ async function finishAnswer(msg, run, q, mode, image, readAloud) {
     msg.pending = false;
     msg.request = null;
     if (hub.chat.includes(msg)) {
-      renderConv();
+      renderConv(msg);
       if (!stopped && readAloud) speak(msg.spoken || msg.content);
     }
   }
@@ -861,11 +946,26 @@ function watchConversationScroll(disposeDetails) {
 
 // A turn owns its row. Keep focus, staged setting choices and Undo handlers across paints.
 const conversationRows = new WeakMap();
-function renderConv() {
+function renderReply(message, entry) {
+  const content = aiBody(message);
+  if (content === entry.content) return;
+  const bubble = entry.row.querySelector(".msg.ai");
+  bubble.innerHTML = content;
+  entry.content = content;
+  if (message.settingCards) wireSettingCards(bubble);
+}
+
+function renderConv(changed = null) {
   const c = $("#conv"); if (!c) return;
   c.closest(".hub")?.classList.toggle("in-chat", hub.chat.length > 0);
   const stop = $("#chatStop");
   if (stop) stop.hidden = !hub.chat.some(message => message.request && !message.request.signal.aborted);
+  if (changed) {
+    const entry = conversationRows.get(changed);
+    if (entry?.row.parentElement === c) renderReply(changed, entry);
+    updateChatDetails();
+    return;
+  }
   const visible = new Set();
   hub.chat.forEach((m, i) => {
     let entry = conversationRows.get(m);
@@ -880,15 +980,7 @@ function renderConv() {
     }
     visible.add(entry.row);
     if (entry.row.parentElement !== c) c.appendChild(entry.row);
-    if (m.role === "assistant") {
-      const content = aiBody(m);
-      if (content !== entry.content) {
-        const bubble = entry.row.querySelector("#m" + i);
-        bubble.innerHTML = content;
-        entry.content = content;
-        if (m.settingCards) wireSettingCards(bubble);
-      }
-    }
+    if (m.role === "assistant") renderReply(m, entry);
   });
   for (const row of Array.from(c.children || [])) if (!visible.has(row)) row.remove();
   updateChatDetails();
@@ -979,7 +1071,7 @@ main.addEventListener("click", async event => {
     const index = Number(refresh.closest(".msg.ai")?.id.slice(1));
     const message = hub.chat[index];
     if (message?.web?.kind === "scoreboard" && !message.pending && message.generation) {
-      await restartChatAnswer(message);
+      await restartChatAnswer(message, true);
       document.getElementById("m" + index)?.querySelector("[data-refresh-live-scores]")?.focus({preventScroll:true});
     }
     return;
@@ -1147,7 +1239,7 @@ function workLabel(work) {
   return [work?.model, work?.backend, work?.device, work?.ms != null ? work.ms + " ms" : ""].filter(Boolean).join(" · ");
 }
 
-async function restartChatAnswer(answer) {
+async function restartChatAnswer(answer, scoresOnly = false) {
   const index = hub.chat.indexOf(answer);
   if (index < 0) return;
   const {question, image} = answer.generation;
@@ -1156,10 +1248,10 @@ async function restartChatAnswer(answer) {
     privateContext:answer.privateContext, generation:answer.generation, pending:true, request:new AbortController()};
   hub.chat[index] = next;
   renderConv();
-  await finishAnswer(next, () => doChat(next), question, "chat", image, hub.speak);
+  await finishAnswer(next, () => doChat(next, scoresOnly), question, "chat", image, hub.speak);
 }
 
-async function doChat(msg) {
+async function doChat(msg, scoresOnly = false) {
   const signal = msg.request?.signal;
   const turn = hub.chat.indexOf(msg);
   const prior = hub.chat.slice(Math.max(0, turn - 12), turn)
@@ -1178,7 +1270,7 @@ async function doChat(msg) {
   const previousReply = hub.chat[hub.chat.indexOf(msg) - 2];
   const previousTurn = previousReply?.role === "assistant" ? previousReply.web?.turn : null;
   const r = await fetch("/api/webchat", { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" }, signal,
-    body: JSON.stringify({ messages: history, deep, web, previous_turn: previousTurn,
+    body: JSON.stringify({ messages: history, deep, web, scores_only:scoresOnly, previous_turn: previousTurn,
       fresh: turn === 1 }) });  // a bare "this" = your screen only at the start
   if (signal?.aborted) return;
   if (!r.ok) throw new Error(r.status === 423 ? "Unlock Capy and try again." : `Capy couldn’t load the answer (HTTP ${r.status}).`);
@@ -1253,7 +1345,7 @@ async function doChat(msg) {
   msg.content = (msg.note ? msg.note + "\n\n" : "") + msg.content.replace(/⁣/g, "");
   msg.html = null;
   msg.spoken = msg.content.replace(/\s*\[\d{1,2}\]/g, "");
-  renderConv();
+  renderConv(msg);
 }
 
 async function doSettings(q, msg) {
@@ -1828,8 +1920,9 @@ function renderMorePrefs(p, shortcuts) {
       ${tog("fileindex", "File search indexing", "Index documents and images in your folders")}
       ${tog("clipboard_history", "Clipboard history", "Save copied text on this PC. Capy skips excluded apps, private windows, and recognized secrets.")}
       ${tog("clipboard_auto_paste", "Paste when selecting in the Clipboard picker", "Paste into the app you opened the picker from. When off, Enter copies and Alt+Enter pastes.")}
-      ${windows ? tog("clipboard_images", "Save copied images", "Save copied images in Clipboard history. Images may contain private details.") +
-        tog("clipboard_media", "Save formatting and file lists", "Keep supported text formatting and the paths of copied files in Clipboard history.") : ""}
+      ${windows || mac ? tog("clipboard_images", "Save copied images", "Save copied images in Clipboard history. Images may contain private details.") : ""}
+      ${windows ? tog("clipboard_media", "Save formatting and file lists", "Keep supported text formatting and the paths of copied files in Clipboard history.")
+        : mac ? tog("clipboard_media", "Save text formatting", "Keep supported formatting for copied text in Clipboard history.") : ""}
       <div class="pref" style="align-items:flex-start"><label for="pref-files_roots"><b>Folders to index<br><span class="muted" style="font-weight:400">one per line; empty = Documents, Desktop, Downloads, Pictures, OneDrive</span></b></label>
         <textarea id="pref-files_roots" data-pk="files_roots" data-list="1" rows="4" class="hkrec" style="width:340px" placeholder="${esc((p.files_roots_effective || []).join("\n"))}">${lines(p.files_roots)}</textarea></div>
     </div>

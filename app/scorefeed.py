@@ -30,6 +30,7 @@ _STORAGE_ERRORS = (OSError, sqlite3.Error, ValueError, TypeError, KeyError, Over
 _SOURCE_ERRORS = _STORAGE_ERRORS + (AttributeError, http.client.HTTPException)
 _LOG = logging.getLogger("scorefeed")
 _LIVE_QUERIES = threading.BoundedSemaphore(2)
+HISTORICAL_DAYS = 30
 _RECORD = re.compile(r"[0-9]{1,3}(?:-[0-9]{1,3}){1,2}")
 _SCHEMA = """CREATE TABLE IF NOT EXISTS score_pages (
     league TEXT NOT NULL REFERENCES subscriptions(league) ON DELETE CASCADE,
@@ -469,10 +470,10 @@ def snapshot():
 def live_snapshot(leagues, day, *, today=None):
     """Read only new provider responses. Keep scheduled subscriptions and their cache out of the chat path."""
     today = today or date.today()
-    if (type(day) is not date or abs((day - today).days) > 1 or not leagues
+    if (type(day) is not date or not -HISTORICAL_DAYS <= (day - today).days <= 1 or not leagues
             or len(leagues) > len(_LEAGUES) or len(set(leagues)) != len(leagues)
             or any(lg not in _LEAGUES for lg in leagues)):
-        raise ValueError("Choose supported leagues and a date from yesterday through tomorrow.")
+        raise ValueError("Choose supported leagues and a date in the last 30 days through tomorrow.")
     result = {"leagues": list(leagues), "healthy": True, "feeds": {}, "games": [], "today": today.isoformat(),
               "live": True}
     if not _LIVE_QUERIES.acquire(blocking=False):

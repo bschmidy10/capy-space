@@ -115,7 +115,7 @@ body.overlay :is(#appNav,header,footer) {
 body.overlay #main > .home-hub.in-chat {
   margin-block:0; padding:clamp(8px,1.5vw,16px);
 }
-.home-hub:not(.in-chat) :is(.chat-thread,#chatDetails) { display:none; }
+.home-hub:not(.in-chat) :is(.chat-transcript,#chatDetails,#chatNew,#chatDetailsToggle) { display:none; }
 .chat-thread { position:relative; display:flex; flex-direction:column; grid-column:1; grid-row:1; min-height:0; }
 .chat-toolbar { display:flex; flex:none; flex-wrap:wrap; justify-content:flex-end; gap:6px; padding:0 4px 4px; }
 .chat-transcript {
@@ -145,6 +145,13 @@ body.overlay #main > .home-hub.in-chat {
 @media(max-width:1119px) { #chatDetails:not(:modal) { display:none; } }
 #chatDetails:modal { width:min(390px,calc(100% - 24px)); max-height:calc(100dvh - 24px); }
 #chatDetails::backdrop { background:color-mix(in srgb,var(--bgdeep) 60%,transparent); }
+#chatArchiveDialog {
+  width:min(460px,calc(100% - 24px)); max-height:calc(100dvh - 24px); overflow:auto;
+  padding:16px; color:var(--text); background:var(--panel); border:1px solid var(--space-rim); border-radius:16px;
+}
+#chatArchiveDialog::backdrop { background:color-mix(in srgb,var(--bgdeep) 60%,transparent); }
+#chatArchiveDialog form { margin-block:12px; }
+#chatArchiveDialog li + li { margin-top:12px; }
 .chat-details-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .chat-details-heading h2 { font-size:15px; color:var(--text); text-transform:none; letter-spacing:0; margin:0; }
 #chatDetails section { padding-block:12px; border-bottom:1px solid var(--gline); }

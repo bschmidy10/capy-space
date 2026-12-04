@@ -383,16 +383,17 @@ def _fetch_scoreboard(league, day, attempt, stop):
 
 def _fetch_live_scoreboard(league, day, stop):
     """Issue one server-built GET for an explicit live score question."""
-    return _get_scoreboard(league, day, stop)
+    import scorefeed
+    return _get_scoreboard(league, day, stop, max_days_back=scorefeed.HISTORICAL_DAYS + 1)
 
 
-def _get_scoreboard(league, day, stop, check_dispatch=None):
+def _get_scoreboard(league, day, stop, check_dispatch=None, *, max_days_back=2):
     from datetime import date
     install()
     if type(league) is not str or league not in _SCORE_SPORTS:
         raise ValueError("Unknown scoreboard league.")
     today = date.today()
-    if type(day) is not date or abs((day - today).days) > 2:
+    if type(day) is not date or not -max_days_back <= (day - today).days <= 2:
         raise ValueError("Invalid scoreboard date.")
     path = _score_path(league, day)
 

@@ -42,6 +42,24 @@ jobs:
           [ -n "$identity" ] || { echo "The signing certificate didn't import"; exit 1; }
           echo "CODESIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
           echo "Signing with certificate $identity"
+      - name: Prepare Developer ID release signing
+        if: >-
+          github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') ||
+          (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-dmg]')))
+        env:
+          NOTARY_KEY: ${{ secrets.MACOS_NOTARY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          if [ -z "$NOTARY_KEY$NOTARY_KEY_ID$NOTARY_ISSUER" ]; then
+            echo "::warning::This is a development disk image. Apple notarization credentials are absent."
+            exit 0
+          fi
+          if [ -z "${CODESIGN_IDENTITY:-}" ] || [ -z "$NOTARY_KEY" ] || [ -z "$NOTARY_KEY_ID" ] || [ -z "$NOTARY_ISSUER" ]; then
+            echo "::error::Notarization requires a signing identity and all three Apple notary secrets."
+            exit 1
+          fi
+          echo "CAPY_NOTARIZE=1" >> "$GITHUB_ENV"
       - name: Unit tests
         working-directory: macos
         run: swift test
@@ -76,10 +94,11 @@ jobs:
         run: |
           export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)"
           /tmp/venv/bin/python -m unittest discover -s tests -p test_backup_recovery.py
+          /tmp/venv/bin/python -m unittest discover -s tests -p test_chatarchive.py
           npm install --prefix "$RUNNER_TEMP/capy-ui" --no-audit --no-fund playwright@1.58.2
           export NODE_PATH="$RUNNER_TEMP/capy-ui/node_modules"
           "$RUNNER_TEMP/capy-ui/node_modules/.bin/playwright" install chromium
-          export CAPY_TEST_BROWSER="$(node -p "require('playwright').chromium.executablePath()")"
+          export CAPY_TEST_BROWSER="$(find "$HOME/Library/Caches/ms-playwright" -type f -name chrome-headless-shell -print -quit)"
           test -x "$CAPY_TEST_BROWSER"
           /tmp/venv/bin/python -m unittest discover -s tests -p test_hub_quality_ui.py
       - name: Download pins (informational)
@@ -113,6 +132,23 @@ jobs:
       - name: Disk image
         working-directory: macos
         run: ./make-dmg.sh
+      - name: Notarize and staple the release disk image
+        if: env.CAPY_NOTARIZE == '1'
+        working-directory: macos
+        env:
+          NOTARY_KEY: ${{ secrets.MACOS_NOTARY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          umask 077
+          key="$(mktemp "$RUNNER_TEMP/capy-notary.XXXXXX")"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$NOTARY_KEY" | base64 --decode > "$key"
+          dmg="build/Capy-Space-macOS.dmg"
+          codesign --force --timestamp --sign "$CODESIGN_IDENTITY" "$dmg"
+          xcrun notarytool submit "$dmg" --key "$key" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --wait --timeout 20m
+          xcrun stapler staple "$dmg"
+          xcrun stapler validate "$dmg"
       - uses: actions/upload-artifact@v4
         with:
           name: Capy-Space-macOS

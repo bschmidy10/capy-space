@@ -91,6 +91,9 @@ class FakeBoard:
     def stringForType_(self, kind):
         return self.items.get(kind)
 
+    def dataForType_(self, kind):
+        return self.items.get(kind)
+
     def clearContents(self):
         self.items = {}
         self.count += 1
@@ -148,6 +151,30 @@ class MacClipboard(unittest.TestCase):
         self.assertEqual("again", self.board.items[clipboard_mac._TEXT])
         self.assertIn("org.nspasteboard.TransientType", self.board.items)
         self.assertEqual(0, clipboard_mac.restore_entry_with_sequence("text", "x", None, allowed=lambda: False))
+
+    def test_optional_images_and_formatting_use_private_type_checks(self):
+        from io import BytesIO
+        from PIL import Image
+        image = BytesIO()
+        Image.new("RGB", (3, 2), "blue").save(image, format="PNG")
+        text, items = [], []
+        on_item = lambda *entry: items.append(entry)
+        self.board.items = {"public.png": image.getvalue()}
+        clipboard_mac.ClipWatcher(text.append, on_item=on_item)._update()
+        self.assertEqual(items, [])
+        watcher = clipboard_mac.ClipWatcher(text.append, on_item=on_item,
+                                            allow_media=lambda: True, allow_images=lambda: True)
+        watcher._update()
+        self.assertEqual(items[0][:2], ("image", "Image · 3 × 2"))
+        self.assertTrue(items[0][2].startswith(b"\x89PNG"))
+        self.board.copy("Hello")
+        self.board.items["public.html"] = b'<b style="color:red">Hello</b>'
+        watcher._update()
+        self.assertEqual(items[1], ("rich", "Hello", b"<b>Hello</b>"))
+        self.board.copy("Hello", "org.nspasteboard.ConcealedType")
+        self.board.items["public.png"] = image.getvalue()
+        watcher._update()
+        self.assertEqual(len(items), 2)
 
     def test_listener_polls_change_count(self):
         got, stop = [], threading.Event()

@@ -700,11 +700,17 @@ def capture_loop(cfg, state: State, stop: threading.Event):
     last_small = None
     last_words: set[str] = set()
     last_title = None
+    last_window = None
+    last_grab = 0.0
+    unchanged = 0
+    mac = sys.platform == "darwin"
     with capyplatform.current().capture.open() as grabber:
         while not stop.is_set():
             pm = power.mode(cfg)
             # battery-aware: half as many checks on battery (each one is a screenshot + compare, sometimes OCR)
-            stop.wait(cfg["interval_seconds"] * (2 if pm != "full" else 1))
+            interval = cfg["interval_seconds"] * (2 if pm != "full" else 1)
+            if stop.wait(interval):
+                break
             try:
                 if state.get("paused"):
                     state.last_skip_reason = "paused"
@@ -712,7 +718,8 @@ def capture_loop(cfg, state: State, stop: threading.Event):
                 if pm == "saver" and cfg.get("power_pause_history_on_saver", True):
                     state.last_skip_reason = "energy saver"
                     continue
-                if idle_seconds() > cfg["idle_pause_seconds"]:
+                idle = idle_seconds()
+                if idle > cfg["idle_pause_seconds"]:
                     state.last_skip_reason = "idle"
                     continue
                 fg = foreground_window()
@@ -723,10 +730,21 @@ def capture_loop(cfg, state: State, stop: threading.Event):
                 if reason:
                     state.last_skip_reason = reason
                     continue
+                window = (fg.get("app"), fg.get("hwnd"), fg.get("title"), fg.get("cx"), fg.get("cy"))
+                if window != last_window:
+                    unchanged = 0
+                # On battery, avoid every other screenshot of a stable Mac window
+                # during brief inactivity. A window change or new input resumes normal cadence.
+                now = time.monotonic()
+                if mac and pm != "full" and idle >= interval and unchanged >= 3 and now - last_grab < 2 * interval:
+                    state.last_skip_reason = "no visual change"
+                    continue
                 img = grabber.grab_display_at(fg["cx"], fg["cy"])
+                last_window, last_grab = window, time.monotonic()
                 small = np.asarray(img.convert("L").resize((64, 40)), dtype=np.float32)
                 if (last_small is not None and fg["title"] == last_title
                         and float(np.abs(small - last_small).mean()) < cfg["min_change"]):
+                    unchanged += 1
                     state.last_skip_reason = "no visual change"
                     continue
                 lines = ocr_lines(img)
@@ -739,10 +757,12 @@ def capture_loop(cfg, state: State, stop: threading.Event):
                 words = _words(text)
                 union = words | last_words
                 if union and fg["title"] == last_title and len(words ^ last_words) / len(union) < cfg["min_text_change"]:
+                    unchanged += 1
                     last_small = small
                     state.last_skip_reason = "no text change"
                     continue
                 save_frame(c, cfg, img, fg, text)
+                unchanged = 0
                 last_small, last_words, last_title = small, words, fg["title"]
                 state.last_capture = time.time()
                 state.last_skip_reason = ""
@@ -3229,6 +3249,7 @@ def utility_context(cfg, embedder, stop=None):
 
 
 def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: threading.Event):
+    import chatarchive
     import devicechecks
     utilities = utility_context(cfg, embedder, stop)
     device_checks = devicechecks.DeviceChecks(grant_id=utilities["grant_id"], stop=stop)
@@ -3246,7 +3267,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
             path = urllib.parse.urlparse(self.path).path
             if historydb.private_get(path) or path == "/api/clips" or path.startswith(("/api/clips/", "/api/edit/")):
                 return self._get(None)
-            if not path.startswith(("/api/", "/img/")) or path in (foreground.ACTIVITY_PATH, "/api/active-overlay/status", "/api/lock/status", "/api/device-checks/status"):
+            if not path.startswith(("/api/", "/img/")) or path in (foreground.ACTIVITY_PATH, "/api/active-overlay/status", "/api/lock/status", "/api/device-checks/status", "/api/chat-archive"):
                 return self._get(None)
             c = db()
             try:
@@ -3327,6 +3348,9 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 if not utilities["unlocked"]():
                     return self._json({"state": "locked"}, 423)
                 return self._json(device_checks.status())
+            if u.path == "/api/chat-archive":
+                with foreground.http_request("GET", u.path):
+                    return self._archive(qs.get("id", [None])[0], None)
             if (LOCKED_PATHS.match(u.path) or LOCKED_EXTRA.match(u.path)) and LOCK.locked(cfg):
                 return self._json({"locked": True, "error": "Capy Space is locked"}, 423)
             with foreground.http_request("GET", u.path):
@@ -3339,6 +3363,31 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     except historydb.Locked:
                         return self._json({"locked": True}, 423)
                 return self._get_route(c, u, qs)
+
+        def _archive(self, chat_id, action):
+            try:
+                with historydb.grant(utilities["grant_id"]):
+                    if action is None:
+                        result = (chatarchive.get_chat(DATA, chat_id, decrypt, historydb.check) if chat_id is not None
+                                  else chatarchive.list_chats(DATA, decrypt, historydb.check))
+                    elif action.get("action") == "save":
+                        result = chatarchive.save_chat(DATA, action.get("title"), action.get("messages"),
+                                                       encrypt, historydb.check)
+                    elif action.get("action") == "delete":
+                        chatarchive.delete_chat(DATA, action.get("id"), historydb.check)
+                        result = {"ok": True}
+                    else:
+                        return self._json({"error": "Choose save or delete."}, 400)
+                    return self._json(result)
+            except historydb.Locked:
+                return self._json({"locked": True}, 423)
+            except FileNotFoundError:
+                return self._json({"error": "Saved chat is no longer available."}, 404)
+            except ValueError as error:
+                return self._json({"error": str(error)}, 400)
+            except Exception:
+                log.exception("saved chat")
+                return self._json({"error": "Capy couldn’t access saved chats."}, 500)
 
         def _clipboard(self, method, u, qs):
             origin = self.headers.get("Origin")
@@ -3816,6 +3865,16 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 return self._json({"error": "Invalid content length."}, 400)
             if n < 0 or self.headers.get("Transfer-Encoding"):
                 return self._deny_post(400, b'{"error":"Expected a fixed content length."}', "application/json")
+            if u.path == "/api/chat-archive":
+                if self.headers.get_content_type() != "application/json" or not 0 < n <= chatarchive.MAX_REQUEST:
+                    return self._deny_post(413, b'{"error":"Choose a smaller conversation."}', "application/json")
+                try:
+                    action = json.loads(self.rfile.read(n))
+                    if not isinstance(action, dict):
+                        raise ValueError()
+                except (UnicodeError, ValueError, RecursionError):
+                    return self._json({"error": "Invalid saved chat request."}, 400)
+                return self._archive(None, action)
             if u.path == "/api/attachments/ask":
                 return attachments.handle_post(self, n, grant_id=utilities["grant_id"], data=DATA, frames=FRAMES,
                     history=db, decrypt=decrypt, chat=lambda messages, current: trustedlocal.chat(
@@ -4219,6 +4278,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     has_image = isinstance(last, list) and any(p.get("type") == "image_url" for p in last)
                     q = (" ".join(p.get("text", "") for p in last if p.get("type") == "text") if isinstance(last, list) else str(last)).strip()[:1000]
                     force, deep = bool(body.get("web")), bool(body.get("deep"))
+                    scores_only = body.get("scores_only") is True
                     self.send_response(200)
                     self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
                     self.send_header("Cache-Control", "no-store")
@@ -4238,6 +4298,17 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     info = None
                     mc = None
                     try:
+                        if scores_only:
+                            import scoreanswers
+                            scores = scoreanswers.live_answer(q, body.get("previous_turn")) if not has_image else None
+                            if not scores:
+                                scores = {"answer": "Choose a league or game so Capy can refresh it from ESPN.",
+                                          "outcome": "clarify", "turn": None}
+                            info = scores  # No local model fallback or learning for a refresh.
+                            emit({"web": {"kind": "scoreboard", "instant": True, "q": q,
+                                          **{key: scores.get(key) for key in ("outcome", "turn", "freshness")}}})
+                            write(scores["answer"])
+                            return
                         mc = memory_command(cfg, q) if q and not has_image else None
                         if mc:  # "remember that…", "my team is…", "forget…", "what do you remember about me?"
                             if mc.get("private_context"):

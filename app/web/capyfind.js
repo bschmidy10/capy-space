@@ -85,7 +85,7 @@ async function showCapyFind(initialQuery = "") {
         index and shows ranked files inside the applied roots. Its coverage depends on that index.</p>
       <p>Filename search scans file and folder metadata. It skips linked, hidden, system, offline and excluded folders
         and files, including AppData and the installation data folder. Scan counts include selected roots.
-        On Windows, live updates monitor changes in the selected folders. A notification overflow
+        On Windows and macOS, live updates monitor changes in the selected folders. A notification overflow
         triggers a root rescan. Where notifications are unavailable, Find rescans the affected roots
         at intervals of at least one minute. Reopening Files after restart or unlock resumes enabled live updates.</p>
     </details>
@@ -341,7 +341,7 @@ async function showCapyFind(initialQuery = "") {
     appliedRoots = s.roots;
     el("ContentIndex").hidden = appliedRoots.length !== 0;
     const phase = {scanning: "Scanning · " + s.scanned.toLocaleString() + " seen",
-      waiting: {windows: "Watching for file changes", mixed: "Watching changes · timed fallback for some roots",
+      waiting: {windows: "Watching for file changes", macos: "Watching for file changes", mixed: "Watching changes · timed fallback for some roots",
         timer: "Timed rescan fallback"}[s.monitor] || "Automatic updates active",
       locked: "Scan stopped at lock. Reopen Files or refresh to resume.",
       error: "Scan interrupted. Refresh to retry.", idle: s.live ? "Refresh to resume updates." : "Manual updates"}[s.phase];

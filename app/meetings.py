@@ -147,6 +147,27 @@ def to_markdown(m: dict) -> str:
 # --------------------------------------------------------------------------- live transcription of one audio source
 
 
+def mac_audio_readiness():
+    import sys
+    if sys.platform != "darwin":
+        return {}
+    import capyplatform
+    readiness = {}
+    try:
+        if not capyplatform.current().capture.permitted():
+            readiness["system"] = "Allow Screen Recording to capture system audio."
+    except Exception:
+        pass
+    try:
+        import AVFoundation as AV
+        mic = AV.AVCaptureDevice.authorizationStatusForMediaType_(AV.AVMediaTypeAudio)
+        if mic in (AV.AVAuthorizationStatusRestricted, AV.AVAuthorizationStatusDenied):
+            readiness["mic"] = "Allow Capy Space under System Settings → Privacy & Security → Microphone."
+    except Exception:
+        pass
+    return readiness
+
+
 class Track:
     def __init__(self, rec: "Recorder", source: str, who: str):
         self.rec, self.source, self.who = rec, source, who
@@ -176,7 +197,17 @@ class Track:
             return True
 
         try:
-            run_caption_capture(self.source, permitted=permitted, on_chunk=enqueue, revision=self.revision)
+            for attempt in range(2):
+                try:
+                    run_caption_capture(self.source, permitted=permitted, on_chunk=enqueue, revision=self.revision)
+                    break
+                except OSError as exc:
+                    if isinstance(exc, PermissionError) or attempt or not permitted():
+                        raise
+                    self.error = "Audio interrupted. Reconnecting…"
+                    if self.closed.wait(0.25) or not permitted():
+                        return
+                    self.error = ""
         except Exception as exc:
             log.exception("meeting audio %s", self.source)
             self.error = f"audio: {exc}"
@@ -304,6 +335,10 @@ class Recorder:
             if self.current:
                 return self.status()
             self.revision = shieldpolicy.require_unprotected()
+            readiness = mac_audio_readiness()
+            blocked = next((message for source, message in readiness.items() if sources in (source, "both")), None)
+            if blocked:
+                raise ValueError(blocked)
             mid = secrets.token_hex(6)
             self.t_start = time.time()
             self.current = {"id": mid, "started": self.t_start, "title": title.strip()[:120], "sources": sources,
@@ -407,6 +442,8 @@ class Recorder:
                        tracks=[{"who": t.who, "level": round(min(1.0, t.level), 2), "partial": t.partial,
                                 "error": t.error} for t in self.tracks],
                        segments=len(m["segments"]))
+        else:
+            out["audio_readiness"] = mac_audio_readiness()
         return out
 
     def live(self, since: int = 0) -> dict:

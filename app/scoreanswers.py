@@ -287,7 +287,7 @@ def live_answer(question, previous):
     """Fetch a new scoreboard for this question before resolving teams and scores on the device."""
     if not matches(question, previous):
         return None
-    from scorefeed import live_snapshot
+    from scorefeed import HISTORICAL_DAYS, live_snapshot
 
     today = date.today()
     q = _text(question)
@@ -295,11 +295,11 @@ def live_answer(question, previous):
         day = _date_query(q, today) or today
     except (ValueError, OverflowError):
         return {"answer": "Which calendar date did you mean? That date is invalid.", "outcome": "clarify", "turn": None}
-    if abs((day - today).days) > 1:
-        return {"answer": "This live scoreboard checks yesterday, today, and tomorrow.",
+    if not -HISTORICAL_DAYS <= (day - today).days <= 1:
+        return {"answer": "The ESPN scoreboard can check a date in the last 30 days through tomorrow.",
                 "outcome": "unavailable", "turn": None}
-    scores = live_snapshot(_named_leagues(q) or LEAGUES, day, today=today)
-    return answer(question, previous, scores) or {
+    current = live_snapshot(_named_leagues(q) or LEAGUES, day, today=today)
+    return answer(question, previous, current) or {
         "answer": "Which league and game did you mean?", "outcome": "clarify", "turn": None}
 
 

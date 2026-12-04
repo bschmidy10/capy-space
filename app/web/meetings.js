@@ -56,18 +56,31 @@ async function renderRecorder() {
     box.innerHTML = `<div class="row"><input type="text" id="mtitle" placeholder="Meeting name (optional) - e.g. Weekly sync with design">
         <span class="seg" id="msrc">${SOURCES.map(([v, l, d]) => `<button type="button" data-v="${v}" title="${d}" class="${MT.sources === v ? "on" : ""}">${l}</button>`).join("")}</span>
         <button class="btn recgo" id="mstart">● Start taking notes</button></div>
-      <div class="muted" style="margin-top:8px;font-size:12.5px">Tip: start and stop from the tray icon too, or say “start meeting notes”. Headphones give the cleanest “You / Others” split.</div>`;
+      <p class="muted" role="status"></p>
+      <div class="muted" style="margin-top:8px;font-size:12.5px">You can also say “start meeting notes”. Headphones give the cleanest separation between your microphone and system audio.</div>`;
+    const start = $("#mstart"), note = box.querySelector("[role=status]");
+    const showReadiness = () => {
+      const reasons = Object.entries(st.audio_readiness || {}).filter(([source]) => MT.sources === "both" || source === MT.sources);
+      note.textContent = reasons.map(([, reason]) => reason).join(" ");
+    };
+    showReadiness();
     box.querySelectorAll("#msrc button").forEach((b) => b.addEventListener("click", () => {
       MT.sources = b.dataset.v; localStorage.mrMeetSrc = MT.sources;
       box.querySelectorAll("#msrc button").forEach((x) => x.classList.toggle("on", x === b));
+      showReadiness();
     }));
-    const start = $("#mstart");
     start.addEventListener("click", async () => {
       box.dataset.pending = "start";
       start.disabled = true; start.innerHTML = `<span class="spinner"></span>Starting…`;
       try { await api("/api/meetings/start", { sources: MT.sources, title: $("#mtitle").value }); }
-      catch {
-        if (start.isConnected) { start.disabled = false; start.textContent = "Try starting notes again"; }
+      catch (error) {
+        if (start.isConnected) {
+          start.disabled = false;
+          start.textContent = "Try starting notes again";
+          let message;
+          try { message = JSON.parse(error.message).error; } catch {}
+          note.textContent = message || "Couldn’t start recording. Check microphone and system audio permissions.";
+        }
         return;
       } finally { delete box.dataset.pending; }
       if (!box.isConnected) return;

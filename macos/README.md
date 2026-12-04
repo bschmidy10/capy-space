@@ -74,6 +74,7 @@ cd macos
 swift test                # origin rules, config, capy: links, shortcut parsing
 ./build-app.sh            # build/Capy Space.app, universal, ad-hoc signed
 ./build-app.sh --install  # also copy to ~/Applications and register capy: links
+./build-app.sh --rollback # restore the previous verified build installed by this script
 ```
 
 Set `CODESIGN_IDENTITY` to a Developer ID to sign for distribution. CI builds the app on every change under `macos/`
@@ -81,9 +82,12 @@ Set `CODESIGN_IDENTITY` to a Developer ID to sign for distribution. CI builds th
 `MACOS_SIGNING_P12` secret when there is one (`tools/mac-signing-cert.sh` makes it once), so every build keeps the
 same identity and macOS keeps its permissions across updates; without it, ad hoc. The disk image goes on a release
 for a pushed `v*` tag, or a commit on main with `[release-dmg]`, with its `.sha256` beside it.
+For distribution, configure `MACOS_SIGNING_P12` with a Developer ID Application certificate. Set
+`MACOS_NOTARY_P8` to the base64-encoded App Store Connect team key and configure its `MACOS_NOTARY_KEY_ID`
+and `MACOS_NOTARY_ISSUER_ID`. Release builds with these credentials timestamp, notarize and staple the disk image.
 
 ## Not done yet
 
 - Click to Do, the mini bar and the Active Overlay (Windows-only helpers).
-- A notarized release build (Developer ID). Local ad-hoc builds still lose their Screen Recording grant when rebuilt:
+- Notarization requires the Developer ID and Apple notary credentials above. Local ad-hoc builds can lose macOS permission grants when rebuilt:
   remove and re-add Capy Space in System Settings after `./build-app.sh`.

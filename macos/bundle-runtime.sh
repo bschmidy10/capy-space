@@ -84,12 +84,18 @@ echo "$LLAMA_TAG" > "$RES/capy/bin/LLAMA_VERSION"
 # --- sign: every Mach-O inside first (ad-hoc, no hardened runtime: they're separate processes and plug-ins of
 # Python), then the app itself as build-app.sh does.
 echo "Signing…"
+timestamp=--timestamp=none
+nested_options=(--timestamp=none)
+if [[ "${CAPY_NOTARIZE:-0}" == "1" ]]; then
+  timestamp=--timestamp
+  nested_options=(--timestamp --options runtime)
+fi
 while IFS= read -r -d '' f; do
   if file -b "$f" | grep -q 'Mach-O'; then
-    codesign --force --sign "${CODESIGN_IDENTITY:--}" --timestamp=none "$f"
+    codesign --force --sign "${CODESIGN_IDENTITY:--}" "${nested_options[@]}" "$f"
   fi
 done < <(find "$RES/python" "$RES/capy/bin" -type f -print0)
-codesign --force --options runtime --timestamp=none --entitlements Resources/CapySpace.entitlements \
+codesign --force "$timestamp" --options runtime --entitlements Resources/CapySpace.entitlements \
   --sign "${CODESIGN_IDENTITY:--}" "$APP"
 codesign --verify --deep --strict "$APP"
 du -sh "$APP"

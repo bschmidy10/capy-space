@@ -204,6 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         commandTapItem = add(menu, "Double-tap ⌘ to show or hide Capy Space", #selector(toggleCommandTapShortcut))
         commandTapPermissionItem = add(menu, "Allow double-tap shortcut in Input Monitoring…",
                                        #selector(requestCommandTapPermission))
+        add(menu, "Check shortcuts…", #selector(checkShortcuts))
         add(menu, "Clipboard", #selector(openClipboard))
         add(menu, "Meeting notes…", #selector(openMeetings))
         add(menu, "Live Captions", #selector(toggleCaptions))
@@ -321,6 +322,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleCommandTapShortcut() {
         UserDefaults.standard.set(!commandTapEnabled, forKey: Self.commandTapPreference)
         refreshCommandTapShortcut()
+    }
+
+    @objc private func checkShortcuts() {
+        refreshCommandTapShortcut()
+        let command = !commandTapEnabled ? "Off" : commandTapShortcut != nil ? "Ready" : "Needs Input Monitoring"
+        let primary = hotKey == nil ? "Unavailable" : "Ready"
+        let alert = NSAlert()
+        alert.messageText = "Capy Space keyboard shortcuts"
+        alert.informativeText = "\(hotkeySpec) — \(primary)\nDouble-tap ⌘ — \(command)"
+        alert.addButton(withTitle: "Done")
+        if commandTapEnabled && commandTapShortcut == nil {
+            alert.addButton(withTitle: "Open Input Monitoring")
+        }
+        if alert.runModal() == .alertSecondButtonReturn { requestCommandTapPermission() }
     }
 
     @objc private func requestCommandTapPermission() {
