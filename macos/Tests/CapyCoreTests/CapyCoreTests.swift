@@ -104,6 +104,12 @@ final class HotkeySpecTests: XCTestCase {
         XCTAssertEqual(HotkeySpec.fromConfig(data: Data(#"{"mac_hotkey": "off"}"#.utf8)).description, "⌥Space")
     }
 
+    func testCaptionsHotkeyConfig() {
+        XCTAssertEqual(HotkeySpec.captionsFromConfig(data: nil)?.description, "⌃⌥L")
+        XCTAssertNil(HotkeySpec.captionsFromConfig(data: Data(#"{"mac_captions_hotkey": "off"}"#.utf8)))
+        XCTAssertEqual(HotkeySpec.captionsFromConfig(data: Data(#"{"mac_captions_hotkey": "cmd+shift+l"}"#.utf8))?.description, "⇧⌘L")
+    }
+
     func testClipboardHotkeyConfig() {
         XCTAssertEqual(HotkeySpec.clipboardFromConfig(data: nil)?.description, "⌃⌥V")
         XCTAssertEqual(HotkeySpec.clipboardFromConfig(data: Data(#"{"mac_clipboard_hotkey": "cmd+shift+c"}"#.utf8))?.description, "⇧⌘C")
@@ -115,6 +121,8 @@ final class HotkeySpecTests: XCTestCase {
         XCTAssertEqual(OverlayCommand("show"), OverlayCommand(verb: .show))
         XCTAssertEqual(OverlayCommand("show prefs\n"), OverlayCommand(verb: .show, view: "prefs"))
         XCTAssertEqual(OverlayCommand("toggle clipboard"), OverlayCommand(verb: .toggle, view: "clipboard"))
+        XCTAssertEqual(OverlayCommand("captions")?.verb, .captions)
+        XCTAssertNil(OverlayCommand("captions home"))
         XCTAssertEqual(OverlayCommand("hide"), OverlayCommand(verb: .hide))
         XCTAssertNil(OverlayCommand("hide prefs"))
         XCTAssertNil(OverlayCommand("show https://example.com"))

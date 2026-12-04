@@ -301,5 +301,98 @@ class MacSpeechPieces(unittest.TestCase):
         self.assertEqual(y.dtype, np.float32)
         self.assertEqual(len(audio_mac.resample(x, 16000, 16000)), len(x))
 
+
+class MacLiveCaptions(unittest.TestCase):
+    def test_service_renders_engine_events(self):
+        import captions_mac
+
+        class FakeEngine:
+            def __init__(self, cfg, ui_q):
+                self.ui_q, self.started, self.stopped = ui_q, 0, 0
+
+            def start(self):
+                self.started += 1
+                self.ui_q.put(("status", "live"))
+
+            def stop(self):
+                self.stopped += 1
+
+        cfg = {"captions_translate_to": "English", "captions_source": "system", "captions_show_original": True}
+        service = captions_mac.CaptionService(cfg, engine_factory=FakeEngine)
+        state = service.start()
+        self.assertTrue(state["live"])
+        self.assertIn("Mac audio", state["label"])
+        self.assertTrue(state["hint"])
+        q = service.ui_q
+        q.put(("final", 1, "hola a todos", "es"))
+        q.put(("final", 2, "good morning", None))
+        q.put(("same", 2))
+        q.put(("translated", 1, "hello everyone"))
+        q.put(("partial", "and wel"))
+        state = service.state()
+        self.assertEqual(state["lines"], [{"text": "hello everyone", "sub": "hola a todos"},
+                                          {"text": "good morning", "sub": ""}])
+        self.assertEqual(state["partial"], "and wel")
+        version = state["version"]
+        self.assertEqual(service.state()["version"], version)  # nothing new
+        stopped = service.stop()
+        self.assertEqual(service._engine.stopped, 1)
+        self.assertEqual(stopped["lines"], [])
+
+    def test_untranslated_line_waits(self):
+        import captions_mac
+        out = captions_mac.render({"captions_translate_to": "French"}, "live", [{"orig": "hi", "lang": None, "trans": None}], "")
+        self.assertEqual(out["lines"], [{"text": "hi", "sub": "translating…"}])
+        out = captions_mac.render({"captions_translate_to": "Off"}, "live", [{"orig": "hi", "lang": None}], "")
+        self.assertEqual(out["lines"], [{"text": "hi", "sub": ""}])
+
+    def test_transcript_restart_after_pause(self):
+        import queue
+
+        import speech_mac
+        s = speech_mac.LiveSession()
+        s._results = queue.Queue()
+        s._deliver("the first sentence is long enough", True)
+        s._deliver("Next one", True)  # the recognizer started over after a pause
+        s._results.put(None)
+        self.assertEqual("".join(r.content[0].text for r in s.get_stream()),
+                         " the first sentence is long enough Next one")
+
+    def test_rolling_session_hands_over(self):
+        import speech_mac
+
+        made = []
+
+        class Inner:
+            def __init__(self):
+                import queue
+                self.q, self.audio, self.settings = queue.Queue(), [], None
+                made.append(self)
+
+            def start(self):
+                pass
+
+            def append(self, pcm):
+                self.audio.append(pcm)
+                self.q.put(speech_mac._Result(f" w{len(made)}"))
+
+            def get_stream(self):
+                while (item := self.q.get()) is not None:
+                    yield item
+
+            def stop(self):
+                self.q.put(None)
+
+        rolling = speech_mac.RollingSession(factory=Inner)
+        rolling.start()
+        rolling.append(b"a")
+        rolling._opened -= rolling.ROLL_SECONDS + 1
+        rolling.append(b"b")
+        rolling.stop()
+        self.assertEqual(len(made), 2)
+        self.assertEqual([m.audio for m in made], [[b"a"], [b"b"]])
+        self.assertIs(made[1].settings, rolling.settings)
+        self.assertEqual(sorted(r.content[0].text for r in rolling.get_stream()), [" w1", " w2"])
+
 if __name__ == "__main__":
     unittest.main()

@@ -8,8 +8,10 @@ macOS asks once for Speech Recognition permission (for "Capy Space", whose Info.
 from __future__ import annotations
 
 import os
+import queue
 import tempfile
 import threading
+import time
 import wave
 
 _WAIT = 75
@@ -103,6 +105,10 @@ def transcribe(pcm: bytes, rate: int = 16000) -> str:
 
 # --------------------------------------------------------------------------- live (streaming) recognition
 
+def _bare(word: str) -> str:
+    return "".join(c for c in word.lower() if c.isalnum())
+
+
 class _Result:
     """The shape meetings.py and voice.py read from a Foundry Local live session: is_final, content[0].text."""
     def __init__(self, text: str, final: bool = False):
@@ -126,6 +132,7 @@ class LiveSession:
         self._task = None
         self._format = None
         self._emitted = 0
+        self._said: list[str] = []
         self._ended = threading.Event()
 
     def start(self):
@@ -163,10 +170,15 @@ class LiveSession:
 
     def _deliver(self, text: str, final: bool):
         words = text.split()
+        # After a long pause some macOS versions start the transcript over: a shorter text that no longer begins with
+        # what was already said is new speech, not a correction.
+        if self._said and words and len(words) < len(self._said) and _bare(words[0]) != _bare(self._said[0]):
+            self._said, self._emitted = [], 0
         stable = words if final else words[:max(0, len(words) - self.HOLD_BACK)]
         if len(stable) > self._emitted:
             self._results.put(_Result(" " + " ".join(stable[self._emitted:])))
             self._emitted = len(stable)
+            self._said = stable
 
     def append(self, pcm: bytes):
         import AVFoundation
@@ -200,14 +212,75 @@ class LiveSession:
             self._results.put(None)
 
 
+class RollingSession:
+    """A LiveSession that hands over to a fresh one every ROLL_SECONDS, so meetings and captions can run for hours
+    without the recognizer holding one ever-growing transcript. Same calls as LiveSession; one result stream."""
+
+    ROLL_SECONDS = 55
+
+    def __init__(self, factory=None):
+        self._factory = factory or LiveSession
+        self.settings = type("Settings", (), {"sample_rate": 16000, "channels": 1, "language": None})()
+        self._out: "queue.Queue" = queue.Queue()
+        self._lock = threading.Lock()
+        self._inner = None
+        self._opened = 0.0
+        self._pumps: list[threading.Thread] = []
+        self._stopped = False
+
+    def _open(self):
+        session = self._factory()
+        session.settings = self.settings
+        session.start()
+        pump = threading.Thread(target=self._pump, args=(session,), daemon=True, name="speech-pump")
+        pump.start()
+        self._pumps.append(pump)
+        self._inner, self._opened = session, time.monotonic()
+
+    def _pump(self, session):
+        for result in session.get_stream():
+            self._out.put(result)
+
+    def start(self):
+        with self._lock:
+            self._open()
+
+    def append(self, pcm: bytes):
+        with self._lock:
+            if self._stopped or self._inner is None:
+                return
+            if time.monotonic() - self._opened > self.ROLL_SECONDS:
+                old = self._inner
+                self._open()
+                threading.Thread(target=old.stop, daemon=True).start()  # its last words still arrive
+            self._inner.append(pcm)
+
+    def get_stream(self):
+        while True:
+            try:
+                item = self._out.get(timeout=0.2)
+            except queue.Empty:
+                if self._stopped and not any(p.is_alive() for p in self._pumps):
+                    return
+                continue
+            yield item
+
+    def stop(self):
+        with self._lock:
+            self._stopped = True
+            inner = self._inner
+        if inner is not None:
+            inner.stop()
+
+
 class LiveModel:
-    """Stands in for the Foundry Local speech model on a Mac (voice.py, meetings.py)."""
+    """Stands in for the Foundry Local speech model on a Mac (voice.py, meetings.py, live captions)."""
 
     def get_audio_client(self):
         return self
 
     def create_live_transcription_session(self):
-        return LiveSession()
+        return RollingSession()
 
     def unload(self):
         pass

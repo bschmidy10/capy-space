@@ -23,6 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var client: HubClient?
     private var hotKey: GlobalHotKey?
     private var clipboardHotKey: GlobalHotKey?
+    private var captionsHotKey: GlobalHotKey?
+    private var captions: CaptionPanel?
     private var supervisor: ServiceSupervisor?
     private var control: ControlServer?
     private var serviceItem: NSMenuItem?
@@ -45,7 +47,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         hotkeySpec = HotkeySpec.fromConfig(data: try? Data(contentsOf: paths.config))
-        client = HubClient(paths: paths, origin: hub)
+        let client = HubClient(paths: paths, origin: hub)
+        self.client = client
+        captions = CaptionPanel(client: client)
 
         let overlay = OverlayController(paths: paths, hub: hub)
         overlay.onAvailabilityChange = { [weak self] up in self?.availabilityChanged(up) }
@@ -83,6 +87,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if clipboardHotKey == nil { overlay.log("clipboard hotkey \(clipboardSpec) unavailable") }
         }
 
+        if let captionsSpec = HotkeySpec.captionsFromConfig(data: try? Data(contentsOf: paths.config)) {
+            captionsHotKey = GlobalHotKey(captionsSpec) { [weak self] in
+                MainActor.assumeIsolated { self?.captions?.toggle() }
+            }
+            if captionsHotKey == nil { overlay.log("captions hotkey \(captionsSpec) unavailable") }
+        }
+
         overlay.boot()
         let links = queuedLinks
         queuedLinks = []
@@ -98,6 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .toggle: overlay.toggle(view: command.view)
         case .hide, .quit: overlay.hide(restoreFocus: true)
         case .prep: break
+        case .captions: captions?.toggle()
         }
     }
 
@@ -105,6 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let supervisor, !terminating else { return .terminateNow }
         terminating = true
         overlay?.hide(restoreFocus: true)
+        captions?.hide()
         control?.stop()
         // Give the server time to save meeting notes and stop its model servers.
         supervisor.stop { NSApp.reply(toApplicationShouldTerminate: true) }
@@ -150,6 +163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         openItem = open
         add(menu, "Clipboard", #selector(openClipboard))
         add(menu, "Meeting notes…", #selector(openMeetings))
+        add(menu, "Live Captions", #selector(toggleCaptions))
         menu.addItem(.separator())
         pauseItem = add(menu, "Pause recording", #selector(togglePause))
         add(menu, "Preferences & privacy", #selector(openPrefs))
@@ -230,6 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openClipboard() { overlay?.show(view: "clipboard") }
     @objc private func openMeetings() { overlay?.show(view: "meetings") }
     @objc private func openPrefs() { overlay?.show(view: "prefs") }
+    @objc private func toggleCaptions() { captions?.toggle() }
 
     @objc private func togglePause() {
         client?.call(paused ? "/api/resume" : "/api/pause", body: [:]) { [weak self] reply in

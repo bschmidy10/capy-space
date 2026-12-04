@@ -2587,8 +2587,23 @@ def health(cfg: dict) -> dict:
             "storage_mb": {k: round(v / 1e6, 1) for k, v in storage.items()}, "recent_problems": errors}
 
 
+_CAPTIONS = None
+
+
+def mac_captions(cfg: dict):
+    """Live Captions on a Mac run in this process; the menu-bar app draws them (captions_mac.py)."""
+    global _CAPTIONS
+    if _CAPTIONS is None:
+        import captions_mac
+        _CAPTIONS = captions_mac.CaptionService(cfg)
+    return _CAPTIONS
+
+
 def trigger_helper(name: str, command: str) -> bool:
     """Send a one-line command to a helper's control socket (clicktodo: 'clicktodo'/'hub'; captions: 'toggle')."""
+    if sys.platform == "darwin" and name == "livecaptions":  # the menu-bar app owns the caption panel
+        import hubmac
+        return hubmac.overlay_cmd("captions")
     try:
         with socket.create_connection(("127.0.0.1", HELPER_PORTS[name]), timeout=2) as s:
             s.sendall((command + "\n").encode())
@@ -3485,6 +3500,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     return self._send(200, p.read_bytes(), "image/png", {"Cache-Control": "max-age=604800"})
                 if u.path == "/api/shield/status":
                     return self._json(shieldpolicy.status())
+                if u.path == "/api/captions/state" and sys.platform == "darwin":
+                    return self._json(mac_captions(cfg).state())
                 if u.path == "/api/status":
                     n, oldest, newest, pending = historydb.rows(c, "stats")[0]
                     size = frame_storage_bytes(FRAMES)
@@ -4477,6 +4494,11 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                             return self._json({"ok": p.is_file()})
                     except ValueError as e:
                         return self._json({"error": str(e)}, 400)
+                if u.path in ("/api/captions/start", "/api/captions/stop") and sys.platform == "darwin":
+                    if u.path.endswith("start") and not cfg.get("livecaptions", True):
+                        return self._json({"error": "Live Captions are turned off in Preferences."}, 409)
+                    service = mac_captions(cfg)
+                    return self._json(service.start() if u.path.endswith("start") else service.stop())
                 if u.path == "/api/selfcheck/run":
                     threading.Thread(target=SELFCHECK.run, args=(cfg, embedder, selfcheck_ctx()), daemon=True).start()
                     return self._json({"started": True})

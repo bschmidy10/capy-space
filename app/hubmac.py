@@ -40,22 +40,26 @@ def _send(cmd: str) -> bool:
         return False
 
 
-def overlay_cmd(cmd: str, cfg: dict | None = None):
-    """show [view] | toggle [view] | hide | quit. Starts the app for show/toggle when it isn't running."""
+def overlay_cmd(cmd: str, cfg: dict | None = None) -> bool:
+    """show [view] | toggle [view] | hide | quit | captions. Starts the app for show/toggle/captions when it isn't
+    running. True once the app took the command."""
     cmd = " ".join(cmd.split()) or "prep"
     verb, _, view = cmd.partition(" ")
     if view and view not in VIEWS:
-        return
-    if _send(cmd) or verb in ("hide", "quit", "prep"):
-        return
+        return False
+    if _send(cmd):
+        return True
+    if verb in ("hide", "quit", "prep"):
+        return False
     try:  # not running: open the app, then hand it the command once it listens
         subprocess.Popen(["/usr/bin/open", "-g", "-b", BUNDLE_ID], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError:
-        return
+        return False
     for _ in range(40):
         time.sleep(0.25)
         if _send(cmd):
-            return
+            return True
+    return False
 
 
 def hub_style() -> str:

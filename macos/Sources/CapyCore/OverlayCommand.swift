@@ -2,10 +2,11 @@ import Foundation
 
 /// One line from the local server on the app's control socket (app/hubmac.py), the same verbs the Windows host
 /// takes over WM_COPYDATA: "show [view]", "toggle [view]", "hide", "prep". "quit" only hides the panel here, because
-/// this app also runs the server: quitting is the user's call, from the menu bar.
+/// this app also runs the server: quitting is the user's call, from the menu bar. "captions" shows or hides the
+/// Live Captions bar (on Windows that's the livecaptions helper's own "toggle").
 public struct OverlayCommand: Equatable, Sendable {
     public enum Verb: String, Sendable {
-        case show, toggle, hide, prep, quit
+        case show, toggle, hide, prep, quit, captions
     }
 
     public static let views: Set<String> = [

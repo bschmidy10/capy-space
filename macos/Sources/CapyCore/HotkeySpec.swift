@@ -40,6 +40,14 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
     /// The clipboard shortcut (the Mac counterpart of clipboard_hotkey): `mac_clipboard_hotkey` in config.json.
     public static let defaultClipboardSpec = "ctrl+option+v"
 
+    /// The Live Captions shortcut (captions_hotkey on Windows): `mac_captions_hotkey` in config.json.
+    public static let defaultCaptionsSpec = "ctrl+option+l"
+
+    /// Reads `mac_captions_hotkey`; "off" (or "") turns it off. Invalid values fall back to the default.
+    public static func captionsFromConfig(data: Data?) -> HotkeySpec? {
+        fromConfig(data: data, key: "mac_captions_hotkey", fallback: defaultCaptionsSpec)
+    }
+
     /// Reads `mac_hotkey` from config.json; a missing, unreadable or invalid value falls back to the default.
     public static func fromConfig(data: Data?) -> HotkeySpec {
         fromConfig(data: data, key: "mac_hotkey", fallback: defaultSpec) ?? HotkeySpec(defaultSpec)!  // can't be off
