@@ -1,4 +1,5 @@
 import AppKit
+import CoreGraphics
 import ServiceManagement
 import CapyCore
 
@@ -201,8 +202,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         openItem = open
         commandTapItem = add(menu, "Double-tap ⌘ to open Capy Space", #selector(toggleCommandTapShortcut))
-        commandTapPermissionItem = add(menu, "Allow double-tap shortcut in Accessibility…",
-                                       #selector(openCommandTapAccessibility))
+        commandTapPermissionItem = add(menu, "Allow double-tap shortcut in Input Monitoring…",
+                                       #selector(requestCommandTapPermission))
         add(menu, "Clipboard", #selector(openClipboard))
         add(menu, "Meeting notes…", #selector(openMeetings))
         add(menu, "Live Captions", #selector(toggleCaptions))
@@ -306,7 +307,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let enabled = commandTapEnabled
         if !enabled || !GlobalCommandTap.isPermitted {
             commandTapShortcut = nil
-        } else if commandTapShortcut == nil {
+        } else if commandTapShortcut?.isActive != true {
             commandTapShortcut = GlobalCommandTap { [weak self] in
                 guard let overlay = self?.overlay, !overlay.isShown else { return }
                 overlay.show()
@@ -321,8 +322,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshCommandTapShortcut()
     }
 
-    @objc private func openCommandTapAccessibility() {
-        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+    @objc private func requestCommandTapPermission() {
+        if CGRequestListenEventAccess() {
+            refreshCommandTapShortcut()
+            return
+        }
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
         else { return }
         NSWorkspace.shared.open(url)
     }

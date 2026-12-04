@@ -1,43 +1,55 @@
-import AppKit
-import ApplicationServices
-import CapyCore
 import Carbon.HIToolbox
+import CoreGraphics
+import Dispatch
+import CapyCore
 
 /// Observes events without consuming them. Ordinary key and mouse events only
 /// cancel a pending gesture; their values are never read or stored.
 @MainActor
 final class GlobalCommandTap {
-    static var isPermitted: Bool { AXIsProcessTrusted() }
+    static var isPermitted: Bool { CGPreflightListenEventAccess() }
+    var isActive: Bool { port.map { CGEvent.tapIsEnabled(tap: $0) } ?? false }
 
     private let action: () -> Void
     private var gesture = CommandTapGesture()
-    private var globalMonitor: Any?
-    private var localMonitor: Any?
+    private var port: CFMachPort?
+    private var source: CFRunLoopSource?
 
     init?(action: @escaping () -> Void) {
         guard Self.isPermitted else { return nil }
         self.action = action
-        let events: NSEvent.EventTypeMask = [
+        let events: [CGEventType] = [
             .flagsChanged, .keyDown, .keyUp, .leftMouseDown, .rightMouseDown, .otherMouseDown
         ]
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: events) { [weak self] event in
-            self?.observe(event)
-        }
-        guard globalMonitor != nil else { return nil }
-        localMonitor = NSEvent.addLocalMonitorForEvents(matching: events) { [weak self] event in
-            self?.observe(event)
-            return event
-        }
-        guard localMonitor != nil else { return nil }
+        let mask = events.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
+        guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
+                                           eventsOfInterest: mask, callback: { _, type, event, context in
+            if let context {
+                let observer = Unmanaged<GlobalCommandTap>.fromOpaque(context).takeUnretainedValue()
+                MainActor.assumeIsolated { observer.observe(type, event: event) }
+            }
+            return Unmanaged.passUnretained(event)
+        }, userInfo: Unmanaged.passUnretained(self).toOpaque()) else { return nil }
+        self.port = port
+        guard let source = CFMachPortCreateRunLoopSource(nil, port, 0) else { return nil }
+        self.source = source
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
     }
 
-    private func observe(_ event: NSEvent) {
-        guard event.type == .flagsChanged else {
+    private func observe(_ type: CGEventType, event: CGEvent) {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            gesture = CommandTapGesture()
+            if type == .tapDisabledByTimeout, let port, Self.isPermitted {
+                CGEvent.tapEnable(tap: port, enable: true)
+            }
+            return
+        }
+        guard type == .flagsChanged else {
             gesture.interrupt()
             return
         }
         let side: CommandTapGesture.Side
-        switch Int(event.keyCode) {
+        switch Int(event.getIntegerValueField(.keyboardEventKeycode)) {
         case kVK_Command: side = .left
         case kVK_RightCommand: side = .right
         default:
@@ -49,16 +61,16 @@ final class GlobalCommandTap {
             gesture = CommandTapGesture()
             return
         }
-        let flags = event.modifierFlags
-        let extra = flags.intersection([.shift, .control, .option, .function])
-        if gesture.commandChanged(side: side, held: flags.contains(.command),
-                                  modifiersPresent: !extra.isEmpty, at: event.timestamp) {
-            action()
+        let flags = event.flags
+        let extra = flags.intersection([.maskShift, .maskControl, .maskAlternate, .maskSecondaryFn])
+        if gesture.commandChanged(side: side, held: flags.contains(.maskCommand),
+                                  modifiersPresent: !extra.isEmpty, at: Double(event.timestamp) / 1_000_000_000) {
+            DispatchQueue.main.async { [weak self] in self?.action() }
         }
     }
 
     deinit {
-        if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
-        if let localMonitor { NSEvent.removeMonitor(localMonitor) }
+        if let port { CFMachPortInvalidate(port) }
+        if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
     }
 }
