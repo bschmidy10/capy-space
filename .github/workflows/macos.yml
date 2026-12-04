@@ -52,3 +52,24 @@ jobs:
         with:
           name: Capy-Space-macOS-dmg
           path: macos/build/Capy-Space-macOS.dmg
+
+  # Attaches the disk image to the latest GitHub release, only for a pushed commit whose message has [release-dmg].
+  release-dmg:
+    needs: build
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[release-dmg]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Capy-Space-macOS-dmg
+      - name: Upload to the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="$(gh release view --json tagName --jq .tagName)"
+          sha256sum Capy-Space-macOS.dmg
+          gh release upload "$tag" Capy-Space-macOS.dmg --clobber
+          echo "uploaded to $tag"
