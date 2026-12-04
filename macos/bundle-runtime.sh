@@ -2,8 +2,9 @@
 # Makes build/Capy Space.app self-contained for the disk image (Apple Silicon): everything install-mac.sh sets up
 # except the models, which the app downloads on first launch (install-mac.sh --models-only, pinned SHA-256).
 #   Contents/Resources/python   a relocatable CPython 3.13 (python-build-standalone) with requirements*.txt installed
-#   Contents/Resources/capy     Capy Space's code (app/, the installer, requirements)
-#   Contents/Resources/bin      llama.cpp (Metal), the pinned build from install-mac.sh
+#   Contents/Resources/capy     Capy Space's code (app/, the installer, requirements) and bin/: llama.cpp (Metal), the
+#                               pinned build from install-mac.sh. The app copies this folder into the data folder
+#                               (the install-mac.sh layout) when its version changes; Python stays in the app.
 # Run after ./build-app.sh. Needs network access (CI does this on macos-15).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -59,13 +60,13 @@ mkdir -p "$work/llama"
 tar -xzf "$work/llama.tar.gz" -C "$work/llama"
 server="$(find "$work/llama" -type f -name llama-server | head -1)"
 [ -n "$server" ] || { echo "the llama.cpp archive had no llama-server"; exit 1; }
-rm -rf "$RES/bin"
-mkdir -p "$RES/bin"
-cp -R "$(dirname "$server")"/. "$RES/bin"/
-echo "$LLAMA_TAG" > "$RES/bin/LLAMA_VERSION"
+mkdir -p "$RES/capy/bin"
+cp -R "$(dirname "$server")"/. "$RES/capy/bin"/
+echo "$LLAMA_TAG" > "$RES/capy/bin/LLAMA_VERSION"
 
-# --- byte-compile now: the app runs Python with PYTHONDONTWRITEBYTECODE so the signed bundle never changes
-"$PY" -m compileall -q -j 0 "$RES/capy/app" "$RES/python/lib" >/dev/null || true
+# --- byte-compile Python's own files now; at run time the app sends new caches to the data folder
+# (PYTHONPYCACHEPREFIX), so the signed bundle never changes
+"$PY" -m compileall -q -j 0 "$RES/python/lib" >/dev/null || true
 
 # --- sign: every Mach-O inside first (ad-hoc, no hardened runtime: they're separate processes and plug-ins of
 # Python), then the app itself as build-app.sh does.
@@ -74,7 +75,7 @@ while IFS= read -r -d '' f; do
   if file -b "$f" | grep -q 'Mach-O'; then
     codesign --force --sign "${CODESIGN_IDENTITY:--}" --timestamp=none "$f"
   fi
-done < <(find "$RES/python" "$RES/bin" -type f -print0)
+done < <(find "$RES/python" "$RES/capy/bin" -type f -print0)
 codesign --force --options runtime --timestamp=none --entitlements Resources/CapySpace.entitlements \
   --sign "${CODESIGN_IDENTITY:--}" "$APP"
 codesign --verify --deep --strict "$APP"

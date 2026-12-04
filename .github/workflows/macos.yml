@@ -50,13 +50,13 @@ jobs:
         working-directory: macos
         run: |
           RES="$PWD/build/Capy Space.app/Contents/Resources"
-          "$RES/bin/llama-server" --version
-          root="$(mktemp -d)"; ln -s "$RES/bin" "$root/bin"
-          MYRECALL_ROOT="$root" PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 \
-            "$RES/python/bin/python3" "$RES/capy/app/myrecall.py" > "$root/server.log" 2>&1 &
+          "$RES/capy/bin/llama-server" --version
+          root="$(mktemp -d)"; cp -R "$RES/capy/." "$root/"   # what the app does on first launch
+          MYRECALL_ROOT="$root" PYTHONNOUSERSITE=1 PYTHONPYCACHEPREFIX="$root/data/pycache" \
+            "$RES/python/bin/python3" "$root/app/myrecall.py" > "$root/server.log" 2>&1 &
           pid=$!
           for i in $(seq 90); do nc -z 127.0.0.1 18200 && break; sleep 1; done
-          if nc -z 127.0.0.1 18200; then echo "server answered"; else tail -60 "$root/server.log"; kill $pid; exit 1; fi
+          if nc -z 127.0.0.1 18200; then echo "server answered"; else tail -60 "$root/server.log"; kill $pid || true; exit 1; fi
           kill $pid; wait $pid || true
           codesign --verify --deep --strict "build/Capy Space.app"
       - name: Disk image

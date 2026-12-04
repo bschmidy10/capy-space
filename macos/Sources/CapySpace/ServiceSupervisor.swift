@@ -25,8 +25,7 @@ final class ServiceSupervisor {
         self.port = port
     }
 
-    /// The disk-image build carries Python, Capy's code and llama.cpp in Contents/Resources (macos/bundle-runtime.sh);
-    /// an install from a clone (install-mac.sh) uses the venv and code in the data folder instead.
+    /// The disk-image build carries Python, Capy's code and llama.cpp in Contents/Resources (macos/bundle-runtime.sh).
     static let bundledRuntime: URL? = {
         guard let resources = Bundle.main.resourceURL else { return nil }
         let python = resources.appendingPathComponent("python/bin/python3")
@@ -35,16 +34,22 @@ final class ServiceSupervisor {
         return fm.isExecutableFile(atPath: python.path) && fm.fileExists(atPath: script.path) ? resources : nil
     }()
 
+    /// A clone of the repository (install-mac.sh) owns the data folder's code: never overwrite it.
+    var isClone: Bool { FileManager.default.fileExists(atPath: paths.root.appendingPathComponent(".git").path) }
+    private var venvPython: URL { paths.root.appendingPathComponent("venv/bin/python") }
+
+    /// The app's own Python, unless a clone with its own environment is installed.
     var python: URL {
-        Self.bundledRuntime?.appendingPathComponent("python/bin/python3") ?? paths.root.appendingPathComponent("venv/bin/python")
+        if let resources = Self.bundledRuntime,
+           !(isClone && FileManager.default.isExecutableFile(atPath: venvPython.path)) {
+            return resources.appendingPathComponent("python/bin/python3")
+        }
+        return venvPython
     }
-    var script: URL {
-        Self.bundledRuntime?.appendingPathComponent("capy/app/myrecall.py") ?? paths.root.appendingPathComponent("app/myrecall.py")
-    }
+    /// Capy's code always runs from the data folder (paths in the code are relative to it).
+    var script: URL { paths.root.appendingPathComponent("app/myrecall.py") }
     /// install-mac.sh, which also downloads the models (--models-only).
-    var installer: URL {
-        Self.bundledRuntime?.appendingPathComponent("capy/install-mac.sh") ?? paths.root.appendingPathComponent("install-mac.sh")
-    }
+    var installer: URL { paths.root.appendingPathComponent("install-mac.sh") }
     var consoleLog: URL { paths.root.appendingPathComponent("data/console.log") }
     var isInstalled: Bool {
         FileManager.default.isExecutableFile(atPath: python.path) && FileManager.default.fileExists(atPath: script.path)
@@ -65,7 +70,7 @@ final class ServiceSupervisor {
         let output = try? FileHandle(forWritingTo: consoleLog)
         output?.seekToEndOfFile()
 
-        if let resources = Self.bundledRuntime { prepareBundledRuntime(resources) }
+        if let resources = Self.bundledRuntime { installBundledCode(resources) }
 
         let child = Process()
         child.executableURL = python
@@ -75,11 +80,12 @@ final class ServiceSupervisor {
         environment["PYTHONUNBUFFERED"] = "1"
         environment["CAPY_HOST"] = "mac-app"
         environment["MYRECALL_ROOT"] = paths.root.path  // the server and this app agree on one folder (CAPY_ROOT too)
-        if let resources = Self.bundledRuntime {
+        if let resources = Self.bundledRuntime, python.path.hasPrefix(resources.path) {
             environment.removeValue(forKey: "PYTHONHOME")
             environment.removeValue(forKey: "PYTHONPATH")
             environment["PYTHONNOUSERSITE"] = "1"
-            environment["PYTHONDONTWRITEBYTECODE"] = "1"  // never change the signed bundle
+            // Byte-code caches go to the data folder, never into the signed app.
+            environment["PYTHONPYCACHEPREFIX"] = paths.root.appendingPathComponent("data/pycache").path
             let certs = resources.appendingPathComponent("python/lib/python3.13/site-packages/certifi/cacert.pem")
             if FileManager.default.fileExists(atPath: certs.path) { environment["SSL_CERT_FILE"] = certs.path }
         }
@@ -99,22 +105,11 @@ final class ServiceSupervisor {
         }
     }
 
-    /// The server finds llama.cpp in <data folder>/bin: point that at the copy inside the app (the app may have moved
-    /// since last time). A real bin folder from an install-mac.sh install is left alone. Also clears the download
-    /// quarantine from the app's own files so macOS doesn't stop each bundled program on first run.
-    private func prepareBundledRuntime(_ resources: URL) {
-        let fm = FileManager.default
-        let link = paths.root.appendingPathComponent("bin")
-        let target = resources.appendingPathComponent("bin")
-        try? fm.createDirectory(at: paths.root, withIntermediateDirectories: true)
-        if let existing = try? fm.destinationOfSymbolicLink(atPath: link.path) {
-            if existing != target.path {
-                try? fm.removeItem(at: link)
-                try? fm.createSymbolicLink(at: link, withDestinationURL: target)
-            }
-        } else if !fm.fileExists(atPath: link.path) {
-            try? fm.createSymbolicLink(at: link, withDestinationURL: target)
-        }
+    /// Copies the app's Capy Space code and llama.cpp (Resources/capy) into the data folder when the app's version is
+    /// new there: the same layout install-mac.sh makes. Settings, history and models (config.json, data/, models/)
+    /// are never touched, and neither is a clone of the repository. Also clears the download quarantine from the
+    /// app's own files first, so macOS doesn't stop each bundled program the first time it runs.
+    func installBundledCode(_ resources: URL) {
         let xattr = Process()
         xattr.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
         xattr.arguments = ["-dr", "com.apple.quarantine", Bundle.main.bundleURL.path]
@@ -122,6 +117,23 @@ final class ServiceSupervisor {
         xattr.standardError = FileHandle.nullDevice
         try? xattr.run()
         xattr.waitUntilExit()
+
+        guard !isClone else { return }
+        let fm = FileManager.default
+        let source = resources.appendingPathComponent("capy")
+        let version = { (url: URL) in try? String(contentsOf: url.appendingPathComponent("VERSION"), encoding: .utf8) }
+        let wanted = version(source)
+        if wanted != nil && wanted == version(paths.root) && fm.fileExists(atPath: script.path) { return }
+        try? fm.createDirectory(at: paths.root, withIntermediateDirectories: true)
+        guard let items = try? fm.contentsOfDirectory(atPath: source.path) else { return }
+        for name in items where name != "VERSION" {
+            let target = paths.root.appendingPathComponent(name)
+            try? fm.removeItem(at: target)
+            try? fm.copyItem(at: source.appendingPathComponent(name), to: target)
+        }
+        // Last, so an interrupted copy is redone next launch.
+        try? fm.removeItem(at: paths.root.appendingPathComponent("VERSION"))
+        try? fm.copyItem(at: source.appendingPathComponent("VERSION"), to: paths.root.appendingPathComponent("VERSION"))
     }
 
     /// The page loaded: the server is up.
