@@ -7,7 +7,16 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
 ## What it does
 
 - **Menu-bar item** (no Dock icon): Open Capy Space, Clipboard, Meeting notes, Pause/Resume recording,
-  Preferences & privacy, Quit.
+  Preferences & privacy, Restart the service, Screen Recording & Accessibility settings, Show logs, Open at login, Quit.
+- **Runs the server**: starts `venv/bin/python app/myrecall.py` from the install folder, restarts it if it crashes,
+  and stops it (SIGTERM, so meeting notes are saved) when you quit. If you started the server yourself with
+  `./myrecall.sh`, the app uses that one instead. Because the server is the app's child, macOS asks for Screen
+  Recording and Accessibility for "Capy Space".
+- **Glass panel**: the panel is a live blur of the desktop (NSVisualEffectView) with the page tinted on top, like the
+  Windows overlay's blurred screenshot but without needing a screenshot. Reduce Transparency makes it solid.
+- **Clipboard shortcut**: ⌃⌥V opens the clipboard view (`"mac_clipboard_hotkey"`, or `"off"`).
+- **Server control**: the server shows and hides the panel through `data/overlay.sock` (owner-only; callers from
+  other user accounts are refused), e.g. after "Open as a window" or the wake word.
 - **Global shortcut:** ⌥Space by default. Change it with `"mac_hotkey": "cmd+shift+space"` in `config.json`
   (modifiers `cmd`, `shift`, `option`, `ctrl`; F-keys may be used alone). It uses Carbon `RegisterEventHotKey`, so it
   needs no Accessibility or Input Monitoring permission. If another app already owns the shortcut, the menu says so.
@@ -38,8 +47,7 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
 `config.json` for `web_port` (default 18200) and `mac_hotkey`, and `data/token.txt` for the launcher token. Until the
 hub answers there, the menu shows "Waiting for the Capy Space service…" and the app retries in the background.
 
-The app doesn't start the Python service itself yet: the server still has Windows-only pieces (see
-[PORTING.md](../PORTING.md)). Start the hub yourself while those are ported.
+The install folder is that same folder: `install-mac.sh` puts `venv/` and `app/` there and builds this app.
 
 ## Build
 
@@ -57,7 +65,6 @@ Set `CODESIGN_IDENTITY` to a Developer ID to sign for distribution. CI builds th
 
 ## Not done yet
 
-- A blurred-screen backdrop like Windows (needs Screen Recording permission; the page uses its own background).
-- Starting and supervising the hub service, Click to Do, live captions and the other tray items that depend on
-  Windows-only helpers.
-- Launch at login (`SMAppService`) and a notarized release build.
+- Click to Do, live captions, the mini bar and the Active Overlay (Windows-only helpers).
+- A notarized release build (ad-hoc signed builds lose their Screen Recording grant when rebuilt: remove and re-add
+  Capy Space in System Settings after `./build-app.sh`).

@@ -1,9 +1,10 @@
 #!/bin/bash
 # Install, repair or check Capy Space on a Mac (Apple Silicon). The macOS counterpart of install.ps1.
 #
-# What runs on macOS today: the Python server and web UI, chat (llama.cpp on the GPU through Metal), search by meaning,
-# Capy's memory, web answers, briefings and file search. Screen history, the overlay, hotkeys and Touch ID unlock come
-# with the native macOS layer (see PORTING.md).
+# What runs on macOS: the Python server and web UI, chat (llama.cpp on the GPU through Metal), search by meaning,
+# Capy's memory, web answers, briefings, file search, screen history (ScreenCaptureKit + Vision), clipboard history,
+# Touch ID unlock, and the menu-bar app (macos/) with the ⌥Space overlay, which starts the server for you.
+# Not yet on macOS: "Do it for me", meeting audio capture, wake word, live captions (see PORTING.md).
 #
 # Clone the repository to ~/Library/Application Support/MyRecall, then run:   ./install-mac.sh
 #   --check   only report what's installed and what's missing; change nothing
@@ -69,6 +70,7 @@ if [ "$CLEAN" = 1 ] && [ -d "$VENV" ]; then echo "Removing old environment…"; 
 echo "Installing packages (this can take a few minutes)…"
 "$PY" -m pip install -q --upgrade pip
 "$PY" -m pip install -q -r "$ROOT/requirements.txt"   # Windows-only packages are skipped by their markers
+"$PY" -m pip install -q -r "$ROOT/requirements-macos.txt"   # PyObjC: ScreenCaptureKit, Vision, Keychain, Touch ID
 
 # --- llama.cpp: the macOS arm64 release build has Metal built in --------------------------------------------------
 if [ ! -x "$BIN/llama-server" ]; then
@@ -124,5 +126,19 @@ fi
 
 echo "Checking the app compiles…"
 "$PY" -m py_compile "$ROOT"/app/*.py
+
+# --- the menu-bar app: needs Swift (Xcode or the Command Line Tools: xcode-select --install) -----------------------
+if command -v swift >/dev/null 2>&1; then
+  echo "Building the Capy Space menu-bar app…"
+  if (cd "$ROOT/macos" && ./build-app.sh --install >/dev/null); then
+    echo "  installed ~/Applications/Capy Space.app"
+    open -a "$HOME/Applications/Capy Space.app"   # it starts the server; the first time macOS asks for permissions
+    echo "Done. Capy Space is in your menu bar: press ⌥Space to open it."
+    exit 0
+  fi
+  echo "  the app didn't build; starting the server on its own instead"
+else
+  echo "Swift isn't installed, so the menu-bar app was skipped (xcode-select --install, then run this again)."
+fi
 "$ROOT/myrecall.sh" start
 echo "Done. Open Capy Space with:  ./myrecall.sh open"

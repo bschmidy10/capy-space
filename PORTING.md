@@ -24,23 +24,39 @@ when there's no GenieX cache (any non-Snapdragon PC); `llm_fast_cpu: false` keep
 
 ## macOS: what runs today (2026-12)
 
-`install-mac.sh` + `myrecall.sh` run the Python server and web UI headless on macOS (and Linux). Verified on Linux
-against a stand-in llama-server; first run on a real Mac still to do.
+Install: clone to `~/Library/Application Support/MyRecall`, run `./install-mac.sh`. It sets up Python, llama.cpp
+(Metal) and the models, builds `Capy Space.app` (menu bar) and opens it; the app starts and supervises the server.
+Verified on Linux (server, unit tests); first run on a real Mac still to do.
 
-- `app/osenv.py`: OS flags; on macOS/Linux sets `LOCALAPPDATA` (~/Library/Application Support, or XDG data) and
-  `USERPROFILE` (home) so every `...\MyRecall` path resolves, and drops Windows-only `creationflags` from `Popen`.
-- Engine: `llmbackend` uses `bin/llama-server` (the llama.cpp macOS arm64 build, Metal built in) with `-ngl 99`;
-  hardware from `sysctl`. Same GGUF location as Windows (`~/.cache/geniex/models/local/capy-chat-vl`).
-- Encryption at rest: `app/keystore.py` (AES-256-GCM, key in the login Keychain; a 0600 file on Linux), wired in at
-  `nativestorage.try_dpapi`, so history, memory and SIM all use it. Not DPAPI-compatible by design.
-- Local engine identity (`trustedlocal`): `lsof` finds the process on the server end of the loopback socket, libproc
-  (`proc_pidpath`) / `/proc/<pid>/exe` gives its executable, checked against `bin/llama-server` as on Windows.
-- Shield's local-drive rule: no symlinks, no `..`, only the system and home volumes, no iCloud placeholders.
-- Battery: `pmset` (macOS) / `/sys/class/power_supply` (Linux). Idle time: `ioreg` HIDIdleTime. Dark mode: `defaults`.
-- Off on macOS for now (gated by `IS_WINDOWS`): screen capture loop, foreground window tracking and "what's on my
-  screen", clipboard listener, call detection, wake word, overlay / Active Overlay, power plans, Win32 helpers
-  (fileindex runs), "Do it for me", changing settings, Windows Hello (treated as not set up, so the UI is unlocked;
-  the access token still guards it). Backups still need a non-CNG format.
+- **Menu-bar app** (`macos/`): ⌥Space shows the hub as a full-screen panel over a live blur of the desktop
+  (NSVisualEffectView; the page gets `bg: "native"` and only adds a tint), ⌃⌥V opens the clipboard
+  (`mac_hotkey`, `mac_clipboard_hotkey` in config.json), `capy:` links, open at login (SMAppService).
+  It runs `venv/bin/python app/myrecall.py` as a child, restarts it if it crashes (gives up after 5 crashes in
+  3 minutes) and stops it with SIGTERM on Quit. A server started with `./myrecall.sh` is left alone.
+- **Server → panel**: `app/hubmac.py` (installed as `hubwin` by `osenv`) sends `show [view]` / `toggle` / `hide`
+  over `data/overlay.sock` (0600; the app checks the caller's uid with getpeereid). Opens the app if it isn't running.
+- **Screen history**: the capture loop runs on macOS through the platform layer (ScreenCaptureKit + Vision). The
+  frontmost window comes from CGWindowList (NSWorkspace doesn't update without a run loop). Capy's own windows are
+  excluded by pid and bundle id. Without Screen Recording permission the loop idles with "needs Screen Recording
+  permission" as the skip reason.
+- **Exclusions**: `exclude_processes` matches bundle ids as well as app names; Mac defaults cover 1Password,
+  Bitwarden, Proton Pass, KeePassXC, Keychain Access, Passwords and the login window. Private windows and excluded
+  sites: Chrome-family browsers via AppleScript (`mode` = incognito, active tab URL), Safari URL via AppleScript,
+  otherwise the window title (`browser.py`).
+- **"What's on my screen"**: `screenctx` grabs the window you were using (ScreenCaptureKit, even under the panel) and
+  reads its text with the Accessibility API (`platform_macos.window_text`), falling back to Vision OCR.
+- **Clipboard history**: `app/clipboard_mac.py` polls NSPasteboard's changeCount; text only. Copies marked
+  `org.nspasteboard.ConcealedType` / `TransientType` (password managers) are never stored; restores are marked
+  transient.
+- **Encryption at rest**: one implementation, `platform_macos.KeychainAesGcm` (Security.framework, key never on a
+  command line); `nativestorage.try_dpapi` routes to it on macOS. `app/keystore.py` (key file) is Linux only.
+- **Touch ID**: `LOCK` uses the platform layer's `TouchId` (password fallback); the session ends when the screen locks.
+- **Backups**: same PBKDF2 + AES-GCM record format via `cryptography`, so a Mac backup restores on Windows and back.
+- **Linux**: `platform_headless.py` (no capture, key-file encryption, no unlock): server and web UI only.
+- `app/osenv.py`, engine, `trustedlocal`, Shield's local-drive rule, battery/idle/dark mode: as before.
+- **Still Windows-only**: "Do it for me" (needs CGEvent + AX actions), meeting audio and call detection
+  (ScreenCaptureKit audio), wake word (openWakeWord), live captions / Click to Do / mini bar, the Active Overlay,
+  power plans, rich-text/image clipboard entries.
 
 ## Portable already
 
@@ -63,9 +79,8 @@ Win32, DPAPI, Windows OCR or Windows Hello directly.
 | Unlock | `Unlocker` (`check`, `verify`, `session_unlock/active/revoke/grant`) | hello.ps1 + hello_session broker (unchanged) | LocalAuthentication `DeviceOwnerAuthentication` (Touch ID, password fallback); the session ends when the screen locks or the user switches away |
 
 macOS Python packages: `requirements-macos.txt`. Unit tests for the OS-independent parts: `tests/test_capyplatform.py`.
-Still to do on macOS: data paths (`LOCALAPPDATA` is assumed in several modules), the process-exclusion list uses
-Windows exe names, private-browsing detection (UI Automation), `screenctx.py` (Accessibility API), and everything
-in the table below from "Overlay window" down.
+Done on macOS since: data paths (`osenv`), bundle-id exclusions, private-browsing detection, `screenctx.py`
+(Accessibility API), the overlay, hotkeys and clipboard history (see the section above).
 
 ## Windows-specific pieces and their replacements
 
