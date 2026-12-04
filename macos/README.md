@@ -6,7 +6,7 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
 
 ## What it does
 
-- **Menu-bar item** (no Dock icon): Open Capy Space, Clipboard, Meeting notes, Pause/Resume recording,
+- **Menu-bar item** (no Dock icon): Open Capy Space, Clipboard, Meeting notes, Live Captions, Pause/Resume recording,
   Preferences & privacy, Restart the service, Screen Recording & Accessibility settings, Show logs, Open at login, Quit.
 - **Runs the server**: starts `venv/bin/python app/myrecall.py` from the install folder, restarts it if it crashes,
   and stops it (SIGTERM, so meeting notes are saved) when you quit. If you started the server yourself with
@@ -15,6 +15,10 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
 - **Glass panel**: the panel is a live blur of the desktop (NSVisualEffectView) with the page tinted on top, like the
   Windows overlay's blurred screenshot but without needing a screenshot. Reduce Transparency makes it solid.
 - **Clipboard shortcut**: ⌃⌥V opens the clipboard view (`"mac_clipboard_hotkey"`, or `"off"`).
+- **Live Captions**: ⌃⌥L (`"mac_captions_hotkey"`, or `"off"`), the menu, or the hub's Captions button shows a
+  floating caption bar (`CaptionPanel.swift`). The server listens and translates (`app/captions_mac.py`); the bar
+  polls `/api/captions/state` while open and stops captions when closed. It never takes focus and is kept out of
+  screenshots.
 - **Server control**: the server shows and hides the panel through `data/overlay.sock` (owner-only; callers from
   other user accounts are refused), e.g. after "Open as a window" or the wake word.
 - **Global shortcut:** ⌥Space by default. Change it with `"mac_hotkey": "cmd+shift+space"` in `config.json`
@@ -65,6 +69,6 @@ Set `CODESIGN_IDENTITY` to a Developer ID to sign for distribution. CI builds th
 
 ## Not done yet
 
-- Click to Do, live captions, the mini bar and the Active Overlay (Windows-only helpers).
+- Click to Do, the mini bar and the Active Overlay (Windows-only helpers).
 - A notarized release build (ad-hoc signed builds lose their Screen Recording grant when rebuilt: remove and re-add
   Capy Space in System Settings after `./build-app.sh`).

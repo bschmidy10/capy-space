@@ -56,9 +56,20 @@ Verified on Linux (server, unit tests); first run on a real Mac still to do.
   (The data folder itself does not move: its records are sealed with a per-device key.)
 - **Linux**: `platform_headless.py` (no capture, key-file encryption, no unlock): server and web UI only.
 - `app/osenv.py`, engine, `trustedlocal`, Shield's local-drive rule, battery/idle/dark mode: as before.
-- **Still Windows-only**: "Do it for me" (needs CGEvent + AX actions), meeting audio and call detection
-  (ScreenCaptureKit audio), wake word (openWakeWord), live captions / Click to Do / mini bar, the Active Overlay,
-  power plans, rich-text/image clipboard entries.
+- **Speech on the Mac**: Apple's on-device recognizer (`speech_mac.py`, SFSpeechRecognizer with
+  requiresOnDeviceRecognition) replaces Foundry Local's models for voice input, meeting notes, live captions and the
+  wake word. Long sessions hand over to a fresh recognizer every 55 s (`RollingSession`).
+- **Meeting / system audio**: ScreenCaptureKit audio (`audio_mac.py`, needs Screen Recording, which capture already
+  uses). Call detection (Teams/Zoom/Meet starting a call) is still Windows-only: start notes from the hub.
+- **Wake word** ("Hey Capy"): `wake_mac.py` listener process on the on-device recognizer. Off by default on a Mac
+  (`wake_word` in Preferences) because it keeps the microphone open.
+- **Live captions**: the caption engine runs in the server (`captions_mac.py`); the menu-bar app draws the caption
+  bar (`macos/Sources/CapySpace/CaptionPanel.swift`, ⌃⌥L, `mac_captions_hotkey`). Translation uses the local chat model.
+- **"Do it for me"**: `agent_mac.py` does the desktop half through the Accessibility API (windows, controls, AXPress,
+  AXValue) and Quartz key events; `agent.py` keeps the plan, the approvals and the rails. Needs the Accessibility
+  permission. The pointed Active Overlay flow is Windows-only.
+- **Still Windows-only**: Click to Do, the mini bar, the Active Overlay, call detection, power plans, rich-text/image
+  clipboard entries.
 
 ## Portable already
 
@@ -98,10 +109,10 @@ Done on macOS since: data paths (`osenv`), bundle-id exclusions, private-browsin
 | Settings agent (`settings_agent.py`) | ms-settings:, WMI, WinRT radios | same | System Settings URLs, `osascript` | gsettings / nmcli / bluetoothctl | Settings intents |
 | Power modes (`powermodes.py`) | power plans via powercfg (CPU caps, EPP) | same + real TDP: Intel (RAPL) / AMD (ryzenadj) | `pmset` (low power mode) | power-profiles-daemon, RAPL | n/a |
 | Battery telemetry (`power.py`) | GetSystemPowerStatus, root\wmi BatteryStatus | same | IOKit (IOPSCopyPowerSourcesInfo) | /sys/class/power_supply | BatteryManager |
-| "Do it for me" agent (`agent.py`) | UI Automation + SendInput | same | Accessibility API + CGEvent | AT-SPI + xdotool/ydotool | AccessibilityService |
-| System audio for meetings (`wasapi_loopback.py`) | WASAPI loopback | same | ScreenCaptureKit audio | PipeWire monitor | not allowed for other apps |
-| Wake word (`wakeword.ps1`) | Windows offline speech recognizer | same | (port) openWakeWord | openWakeWord | openWakeWord |
-| Live captions, Click to Do (`livecaptions.py`, `clicktodo.py`) | Win32 overlays | same | NSPanel | layer-shell / X11 | overlay permission |
+| "Do it for me" agent (`agent.py`) | UI Automation + SendInput | same | Accessibility API + CGEvent (`agent_mac.py`) | AT-SPI + xdotool/ydotool | AccessibilityService |
+| System audio for meetings (`wasapi_loopback.py`) | WASAPI loopback | same | ScreenCaptureKit audio (`audio_mac.py`) | PipeWire monitor | not allowed for other apps |
+| Wake word (`wakeword.ps1`) | Windows offline speech recognizer | same | on-device SFSpeechRecognizer (`wake_mac.py`) | openWakeWord | openWakeWord |
+| Live captions, Click to Do (`livecaptions.py`, `clicktodo.py`) | Win32 overlays | same | captions: NSPanel in the menu-bar app (`captions_mac.py`); Click to Do: not yet | layer-shell / X11 | overlay permission |
 | Command Palette extension (`cmdpal/`) | Windows only | x64 build | Spotlight/Raycast extension | KRunner / Ulauncher | n/a |
 | Shortcuts, `capy:` links (`myrecall.ps1`) | Start menu, registry | same | `.app` bundle, URL scheme in Info.plist (`macos/`) | `.desktop` file, `x-scheme-handler` | intent filter |
 | Python env (`install.ps1`, `requirements.txt`) | ARM64 wheels | x64 wheels (simpler) | arm64 (`install-mac.sh`; Windows-only packages have `sys_platform` markers) | manylinux | (not Python: Kotlin) |

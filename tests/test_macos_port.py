@@ -394,5 +394,112 @@ class MacLiveCaptions(unittest.TestCase):
         self.assertIs(made[1].settings, rolling.settings)
         self.assertEqual(sorted(r.content[0].text for r in rolling.get_stream()), [" w1", " w2"])
 
+
+class MacDoItForMe(unittest.TestCase):
+    def test_key_combos(self):
+        import agent_mac
+        self.assertEqual(agent_mac.parse_combo("cmd+s"), (1, 1 << 20))
+        self.assertEqual(agent_mac.parse_combo("ctrl+shift+Tab"), (48, (1 << 18) | (1 << 17)))
+        self.assertEqual(agent_mac.parse_combo("Enter"), (36, 0))
+        for bad in ("cmd", "cmd+a+b", "hyper+k", ""):
+            with self.assertRaises(ValueError):
+                agent_mac.parse_combo(bad)
+
+    def test_text_pieces(self):
+        import agent_mac
+        self.assertEqual(list(agent_mac._pieces("hello\nworld\tx", size=3)), ["hel", "lo", "\n", "wor", "ld", "\t", "x"])
+        self.assertEqual("".join(agent_mac._pieces("é😀" * 20)), "é😀" * 20)
+
+    def test_move_never_replaces(self):
+        import agent
+        with tempfile.TemporaryDirectory() as d:
+            a, b = Path(d, "a.txt"), Path(d, "b.txt")
+            a.write_text("one")
+            b.write_text("two")
+            with self.assertRaises(OSError):
+                agent._move_no_replace(a, b)
+            self.assertEqual(b.read_text(), "two")
+            c = Path(d, "c.txt")
+            agent._move_no_replace(a, c)
+            self.assertFalse(a.exists())
+            self.assertEqual(c.read_text(), "one")
+
+    def test_mac_prompt(self):
+        import agent
+        with patch.object(agent, "MAC", True):
+            prompt = agent._platform_prompt()
+        self.assertIn("on the user's Mac", prompt)
+        self.assertIn("cmd+s", prompt)
+        self.assertNotIn("Start menu", prompt)
+
+    def test_tools_route_to_the_mac_desktop(self):
+        import agent
+        import agent_mac
+
+        class FakeDesktop:
+            def __init__(self):
+                self.win = agent_mac.Window(42, "W", "Notes — Shopping", "Notes")
+                self.calls = []
+                self.front = None
+
+            def windows(self):
+                return [self.win]
+
+            def frontmost(self):
+                return self.front
+
+            def is_front(self, w):
+                return self.front == w
+
+            def focus(self, w):
+                self.front = w
+                return True
+
+            def read(self, w):
+                return [(agent_mac.Element("B", "AXButton", "Save", False), "button: Save"),
+                        (agent_mac.Element("F", "AXTextField", "Password", True), "field: Password (password field)")]
+
+            def alive(self, el):
+                return True
+
+            def is_secure(self, el):
+                return el.secure
+
+            def press(self, el, check):
+                check()
+                self.calls.append(("press", el.label))
+                return f"clicked {el.label}"
+
+            def set_value(self, el, text, check):
+                self.calls.append(("set", el.label, text))
+                return True
+
+            def type_text(self, text, check):
+                self.calls.append(("type", text))
+
+            def press_keys(self, keys, check):
+                self.calls.append(("keys", keys))
+
+        run = object.__new__(agent.AgentRun)
+        run.elements, run._next_element = {}, 0
+        run.mac = FakeDesktop()
+        with patch.object(agent, "MAC", True), patch.object(agent.shieldpolicy, "require_unprotected", lambda *a: None), \
+             patch.object(agent.shieldpolicy, "enabled", lambda: False):
+            self.assertIn("Notes — Shopping  (Notes)", run.t_list_windows())
+            self.assertEqual(run.t_focus_window("shopping"), "focused Notes — Shopping")
+            listing = run.t_read_window("Shopping")
+            self.assertIn("e1 button: Save", listing)
+            self.assertIn("e2 field: Password (password field)", listing)
+            self.assertEqual(run._blocked("type_text", {"id": "e2", "text": "milk"}),
+                             "that is a password field - please type it yourself")
+            args = {"id": "e1"}
+            self.assertIsNone(run._blocked("click", args))
+            self.assertEqual(args["_label"], "Save")
+            self.assertEqual(run.t_click("e1"), "clicked Save")
+            run.t_type_text("milk", id="e1")
+            run.t_press_keys("cmd+s")
+            self.assertEqual(run.t_type_text("eggs"), "typed")
+        self.assertEqual(run.mac.calls, [("press", "Save"), ("set", "Save", "milk"), ("keys", "cmd+s"), ("type", "eggs")])
+
 if __name__ == "__main__":
     unittest.main()
