@@ -404,12 +404,12 @@ async function showCreate() {
   if (!eng[cr.engine]) cr.engine = eng.fast ? "fast" : "best";
   const seg = (key, opts) => `<span class="seg">${opts.map(([v, l]) =>
     `<button data-c${key}="${v}" class="${String(cr[key]) === String(v) ? "on" : ""}">${l}</button>`).join("")}</span>`;
-  main.innerHTML = `<div class="create"><h2>Image Creator · on this PC</h2>
+  main.innerHTML = `<div class="create"><h2>Image Creator</h2>
     <textarea id="cprompt" placeholder="Describe the image… e.g. a lighthouse on a cliff during a storm">${esc(cr.prompt)}</textarea>
     <div class="row"><button class="btn" id="cenh">✨ Enhance prompt</button><span id="cenhst"></span></div>
     <div class="eng">
-      <button data-ceng="fast" class="${cr.engine === "fast" ? "on" : ""}" ${eng.fast ? "" : "disabled"}><b>Fast · Stable Diffusion 1.5</b><span>NPU · 512×512 · about 5 seconds</span></button>
-      <button data-ceng="best" class="${cr.engine === "best" ? "on" : ""}" ${eng.best ? "" : "disabled"}><b>Best · Z-Image Turbo</b><span>Adreno GPU · much better quality · ~3 min at 512, ~5½ at 768, 10+ at 1024${eng.best ? "" : " · not installed"}</span></button>
+      ${info.fast_supported !== false ? `<button data-ceng="fast" class="${cr.engine === "fast" ? "on" : ""}" ${eng.fast ? "" : "disabled"}><b>Fast · Stable Diffusion 1.5</b><span>Snapdragon NPU · 512×512</span></button>` : ""}
+      <button data-ceng="best" class="${cr.engine === "best" ? "on" : ""}" ${eng.best ? "" : "disabled"}><b>Z-Image Turbo</b><span>${esc(info.best_device || "Local renderer")}${eng.best ? "" : " · setup required"}</span></button>
     </div>
     <div class="row"><label for="cstyle">Style</label><select id="cstyle" class="btn">
       ${Object.entries(STYLE_LABELS).map(([value,label]) =>
@@ -419,7 +419,7 @@ async function showCreate() {
       Seed <input type="number" id="cseed" value="${cr.seed}" style="width:120px" title="-1 = random">
       <button class="btn go" id="cgo" ${eng.fast || eng.best ? "" : "disabled"}>Create</button></div>
     ${cr.engine === "fast" ? `<div class="row">Avoid <input type="text" id="cneg" placeholder="(optional) things to leave out, e.g. text, watermark" style="flex:1"></div>` : ""}
-    <div id="cstatus" role="status">${eng.fast || eng.best ? "" : "No image engine is available."}</div><div class="grid gen" id="cres"></div>
+    <div id="cstatus" role="status">${eng.fast || eng.best ? "" : esc(info.setup || "No image engine is available.")}</div><div class="grid gen" id="cres"></div>
     <h2>Recent creations</h2><div class="grid gen" id="crecent"></div></div>`;
   const prompt = $("#cprompt");
   $("#cprompt").addEventListener("input", (e) => (cr.prompt = e.target.value));
@@ -434,7 +434,7 @@ async function showCreate() {
   $("#cenh").addEventListener("click", async () => {
     const p = prompt.value.trim(), feedback = $("#cenhst");
     if (!p) return;
-    feedback.innerHTML = `<span class="spinner"></span>Gemma is writing a richer prompt on the NPU…`;
+    feedback.innerHTML = `<span class="spinner"></span>Gemma is writing a richer prompt…`;
     try {
       const r = await api("/api/create/enhance", {prompt:p});
       if (!prompt.isConnected || prompt.value.trim() !== p) { feedback.textContent = ""; return; }

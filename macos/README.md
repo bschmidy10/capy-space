@@ -61,6 +61,9 @@ Two ways to install:
   and hands it to the server on stdin; it also cleans the server's environment (no `DYLD_*`, `PYTHON*`).
   If the chat model downloads and the vision projector is interrupted, **Download AI models…** resumes the
   missing projector for the installed model.
+- **Image Creator**: builds with the bundled Metal renderer support Z-Image Turbo on Apple silicon.
+  Use **Download image models…** in the Capy Space menu for the optional 6.5 GB download, then reopen Image Creator.
+  The same engine handles generation from Ask Capy and photo restyling.
 - **A clone** in that folder: `install-mac.sh` puts `venv/` and `app/` there and builds this app, which then runs the
   clone's code.
 
@@ -68,6 +71,8 @@ Two ways to install:
 
 The app needs Xcode 15 or later or a compatible Command Line Tools installation to build. Running `swift test`
 also requires XCTest from Xcode. The app runs on macOS 14 (Sonoma) or later.
+Bundling the Metal image renderer also requires CMake. A source install can build it into its Capy `bin/diffusion`
+directory with `bash macos/build-image-engine.sh bin/diffusion`, then run `bash install-mac.sh --image-models-only`.
 
 ```bash
 cd macos
@@ -84,7 +89,13 @@ same identity and macOS keeps its permissions across updates; without it, ad hoc
 for a pushed `v*` tag, or a commit on main with `[release-dmg]`, with its `.sha256` beside it.
 For distribution, configure `MACOS_SIGNING_P12` with a Developer ID Application certificate. Set
 `MACOS_NOTARY_P8` to the base64-encoded App Store Connect team key and configure its `MACOS_NOTARY_KEY_ID`
-and `MACOS_NOTARY_ISSUER_ID`. Release builds with these credentials timestamp, notarize and staple the disk image.
+and `MACOS_NOTARY_ISSUER_ID`. Set the repository variable `MACOS_TEAM_ID` to your Apple Developer team ID.
+The release workflow timestamps, notarizes and staples the disk image, then checks the image and bundled app
+against that team before publishing. To verify a downloaded disk image, run:
+
+```bash
+bash macos/verify-release.sh /path/to/Capy-Space-macOS.dmg YOUR_TEAM_ID
+```
 
 ## Not done yet
 

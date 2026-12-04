@@ -137,7 +137,11 @@ class SelfCheck:
     @staticmethod
     def _imagegen():
         import imagegen
-        e = imagegen.engines()
+        info = imagegen.capabilities()
+        e = info["engines"]
+        if not info["fast_supported"]:
+            return ("ok", "Z-Image Turbo · " + info["best_device"]) if e["best"] else (
+                "warn", info["setup"] or "Z-Image Turbo is unavailable.")
         missing = [k for k, v in e.items() if not v]
         return ("ok", "NPU fast + Z-Image best") if not missing else ("warn", "missing: " + ", ".join(missing))
 

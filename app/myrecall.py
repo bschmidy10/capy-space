@@ -3733,7 +3733,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 if u.path.startswith("/api/create"):
                     import imagegen
                     if u.path == "/api/create/info":
-                        return self._json({"engines": imagegen.engines(), "styles": list(imagegen.STYLES)})
+                        return self._json(imagegen.capabilities())
                     if u.path == "/api/create/recent":
                         return self._json(imagegen.recent())
                     m = re.fullmatch(r"/api/create/job/([0-9a-f]{12})", u.path)
@@ -4622,7 +4622,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     import imagegen
                     try:
                         return self._json(imagegen.start_job(
-                            str(body.get("prompt", "")), str(body.get("engine", "fast")), str(body.get("style", "none")),
+                            str(body.get("prompt", "")), str(body.get("engine", "auto")), str(body.get("style", "none")),
                             str(body.get("negative", "")), body.get("steps"), float(body.get("guidance", 7.5)),
                             int(body.get("seed", -1)), int(body.get("count", 1)), int(body.get("size", 1024))))
                     except ValueError as e:

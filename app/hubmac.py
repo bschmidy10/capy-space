@@ -23,8 +23,6 @@ ROOT = Path(os.environ.get("MYRECALL_ROOT")
 SOCKET = ROOT / "data" / "overlay.sock"
 BUNDLE_ID = "io.github.bschmidy10.capyspace"
 EDGE = None  # no Edge app window on a Mac: "open as a window" uses the default browser
-OVERLAY_EXE = next((p for p in (Path.home() / "Applications" / "Capy Space.app", Path("/Applications/Capy Space.app"))
-                    if p.exists()), Path.home() / "Applications" / "Capy Space.app")
 VIEWS = {"home", "prefs", "meetings", "files", "clipboard", "tools", "agent", "capyplugins", "capyshield", "capysend",
          "capyfind"}
 

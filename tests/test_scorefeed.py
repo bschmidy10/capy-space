@@ -34,8 +34,8 @@ def event(day, state="in", records=("5-2", "4-3"), scores=("20", "17"), gid="99"
     return {"id": gid, "date": start.isoformat(), "competitions": [{"status": status, "competitors": teams}]}
 
 
-def board(league, day, events=()):
-    return json.dumps({"leagues": [{"abbreviation": league.upper(), "slug": league}],
+def board(league, day, events=(), *, slug=None):
+    return json.dumps({"leagues": [{"abbreviation": league.upper(), "slug": slug or league}],
                        "day": {"date": day.isoformat()}, "events": list(events)}).encode()
 
 
@@ -378,6 +378,47 @@ class FeedTests(unittest.TestCase):
         self.assertIn(f"scoreboard?dates={earlier:%Y%m%d}".encode(), raw.sendall.call_args.args[0])
         self.assertIn(b"Cache-Control: no-cache", raw.sendall.call_args.args[0])
         self.assertFalse(feed._path().exists())
+
+    def test_expanded_scores_use_fixed_public_paths_and_never_schedule(self):
+        raw = self.wire(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}")
+        routes = {
+            "mls": ("soccer/usa.1", "&limit=100"),
+            "ncaaf": ("football/college-football", "&groups=80&limit=100"),
+            "ncaam": ("basketball/mens-college-basketball", "&groups=50&limit=100"),
+            "ncaaw": ("basketball/womens-college-basketball", "&groups=50&limit=100"),
+        }
+        for league, (path, query) in routes.items():
+            with self.subTest(league=league):
+                with self.assertRaises(ValueError):
+                    shield._fetch_scoreboard(league, self.day, "fixture", self.stop)
+                self.assertEqual(shield._fetch_live_scoreboard(league, self.day, self.stop), b"{}")
+                request = raw.sendall.call_args.args[0]
+                self.assertTrue(request.startswith(f"GET /apis/site/v2/sports/{path}/scoreboard?dates={self.day:%Y%m%d}{query} ".encode()))
+                self.assertIn(b"Cache-Control: no-cache", request)
+        self.assertEqual(raw.sendall.call_count, 4)
+        self.assertFalse(feed._path().exists())
+
+    def test_mls_full_time_draw_and_same_score_with_winner_are_distinct(self):
+        tied = event(self.day, state="post", status_name="STATUS_FULL_TIME", scores=("1", "1"))
+        parsed, = feed._games(board("mls", self.day, [tied], slug="usa.1"), "mls", self.day)
+        self.assertEqual(feed.final_outcome(parsed, "mls"), "tie")
+        tied["competitions"][0]["competitors"][0]["winner"] = True
+        parsed, = feed._games(board("mls", self.day, [tied], slug="usa.1"), "mls", self.day)
+        self.assertEqual(feed.final_outcome(parsed, "mls"), "conflict")
+        with self.assertRaises(ValueError):
+            feed._games(board("mls", self.day, [tied], slug="eng.1"), "mls", self.day)
+
+    def test_college_page_at_provider_limit_reports_partial_coverage(self):
+        def fresh(league, day, stop):
+            games = [event(day, gid=str(i + 1)) for i in range(100)] if day == self.day else []
+            return board(league, day, games, slug="mens-college-basketball")
+
+        with patch.object(shield, "_fetch_live_scoreboard", side_effect=fresh):
+            result = feed.live_snapshot(["ncaam"], self.day)
+        self.assertEqual(len(result["games"]), 100)
+        self.assertIn("/basketball/mens-college-basketball/scoreboard?", result["games"][0]["source_url"])
+        self.assertIsNotNone(result["feeds"]["ncaam"]["error"])
+        self.assertIsNone(result["feeds"]["ncaam"]["start_date"])
 
     def test_live_snapshot_fetches_new_scores_and_never_reads_old_results(self):
         self.fill(["nhl"], {("nhl", self.day): [event(self.day, scores=("99", "88"))]})

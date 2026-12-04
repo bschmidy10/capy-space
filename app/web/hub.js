@@ -1508,7 +1508,7 @@ async function doRecallInline(q, msg) {
 
 async function doCreateInline(q, msg) {
   const prompt = q.replace(/^(please\s+)?(draw|paint|sketch|imagine|illustrate|create|make|generate|design)\s+(me\s+)?(an?\s+)?(image|picture|photo|drawing|painting|illustration)?\s*(of\s+)?/i, "") || q;
-  const job = await api("/api/create", { prompt, engine: "fast", count: 1 });
+  const job = await api("/api/create", { prompt, count: 1 });
   let state = job;
   while (state.status === "running" || state.status === "queued") {
     const queued = state.status === "queued" || state.phase === "queued";
@@ -1527,7 +1527,7 @@ async function doCreateInline(q, msg) {
   if (state.status === "done" && cards) {
     msg.content = `Image: ${prompt}`;
     msg.spoken = "Here’s your image.";
-    msg.html = `<div class="grid gen">${cards}</div><div class="via">For higher quality, open Create image and pick Z-Image Turbo.</div>`;
+    msg.html = `<div class="grid gen">${cards}</div>`;
   } else {
     msg.content = state.status === "cancelled" ? "Image creation cancelled."
       : "Couldn’t create the image." + (state.error ? " " + state.error : " You can try again.");

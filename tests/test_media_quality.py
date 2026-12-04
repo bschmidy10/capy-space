@@ -26,6 +26,45 @@ class TileModel:
 
 
 class MediaQuality(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "darwin", "requires macOS process options")
+    def test_mac_image_job_selects_metal_and_saves_the_renderer_output(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "data").mkdir()
+            out = root / "creations"
+            fixture = root / "fixture.png"
+            Image.new("RGB", (12, 12), "indigo").save(fixture)
+            cli = root / "sd-cli"
+            cli.write_text('#!/bin/sh\nwhile [ "$1" != -o ] && [ "$#" -gt 0 ]; do shift; done\ncp fixture.png "$2"\n')
+            cli.chmod(0o700)
+            weights = {kind: root / kind for kind in ("diffusion", "llm", "vae")}
+            spawn = imagegen.subprocess.Popen
+
+            def launch(*args, **kwargs):
+                return spawn(*args, cwd=root, **kwargs)
+
+            with patch.multiple(imagegen, ROOT=root, OUT_DIR=out, SD_CLI_METAL=cli, ZFILES=weights, JOBS={}), \
+                    patch.object(imagegen.subprocess, "Popen", side_effect=launch) as popen:
+                available = imagegen.capabilities()
+                self.assertFalse(available["engines"]["fast"])
+                self.assertFalse(available["engines"]["best"])
+                self.assertIn("Download image models", available["setup"])
+                for weight in weights.values():
+                    weight.write_bytes(b"synthetic weights")
+                job = imagegen.start_job("Indigo square", size=512, seed=17)
+                self.assertEqual(job["engine"], "best")
+                live = imagegen.JOBS[job["id"]]
+                deadline = time.monotonic() + 4
+                while live["status"] == "running" and time.monotonic() < deadline:
+                    time.sleep(.02)
+                self.assertEqual(live["status"], "done", live.get("error"))
+                result, = live["images"]
+                self.assertEqual(result["device"], "Metal")
+                self.assertNotIn("--backend", popen.call_args.args[0])
+                with Image.open(out / result["name"]) as saved:
+                    self.assertEqual(saved.info["Description"], "Indigo square")
+                    self.assertEqual(saved.getpixel((0, 0)), (75, 0, 130))
+
     def test_tile_edges_and_transparency_survive(self):
         rng = np.random.default_rng(812)
         with patch.object(upscale,"_session",return_value=(TileModel(),"fixture")):
@@ -50,7 +89,7 @@ class MediaQuality(unittest.TestCase):
             release.wait(2)
             imagegen._publish(job,Image.new("RGB",(8,8)),{"seed":1})
         with tempfile.TemporaryDirectory() as folder, patch.object(imagegen,"OUT_DIR",Path(folder)), \
-             patch.object(imagegen,"JOBS",{}), patch.object(imagegen,"engines",return_value={"fast":True}), \
+             patch.object(imagegen,"JOBS",{}), patch.object(imagegen,"engines",return_value={"fast":True,"best":False}), \
              patch.object(imagegen,"_run_fast",worker):
             start=imagegen.start_job("fixture")
             self.assertTrue(reached.wait(2))

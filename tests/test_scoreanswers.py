@@ -95,6 +95,42 @@ class ScoreAnswers(unittest.TestCase):
             self.assertIn("ESPN live request", qa.live_answer("NBA scores today", None)["answer"])
             self.assertEqual(fetch.call_count, 2)
 
+    def test_college_and_mls_names_select_only_the_requested_live_feeds(self):
+        import scorefeed
+        today = date.today()
+        stubs = {
+            "FBS scores today": ["ncaaf"],
+            "NCAA women's basketball scores today": ["ncaaw"],
+            "Men's college basketball yesterday": ["ncaam"],
+            "College basketball scores today": ["ncaam", "ncaaw"],
+            "Major League Soccer scores today": ["mls"],
+            "MLS and NHL scores today": ["mls", "nhl"],
+        }
+        with patch.object(scorefeed, "live_snapshot", return_value=dict(self.snap, live=True)) as fetch:
+            for question, leagues in stubs.items():
+                with self.subTest(question=question):
+                    self.assertIsNotNone(qa.live_answer(question, None))
+                    self.assertEqual(fetch.call_args.args[0], leagues)
+
+    def test_historical_mls_followup_reloads_the_same_league_and_day(self):
+        import scorefeed
+        from datetime import timedelta
+        today = date.today()
+        yesterday = today - timedelta(days=1)
+        day = yesterday.isoformat()
+        away = side("4", "Whitecaps", "Vancouver Whitecaps", "VAN", "1")
+        home = side("18", "City", "St. Louis City SC", "STL", "1")
+        match = game("800", "mls", day, away, home)
+        snap = dict(self.snap, live=True, today=today.isoformat(), leagues=["mls"], games=[match],
+                    feeds={"mls": dict(fetched_at=AT, start_date=day, end_date=day)})
+        with patch.object(scorefeed, "live_snapshot", return_value=snap) as fetch:
+            first = qa.live_answer("MLS scores yesterday", None)
+            self.assertIn("St. Louis City SC 1", first["answer"])
+            second = qa.live_answer("Who won?", first["turn"])
+            self.assertIn("The teams tied", second["answer"])
+            self.assertEqual(fetch.call_count, 2)
+            fetch.assert_called_with(["mls"], yesterday, today=today)
+
     def test_last_night_reselects_date_then_record_pins_exact_event(self):
         now = self.ask("What's the Bulls score today?")
         self.assertIn("71",now["answer"])

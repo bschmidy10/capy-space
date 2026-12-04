@@ -10,7 +10,14 @@ import time
 
 
 LEAGUES = ("nba", "wnba", "nfl", "mlb", "nhl")
+LIVE_LEAGUES = (*LEAGUES, "ncaaf", "ncaam", "ncaaw", "mls")
 SPORTS = {"basketball": ("nba", "wnba"), "football": ("nfl",), "baseball": ("mlb",), "hockey": ("nhl",)}
+LEAGUE_NAME = re.compile(
+    r"\b(?:(?P<ncaaf>ncaaf|fbs|(?:ncaa|college) football)|"
+    r"(?P<ncaam>ncaam|men(?:'s|s)? (?:ncaa |college )?basketball|(?:ncaa|college) men(?:'s|s)? basketball)|"
+    r"(?P<ncaaw>ncaaw|women(?:'s|s)? (?:ncaa |college )?basketball|(?:ncaa|college) women(?:'s|s)? basketball)|"
+    r"(?P<college>(?:ncaa|college) basketball)|(?P<mls>mls|major league soccer)|nba|wnba|nfl|mlb|nhl)\b"
+)
 # Routing vocabulary only. Teams, events and results are resolved from the supplied scoreboard.
 NICKNAMES = """
 hawks|celtics|nets|hornets|bulls|cavaliers|mavericks|nuggets|pistons|warriors|rockets|pacers|clippers|lakers|
@@ -79,12 +86,14 @@ def _day(value):
 
 
 def _named_leagues(question):
-    named = [lg for lg in LEAGUES if re.search(rf"\b{lg}\b", question)]
-    return named or [lg for word, ids in SPORTS.items() if re.search(rf"\b{word}\b", question) for lg in ids]
+    named = []
+    for m in LEAGUE_NAME.finditer(question):
+        named.extend(("ncaam", "ncaaw") if m.lastgroup == "college" else (m.lastgroup or m[0],))
+    return list(dict.fromkeys(named)) or [lg for word, ids in SPORTS.items() if re.search(rf"\b{word}\b", question) for lg in ids]
 
 
-# A turn stores only scoped identifiers. Scores, records, dates, questions and
-# assistant text are never retained. A lookup never extends the lifetime.
+# A turn stores scoped identifiers and, for live requests, the queried day needed
+# to re-fetch a follow-up. Scores, records, questions and assistant text are never retained.
 _TTL = 30 * 60
 _CAP = 256
 _handles = OrderedDict()
@@ -99,10 +108,12 @@ def _turn(token):
         return entry[1] if entry and entry[0] > time.monotonic() else {}
 
 
-def _remember(league, team, games, candidates):
+def _remember(league, team, games, candidates, day=None):
     if not (league or team or games or candidates):
         return None
     refs = {"league": league, "team": team, "games": tuple(games[:8]), "candidates": tuple(candidates[:8])}
+    if day is not None:
+        refs["day"] = day
     token = secrets.token_hex(16)
     with _lock:
         now = time.monotonic()
@@ -132,7 +143,7 @@ def matches(question, previous=None):
         return True
     if GENERIC.search(q) or re.fullmatch(r"(?:any |show(?: me)? (?:the )?)?scores?(?: (?:today|tonight|yesterday|last night|now))?", q):
         return True
-    league = re.search(r"\b(nba|wnba|nhl|nfl|mlb|basketball|baseball|football|hockey)\b", q)
+    league = LEAGUE_NAME.search(q) or re.search(r"\b(?:basketball|baseball|football|hockey)\b", q)
     if league and (q == league[0] or ACTION.search(q) or RELATIVE.search(q) or re.search(r"\b(?:live|teams)\b", q)):
         return True
     if re.fullmatch(r"(?:what (?:was|is) the |show (?:me )?(?:the )?)?(?:game )?scores?(?: of the game)?"
@@ -290,15 +301,23 @@ def live_answer(question, previous):
     from scorefeed import HISTORICAL_DAYS, live_snapshot
 
     today = date.today()
-    q = _text(question)
+    q = _text(question).strip(" ?!.")
+    previous_turn = _turn(previous)
+    named = _named_leagues(q)
+    followup = not named and previous_turn and (FOLLOW.search(q) or RELATIVE.fullmatch(q)
+               or re.fullmatch(r"(?:the )?(?:first|second) game|game [1-8]", q))
     try:
-        day = _date_query(q, today) or today
+        day = _date_query(q, today) or (_day(previous_turn.get("day")) if followup else None) or today
     except (ValueError, OverflowError):
         return {"answer": "Which calendar date did you mean? That date is invalid.", "outcome": "clarify", "turn": None}
     if not -HISTORICAL_DAYS <= (day - today).days <= 1:
         return {"answer": "The ESPN scoreboard can check a date in the last 30 days through tomorrow.",
                 "outcome": "unavailable", "turn": None}
-    current = live_snapshot(_named_leagues(q) or LEAGUES, day, today=today)
+    remembered_league = previous_turn.get("league") if followup else None
+    leagues = named or ([remembered_league] if remembered_league in LIVE_LEAGUES else LEAGUES)
+    if len(leagues) > len(LEAGUES):
+        return {"answer": "Choose up to five leagues for this live scoreboard.", "outcome": "clarify", "turn": None}
+    current = live_snapshot(leagues, day, today=today)
     return answer(question, previous, current) or {
         "answer": "Which league and game did you mean?", "outcome": "clarify", "turn": None}
 
@@ -311,7 +330,7 @@ def answer(question, previous, snapshot):
     snap = snapshot if isinstance(snapshot, dict) else {}
     live = snap.get("live") is True
     scoreboard = "live ESPN scoreboard" if live else "saved scoreboard"
-    active = [lg for lg in LEAGUES if lg in (snap.get("leagues") or [])]
+    active = [lg for lg in (LIVE_LEAGUES if live else LEAGUES) if lg in (snap.get("leagues") or [])]
     feeds = snap.get("feeds") or {}
     today = _day(snap.get("today")) or date.today()
     if snap.get("busy"):
@@ -351,7 +370,7 @@ def answer(question, previous, snapshot):
     old_ids = prior.get("games", ())
     old_games = [by_id[k] for k in old_ids if k in by_id]
     days = {g["local_date"] for g in old_games}
-    selected = explicit_day or (_day(days.pop()) if len(days) == 1 else today)
+    selected = explicit_day or (_day(days.pop()) if len(days) == 1 else _day(prior.get("day"))) or today
     if intent == "overall" and explicit_day and not re.search(r"\b(?:now|current|overall)\b", q):
         intent = "record"
     when = selected.isoformat()
@@ -392,7 +411,7 @@ def answer(question, previous, snapshot):
         ids = [(g["league"], g["id"]) for g in (context_games or observations)]
         lg = focus[0] if focus else leagues[0] if len(leagues) == 1 else None
         reply = {"answer": text+"\n"+note+".", "outcome": outcome,
-                 "turn": _remember(lg, focus, ids, choices) if outcome != "source_disabled" else None}
+                 "turn": _remember(lg, focus, ids, choices, when if live else None) if outcome != "source_disabled" else None}
         if live:
             reply["freshness"] = {"checked_at": checked_at, "missing": sorted(missing), "partial": sorted(partial)}
         return reply

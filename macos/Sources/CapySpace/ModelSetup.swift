@@ -6,11 +6,18 @@ import CapyCore
 /// a mismatch. Progress goes to data/setup.log; the service restarts when the models are in place.
 @MainActor
 final class ModelSetup {
+    enum Target: Sendable {
+        case core, image
+
+        var option: String { self == .image ? "--image-models-only" : "--models-only" }
+        var menuTitle: String { self == .image ? "Download image models…" : "Download AI models…" }
+    }
+
     private let paths: CapyPaths
     private let installer: URL
     private var process: Process?
     var onChange: ((String?) -> Void)?
-    var onFinished: ((Bool) -> Void)?
+    var onFinished: ((Target, Bool) -> Void)?
 
     init(paths: CapyPaths, installer: URL) {
         self.paths = paths
@@ -32,28 +39,47 @@ final class ModelSetup {
     }
 
     var canInstall: Bool { FileManager.default.fileExists(atPath: installer.path) }
+    var canInstallImageModels: Bool {
+        canInstall && FileManager.default.isExecutableFile(atPath: installer.deletingLastPathComponent()
+            .appendingPathComponent("bin/diffusion/sd-cli").path)
+    }
+
+    var imageModelsMissing: Bool {
+        let directory = paths.root.appendingPathComponent("models/z-image", isDirectory: true)
+        return ["z_image_turbo-Q4_0.gguf", "Qwen3-4B-Instruct-2507-Q4_K_M.gguf", "ae.safetensors"].contains { name in
+            let file = directory.appendingPathComponent(name)
+            return ((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) == 0
+        }
+    }
 
     /// Ask, then download. Nothing is downloaded without "Accept and Download".
-    func offer() {
-        guard !isRunning, canInstall, modelsMissing else { return }
+    func offer(_ target: Target = .core) {
+        guard !isRunning else { return }
         let small = ProcessInfo.processInfo.physicalMemory <= 8 << 30
         let alert = NSAlert()
-        alert.messageText = "Download Capy Space's AI models?"
-        alert.informativeText = """
-        Capy Space runs its AI on this Mac. It needs two models from Hugging Face:
-        • Chat: Gemma 4 \(small ? "E2B (about 3.4 GB)" : "E4B (about 5.2 GB)"), Apache-2.0
-        • Search: EmbeddingGemma 300M (about 330 MB), under Google's Gemma Terms of Use (ai.google.dev/gemma/terms)
+        if target == .image {
+            guard canInstallImageModels, imageModelsMissing else { return }
+            alert.messageText = "Download models for Image Creator?"
+            alert.informativeText = "Capy Space will download about 6.5 GB of model files from Hugging Face. It verifies each file before using it. Images are generated on this Mac."
+        } else {
+            guard canInstall, modelsMissing else { return }
+            alert.messageText = "Download Capy Space's AI models?"
+            alert.informativeText = """
+            Capy Space runs its AI on this Mac. It needs two models from Hugging Face:
+            • Chat: Gemma 4 \(small ? "E2B (about 3.4 GB)" : "E4B (about 5.2 GB)"), Apache-2.0
+            • Search: EmbeddingGemma 300M (about 330 MB), under Google's Gemma Terms of Use (ai.google.dev/gemma/terms)
 
-        Each file is checked against a pinned SHA-256 before it's used. After that, nothing you ask leaves your Mac.
-        """
+            Each file is checked against a pinned SHA-256 before it's used. After that, nothing you ask leaves your Mac.
+            """
+        }
         alert.addButton(withTitle: "Accept and Download")
         alert.addButton(withTitle: "Not Now")
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        start()
+        start(target)
     }
 
-    private func start() {
+    private func start(_ target: Target) {
         let fm = FileManager.default
         try? fm.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
         if !fm.fileExists(atPath: log.path) {
@@ -64,7 +90,7 @@ final class ModelSetup {
 
         let child = Process()
         child.executableURL = URL(fileURLWithPath: "/bin/bash")
-        child.arguments = [installer.path, "--models-only", "--yes"]
+        child.arguments = [installer.path, target.option, "--yes"]
         var environment = ServiceSupervisor.sanitized(ProcessInfo.processInfo.environment)
         environment["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
         environment["MYRECALL_ROOT"] = paths.root.path
@@ -75,17 +101,17 @@ final class ModelSetup {
         child.standardError = output ?? FileHandle.nullDevice
         child.terminationHandler = { [weak self] ended in
             let ok = ended.terminationStatus == 0
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.finished(ok) } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.finished(target, ok: ok) } }
         }
         do {
             try? fm.removeItem(at: progressFile)
             try child.run()
             process = child
-            onChange?("Downloading AI models…")
+            onChange?(target == .image ? "Downloading image models…" : "Downloading AI models…")
             startProgress()
         } catch {
             onChange?(nil)
-            fail()
+            fail(target)
         }
     }
 
@@ -118,19 +144,20 @@ final class ModelSetup {
         }
     }
 
-    private func finished(_ ok: Bool) {
+    private func finished(_ target: Target, ok: Bool) {
         progressTimer?.invalidate()
         progressTimer = nil
         process = nil
         onChange?(nil)
-        onFinished?(ok && !modelsMissing)
-        if !ok || modelsMissing { fail() }
+        let complete = ok && !(target == .image ? imageModelsMissing : modelsMissing)
+        onFinished?(target, complete)
+        if !complete { fail(target) }
     }
 
-    private func fail() {
+    private func fail(_ target: Target) {
         let alert = NSAlert()
         alert.messageText = "The models didn't finish downloading"
-        alert.informativeText = "Check your connection, then choose “Download AI models…” in the Capy Space menu to try again. Details are in \(log.path)."
+        alert.informativeText = "Check your connection, then choose “\(target.menuTitle)” in the Capy Space menu to try again. Details are in \(log.path)."
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
     }

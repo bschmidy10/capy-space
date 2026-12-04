@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var captions: CaptionPanel?
     private var models: ModelSetup?
     private var modelsItem: NSMenuItem?
+    private var imageModelsItem: NSMenuItem?
     private var supervisor: ServiceSupervisor?
     private var control: ControlServer?
     private var serviceItem: NSMenuItem?
@@ -86,7 +87,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let text { self.stateItem?.title = text } else { self.availabilityChanged(self.overlay?.isReady ?? false) }
             self.refreshModelsItem()
         }
-        models.onFinished = { [weak supervisor] ok in if ok { supervisor?.restart() } }
+        models.onFinished = { [weak supervisor] target, ok in
+            if target == .core && ok { supervisor?.restart() }
+        }
         self.models = models
         buildStatusItem()
         supervisor.start()
@@ -220,6 +223,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let download = add(menu, "Download AI models…", #selector(downloadModels))
         download.isHidden = !(models?.canInstall ?? false) || !(models?.modelsMissing ?? false)
         modelsItem = download
+        imageModelsItem = add(menu, "Download image models…", #selector(downloadImageModels))
+        refreshModelsItem()
         add(menu, "Screen Recording & Accessibility settings…", #selector(openPrivacySettings))
         add(menu, "Show logs in Finder", #selector(showLogs))
         loginItem = add(menu, "Open at login", #selector(toggleLogin))
@@ -280,8 +285,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func refreshModelsItem() {
-        guard let models else { modelsItem?.isHidden = true; return }
-        modelsItem?.isHidden = !models.canInstall || !models.modelsMissing || models.isRunning
+        modelsItem?.isHidden = models.map { !$0.canInstall || !$0.modelsMissing || $0.isRunning } ?? true
+        imageModelsItem?.isHidden = models.map { !$0.canInstallImageModels || !$0.imageModelsMissing || $0.isRunning } ?? true
     }
 
     func menuWillOpen(_ menu: NSMenu) {
@@ -361,6 +366,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func restartService() { supervisor?.restart() }
 
     @objc private func downloadModels() { models?.offer() }
+    @objc private func downloadImageModels() { models?.offer(.image) }
 
     @objc private func openPrivacySettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {

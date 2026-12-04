@@ -77,6 +77,9 @@ mkdir -p "$RES/capy/bin"
 cp -R "$(dirname "$server")"/. "$RES/capy/bin"/
 echo "$LLAMA_TAG" > "$RES/capy/bin/LLAMA_VERSION"
 
+# Keep diffusion in its own directory so its ggml runtime cannot collide with llama.cpp.
+bash build-image-engine.sh "$RES/capy/bin/diffusion"
+
 # --- byte-compile Python's own files now; at run time the app sends new caches to the data folder
 # (PYTHONPYCACHEPREFIX), so the signed bundle never changes
 "$PY" -m compileall -q -j 0 "$RES/python/lib" >/dev/null || true

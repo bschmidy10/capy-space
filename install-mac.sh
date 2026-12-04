@@ -13,6 +13,7 @@
 #   --clean        rebuild the Python environment from scratch
 #   --yes          answer yes to the download questions
 #   --models-only  only download the models (the app does this; the folder comes from MYRECALL_ROOT)
+#   --image-models-only  download optional Z-Image weights for the bundled Metal renderer
 # Nothing is downloaded without asking first, and your data and settings are never touched.
 set -euo pipefail
 
@@ -41,20 +42,27 @@ PHOTO_URL="$HF/embeddinggemma-2-GGUF/resolve/main/embeddinggemma-2-Q8_0.gguf"
 PHOTO_SHA="2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135"
 PHOTO_PROJ_URL="$HF/embeddinggemma-2-GGUF/resolve/main/mmproj-embeddinggemma-2-Q8_0.gguf"
 PHOTO_PROJ_SHA="0531309472a6bc6f4b146c3736eee7795ec9db1903c25490d3c937490cef6dd8"
+ZIMAGE_URL="https://huggingface.co/leejet/Z-Image-Turbo-GGUF/resolve/43551c7530658ace2def1eb8c15765eab41a60dd/z_image_turbo-Q4_0.gguf"
+ZIMAGE_SHA="2bc57986874c84f7ec6d02d9d7070a53b0029954a0e38a6e1342eb91095572f5"
+ZIMAGE_ENCODER_URL="https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/892322e1c0d25bf63f43c26df479b666d74e7a1b/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+ZIMAGE_ENCODER_SHA="3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"
+ZIMAGE_VAE_URL="https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/93fae7d/split_files/vae/ae.safetensors"
+ZIMAGE_VAE_SHA="afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38"
 
 BIN="$ROOT/bin"
 MODELS="$ROOT/models"
 CHAT_DIR="$HOME/.cache/geniex/models/local/capy-chat-vl"   # same layout as Windows: llmbackend finds it there
-CHECK=0; CLEAN=0; YES=0; MODELS_ONLY=0
+CHECK=0; CLEAN=0; YES=0; MODELS_ONLY=0; IMAGE_MODELS_ONLY=0
 for a in "$@"; do
   case "$a" in
     --check) CHECK=1 ;; --clean) CLEAN=1 ;; --yes|-y) YES=1 ;; --models-only) MODELS_ONLY=1 ;;
+    --image-models-only) IMAGE_MODELS_ONLY=1 ;;
     *) echo "unknown option: $a"; exit 2 ;;
   esac
 done
 
 if [ "$(uname -s)" != "Darwin" ]; then echo "This installer is for macOS. On Windows use install.ps1."; exit 1; fi
-if [ "$MODELS_ONLY" = 0 ] && [ "$HERE" != "$ROOT" ]; then
+if [ "$MODELS_ONLY" = 0 ] && [ "$IMAGE_MODELS_ONLY" = 0 ] && [ "$HERE" != "$ROOT" ]; then
   echo "Capy Space lives in: $ROOT"
   echo "This copy is in:     $HERE"
   echo "Clone (or move) the repository there first:  git clone <repo> \"$ROOT\""
@@ -93,6 +101,24 @@ get_file() {  # url dest label sha256
 }
 RAM_GB=$(( $(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1073741824 ))
 status() { printf "%-26s %s\n" "$1" "$2"; }
+
+if [ "$IMAGE_MODELS_ONLY" = 1 ]; then
+  [ "$ARCH" = arm64 ] || { echo "This image renderer requires Apple silicon."; exit 1; }
+  model_dir="$MODELS/z-image"
+  if [ "$CHECK" = 1 ]; then
+    for name in z_image_turbo-Q4_0.gguf Qwen3-4B-Instruct-2507-Q4_K_M.gguf ae.safetensors; do
+      status "$name" "$([ -s "$model_dir/$name" ] && echo installed || echo missing)"
+    done
+    exit 0
+  fi
+  mkdir -p "$model_dir" "$ROOT/data"
+  PROGRESS="$ROOT/data/setup-progress.tsv"
+  [ -s "$model_dir/z_image_turbo-Q4_0.gguf" ] || get_file "$ZIMAGE_URL" "$model_dir/z_image_turbo-Q4_0.gguf" "Z-Image Turbo weights" "$ZIMAGE_SHA"
+  [ -s "$model_dir/Qwen3-4B-Instruct-2507-Q4_K_M.gguf" ] || get_file "$ZIMAGE_ENCODER_URL" "$model_dir/Qwen3-4B-Instruct-2507-Q4_K_M.gguf" "Z-Image text encoder" "$ZIMAGE_ENCODER_SHA"
+  [ -s "$model_dir/ae.safetensors" ] || get_file "$ZIMAGE_VAE_URL" "$model_dir/ae.safetensors" "Z-Image decoder" "$ZIMAGE_VAE_SHA"
+  echo "Image models ready."
+  exit 0
+fi
 
 # 3.11 to 3.14: the Foundry Local SDK in requirements.txt has no build for 3.15 yet.
 SYS_PY=""; PY_OK=0

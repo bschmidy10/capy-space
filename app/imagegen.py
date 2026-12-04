@@ -2,7 +2,7 @@
 
 Two engines:
   * "fast": Stable Diffusion 1.5 on the NPU (Qualcomm AI Hub w8a16 build), 512x512 in ~5 s
-  * "best": Z-Image Turbo (Alibaba, Apache-2.0, 6B) via stable-diffusion.cpp built for ARM64, on the CPU
+  * "best": Z-Image Turbo via stable-diffusion.cpp on Apple Metal, Adreno OpenCL, or CPU
 Jobs run in the background; images are saved to Pictures\\MyRecall Creations with the prompt in PNG metadata.
 """
 from __future__ import annotations
@@ -18,11 +18,12 @@ from datetime import datetime
 from pathlib import Path
 
 from PIL import Image, PngImagePlugin
+import osenv
 
-ROOT = Path(os.environ["LOCALAPPDATA"]) / "MyRecall"
+ROOT = osenv.data_root(Path(os.environ["LOCALAPPDATA"]) / "MyRecall")
 OUT_DIR = Path(os.environ["USERPROFILE"]) / "Pictures" / "MyRecall Creations"
-SD_CLI_GPU = ROOT / "bin" / "sd-cli-gpu.exe"   # Adreno OpenCL build: ~1.8x faster sampling than the CPU
-SD_CLI = SD_CLI_GPU if SD_CLI_GPU.exists() else ROOT / "bin" / "sd-cli.exe"
+SD_CLI_GPU = ROOT / "bin" / "sd-cli-gpu.exe"
+SD_CLI_METAL = osenv.bin_dir(ROOT) / "diffusion" / "sd-cli"
 ZDIR = ROOT / "models" / "z-image"
 ZFILES = {"diffusion": ZDIR / "z_image_turbo-Q4_0.gguf", "llm": ZDIR / "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
           "vae": ZDIR / "ae.safetensors"}
@@ -45,9 +46,29 @@ _zlock = threading.Lock()
 _jobs_lock = threading.Lock()
 
 
+def _renderer():
+    if osenv.IS_MAC:
+        return SD_CLI_METAL, "Metal"
+    if osenv.IS_WINDOWS and SD_CLI_GPU.is_file():
+        return SD_CLI_GPU, "Adreno GPU"
+    return osenv.bin_dir(ROOT) / ("sd-cli" + osenv.EXE), "CPU"
+
+
 def engines() -> dict:
-    return {"fast": (ROOT / "models" / "sd15").exists(),
-            "best": SD_CLI.exists() and all(p.exists() for p in ZFILES.values())}
+    cli, _ = _renderer()
+    return {"fast": osenv.IS_WINDOWS and (ROOT / "models" / "sd15").is_dir(),
+            "best": cli.is_file() and os.access(cli, os.X_OK) and all(p.is_file() for p in ZFILES.values())}
+
+
+def capabilities() -> dict:
+    cli, device = _renderer()
+    available = engines()
+    setup = ""
+    if osenv.IS_MAC and not available["best"]:
+        setup = ("Choose Download image models… in the Capy Space menu." if cli.is_file() and os.access(cli, os.X_OK)
+                 else "This build needs Capy Space’s Metal image renderer to create or restyle images.")
+    return {"engines": available, "styles": list(STYLES), "fast_supported": osenv.IS_WINDOWS,
+            "best_device": device, "setup": setup}
 
 
 def _save(img: Image.Image, prompt: str, info: dict) -> str:
@@ -94,19 +115,20 @@ def _run_fast(job):
 
 
 def _run_best(job):
-    with _zlock:  # one CPU-heavy job at a time
+    cli, device = _renderer()
+    with _zlock:  # one diffusion job at a time
         for k in range(job["count"]):
             seed = (job["seed"] + k) if job["seed"] >= 0 else secrets.randbelow(2**31 - 1)
             tmp = ROOT / "data" / f"zimg-{job['id']}-{k}.png"
             size = job["size"]
             w, h = job.get("width", size), job.get("height", size)
-            cmd = [str(SD_CLI), "--diffusion-model", str(ZFILES["diffusion"]), "--llm", str(ZFILES["llm"]),
+            cmd = [str(cli), "--diffusion-model", str(ZFILES["diffusion"]), "--llm", str(ZFILES["llm"]),
                    "--vae", str(ZFILES["vae"]), "-p", job["full_prompt"], "--cfg-scale", "1.0",
                    "--steps", str(job["steps"]), "-H", str(h), "-W", str(w), "--seed", str(seed),
                    "-o", str(tmp), "--threads", str(job.get("threads", 10))]
             if job.get("init"):  # restyle: start from the user's photo instead of noise
                 cmd += ["-i", str(job["init"]), "--strength", f"{job['strength']:.2f}"]
-            if SD_CLI == SD_CLI_GPU:
+            if device == "Adreno GPU":
                 cmd += ["--backend", "vae=cpu"]  # diffusion on the Adreno GPU; the VAE decodes faster on the CPU
             t0 = time.time()
             with _jobs_lock:
@@ -137,7 +159,7 @@ def _run_best(job):
                     img = saved.copy()
                 info = {"seed": seed, "steps": job["steps"], "guidance": 1.0, "seconds": round(time.time() - t0, 1),
                         "model": "Z-Image Turbo" + (" restyle" if job.get("init") else ""),
-                        "device": "GPU" if SD_CLI == SD_CLI_GPU else "CPU", "size": [w, h]}
+                        "device": device, "size": [w, h]}
                 _publish(job, img, info)
             finally:
                 if p.poll() is None:
@@ -149,13 +171,16 @@ def _run_best(job):
                     job.pop("proc", None)
 
 
-def start_job(prompt: str, engine: str = "fast", style: str = "none", negative: str = "", steps: int | None = None,
+def start_job(prompt: str, engine: str = "auto", style: str = "none", negative: str = "", steps: int | None = None,
               guidance: float = 7.5, seed: int = -1, count: int = 1, size: int = 1024) -> dict:
     prompt = prompt.strip()[:800]
     if not prompt:
         raise ValueError("Type a description first.")
-    if not engines().get(engine):
-        raise ValueError(f"The '{engine}' engine isn't installed.")
+    info = capabilities()
+    if engine == "auto":
+        engine = "fast" if info["engines"].get("fast") else "best"
+    if not info["engines"].get(engine):
+        raise ValueError(info["setup"] or f"The '{engine}' engine isn't installed.")
     jid = secrets.token_hex(6)
     job = {"id": jid, "engine": engine, "prompt": prompt, "full_prompt": prompt + STYLES.get(style, ""),
            "negative": negative.strip()[:400], "steps": int(steps or (20 if engine == "fast" else 8)),
@@ -207,8 +232,9 @@ RESTYLES = {
 
 def start_restyle(img: Image.Image, style: str, strength: float = 0.6, description: str = "", quick: bool = False) -> dict:
     """Restyle a photo with Z-Image image-to-image: keeps the layout, changes the look."""
-    if not engines().get("best"):
-        raise ValueError("Restyle needs the Z-Image engine.")
+    info = capabilities()
+    if not info["engines"].get("best"):
+        raise ValueError(info["setup"] or "Restyle needs the Z-Image engine.")
     if style not in RESTYLES:
         raise ValueError("unknown style")
     longest = 512 if quick else 768
