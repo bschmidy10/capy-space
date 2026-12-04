@@ -124,7 +124,7 @@ class WindowsHelloDuration(unittest.TestCase):
         self.assertTrue(self.protection.locked(self.cfg))
         self.protection.available = "Available"
         self.protection.unlock(self.cfg)
-        with patch.object(self.protection, "_ps", return_value="Canceled") as verifier:
+        with patch.object(mr.capyplatform.current().unlock, "_ps", return_value="Canceled") as verifier:
             self.assertFalse(self.protection.confirm())
             self.assertEqual("verify", verifier.call_args.args[0])
 

@@ -29,6 +29,24 @@ logic (`capymem.py`, except encryption), briefing logic, file text extraction an
 (llama.cpp `llama-server`), Kokoro TTS, Whisper ASR (onnx/ctranslate2), image models (stable-diffusion.cpp builds exist
 for every OS).
 
+## The platform layer (macOS started)
+
+`app/capyplatform.py` defines one interface for the OS services the server needs; `capyplatform.current()` loads
+`app/platform_windows.py` or `app/platform_macos.py`. `myrecall.py`, `capymem.py` and `sim.py` no longer call
+Win32, DPAPI, Windows OCR or Windows Hello directly.
+
+| Service | Interface | Windows | macOS |
+|---|---|---|---|
+| Screen capture | `ScreenCapture` (`open()` -> `grab_display_at`/`grab_main`, `foreground_window`, `idle_seconds`, `permitted`) | mss + Win32 (unchanged) | ScreenCaptureKit `SCScreenshotManager` (macOS 14+), NSWorkspace + CGWindowList, CGEventSource; Capy's own windows are excluded |
+| Screen text | `TextRecognizer.lines(img)` | capy_vision.dll, else Windows.Media.Ocr (unchanged) | Vision `VNRecognizeTextRequest` (accurate), per-word boxes |
+| Encryption at rest | `DataProtector.protect/unprotect(data, profile)` with `HISTORY` / `MEMORY_AND_SIM` | DPAPI, same flags and entropy (unchanged) | AES-256-GCM; one 256-bit key in the login Keychain (this device only, readable while unlocked), an HKDF subkey per profile, profile bound as associated data. Envelope: `CSK1` + 12-byte nonce + ciphertext and tag |
+| Unlock | `Unlocker` (`check`, `verify`, `session_unlock/active/revoke/grant`) | hello.ps1 + hello_session broker (unchanged) | LocalAuthentication `DeviceOwnerAuthentication` (Touch ID, password fallback); the session ends when the screen locks or the user switches away |
+
+macOS Python packages: `requirements-macos.txt`. Unit tests for the OS-independent parts: `tests/test_capyplatform.py`.
+Still to do on macOS: data paths (`LOCALAPPDATA` is assumed in several modules), the process-exclusion list uses
+Windows exe names, private-browsing detection (UI Automation), `screenctx.py` (Accessibility API), and everything
+in the table below from "Overlay window" down.
+
 ## Windows-specific pieces and their replacements
 
 | Piece (file) | Windows today | x64 Windows | macOS | Linux | Android |
@@ -55,7 +73,7 @@ for every OS).
 
 1. **x64 Windows** (cheapest): x64 Python venv, x64 llama.cpp build (+ Vulkan), `llm_gguf` download in the installer,
    rebuild the overlay and Command Palette for x64. Everything Windows-specific above already works.
-2. **macOS**: platform layer for capture, OCR, accessibility, Keychain, Touch ID; overlay in Swift or Tauri.
+2. **macOS**: platform layer for capture, OCR, Keychain, Touch ID (started, see above); then accessibility, data paths; overlay in Swift or Tauri.
 3. **Linux**: the same layer with AT-SPI / portals / libsecret.
 4. **Android**: a separate native app reusing the web UI and server logic ideas, not the Python code.
 

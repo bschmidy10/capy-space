@@ -8,10 +8,8 @@ and semantic search, and answers questions with a local LLM. Everything stays on
 """
 from __future__ import annotations
 
-import asyncio
 import collections
 import ctypes
-import ctypes.wintypes as wt
 import hashlib
 import http.client
 import http.server
@@ -36,7 +34,6 @@ from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
-import mss
 import numpy as np
 from PIL import Image, ImageChops, ImageOps, UnidentifiedImageError
 
@@ -55,6 +52,7 @@ import trustedlocal
 import shieldlocal
 import shieldpolicy
 import power
+import capyplatform
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # sibling modules (upscale.py)
 
@@ -254,41 +252,13 @@ class State:
             STATE_PATH.write_text(json.dumps(self.data))
 
 
-# --------------------------------------------------------------------------- DPAPI encryption
-
-
-class _BLOB(ctypes.Structure):
-    _fields_ = [("cbData", wt.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
-
-
-_crypt32 = ctypes.windll.crypt32
-_kernel32 = ctypes.windll.kernel32
-_ENTROPY = b"MyRecall-v1"
-
-
-def _python_dpapi(data: bytes, protect: bool) -> bytes:
-    # keep the source buffers referenced until the call returns
-    in_buf = ctypes.create_string_buffer(data, len(data))
-    ent_buf = ctypes.create_string_buffer(_ENTROPY, len(_ENTROPY))
-    blob_in = _BLOB(len(data), ctypes.cast(in_buf, ctypes.POINTER(ctypes.c_char)))
-    blob_ent = _BLOB(len(_ENTROPY), ctypes.cast(ent_buf, ctypes.POINTER(ctypes.c_char)))
-    out = _BLOB()
-    fn = _crypt32.CryptProtectData if protect else _crypt32.CryptUnprotectData
-    ok = fn(ctypes.byref(blob_in), None, ctypes.byref(blob_ent), None, None, 0x1, ctypes.byref(out))
-    if not ok:
-        raise ctypes.WinError()
-    try:
-        return ctypes.string_at(out.pbData, out.cbData)
-    finally:
-        _kernel32.LocalFree(out.pbData)
+# --------------------------------------------------------------------------- encryption at rest (platform layer)
 
 
 def _dpapi(data: bytes, protect: bool) -> bytes:
-    import nativestorage
-    result = nativestorage.try_dpapi(data, protect, profile=nativestorage.HISTORY)
-    if result is None:  # The native DLL has not been staged for this installation.
-        return _python_dpapi(data, protect)
-    return result
+    # Name kept for callers; on Windows this is still DPAPI with entropy b"MyRecall-v1" (see platform_windows.py).
+    crypto = capyplatform.current().crypto
+    return crypto.protect(data, capyplatform.HISTORY) if protect else crypto.unprotect(data, capyplatform.HISTORY)
 
 
 def encrypt(b: bytes) -> bytes:
@@ -299,91 +269,29 @@ def decrypt(b: bytes) -> bytes:
     return _dpapi(b, False)
 
 
-# --------------------------------------------------------------------------- Win32 helpers
+# --------------------------------------------------------------------------- foreground window and idle time
 
-_user32 = ctypes.windll.user32
-try:
-    ctypes.windll.shcore.SetProcessDpiAwareness(2)  # physical pixels, so window rects match mss
-except Exception:
-    pass
-
-
-class _LASTINPUTINFO(ctypes.Structure):
-    _fields_ = [("cbSize", wt.UINT), ("dwTime", wt.DWORD)]
+if sys.platform == "win32":
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)  # physical pixels, before any window exists
+    except Exception:
+        pass
 
 
 def idle_seconds() -> float:
-    lii = _LASTINPUTINFO(ctypes.sizeof(_LASTINPUTINFO), 0)
-    _user32.GetLastInputInfo(ctypes.byref(lii))
-    return (_kernel32.GetTickCount() - lii.dwTime) / 1000.0
+    return capyplatform.current().capture.idle_seconds()
 
 
 def foreground_window() -> dict | None:
-    hwnd = _user32.GetForegroundWindow()
-    if not hwnd or _user32.IsIconic(hwnd):
-        return None
-    n = _user32.GetWindowTextLengthW(hwnd)
-    buf = ctypes.create_unicode_buffer(n + 1)
-    _user32.GetWindowTextW(hwnd, buf, n + 1)
-    pid = wt.DWORD()
-    _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-    exe = ""
-    h = _kernel32.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
-    if h:
-        size = wt.DWORD(1024)
-        pbuf = ctypes.create_unicode_buffer(1024)
-        if _kernel32.QueryFullProcessImageNameW(h, 0, pbuf, ctypes.byref(size)):
-            exe = pbuf.value
-        _kernel32.CloseHandle(h)
-    rect = wt.RECT()
-    _user32.GetWindowRect(hwnd, ctypes.byref(rect))
-    return {
-        "hwnd": hwnd,
-        "title": buf.value,
-        "exe": exe,
-        "app": Path(exe).name if exe else "",
-        "cx": (rect.left + rect.right) // 2,
-        "cy": (rect.top + rect.bottom) // 2,
-    }
+    """{"hwnd", "title", "exe", "app", "cx", "cy"} of the frontmost window (see capyplatform.ScreenCapture)."""
+    return capyplatform.current().capture.foreground_window()
 
 
-# --------------------------------------------------------------------------- OCR (Windows.Media.Ocr)
-
-_ocr_engine = None
-
-
-async def _ocr_async(img: Image.Image) -> str:
-    global _ocr_engine
-    from winrt.windows.graphics.imaging import BitmapAlphaMode, BitmapPixelFormat, SoftwareBitmap
-    from winrt.windows.media.ocr import OcrEngine
-    from winrt.windows.storage.streams import DataWriter
-
-    if _ocr_engine is None:
-        _ocr_engine = OcrEngine.try_create_from_user_profile_languages()
-    r, g, b = img.convert("RGB").split()
-    a = Image.new("L", img.size, 255)
-    bgra = Image.merge("RGBA", (b, g, r, a)).tobytes()
-    w = DataWriter()
-    w.write_bytes(bgra)
-    sb = SoftwareBitmap.create_copy_from_buffer(
-        w.detach_buffer(), BitmapPixelFormat.BGRA8, img.width, img.height, BitmapAlphaMode.PREMULTIPLIED
-    )
-    res = await _ocr_engine.recognize_async(sb)
-    lines = []
-    for line in res.lines:
-        words = []
-        for w in line.words:
-            r = w.bounding_rect
-            words.append({"text": w.text, "x": r.x, "y": r.y, "w": r.width, "h": r.height})
-        lines.append({"text": line.text, "words": words})
-    return lines
-
+# --------------------------------------------------------------------------- OCR (Windows.Media.Ocr / Vision)
 
 def ocr_lines(img: Image.Image) -> list[dict]:
     """[{"text", "words": [{"text", "x", "y", "w", "h"}]}] in image pixels."""
-    import nativevision
-    result = nativevision.lines(img)
-    return result if result is not None else asyncio.run(_ocr_async(img))
+    return capyplatform.current().ocr.lines(img)
 
 
 def ocr(img: Image.Image) -> str:
@@ -739,7 +647,7 @@ def capture_loop(cfg, state: State, stop: threading.Event):
     last_small = None
     last_words: set[str] = set()
     last_title = None
-    with mss.MSS() as sct:
+    with capyplatform.current().capture.open() as grabber:
         while not stop.is_set():
             pm = power.mode(cfg)
             # battery-aware: half as many checks on battery (each one is a screenshot + compare, sometimes OCR)
@@ -762,11 +670,7 @@ def capture_loop(cfg, state: State, stop: threading.Event):
                 if reason:
                     state.last_skip_reason = reason
                     continue
-                mon = next((m for m in sct.monitors[1:]
-                            if m["left"] <= fg["cx"] < m["left"] + m["width"]
-                            and m["top"] <= fg["cy"] < m["top"] + m["height"]), sct.monitors[1])
-                shot = sct.grab(mon)
-                img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+                img = grabber.grab_display_at(fg["cx"], fg["cy"])
                 small = np.asarray(img.convert("L").resize((64, 40)), dtype=np.float32)
                 if (last_small is not None and fg["title"] == last_title
                         and float(np.abs(small - last_small).mean()) < cfg["min_change"]):
@@ -1168,11 +1072,11 @@ def files_search(embedder: Embedder, q: str, limit=40) -> dict:
 
 # --------------------------------------------------------------------------- Ask my files (answers from your documents)
 
-# --------------------------------------------------------------------------- Windows Hello lock
+# --------------------------------------------------------------------------- device lock (Windows Hello / Touch ID)
 
 class HelloLock:
-    """Windows Hello protects local data until the session ends or an optional timer expires."""
-    PS = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    """A local device check (Windows Hello, Touch ID) protects local data until the OS session ends or an optional
+    timer expires. The OS part lives in the platform layer (capyplatform.Unlocker)."""
 
     def __init__(self):
         self.until = 0.0
@@ -1180,32 +1084,30 @@ class HelloLock:
         self._verify = threading.Lock()
         self._cancelled = threading.Event()
 
-    def _ps(self, *args, timeout=150) -> str:
-        r = subprocess.run([str(self.PS), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                            str(Path(__file__).with_name("hello.ps1")), *args],
-                           capture_output=True, text=True, timeout=timeout, creationflags=0x08000000)
-        return (r.stdout or "").strip().splitlines()[-1] if r.stdout.strip() else (r.stderr or "error").strip()[:120]
+    @staticmethod
+    def _unlocker():
+        return capyplatform.current().unlock
 
     def check(self):
+        name = "Device unlock"
         try:
-            self.available = self._ps("check", timeout=30)
+            unlocker = self._unlocker()
+            name = unlocker.name
+            self.available = unlocker.check()
         except Exception as e:
             self.available = f"error: {e}"
-        log.info("Windows Hello: %s", self.available)
+        log.info("%s: %s", name, self.available)
 
     def required(self, cfg) -> bool:
         # Keep configured protections closed while availability is being checked.
-        return bool(cfg.get("lock_with_hello", True)) and self.available not in {
-            "NotConfiguredForUser", "DeviceNotPresent", "DisabledByPolicy"
-        }
+        return bool(cfg.get("lock_with_hello", True)) and self.available not in capyplatform.UNPROTECTABLE
 
     def locked(self, cfg) -> bool:
         if not self.required(cfg):
             return False
         if self._cancelled.is_set() or (int(cfg.get("lock_minutes", 0)) > 0 and time.monotonic() >= self.until):
             return True
-        import hello_session
-        return not hello_session.active()
+        return not self._unlocker().session_active()
 
     def unlock(self, cfg) -> dict:
         if not self.required(cfg):
@@ -1214,39 +1116,39 @@ class HelloLock:
             return {"unlocked": False, "result": "already asking"}
         try:
             self._cancelled.clear()
-            import hello_session
+            unlocker = self._unlocker()
             if not self.locked(cfg):
                 return {"unlocked": True, "result": "Verified"}
             minutes = int(cfg.get("lock_minutes", 0))
             if minutes > 0 and time.monotonic() >= self.until:
-                hello_session.revoke()
-            result = hello_session.unlock()
+                unlocker.session_revoke()
+            result = unlocker.session_unlock()
             if self._cancelled.is_set():
-                hello_session.revoke()
+                unlocker.session_revoke()
                 return {"unlocked": False, "result": "Locked"}
             if result == "Verified" and minutes > 0:
                 self.until = time.monotonic() + minutes * 60
             unlocked = result == "Verified" and not self.locked(cfg)
             return {"unlocked": unlocked, "result": result if unlocked or result != "Verified" else "Locked"}
         except Exception:
-            log.exception("Windows Hello verification failed")
+            log.exception("Device unlock verification failed")
             return {"unlocked": False, "result": "Verification unavailable"}
         finally:
             self._verify.release()
 
     def confirm(self) -> bool:
-        # Disabling protection requires a fresh Hello check even during a valid session.
+        # Disabling protection requires a fresh device check even during a valid session.
+        unlocker = self._unlocker()
         try:
-            return self._ps("verify", "Confirm with Windows Hello to turn off Capy Space protection") == "Verified"
+            return unlocker.verify(f"Confirm with {unlocker.name} to turn off Capy Space protection") == "Verified"
         except Exception:
-            log.exception("Windows Hello confirmation failed")
+            log.exception("%s confirmation failed", unlocker.name)
             return False
 
     def lock(self):
         self._cancelled.set()
         self.until = 0.0
-        import hello_session
-        hello_session.revoke()
+        self._unlocker().session_revoke()
 
     def status(self, cfg):
         minutes = int(cfg.get("lock_minutes", 0))
@@ -3147,8 +3049,7 @@ def utility_context(cfg, embedder, stop=None):
             return None
         if not LOCK.required(cfg):
             return b"protection-disabled"
-        import hello_session
-        return hello_session.grant_id()
+        return capyplatform.current().unlock.session_grant()
 
     def private_vectors(texts):
         import embedfmt
@@ -4351,9 +4252,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     if h:
                         hubwin.hide_hub()
                         time.sleep(0.45)
-                    with mss.MSS() as sct:
-                        shot = sct.grab(sct.monitors[1])
-                    img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+                    with capyplatform.current().capture.open() as grabber:
+                        img = grabber.grab_main()
                     if h:
                         threading.Thread(target=hubwin.show_hub, args=(cfg,), daemon=True).start()
                     img.thumbnail((1600, 1600))
