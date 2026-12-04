@@ -41,7 +41,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./tools/mac-download-hashes.sh
+      - name: Disk image
+        working-directory: macos
+        run: ./make-dmg.sh
       - uses: actions/upload-artifact@v4
         with:
           name: Capy-Space-macOS
           path: macos/build/Capy Space.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Capy-Space-macOS-dmg
+          path: macos/build/Capy-Space-macOS.dmg
