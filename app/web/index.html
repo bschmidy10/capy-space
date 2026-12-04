@@ -532,6 +532,11 @@
   /* the host already blurred a tiny copy of the screen: no CSS filters or backdrop blur here, so it's cheap and instant */
   body.overlay #ovbg { display: block; position: fixed; inset: 0; z-index: -1; background: var(--bgdeep) center / cover no-repeat; }
   body.overlay #ovbg::after { content: ""; position: absolute; inset: 0; background: var(--ovtint, rgba(6,6,10,.36)); }
+  /* macOS host: the window is a live blur of the desktop (NSVisualEffectView), so the page only adds the tint */
+  @media not (prefers-reduced-transparency: reduce) {
+    body.overlay.native-backdrop #ovbg { background: transparent !important; }
+    body.overlay.native-backdrop #ovbg::after { background-image: none !important; }
+  }
   body.overlay *, body.overlay *::before, body.overlay *::after { backdrop-filter: none !important; }
   body.overlay main { background: transparent; }
   body.overlay main > :is(.hub, .shield-settings) {

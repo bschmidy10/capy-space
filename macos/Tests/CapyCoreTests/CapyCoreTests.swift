@@ -101,6 +101,27 @@ final class HotkeySpecTests: XCTestCase {
         XCTAssertEqual(HotkeySpec.fromConfig(data: Data(#"{"mac_hotkey": "nonsense"}"#.utf8)).description, "⌥Space")
         XCTAssertEqual(HotkeySpec.fromConfig(data: Data(#"{"mac_hotkey": 5}"#.utf8)).description, "⌥Space")
         XCTAssertEqual(HotkeySpec.fromConfig(data: nil).description, "⌥Space")
+        XCTAssertEqual(HotkeySpec.fromConfig(data: Data(#"{"mac_hotkey": "off"}"#.utf8)).description, "⌥Space")
+    }
+
+    func testClipboardHotkeyConfig() {
+        XCTAssertEqual(HotkeySpec.clipboardFromConfig(data: nil)?.description, "⌃⌥V")
+        XCTAssertEqual(HotkeySpec.clipboardFromConfig(data: Data(#"{"mac_clipboard_hotkey": "cmd+shift+c"}"#.utf8))?.description, "⇧⌘C")
+        XCTAssertNil(HotkeySpec.clipboardFromConfig(data: Data(#"{"mac_clipboard_hotkey": "off"}"#.utf8)))
+        XCTAssertEqual(HotkeySpec.clipboardFromConfig(data: Data(#"{"mac_clipboard_hotkey": "v"}"#.utf8))?.description, "⌃⌥V")
+    }
+
+    func testOverlayCommands() {
+        XCTAssertEqual(OverlayCommand("show"), OverlayCommand(verb: .show))
+        XCTAssertEqual(OverlayCommand("show prefs\n"), OverlayCommand(verb: .show, view: "prefs"))
+        XCTAssertEqual(OverlayCommand("toggle clipboard"), OverlayCommand(verb: .toggle, view: "clipboard"))
+        XCTAssertEqual(OverlayCommand("hide"), OverlayCommand(verb: .hide))
+        XCTAssertNil(OverlayCommand("hide prefs"))
+        XCTAssertNil(OverlayCommand("show https://example.com"))
+        XCTAssertNil(OverlayCommand("show prefs extra"))
+        XCTAssertNil(OverlayCommand("rm -rf"))
+        XCTAssertNil(OverlayCommand(""))
+        XCTAssertNil(OverlayCommand(String(repeating: "x", count: 100)))
     }
 }
 

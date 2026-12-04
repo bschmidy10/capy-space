@@ -31,6 +31,12 @@ final class OverlayController: NSObject {
     private var revealTimer: Timer?
     private var lastLoadError: String?
 
+    /// Reload the hub now (the server restarted), instead of waiting for the next retry.
+    func reload() {
+        retryDelay = 1
+        load()
+    }
+
     /// Called whenever the server becomes reachable or unreachable, for the menu bar.
     var onAvailabilityChange: ((Bool) -> Void)?
 
@@ -62,12 +68,25 @@ final class OverlayController: NSObject {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
-        panel.backgroundColor = NSColor(calibratedRed: 6 / 255, green: 6 / 255, blue: 9 / 255, alpha: 1)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
         panel.hasShadow = false
         panel.animationBehavior = .none
         // Keep Capy out of screenshots, screen sharing and its own screen history (WDA_EXCLUDEFROMCAPTURE on Windows).
         panel.sharingType = .none
-        panel.contentView = webView
+        // The glass: a live blur of whatever is behind the panel (the Windows host blurs a screenshot instead, which
+        // on a Mac would need Screen Recording permission). With Reduce Transparency on, macOS draws it solid and the
+        // page uses its own opaque background.
+        let glass = NSVisualEffectView(frame: panel.contentRect(forFrameRect: panel.frame))
+        glass.material = .hudWindow
+        glass.blendingMode = .behindWindow
+        glass.state = .active
+        glass.autoresizingMask = [.width, .height]
+        webView.frame = glass.bounds
+        webView.autoresizingMask = [.width, .height]
+        if #available(macOS 12.0, *) { webView.underPageBackgroundColor = .clear }
+        glass.addSubview(webView)
+        panel.contentView = glass
 
         NotificationCenter.default.addObserver(self, selector: #selector(appDidResignActive),
                                                name: NSApplication.didResignActiveNotification, object: nil)
@@ -140,9 +159,14 @@ final class OverlayController: NSObject {
         panel.setFrame(currentScreen().frame, display: false)
         isShown = true
         awaitingReveal = true
-        // No screen-capture backdrop on the Mac (that would need Screen Recording permission): "bg": "" tells the
-        // page to use its own background. The page switches view synchronously, so reveal once the script ran.
-        post(["type": "show", "view": view, "bg": "", "lum": 0.2]) { [weak self] in self?.reveal("delivered") }
+        // "bg": "native" tells the page the window blurs the desktop itself (NSVisualEffectView), so it only adds a
+        // tint; "lum" is how bright that backdrop is. With Reduce Transparency on, "" asks for the page's own
+        // opaque background. The page switches view synchronously, so reveal once the script ran.
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        let dark = panel.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        post(["type": "show", "view": view, "bg": reduced ? "" : "native", "lum": dark ? 0.2 : 0.75]) { [weak self] in
+            self?.reveal("delivered")
+        }
         revealTimer?.invalidate()
         revealTimer = Timer.scheduledTimer(withTimeInterval: 0.16, repeats: false) { [weak self] _ in
             Task { @MainActor in self?.reveal("timeout") }

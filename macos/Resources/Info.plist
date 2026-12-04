@@ -31,6 +31,9 @@
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<!-- Shown by macOS when Capy asks a browser which site is open, to honour "never record these websites". -->
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Capy Space checks which website your browser is showing so it can skip sites and private windows you excluded from your history.</string>
 	<key>NSSupportsAutomaticTermination</key>
 	<false/>
 	<!-- The hub is plain HTTP on 127.0.0.1 only; every other load is blocked by the app's content rules. -->

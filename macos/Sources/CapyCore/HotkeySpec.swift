@@ -37,14 +37,26 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
         key = last
     }
 
+    /// The clipboard shortcut (the Mac counterpart of clipboard_hotkey): `mac_clipboard_hotkey` in config.json.
+    public static let defaultClipboardSpec = "ctrl+option+v"
+
     /// Reads `mac_hotkey` from config.json; a missing, unreadable or invalid value falls back to the default.
     public static func fromConfig(data: Data?) -> HotkeySpec {
-        struct HotkeyOnly: Decodable { let mac_hotkey: String? }
-        if let data, let value = (try? JSONDecoder().decode(HotkeyOnly.self, from: data))?.mac_hotkey,
-           let spec = HotkeySpec(value) {
-            return spec
+        fromConfig(data: data, key: "mac_hotkey", fallback: defaultSpec) ?? HotkeySpec(defaultSpec)!  // can't be off
+    }
+
+    /// Reads `mac_clipboard_hotkey`; "off" (or "") turns it off and gives nil. Invalid values fall back to the default.
+    public static func clipboardFromConfig(data: Data?) -> HotkeySpec? {
+        fromConfig(data: data, key: "mac_clipboard_hotkey", fallback: defaultClipboardSpec)
+    }
+
+    static func fromConfig(data: Data?, key: String, fallback: String) -> HotkeySpec? {
+        let object = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+        if let value = object?[key] as? String {
+            if value.isEmpty || value.lowercased() == "off" { return nil }
+            if let spec = HotkeySpec(value) { return spec }
         }
-        return HotkeySpec(defaultSpec)!
+        return HotkeySpec(fallback)
     }
 
     /// Menu-style label, e.g. "⌥Space".

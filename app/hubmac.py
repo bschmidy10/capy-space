@@ -1,0 +1,123 @@
+"""The hub on macOS: the Mac counterpart of hubwin.py.
+
+The window itself belongs to the menu-bar app (macos/, "Capy Space.app"): a full-screen panel over a live blur of the
+desktop, shown with ⌥Space. The server asks that app to show or hide it through a Unix socket the app listens on
+(data/overlay.sock, owner-only, and the app checks the caller is the same user). If the app isn't running, it is
+opened with the same command.
+
+osenv installs this module as `hubwin` on macOS, so existing callers work unchanged.
+"""
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(os.environ["LOCALAPPDATA"]) / "MyRecall"
+SOCKET = ROOT / "data" / "overlay.sock"
+BUNDLE_ID = "io.github.bschmidy10.capyspace"
+EDGE = None  # no Edge app window on a Mac: "open as a window" uses the default browser
+OVERLAY_EXE = next((p for p in (Path.home() / "Applications" / "Capy Space.app", Path("/Applications/Capy Space.app"))
+                    if p.exists()), Path.home() / "Applications" / "Capy Space.app")
+VIEWS = {"home", "prefs", "meetings", "files", "clipboard", "tools", "agent", "capyplugins", "capyshield", "capysend",
+         "capyfind"}
+
+
+def _send(cmd: str) -> bool:
+    if not SOCKET.exists():
+        return False
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(2)
+            s.connect(str(SOCKET))
+            s.sendall(cmd.encode() + b"\n")
+            return s.recv(16).startswith(b"ok")
+    except OSError:
+        return False
+
+
+def overlay_cmd(cmd: str, cfg: dict | None = None):
+    """show [view] | toggle [view] | hide | quit. Starts the app for show/toggle when it isn't running."""
+    cmd = " ".join(cmd.split()) or "prep"
+    verb, _, view = cmd.partition(" ")
+    if view and view not in VIEWS:
+        return
+    if _send(cmd) or verb in ("hide", "quit", "prep"):
+        return
+    try:  # not running: open the app, then hand it the command once it listens
+        subprocess.Popen(["/usr/bin/open", "-g", "-b", BUNDLE_ID], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        return
+    for _ in range(40):
+        time.sleep(0.25)
+        if _send(cmd):
+            return
+
+
+def hub_style() -> str:
+    try:
+        return json.loads((ROOT / "config.json").read_text(encoding="utf-8")).get("hub_style", "overlay")
+    except Exception:
+        return "overlay"
+
+
+def overlay_on() -> bool:
+    return True
+
+
+def overlay_prep():
+    pass
+
+
+def find_hub():
+    return None  # the panel is excluded from capture and never steals "the window you were using"
+
+
+def is_overlay(hwnd) -> bool:
+    return True
+
+
+def is_hub_foreground() -> bool:
+    return False
+
+
+def hide_hub():
+    overlay_cmd("hide")
+
+
+def show_hub(cfg: dict, view: str = "home"):
+    overlay_cmd("show" if view == "home" else f"show {view}", cfg)
+
+
+def toggle_hub(cfg: dict, view: str = "home"):
+    overlay_cmd("toggle" if view == "home" else f"toggle {view}", cfg)
+
+
+def open_window(cfg: dict, view: str = "home"):
+    """"Open as a window": the web UI in the default browser, beside your apps."""
+    tok = (ROOT / "data" / "token.txt").read_text().strip()
+    subprocess.Popen(["/usr/bin/open", f"http://127.0.0.1:{cfg.get('web_port', 18200)}/?t={tok}&view={view}"])
+
+
+def toggle_dock() -> str:
+    raise LookupError("hub not open")
+
+
+def _post_to_hub(cfg, path, body):
+    tok = (ROOT / "data" / "token.txt").read_text().strip()
+    req = urllib.request.Request(f"http://127.0.0.1:{cfg.get('web_port', 18200)}{path}", json.dumps(body).encode(),
+                                 {"Content-Type": "application/json", "X-MyRecall": "1", "X-MyRecall-Token": tok})
+    with urllib.request.urlopen(req, timeout=3):
+        pass
+
+
+def companion_command(cfg, command):
+    raise OSError("The Active Overlay is not available on macOS yet")
+
+
+def copilot_key_thread(*args, **kwargs):
+    raise OSError("Global shortcuts on macOS are handled by the Capy Space menu-bar app")

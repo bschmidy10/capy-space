@@ -437,7 +437,7 @@ if (OVERLAY) {
   let prep = null, handoff = 0, backdropRevision = 0;
   const clearBackdrop = () => {
     ++backdropRevision;
-    document.body.classList.remove("overlay-backdrop");
+    document.body.classList.remove("overlay-backdrop", "native-backdrop");
     ovbg.style.removeProperty("background-image");
     document.body.style.removeProperty("--ovtint");
   };
@@ -475,7 +475,10 @@ if (OVERLAY) {
     if (m.type === "hide") { prep = null; clearBackdrop(); return; }
     if (m.type === "prep") { prep = setBg(m.bg, m.lum); await prep; painted("prepped", revision); return; }
     const navigationAtShow = navRevision;
-    if (m.bg) await setBg(m.bg, m.lum);
+    if (m.bg === "native") {  // macOS: the window itself blurs what's behind it (NSVisualEffectView); just tint
+      clearBackdrop();
+      if (!opaque()) { tint(Number.isFinite(m.lum) ? m.lum : .2); document.body.classList.add("native-backdrop"); }
+    } else if (m.bg) await setBg(m.bg, m.lum);
     else if (prep) await prep;
     else if ("bg" in m) clearBackdrop();  // fresh show whose native capture was unavailable
     if (handoff !== revision) return;

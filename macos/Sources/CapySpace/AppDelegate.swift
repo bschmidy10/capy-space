@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import CapyCore
 
 @main
@@ -13,13 +14,20 @@ enum CapySpaceMain {
     }
 }
 
-/// The menu-bar item, the global hotkey and capy: links. Replaces tray.py's tray icon on Windows.
+/// The menu-bar item, the global hotkeys, capy: links, and the local server's lifecycle. Replaces tray.py's tray
+/// icon and the startup task on Windows.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let paths = CapyPaths.current()
     private var overlay: OverlayController?
     private var client: HubClient?
     private var hotKey: GlobalHotKey?
+    private var clipboardHotKey: GlobalHotKey?
+    private var supervisor: ServiceSupervisor?
+    private var control: ControlServer?
+    private var serviceItem: NSMenuItem?
+    private var loginItem: NSMenuItem?
+    private var terminating = false
     private var hotkeySpec = HotkeySpec(HotkeySpec.defaultSpec)!
     private var statusItem: NSStatusItem?
     private var openItem: NSMenuItem?
@@ -42,7 +50,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let overlay = OverlayController(paths: paths, hub: hub)
         overlay.onAvailabilityChange = { [weak self] up in self?.availabilityChanged(up) }
         self.overlay = overlay
+
+        // The server is this app's child: it starts with the app and stops when you quit it.
+        let supervisor = ServiceSupervisor(paths: paths, port: hub.port)
+        supervisor.onChange = { [weak self] status in self?.serviceChanged(status) }
+        self.supervisor = supervisor
         buildStatusItem()
+        supervisor.start()
+
+        // The server shows and hides the panel through this socket (wake word, popping out to a window, ...).
+        let control = ControlServer(socket: paths.root.appendingPathComponent("data/overlay.sock")) { [weak self] command in
+            self?.run(command)
+        }
+        if !control.start() { overlay.log("control socket unavailable") }
+        self.control = control
 
         hotKey = GlobalHotKey(hotkeySpec) { [weak self] in
             MainActor.assumeIsolated { self?.overlay?.toggle() }
@@ -54,10 +75,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             stateItem?.title = "Shortcut \(hotkeySpec) is taken: set mac_hotkey in config.json"
         }
 
+        let clipboardSpec = HotkeySpec.clipboardFromConfig(data: try? Data(contentsOf: paths.config))
+        if let clipboardSpec {
+            clipboardHotKey = GlobalHotKey(clipboardSpec) { [weak self] in
+                MainActor.assumeIsolated { self?.overlay?.toggle(view: "clipboard") }
+            }
+            if clipboardHotKey == nil { overlay.log("clipboard hotkey \(clipboardSpec) unavailable") }
+        }
+
         overlay.boot()
         let links = queuedLinks
         queuedLinks = []
         links.forEach(handle)
+    }
+
+    // MARK: Commands from the server, and quitting
+
+    private func run(_ command: OverlayCommand) {
+        guard let overlay else { return }
+        switch command.verb {
+        case .show: overlay.show(view: command.view)
+        case .toggle: overlay.toggle(view: command.view)
+        case .hide, .quit: overlay.hide(restoreFocus: true)
+        case .prep: break
+        }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let supervisor, !terminating else { return .terminateNow }
+        terminating = true
+        overlay?.hide(restoreFocus: true)
+        control?.stop()
+        // Give the server time to save meeting notes and stop its model servers.
+        supervisor.stop { NSApp.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
     }
 
     // MARK: capy: links
@@ -107,6 +158,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         state.isEnabled = false
         menu.addItem(state)
         stateItem = state
+        serviceItem = add(menu, "Restart the Capy Space service", #selector(restartService))
+        add(menu, "Screen Recording & Accessibility settings…", #selector(openPrivacySettings))
+        add(menu, "Show logs in Finder", #selector(showLogs))
+        loginItem = add(menu, "Open at login", #selector(toggleLogin))
+        menu.addItem(.separator())
         add(menu, "Quit Capy Space", #selector(quit), key: "q")
 
         item.menu = menu
@@ -132,6 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func availabilityChanged(_ up: Bool) {
+        if up { supervisor?.markRunning() }
         pauseItem?.isEnabled = up
         if !hotkeyTaken {
             stateItem?.title = up ? "Ready (\(hotkeySpec))" : "Waiting for the Capy Space service…"
@@ -142,7 +199,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private func serviceChanged(_ status: ServiceSupervisor.Status) {
+        guard !hotkeyTaken else { return }
+        switch status {
+        case .notInstalled:
+            stateItem?.title = "Not installed: run install-mac.sh in \(paths.root.path)"
+        case .crashed:
+            stateItem?.title = "The service stopped: see data/console.log"
+        case .starting:
+            stateItem?.title = "Starting the Capy Space service…"
+            overlay?.reload()
+        case .running, .external, .stopped:
+            break
+        }
+        serviceItem?.title = status == .external ? "Service started outside the app (./myrecall.sh)" : "Restart the Capy Space service"
+        serviceItem?.isEnabled = status != .external
+    }
+
     func menuWillOpen(_ menu: NSMenu) {
+        loginItem?.state = SMAppService.mainApp.status == .enabled ? .on : .off
         // tray.py polls /api/status; here it's enough to refresh when the menu opens (menus update while open).
         client?.call("/api/status") { [weak self] status in
             guard let self, let status else { return }
@@ -165,6 +240,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func quit() { NSApp.terminate(nil) }
+
+    @objc private func restartService() { supervisor?.restart() }
+
+    @objc private func openPrivacySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func showLogs() {
+        let data = paths.root.appendingPathComponent("data")
+        NSWorkspace.shared.activateFileViewerSelecting([data.appendingPathComponent("myrecall.log")])
+    }
+
+    @objc private func toggleLogin() {
+        let service = SMAppService.mainApp
+        do {
+            if service.status == .enabled { try service.unregister() } else { try service.register() }
+        } catch {
+            overlay?.log("open at login: \(error.localizedDescription)")
+        }
+        loginItem?.state = service.status == .enabled ? .on : .off
+    }
 
     private func fail(_ message: String) {
         let alert = NSAlert()

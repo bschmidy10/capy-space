@@ -44,3 +44,10 @@ if not IS_WINDOWS:
             super().__init__(*args, **kwargs)
 
     _subprocess.Popen = _PosixPopen
+
+
+if IS_MAC:
+    # The hub window on a Mac is the menu-bar app's panel; hubmac drives it with the same functions hubwin offers
+    # on Windows, so `import hubwin` anywhere gets the Mac version.
+    import importlib as _importlib
+    sys.modules.setdefault("hubwin", _importlib.import_module("hubmac"))
