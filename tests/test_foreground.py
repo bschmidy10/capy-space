@@ -301,5 +301,10 @@ class ForegroundTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT count(*) FROM pending").fetchone(), (0,))
 
 
+
+def tearDownModule():
+    # pytest never runs unittest's module cleanups on its own; without this, the patches above leak into later files.
+    unittest.case.doModuleCleanups()
+
 if __name__ == "__main__":
     unittest.main()

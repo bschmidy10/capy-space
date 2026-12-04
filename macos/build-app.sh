@@ -33,7 +33,8 @@ cp "$ASSETS/icon-512.png" "$ICONSET/icon_512x512.png"
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/CapySpace.icns"
 rm -rf "$(dirname "$ICONSET")"
 
-codesign --force --options runtime --timestamp=none --sign "${CODESIGN_IDENTITY:--}" "$APP"
+codesign --force --options runtime --timestamp=none --entitlements Resources/CapySpace.entitlements \
+  --sign "${CODESIGN_IDENTITY:--}" "$APP"
 codesign --verify --strict "$APP"
 echo "Built $APP"
 

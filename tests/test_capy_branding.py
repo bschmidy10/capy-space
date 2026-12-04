@@ -135,5 +135,10 @@ class AppBrand(unittest.TestCase):
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
 
+
+def tearDownModule():
+    # pytest never runs unittest's module cleanups on its own; without this, the patches above leak into later files.
+    unittest.case.doModuleCleanups()
+
 if __name__ == "__main__":
     unittest.main()

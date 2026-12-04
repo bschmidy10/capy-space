@@ -34,6 +34,10 @@
 	<!-- Shown by macOS when Capy asks a browser which site is open, to honour "never record these websites". -->
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Capy Space checks which website your browser is showing so it can skip sites and private windows you excluded from your history.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Capy Space listens only while you hold the talk button, record meeting notes, or have "Hey Capy" turned on. Audio stays on this Mac.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>With Shield on, Capy Space turns your speech into text with the Mac's on-device recognizer. Audio never leaves this Mac.</string>
 	<key>NSSupportsAutomaticTermination</key>
 	<false/>
 	<!-- The hub is plain HTTP on 127.0.0.1 only; every other load is blocked by the app's content rules. -->

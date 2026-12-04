@@ -164,6 +164,94 @@ class MacBrowser(unittest.TestCase):
             self.assertFalse(browser.inspect(3, "Mail", "t", True, True)["browser"])
 
 
+class MacBrowserFailsClosed(unittest.TestCase):
+    def inspect(self, app, answers, url=True, private=True):
+        with patch.object(browser.sys, "platform", "darwin"), \
+                patch.object(browser, "_osascript", lambda s: answers.get(s, "")):
+            browser._cache.clear()
+            return browser.inspect(9, app, "t", url, private)
+
+    def test_denied_automation_counts_as_private(self):
+        b = self.inspect("Google Chrome", {})  # permission denied / timeout: osascript prints nothing
+        self.assertTrue(b["private_unknown"])
+        self.assertIsNone(b["url"])
+
+    def test_normal_chrome_window_is_confirmed(self):
+        b = self.inspect("Google Chrome", {'tell application "Google Chrome" to get mode of front window': "normal",
+                                           'tell application "Google Chrome" to get URL of active tab of front window':
+                                               "https://example.com/"})
+        self.assertFalse(b["private"] or b["private_unknown"] or b["url_unknown"])
+        self.assertEqual("example.com", b["host"])
+
+    def test_safari_and_firefox_cannot_be_confirmed(self):
+        for app in ("Safari", "firefox"):
+            self.assertTrue(self.inspect(app, {}, url=False)["private_unknown"])
+
+    def test_excluded_skips_unconfirmed_windows_and_unknown_sites(self):
+        import myrecall
+        cfg = dict(myrecall.DEFAULT_CONFIG, exclude_processes=[], exclude_title_keywords=[])
+        fg = {"app": "Safari", "bundle": "com.apple.Safari", "title": "News", "hwnd": 5}
+        with patch.object(browser.sys, "platform", "darwin"), patch.object(browser, "_osascript", lambda s: ""):
+            browser._cache.clear()
+            self.assertIn("private window", myrecall.excluded(dict(cfg, exclude_private=True, exclude_sites=[]), fg))
+            browser._cache.clear()
+            self.assertEqual("couldn't read the website address",
+                             myrecall.excluded(dict(cfg, exclude_private=False, exclude_sites=["bank.com"]), fg))
+            browser._cache.clear()
+            self.assertIsNone(myrecall.excluded(dict(cfg, exclude_private=False, exclude_sites=[]), fg))
+
+
+class OpenAndReveal(unittest.TestCase):
+    def test_commands_per_os(self):
+        import capyplatform as cp
+        with patch.object(cp.subprocess, "Popen") as popen, patch.object(cp.sys, "platform", "darwin"):
+            cp.open_path("/tmp/a.pdf")
+            cp.reveal("-x.txt")
+        self.assertEqual(["/usr/bin/open", "/tmp/a.pdf"], popen.call_args_list[0][0][0])
+        self.assertEqual(["/usr/bin/open", "-R", "./-x.txt"], popen.call_args_list[1][0][0])
+        with self.assertRaises(ValueError):
+            cp.open_path("")
+
+
+class KeyFile(unittest.TestCase):
+    def test_race_and_damage(self):
+        import keystore
+        folder = Path(tempfile.mkdtemp()) / "MyRecall" / "data"
+        folder.mkdir(parents=True)
+        key_path = folder / ".storage-key"
+        with patch.dict(os.environ, LOCALAPPDATA=str(folder.parents[1])):
+            real_open = os.open
+
+            def racing_open(path, flags, mode=0o777):  # another process wins the O_EXCL create
+                if str(path) == str(key_path) and not key_path.exists():
+                    key_path.write_text("ab" * 32)
+                    raise FileExistsError(path)
+                return real_open(path, flags, mode)
+            with patch.object(keystore.os, "open", racing_open):
+                self.assertEqual(bytes.fromhex("ab" * 32), keystore._file_key())
+            key_path.write_text("not a key")
+            with self.assertRaisesRegex(OSError, "damaged"):
+                keystore._file_key()
+            self.assertEqual("not a key", key_path.read_text())  # never silently replaced
+
+
+class MacSettings(unittest.TestCase):
+    def test_deep_think_needs_memory(self):
+        import myrecall
+        with patch.object(myrecall, "total_ram", return_value=16 * 2**30):
+            self.assertFalse(myrecall.deep_ram_ok())
+        with patch.object(myrecall, "total_ram", return_value=64 * 2**30):
+            self.assertTrue(myrecall.deep_ram_ok())
+
+    def test_no_active_overlay_off_windows(self):
+        import myrecall
+        if sys.platform == "win32":
+            self.skipTest("Windows offers it")
+        self.assertNotIn("active", myrecall.PREF_CHOICES["hub_style"])
+        result, status = myrecall.active_overlay_request("toggle-mode", {}, {}, None, threading.Event(), None)
+        self.assertEqual(409, status)
+
+
 class PortableBackup(unittest.TestCase):
     def test_same_record_format_as_windows(self):
         if backup._bc is not None:

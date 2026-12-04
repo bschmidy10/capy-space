@@ -2,9 +2,9 @@ name: macOS app
 
 on:
   push:
-    paths: ["macos/**", "app/web/**", ".github/workflows/macos.yml"]
+    paths: ["macos/**", "app/**", "tests/**", "install-mac.sh", "tools/mac-download-hashes.sh", ".github/workflows/macos.yml"]
   pull_request:
-    paths: ["macos/**", "app/web/**", ".github/workflows/macos.yml"]
+    paths: ["macos/**", "app/**", "tests/**", "install-mac.sh", "tools/mac-download-hashes.sh", ".github/workflows/macos.yml"]
 
 permissions:
   contents: read
@@ -26,6 +26,18 @@ jobs:
           plutil -lint "build/Capy Space.app/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes" "build/Capy Space.app/Contents/Info.plist" | grep -q capy
           lipo -archs "build/Capy Space.app/Contents/MacOS/CapySpace"
+      - name: Python checks on macOS (platform layer, Mac port)
+        run: |
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install -q -r requirements.txt -r requirements-macos.txt pytest
+          /tmp/venv/bin/python -m pytest -q tests/test_capyplatform.py tests/test_macos_port.py
+          /tmp/venv/bin/python -c "import sys; sys.path.insert(0, 'app'); import platform_macos, speech_mac, clipboard_mac, hubmac; import Speech, ScreenCaptureKit, Vision, ApplicationServices, LocalAuthentication, Security"
+          bash -n install-mac.sh myrecall.sh
+      - name: Download pins (informational)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./tools/mac-download-hashes.sh
       - uses: actions/upload-artifact@v4
         with:
           name: Capy-Space-macOS

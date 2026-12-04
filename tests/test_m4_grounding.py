@@ -48,6 +48,35 @@ class WindowsHelloDuration(unittest.TestCase):
         self.broker = SimpleNamespace(active=lambda: self.granted,
                                       unlock=Mock(side_effect=self.verify), revoke=Mock(side_effect=self.revoke))
         self.enterContext(patch.dict(sys.modules, hello_session=self.broker))
+        # The Windows Hello broker, on any OS: the platform layer's unlocker talks to the fake broker above.
+        import capyplatform as cp
+        broker = self.broker
+
+        class BrokerUnlock(cp.Unlocker):
+            name = "Windows Hello"
+
+            def check(self):
+                return cp.AVAILABLE
+
+            def _ps(self, *args):  # hello.ps1 on Windows; patched by the confirmation test
+                return cp.VERIFIED
+
+            def verify(self, message):
+                return self._ps("verify", message)
+
+            def session_active(self):
+                return broker.active()
+
+            def session_unlock(self):
+                return broker.unlock()
+
+            def session_revoke(self):
+                broker.revoke()
+
+            def session_grant(self):
+                return b"grant" if broker.active() else None
+        previous = cp.use(cp.Platform("test", None, None, None, BrokerUnlock()))
+        self.addCleanup(cp.use, previous)
         self.protection = mr.HelloLock()
         self.protection.available = "Available"
         self.cfg = dict(mr.DEFAULT_CONFIG)
@@ -550,6 +579,11 @@ class Grounding(unittest.TestCase):
         self.assertEqual(fp, mr.STARTUP_FINGERPRINT)
         self.assertEqual(fp["files"]["websearch.py"], hashlib.sha256((APP / "websearch.py").read_bytes()).hexdigest())
 
+
+
+def tearDownModule():
+    # pytest never runs unittest's module cleanups on its own; without this, the patches above leak into later files.
+    unittest.case.doModuleCleanups()
 
 if __name__ == "__main__":
     unittest.main()

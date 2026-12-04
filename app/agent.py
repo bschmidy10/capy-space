@@ -992,7 +992,8 @@ class AgentRun:
         if why:
             raise ValueError(why)
         shieldpolicy.require_unprotected()
-        os.startfile(url)
+        import capyplatform
+        capyplatform.open_path(url)
         time.sleep(1.5)
         return f"opened {url}"
 

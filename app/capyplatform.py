@@ -15,6 +15,8 @@ imports on any OS and tests can swap in a fake with `use()`.
 """
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
 import threading
 from abc import ABC, abstractmethod
@@ -176,3 +178,37 @@ def use(platform: Platform | None) -> Platform | None:
     with _lock:
         previous, _current = _current, platform
     return previous
+
+
+# --------------------------------------------------------------------------- opening files and links
+
+def _safe_target(target) -> str:
+    text = str(target)
+    if not text or "\x00" in text:
+        raise ValueError("Invalid path or link")
+    if text.startswith("-"):  # never let a name be read as an option of `open` / xdg-open
+        text = "./" + text
+    return text
+
+
+def open_path(target) -> None:
+    """Open a file or http(s) link with its default app (os.startfile on Windows, `open` on macOS)."""
+    text = _safe_target(target)
+    if sys.platform == "win32":
+        os.startfile(text)
+    elif sys.platform == "darwin":
+        subprocess.Popen(["/usr/bin/open", text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        subprocess.Popen(["xdg-open", text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def reveal(path) -> None:
+    """Show a file selected in Explorer / Finder (the folder, on Linux)."""
+    text = _safe_target(path)
+    if sys.platform == "win32":
+        subprocess.Popen(["explorer.exe", "/select,", text])
+    elif sys.platform == "darwin":
+        subprocess.Popen(["/usr/bin/open", "-R", text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        subprocess.Popen(["xdg-open", os.path.dirname(os.path.abspath(text)) or "."],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

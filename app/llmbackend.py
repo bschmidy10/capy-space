@@ -128,8 +128,14 @@ def gguf_paths(cfg) -> tuple[Path | None, Path | None]:
             m = next((p for p in ggufs if not "mmproj" in p.name.lower()), None)
             v = v or next((p for p in ggufs if "mmproj" in p.name.lower()), None)
     if not m:
-        ggufs = [p for p in (ROOT / "models").glob("gemma*.gguf") if "embedding" not in p.name.lower()]
+        ggufs = [p for p in (ROOT / "models").glob("gemma*.gguf")
+                 if "embedding" not in p.name.lower() and "mmproj" not in p.name.lower()]
         m = max(ggufs, key=lambda p: p.stat().st_size) if ggufs else None
+        if m and not v:  # its vision projector, if one was dropped next to it
+            projectors = sorted((ROOT / "models").glob("mmproj*gemma*.gguf")) + \
+                sorted(p for p in (ROOT / "models").glob("gemma*mmproj*.gguf"))
+            projectors = [p for p in projectors if "embedding" not in p.name.lower()]
+            v = projectors[0] if projectors else None
     return m, v
 
 

@@ -130,7 +130,7 @@ def main():
               f"in {info['seconds']}s on the {info['device']} ({info['tiles']} tiles, {mode})")
         if "--reveal" in sys.argv:
             import subprocess
-            subprocess.Popen(["explorer.exe", "/select,", str(dest)])
+            __import__("capyplatform").reveal(dest)
 
 
 if __name__ == "__main__":

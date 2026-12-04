@@ -656,6 +656,10 @@ def excluded(cfg, fg: dict) -> str | None:
         fg["url"] = b["url"]
         if b["browser"] and want_private and b["private"]:
             return "private browsing window"
+        if b["browser"] and want_private and b.get("private_unknown"):  # macOS: fail closed
+            return f"can't confirm {fg['app']} isn't a private window"
+        if b["browser"] and sites and b.get("url_unknown"):  # macOS: fail closed
+            return "couldn't read the website address"
         hit = browser.site_matches(b["host"], b["url"], sites)
         if hit:
             return f"excluded website {hit}"
@@ -1637,11 +1641,43 @@ DEEP_PORT = 18192
 _deep = {"proc": None, "last": 0.0, "lock": threading.Lock()}
 
 
+DEEP_MIN_RAM = 48 * 2**30  # the 18 GB model plus a 32K context, beside chat, embeddings and speech
+
+
+def total_ram() -> int:
+    """Physical memory in bytes (0 when unknown)."""
+    try:
+        if sys.platform == "darwin":
+            return int(subprocess.run(["/usr/sbin/sysctl", "-n", "hw.memsize"], capture_output=True, text=True,
+                                      timeout=5).stdout.strip() or 0)
+        if IS_WINDOWS:
+            class _MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+            status = _MEMORYSTATUSEX()
+            status.dwLength = ctypes.sizeof(status)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                return int(status.ullTotalPhys)
+            return 0
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 0
+
+
+def deep_ram_ok() -> bool:
+    ram = total_ram()
+    return ram == 0 or ram >= DEEP_MIN_RAM  # unknown: don't block (Windows PCs that shipped with it already work)
+
+
 def deep_available() -> bool:
     p = DEEP_DIR / "Inkling-2-Mini-UD-Q4_K_XL.gguf"
     shieldlocal.model_file(p)
     shieldpolicy.require_local_path(DEEP_DIR / "downloading")
-    return p.exists() and p.stat().st_size > 17_000_000_000 and not (DEEP_DIR / "downloading").exists()
+    return (deep_ram_ok() and p.exists() and p.stat().st_size > 17_000_000_000
+            and not (DEEP_DIR / "downloading").exists())
 
 
 def ensure_deep() -> str | None:
@@ -1650,6 +1686,8 @@ def ensure_deep() -> str | None:
         _deep["last"] = time.time()
         if _port_open(DEEP_PORT):
             return None
+        if not deep_ram_ok():
+            return f"Deep think needs {DEEP_MIN_RAM // 2**30} GB of memory; this computer has {total_ram() // 2**30} GB."
         if not deep_available():
             return "Deep think isn't installed yet."
         cmd = [str(ROOT / "bin" / f"llama-server{EXE}"), "-m", str(DEEP_DIR / "Inkling-2-Mini-UD-Q4_K_XL.gguf"),
@@ -1671,7 +1709,7 @@ def ensure_deep() -> str | None:
         for _ in range(240):
             time.sleep(1)
             if _deep["proc"].poll() is not None:
-                return "Deep think couldn't start (see data\\deepthink.log)."
+                return f"Deep think couldn't start (see {DATA / 'deepthink.log'})."
             try:
                 req = urllib.request.Request(f"http://127.0.0.1:{DEEP_PORT}/health")
                 with shieldlocal.open_model(req, timeout=2) as r:
@@ -2424,6 +2462,8 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
 PREF_CHOICES = {"meetings_detect": ("ask", "auto", "off"), "captions_source": ("system", "mic"), "theme": ("auto", "dark", "light"),
                 "hub_style": ("overlay", "active", "window"), "web_units": ("us", "metric"), "sim_proposer": ("hybrid", "gemma", "inkling"),
                 "sim_mode": ("auto", "suggest")}
+if not IS_WINDOWS:  # the Active Overlay companion is a Windows helper (pythonw.exe + Win32); not offered elsewhere
+    PREF_CHOICES["hub_style"] = ("overlay", "window")
 
 
 def get_prefs(cfg: dict) -> dict:
@@ -2432,6 +2472,7 @@ def get_prefs(cfg: dict) -> dict:
     if out.get("web_brave_key"):
         out["web_brave_key"] = MASK  # never handed back to the page
     out["files_roots_effective"] = cfg.get("files_roots") or fileindex.default_roots()
+    out["hub_styles"] = list(PREF_CHOICES["hub_style"])  # what this OS offers (no Active Overlay off Windows)
     return out
 
 
@@ -2997,6 +3038,8 @@ def _port_open(port: int) -> bool:
 
 
 def active_overlay_request(action, body, cfg, embedder, stop, grant_id):
+    if not IS_WINDOWS:
+        return {"error": "The Active Overlay is only available on Windows."}, 409
     if action == "toggle-mode":
         if body:
             raise ValueError("Mode switch takes no arguments")
@@ -3847,7 +3890,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     if shieldpolicy.enabled():
                         return self._json({"error": "Shield blocks opening this external source while protection is on."}, 403)
                     with shieldpolicy.unprotected_operation():
-                        os.startfile(url)
+                        capyplatform.open_path(url)
                     return self._json({"ok": True})
                 if u.path == "/api/pause":
                     state.set("paused", True)
@@ -4429,7 +4472,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                             p = Path(str(body.get("path", "")))
                             shieldpolicy.require_local_path(p)
                             if p.suffix.lower() == ".mrbak" and p.is_file():
-                                subprocess.Popen(["explorer.exe", "/select,", str(p)])
+                                capyplatform.reveal(str(p))
                             return self._json({"ok": p.is_file()})
                     except ValueError as e:
                         return self._json({"error": str(e)}, 400)
@@ -4464,7 +4507,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     import imagegen
                     p = imagegen.OUT_DIR / os.path.basename(str(body.get("name", "")))
                     if p.is_file():
-                        subprocess.Popen(["explorer.exe", "/select,", str(p)])
+                        capyplatform.reveal(str(p))
                     return self._json({"ok": p.is_file()})
                 if u.path == "/api/files/open":
                     fc = files_db()
@@ -4480,16 +4523,16 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                         return self._json({"error": "file not found"}, 404)
                     page = int(body.get("page") or 0)
                     if body.get("reveal"):
-                        subprocess.Popen(["explorer.exe", "/select,", r["path"]])
+                        capyplatform.reveal(r["path"])
                     elif page > 0 and r["path"].lower().endswith(".pdf"):
                         import hubwin  # Edge's PDF viewer can jump to a page (the default app can't be told to)
                         uri = Path(r["path"]).as_uri() + f"#page={page}"
                         if hubwin.EDGE:
                             subprocess.Popen([str(hubwin.EDGE), uri])
                         else:
-                            os.startfile(r["path"])
+                            capyplatform.open_path(r["path"])
                     else:
-                        os.startfile(r["path"])
+                        capyplatform.open_path(r["path"])
                     return self._json({"ok": True})
                 if u.path == "/api/delete":
                     if "id" in body:
@@ -4522,6 +4565,9 @@ def main():
         signal.signal(signal.SIGTERM, _interrupt)
         signal.signal(signal.SIGINT, _interrupt)
     DATA.mkdir(parents=True, exist_ok=True)
+    if not IS_WINDOWS:  # the token and the search database: owner-only (Linux homes are often group-readable)
+        os.umask(0o077)
+        os.chmod(DATA, 0o700)
     FRAMES.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(filename=DATA / "myrecall.log", level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(threadName)s %(message)s")
@@ -4532,6 +4578,8 @@ def main():
         return
     if not TOKEN_PATH.exists():
         TOKEN_PATH.write_text(secrets.token_urlsafe(24))
+    if not IS_WINDOWS:
+        os.chmod(TOKEN_PATH, 0o600)
     token = TOKEN_PATH.read_text().strip()
     init_db()
     state = State()

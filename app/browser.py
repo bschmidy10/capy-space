@@ -78,17 +78,26 @@ def _osascript(script: str) -> str:
 
 
 def _mac_inspect(app: str, want_url: bool, want_private: bool) -> dict:
-    """Ask the browser with AppleScript (macOS asks once for Automation permission per browser). Chrome-family
-    browsers report Incognito windows as mode "incognito"; Safari and Firefox fall back to the window title."""
-    out = {"url": None, "private": False}
+    """Ask the browser with AppleScript (macOS asks once for Automation permission per browser).
+
+    Fails closed: Chrome-family browsers report Incognito windows as mode "incognito"; if the answer is anything
+    other than "normal" (permission denied, a timeout) the window counts as private. Safari, Firefox and the others
+    have no way to tell a private window apart, so they always count as unconfirmed ("private_unknown") and the
+    caller skips them while exclude_private is on. A URL that can't be read is reported as "url_unknown"."""
+    out = {"url": None, "private": False, "private_unknown": False, "url_unknown": False}
     if app in MAC_CHROMIUM:
         name = MAC_CHROMIUM[app]
         if want_private:
-            out["private"] = _osascript(f'tell application "{name}" to get mode of front window') == "incognito"
-        if want_url and not out["private"]:
+            mode = _osascript(f'tell application "{name}" to get mode of front window')
+            out["private"] = mode == "incognito"
+            out["private_unknown"] = mode not in ("normal", "incognito")
+        if want_url and not (out["private"] or out["private_unknown"]):
             out["url"] = _osascript(f'tell application "{name}" to get URL of active tab of front window') or None
-    elif app == "safari" and want_url:
-        out["url"] = _osascript('tell application "Safari" to get URL of front document') or None
+    else:
+        out["private_unknown"] = want_private
+        if app == "safari" and want_url:
+            out["url"] = _osascript('tell application "Safari" to get URL of front document') or None
+    out["url_unknown"] = want_url and not out["url"]
     return out
 
 
@@ -124,7 +133,8 @@ def inspect(hwnd: int, exe_name: str, title: str, need_url: bool, need_private: 
             host = (urlsplit(u).hostname or "").lower() or None
         except ValueError:
             host = None
-    v = {"browser": True, "private": r["private"], "url": url, "host": host}
+    v = {"browser": True, "private": r["private"], "url": url, "host": host,
+         "private_unknown": r.get("private_unknown", False), "url_unknown": r.get("url_unknown", False)}
     if len(_cache) > 200:
         _cache.clear()
     _cache[key] = {"t": time.time(), "v": v}

@@ -51,7 +51,9 @@ Verified on Linux (server, unit tests); first run on a real Mac still to do.
 - **Encryption at rest**: one implementation, `platform_macos.KeychainAesGcm` (Security.framework, key never on a
   command line); `nativestorage.try_dpapi` routes to it on macOS. `app/keystore.py` (key file) is Linux only.
 - **Touch ID**: `LOCK` uses the platform layer's `TouchId` (password fallback); the session ends when the screen locks.
-- **Backups**: same PBKDF2 + AES-GCM record format via `cryptography`, so a Mac backup restores on Windows and back.
+- **Backups**: same PBKDF2 + AES-GCM record format via `cryptography`. A backup holds decrypted records sealed with
+  the passphrase, and restore re-encrypts them with this device's key, so a Mac backup restores on Windows and back.
+  (The data folder itself does not move: its records are sealed with a per-device key.)
 - **Linux**: `platform_headless.py` (no capture, key-file encryption, no unlock): server and web UI only.
 - `app/osenv.py`, engine, `trustedlocal`, Shield's local-drive rule, battery/idle/dark mode: as before.
 - **Still Windows-only**: "Do it for me" (needs CGEvent + AX actions), meeting audio and call detection
@@ -75,7 +77,7 @@ Win32, DPAPI, Windows OCR or Windows Hello directly.
 |---|---|---|---|
 | Screen capture | `ScreenCapture` (`open()` -> `grab_display_at`/`grab_main`, `foreground_window`, `idle_seconds`, `permitted`) | mss + Win32 (unchanged) | ScreenCaptureKit `SCScreenshotManager` (macOS 14+), NSWorkspace + CGWindowList, CGEventSource; Capy's own windows are excluded |
 | Screen text | `TextRecognizer.lines(img)` | capy_vision.dll, else Windows.Media.Ocr (unchanged) | Vision `VNRecognizeTextRequest` (accurate), per-word boxes |
-| Encryption at rest | `DataProtector.protect/unprotect(data, profile)` with `HISTORY` / `MEMORY_AND_SIM` | DPAPI, same flags and entropy (unchanged) | AES-256-GCM; one 256-bit key in the login Keychain (this device only, readable while unlocked), an HKDF subkey per profile, profile bound as associated data. Envelope: `CSK1` + 12-byte nonce + ciphertext and tag |
+| Encryption at rest | `DataProtector.protect/unprotect(data, profile)` with `HISTORY` / `MEMORY_AND_SIM` | DPAPI, same flags and entropy (unchanged) | AES-256-GCM; one 256-bit key in the login Keychain (encrypted with your login password; trusted to the Python that created it, so other scripts using that same Python can read it), an HKDF subkey per profile, profile bound as associated data. Envelope: `CSK1` + 12-byte nonce + ciphertext and tag |
 | Unlock | `Unlocker` (`check`, `verify`, `session_unlock/active/revoke/grant`) | hello.ps1 + hello_session broker (unchanged) | LocalAuthentication `DeviceOwnerAuthentication` (Touch ID, password fallback); the session ends when the screen locks or the user switches away |
 
 macOS Python packages: `requirements-macos.txt`. Unit tests for the OS-independent parts: `tests/test_capyplatform.py`.

@@ -7,13 +7,15 @@ upgrade, see PORTING.md).
 Records are sealed with AES-256-GCM: b"CAPY1" + 12-byte nonce + ciphertext+tag. The DPAPI profile number is bound in
 as associated data, so a record sealed for one store (history vs memory/SIM) does not open in the other.
 
-These records are not DPAPI blobs: data and backups do not move between Windows and other systems (PORTING.md).
+These records are not DPAPI blobs, so the data folder itself does not move between systems. Backups do: backup.py
+decrypts each record and re-seals it with the passphrase, and restore re-encrypts it for the new device.
 """
 from __future__ import annotations
 
 import os
 import secrets
 import threading
+import time
 from pathlib import Path
 
 MAGIC = b"CAPY1"
@@ -21,17 +23,35 @@ _lock = threading.Lock()
 _key: bytes | None = None
 
 
+def _read_key(path: Path) -> bytes:
+    raw = path.read_text().strip()
+    try:
+        key = bytes.fromhex(raw)
+    except ValueError:
+        key = b""
+    if len(key) != 32:
+        # Never replace it: everything sealed so far needs this key. Say what's wrong instead.
+        raise OSError(f"Capy Space's storage key file is damaged: {path}. Restore it from a backup of that folder.")
+    return key
+
+
 def _file_key() -> bytes:
     path = Path(os.environ["LOCALAPPDATA"]) / "MyRecall" / "data" / ".storage-key"
     try:
-        key = bytes.fromhex(path.read_text().strip())
-        if len(key) == 32:
-            return key
+        return _read_key(path)
     except FileNotFoundError:
         pass
     path.parent.mkdir(parents=True, exist_ok=True)
     key = secrets.token_bytes(32)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:  # another Capy process created it a moment ago: use theirs
+        for _ in range(20):
+            try:
+                return _read_key(path)
+            except OSError:
+                time.sleep(0.05)  # still being written
+        return _read_key(path)
     with os.fdopen(fd, "w") as f:
         f.write(key.hex())
     return key

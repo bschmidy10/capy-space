@@ -915,8 +915,10 @@ def _visible_stat(row, data, parents):
 
 
 def _select_in_explorer(path):
-    if os.name != "nt":
-        raise LookupError("Explorer selection requires Windows.")
+    if os.name != "nt":  # macOS: Finder (open -R); Linux: the folder
+        import capyplatform
+        capyplatform.reveal(path)
+        return
     ole = ctypes.windll.ole32
     shell = ctypes.windll.shell32
     shell.ILCreateFromPathW.argtypes = (wintypes.LPCWSTR,)

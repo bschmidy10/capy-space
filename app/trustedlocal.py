@@ -137,6 +137,12 @@ def endpoint_port(base):
     return u.port
 
 
+# macOS / Linux: lsof takes 0.1-1 s, so remember a verified (port -> engine process) pair while that process lives.
+# A live process's listening socket can't be taken over by another one (llama-server doesn't set SO_REUSEPORT), and
+# the cache is dropped as soon as the owner exits or a different process or engine list is passed.
+_VERIFIED: dict[int, tuple] = {}
+
+
 def post(port, path, payload, engines, unlocked, owner, timeout=90, max_bytes=2_000_000):
     if not unlocked():
         raise PermissionError("Capy is locked.")
@@ -144,10 +150,14 @@ def post(port, path, payload, engines, unlocked, owner, timeout=90, max_bytes=2_
     try:
         conn.connect()
         conn.auto_open = False
-        pid, executable = _server_identity(conn.sock)
-        if (owner is None or owner.poll() is not None or pid != owner.pid
-                or not any(executable == allowed.absolute() for allowed in engines)):
-            raise PermissionError("The listening process is not a trusted Capy model engine.")
+        if not (os.name != "nt" and owner is not None and owner.poll() is None
+                and _VERIFIED.get(port) == (owner.pid, tuple(engines))):
+            pid, executable = _server_identity(conn.sock)
+            if (owner is None or owner.poll() is not None or pid != owner.pid
+                    or not any(executable == allowed.absolute() for allowed in engines)):
+                raise PermissionError("The listening process is not a trusted Capy model engine.")
+            if os.name != "nt":
+                _VERIFIED[port] = (owner.pid, tuple(engines))
         if not unlocked():
             raise PermissionError("Capy is locked.")
         conn.request("POST", path, json.dumps(payload).encode("utf-8"),

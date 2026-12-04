@@ -3,8 +3,8 @@
 * Screen capture: ScreenCaptureKit (SCScreenshotManager, macOS 14+), needs Screen Recording permission.
   Frontmost window from NSWorkspace + CGWindowList; idle time from CGEventSource.
 * OCR: Vision's VNRecognizeTextRequest (accurate, language correction, automatic language), with per-word boxes.
-* Encryption: AES-256-GCM. One random 256-bit key lives in the login Keychain as a generic password that is
-  this-device-only and readable only while the Mac is unlocked (never synced to iCloud). Each profile gets its own
+* Encryption: AES-256-GCM. One random 256-bit key lives in the login Keychain as a generic password (see
+  KeychainKeyStore for exactly what that protects against). Each profile gets its own
   subkey via HKDF, and the profile is bound as associated data, the same separation DPAPI entropy gives on Windows.
 * Unlock: LocalAuthentication with LAPolicyDeviceOwnerAuthentication, i.e. Touch ID with the account password as
   the fallback, like Windows Hello with its PIN. A session lasts until the screen locks or the user switches away.
@@ -353,8 +353,29 @@ _INFO = {cp.HISTORY: b"capy-space/history/v1", cp.MEMORY_AND_SIM: b"capy-space/m
 _ERR_NOT_FOUND, _ERR_DUPLICATE = -25300, -25299
 
 
+_ERR_INTERACTION_NOT_ALLOWED, _ERR_USER_CANCELED, _ERR_AUTH_FAILED = -25308, -128, -25293
+_KEYCHAIN_WAIT = 90  # seconds: long enough to answer a Keychain prompt, short enough to never hang the server
+
+
+def _keychain_error(status: int, action: str) -> OSError:
+    if status == _ERR_INTERACTION_NOT_ALLOWED:
+        return OSError(f"Keychain {action} needs your approval, but macOS can't show the prompt here "
+                       "(errSecInteractionNotAllowed). Start Capy Space from the menu-bar app while you're logged in.")
+    if status in (_ERR_USER_CANCELED, _ERR_AUTH_FAILED):
+        return OSError(f"Keychain {action} was denied. Open Capy Space again and choose Always Allow.")
+    return OSError(f"Keychain {action} failed ({status})")
+
+
 class KeychainKeyStore:
-    """The 256-bit master key, created on first use, kept as a this-device-only generic password."""
+    """The 256-bit master key, created on first use, kept as a generic password in the login Keychain.
+
+    What this protects, honestly: the item lives in the file-based login keychain, so it is encrypted at rest with
+    your login password and readable only while you're logged in. Its access list trusts the Python executable that
+    created it, so another script run with that same Python can read it without a prompt; a different program
+    gets a Keychain prompt. (kSecAttrAccessibleWhenUnlockedThisDeviceOnly is requested, but macOS only enforces it in
+    the data-protection keychain, which needs a signed app with an access group.) After a Python upgrade the
+    executable changes and macOS asks once again; every call here is bounded so the server never hangs on that
+    prompt."""
     SERVICE = "Capy Space"
     ACCOUNT = "data-key-v1"
 
@@ -365,14 +386,33 @@ class KeychainKeyStore:
         q.update({getattr(Security, k): v for k, v in extra.items()})
         return q
 
+    @staticmethod
+    def _bounded(call, action):
+        done, box = threading.Event(), {}
+
+        def run():
+            try:
+                box["result"] = call()
+            except BaseException as e:  # noqa: BLE001 - re-raised on the caller's thread
+                box["error"] = e
+            done.set()
+        threading.Thread(target=run, name="keychain", daemon=True).start()
+        if not done.wait(_KEYCHAIN_WAIT):
+            raise OSError(f"Keychain {action} is waiting for approval: look for a Keychain prompt and choose "
+                          "Always Allow, then open Capy Space again.")
+        if "error" in box:
+            raise box["error"]
+        return box["result"]
+
     def _read(self):
         import Security
-        status, data = Security.SecItemCopyMatching(
-            self._query(kSecReturnData=True, kSecMatchLimit=Security.kSecMatchLimitOne), None)
+
+        status, data = self._bounded(lambda: Security.SecItemCopyMatching(
+            self._query(kSecReturnData=True, kSecMatchLimit=Security.kSecMatchLimitOne), None), "read")
         if status == _ERR_NOT_FOUND:
             return None
         if status != 0:
-            raise OSError(f"Keychain read failed ({status})")
+            raise _keychain_error(status, "read")
         return bytes(data)
 
     def get_or_create(self) -> bytes:
@@ -382,14 +422,14 @@ class KeychainKeyStore:
         if key is not None:
             return key
         key = secrets.token_bytes(32)
-        status, _ = Security.SecItemAdd(self._query(
+        status, _ = self._bounded(lambda: Security.SecItemAdd(self._query(
             kSecValueData=Foundation.NSData.dataWithBytes_length_(key, len(key)),
             kSecAttrAccessible=Security.kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-            kSecAttrLabel="Capy Space data key"), None)
+            kSecAttrLabel="Capy Space data key"), None), "write")
         if status == _ERR_DUPLICATE:  # another Capy process created it first: use theirs
             return self._read()
         if status != 0:
-            raise OSError(f"Keychain write failed ({status})")
+            raise _keychain_error(status, "write")
         return key
 
 
@@ -459,7 +499,9 @@ def la_result(success, error) -> str:
 
 def _screen_locked() -> bool:
     import Quartz
-    info = Quartz.CGSessionCopyCurrentDictionary() or {}
+    info = Quartz.CGSessionCopyCurrentDictionary()
+    if not info:  # no GUI session (started over SSH, or before login): never treat that as unlocked
+        return True
     return bool(info.get("CGSSessionScreenIsLocked")) or not info.get("kCGSSessionOnConsoleKey", True)
 
 

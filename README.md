@@ -11,7 +11,7 @@ leave the machine.
 
 ## What it does
 
-- **Screen history** ("what was that article about…?"): searchable snapshots of what you've seen, encrypted, with
+- **Screen history** ("what was that article about…?"): searchable snapshots of what you've seen (images encrypted), with
   apps, websites and private windows you choose excluded, and secrets (passwords, card numbers) blanked out
 - **Chat with Capy**: on the NPU (Snapdragon) or CPU, with web lookups only for live questions (scores, news,
   weather), sending just the question
@@ -79,8 +79,11 @@ are not set up by the installer yet; see [THIRD-PARTY.md](THIRD-PARTY.md).
 
 ## Privacy
 
-Everything Capy records stays in `%LOCALAPPDATA%\MyRecall\data` on your PC: snapshots and notes are encrypted for your
-Windows account (DPAPI). Web lookups send only the question (or a city for weather) to the sources shown in the
+Everything Capy records stays in `%LOCALAPPDATA%\MyRecall\data` on your PC (on a Mac,
+`~/Library/Application Support/MyRecall/data`): snapshot images and notes are encrypted for your Windows account
+(DPAPI; on a Mac, with a key in your login Keychain). The text read from your screen, window titles and app names are
+kept unencrypted in the search database, so search works without unlocking; they are protected by your account's
+file permissions and, if you use it, the device's disk encryption (BitLocker / FileVault). Web lookups send only the question (or a city for weather) to the sources shown in the
 answer. Nothing is uploaded anywhere else, and there is no telemetry.
 
 **Capy Shield is on after a fresh install.** While it's on, Capy doesn't go online at all (it says so instead of

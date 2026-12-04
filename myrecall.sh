@@ -9,7 +9,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 PY="$ROOT/venv/bin/python"
 APP="$ROOT/app/myrecall.py"
-PORT=18200
+PORT="$("$PY" -c 'import json,sys
+try: print(int(json.load(open(sys.argv[1])).get("web_port", 18200)))
+except Exception: print(18200)' "$ROOT/config.json" 2>/dev/null || echo 18200)"
 pids() { pgrep -f "$APP" || true; }
 url() { echo "http://127.0.0.1:$PORT/?t=$(cat "$ROOT/data/token.txt")"; }
 
