@@ -74,6 +74,14 @@ class ScreenCapture(ABC):
     def idle_seconds(self) -> float:
         """Seconds since the last keyboard or mouse input."""
 
+    def grab_window(self, window_id):
+        """PIL RGB image of one window (foreground_window's hwnd), even if covered; None if unsupported or gone."""
+        return None
+
+    def window_text(self, window: dict) -> str:
+        """The window's own text through the OS accessibility API, or "" (the caller then uses OCR)."""
+        return ""
+
     def permitted(self) -> bool:
         """Whether the OS currently lets Capy Space see the screen (macOS: Screen Recording permission)."""
         return True
@@ -149,7 +157,8 @@ def _load(os_name: str) -> Platform:
     if os_name == "darwin":
         import platform_macos
         return platform_macos.create()
-    raise NotImplementedError(f"Capy Space has no platform layer for {os_name} yet (see PORTING.md)")
+    import platform_headless  # Linux and others: server and web UI only (see PORTING.md)
+    return platform_headless.create()
 
 
 def current() -> Platform:

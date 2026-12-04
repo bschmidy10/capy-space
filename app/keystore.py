@@ -1,8 +1,8 @@
-"""Encryption at rest on macOS and Linux: what DPAPI does for Capy Space on Windows.
+"""Encryption at rest on Linux: what DPAPI does for Capy Space on Windows.
 
-One random 256-bit key per user, kept where only that user can read it:
-  macOS   the login Keychain (generic password, service "Capy Space", account "storage-key"), via /usr/bin/security
-  Linux   a 0600 file under the Capy data folder (libsecret is the planned upgrade, see PORTING.md)
+macOS uses the platform layer instead (platform_macos.KeychainAesGcm: key in the login Keychain via Security.framework).
+Here one random 256-bit key per user is kept in a 0600 file under the Capy data folder (libsecret is the planned
+upgrade, see PORTING.md).
 
 Records are sealed with AES-256-GCM: b"CAPY1" + 12-byte nonce + ciphertext+tag. The DPAPI profile number is bound in
 as associated data, so a record sealed for one store (history vs memory/SIM) does not open in the other.
@@ -13,29 +13,12 @@ from __future__ import annotations
 
 import os
 import secrets
-import subprocess
-import sys
 import threading
 from pathlib import Path
 
 MAGIC = b"CAPY1"
-_SERVICE = "Capy Space"
-_ACCOUNT = "storage-key"
 _lock = threading.Lock()
 _key: bytes | None = None
-
-
-def _keychain_key() -> bytes:
-    found = subprocess.run(["/usr/bin/security", "find-generic-password", "-s", _SERVICE, "-a", _ACCOUNT, "-w"],
-                           capture_output=True, text=True)
-    if found.returncode == 0 and found.stdout.strip():
-        return bytes.fromhex(found.stdout.strip())
-    key = secrets.token_bytes(32)
-    # Created once on first run. The key is briefly visible on this command line to the same user (`ps`); a native
-    # Security.framework call replaces this when the macOS platform layer lands.
-    subprocess.run(["/usr/bin/security", "add-generic-password", "-s", _SERVICE, "-a", _ACCOUNT,
-                    "-w", key.hex(), "-U"], check=True, capture_output=True)
-    return key
 
 
 def _file_key() -> bytes:
@@ -58,7 +41,7 @@ def key() -> bytes:
     global _key
     with _lock:
         if _key is None:
-            _key = _keychain_key() if sys.platform == "darwin" else _file_key()
+            _key = _file_key()
         return _key
 
 

@@ -70,6 +70,13 @@ def _bounds(display_id):
     return (r.origin.x, r.origin.y), (r.size.width, r.size.height)
 
 
+APP_BUNDLE_ID = "io.github.bschmidy10.capyspace"  # macos/Resources/Info.plist
+
+
+def _is_capy(app) -> bool:
+    return app is not None and (app.processID() == os.getpid() or app.bundleIdentifier() == APP_BUNDLE_ID)
+
+
 class _SckGrabber(cp.Grabber):
     def __init__(self, capture):
         self._capture = capture
@@ -120,9 +127,8 @@ class MacCapture(cp.ScreenCapture):
         main_id = Quartz.CGMainDisplayID()
         display = next((d for d in displays if point and _display_contains(_bounds(d.displayID()), *point)), None)
         display = display or next((d for d in displays if d.displayID() == main_id), displays[0])
-        # Capy's own windows (the hub, the mini bar) never end up in your history.
-        own = [w for w in content.windows()
-               if w.owningApplication() is not None and w.owningApplication().processID() == os.getpid()]
+        # Capy's own windows (the hub panel of the menu-bar app, the mini bar) never end up in your history.
+        own = [w for w in content.windows() if _is_capy(w.owningApplication())]
         content_filter = SCK.SCContentFilter.alloc().initWithDisplay_excludingWindows_(display, own)
         mode = Quartz.CGDisplayCopyDisplayMode(display.displayID())
         scale = (Quartz.CGDisplayModeGetPixelWidth(mode) / Quartz.CGDisplayModeGetWidth(mode)) if mode else 1
@@ -137,6 +143,33 @@ class MacCapture(cp.ScreenCapture):
             raise OSError(f"Screen capture failed ({error})")
         return _cgimage_to_pil(image)
 
+    def window_text(self, window):
+        return window_text(window.get("pid") or 0)
+
+    def grab_window(self, window_id):
+        """One window's own pixels, even when another window (Capy's panel) covers it. None if it's gone."""
+        import ScreenCaptureKit as SCK
+
+        win = next((w for w in self._shareable().windows() if int(w.windowID()) == int(window_id)), None)
+        if win is None:
+            self._content = None  # the list may be stale: refresh once
+            win = next((w for w in self._shareable().windows() if int(w.windowID()) == int(window_id)), None)
+        if win is None or _is_capy(win.owningApplication()):
+            return None
+        content_filter = SCK.SCContentFilter.alloc().initWithDesktopIndependentWindow_(win)
+        scale = float(content_filter.pointPixelScale()) if hasattr(content_filter, "pointPixelScale") else 2.0
+        frame = win.frame()
+        if frame.size.width < 50 or frame.size.height < 50:
+            return None
+        config = SCK.SCStreamConfiguration.alloc().init()
+        config.setWidth_(int(frame.size.width * scale))
+        config.setHeight_(int(frame.size.height * scale))
+        config.setShowsCursor_(False)
+        image, error = _call_async(
+            lambda h: SCK.SCScreenshotManager.captureImageWithFilter_configuration_completionHandler_(
+                content_filter, config, h), _WAIT)
+        return _cgimage_to_pil(image) if image is not None else None
+
     def idle_seconds(self):
         import Quartz
         return float(Quartz.CGEventSourceSecondsSinceLastEventType(
@@ -146,18 +179,31 @@ class MacCapture(cp.ScreenCapture):
         import AppKit
         import Quartz
 
-        app = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
-        if app is None or app.isHidden():
-            return None
-        pid = app.processIdentifier()
         windows = Quartz.CGWindowListCopyWindowInfo(
             Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements,
             Quartz.kCGNullWindowID) or []
+        # NSWorkspace.frontmostApplication only updates in a process with a running main run loop, which this
+        # server doesn't have; the window list is always current, front to back.
+        pid = _front_pid(windows)
+        app = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(pid) if pid else None
+        if app is None:
+            return None
         return _front_window(pid, windows, app.localizedName() or "",
-                             app.executableURL().path() if app.executableURL() else "")
+                             app.executableURL().path() if app.executableURL() else "",
+                             app.bundleIdentifier() or "")
 
 
-def _front_window(pid, windows, name, exe):
+def _front_pid(windows):
+    """Owner of the frontmost normal (layer 0) window, skipping macOS's own overlays. Pure, for tests."""
+    skip = {"Window Server", "Dock", "Control Center", "Notification Center", "SystemUIServer"}
+    for w in windows:
+        if w.get("kCGWindowLayer", 0) == 0 and w.get("kCGWindowOwnerName") not in skip \
+                and float((w.get("kCGWindowBounds") or {}).get("Height", 100)) > 40:
+            return int(w.get("kCGWindowOwnerPID", 0)) or None
+    return None
+
+
+def _front_window(pid, windows, name, exe, bundle=""):
     """Pick the app's topmost normal window from CGWindowList entries (front to back). Pure, for tests."""
     win = next((w for w in windows if w.get("kCGWindowOwnerPID") == pid and w.get("kCGWindowLayer", 0) == 0), None)
     if win is None:
@@ -170,9 +216,67 @@ def _front_window(pid, windows, name, exe):
         "title": str(win.get("kCGWindowName") or name),
         "exe": exe,
         "app": Path(exe).name if exe else name,
+        "bundle": bundle,  # e.g. com.1password.1password: what exclude_processes matches on a Mac
+        "pid": pid,
         "cx": int(x + w / 2),  # global display points, the space grab_display_at uses
         "cy": int(y + h / 2),
     }
+
+
+# --------------------------------------------------------------------------- window text (Accessibility API)
+
+_AX_TEXT_ROLES = {"AXStaticText", "AXTextArea", "AXTextField", "AXHeading", "AXLink", "AXCell"}
+_AX_SKIP_ROLES = {"AXSecureTextField", "AXMenuBar", "AXMenu", "AXToolbar", "AXScrollBar"}
+
+
+def accessibility_trusted(prompt: bool = False) -> bool:
+    """Whether macOS lets Capy read other apps' text (System Settings > Privacy & Security > Accessibility)."""
+    try:
+        import ApplicationServices as AS
+        if prompt:
+            return bool(AS.AXIsProcessTrustedWithOptions({AS.kAXTrustedCheckOptionPrompt: True}))
+        return bool(AS.AXIsProcessTrusted())
+    except Exception:
+        return False
+
+
+def _ax(element, attribute):
+    import ApplicationServices as AS
+    err, value = AS.AXUIElementCopyAttributeValue(element, attribute, None)
+    return value if err == 0 else None
+
+
+def window_text(pid: int, limit: int = 12000, budget: float = 1.2) -> str:
+    """The focused window's real text through the Accessibility API (the UI Automation counterpart): exact, unlike
+    OCR. Password fields are never read. Empty when Capy isn't trusted for Accessibility or the app exposes nothing;
+    the caller falls back to OCR."""
+    if not pid or not accessibility_trusted():
+        return ""
+    import ApplicationServices as AS
+    deadline = time.monotonic() + budget
+    app = AS.AXUIElementCreateApplication(int(pid))
+    AS.AXUIElementSetMessagingTimeout(app, 0.25)
+    root = _ax(app, "AXFocusedWindow")
+    if root is None:
+        return ""
+    parts, size, queue, seen = [], 0, [root], 0
+    while queue and size < limit and seen < 4000 and time.monotonic() < deadline:
+        el = queue.pop(0)
+        seen += 1
+        role = str(_ax(el, "AXRole") or "")
+        if role in _AX_SKIP_ROLES:
+            continue
+        if role in _AX_TEXT_ROLES:
+            value = _ax(el, "AXValue")
+            if isinstance(value, str) and value.strip():
+                parts.append(value.strip())
+                size += len(value)
+                if role in ("AXTextArea",):
+                    continue  # a document body: its children repeat it
+        children = _ax(el, "AXChildren")
+        if children:
+            queue.extend(children)
+    return "\n".join(parts)[:limit]
 
 
 # --------------------------------------------------------------------------- OCR (Vision)

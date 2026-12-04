@@ -47,7 +47,7 @@ VISUAL = re.compile(r"\b(picture|image|photo|chart|graph|diagram|look(?:s)? like
 def is_screen_question(q: str, fresh: bool) -> bool:
     """Named screen things always count; a bare "this / that / it" only at the start of a conversation (later it
     usually means the previous answer)."""
-    if sys.platform != "win32":  # window capture + OCR need ScreenCaptureKit / Vision on macOS (PORTING.md)
+    if sys.platform not in ("win32", "darwin"):  # needs window capture + OCR (PORTING.md)
         return False
     s = (q or "").strip()
     if not s or NOT_SCREEN.search(s) and not SCREEN_RE.search(s):
@@ -64,7 +64,7 @@ def tracker(foreground_window, stop: threading.Event):
             fg = foreground_window()
             if not fg or not fg.get("title") or any(o in fg["title"] for o in OURS):
                 continue
-            if fg["app"].lower() in ("pythonw.exe", "python.exe", "myrecalloverlay.exe", "lockapp.exe") or \
+            if fg["app"].lower() in ("pythonw.exe", "python.exe", "myrecalloverlay.exe", "lockapp.exe", "capyspace") or \
                     fg["title"] in ("Program Manager", "Task Switching", "Start", "Search"):
                 continue
             LAST.clear()
@@ -85,6 +85,13 @@ class _BMI(ctypes.Structure):
 
 def window_image(hwnd: int) -> Image.Image | None:
     """The window's own pixels, even if another window (Capy) is on top. Falls back to the screen region."""
+    if sys.platform != "win32":  # macOS: ScreenCaptureKit, one window (platform_macos.MacCapture.grab_window)
+        import capyplatform
+        try:
+            return capyplatform.current().capture.grab_window(hwnd)
+        except Exception as e:
+            log.info("window capture: %s", e)
+            return None
     if not user32.IsWindow(hwnd) or user32.IsIconic(hwnd):
         return None
     r = _RECT()
@@ -182,7 +189,16 @@ def context(q: str, cfg: dict, ocr, excluded) -> dict:
     img = window_image(w["hwnd"])
     if img is None:
         return {"none": f"I couldn't see “{w.get('title', 'that window')}” - is it minimized?"}
-    text, how = uia_text(w["hwnd"]).strip(), "the app's own text"
+    if sys.platform == "win32":
+        text = uia_text(w["hwnd"]).strip()
+    else:  # macOS: the Accessibility API, if Capy has been allowed to use it
+        import capyplatform
+        try:
+            text = capyplatform.current().capture.window_text(w).strip()
+        except Exception as e:
+            log.info("accessibility text: %s", e)
+            text = ""
+    how = "the app's own text"
     if len(text) < 80:  # no accessible text (images, games, canvas apps): read the pixels instead
         big = img.copy()
         if max(big.size) < 2200:  # Windows OCR reads small UI text much better when it's bigger

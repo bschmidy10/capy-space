@@ -29,11 +29,14 @@ class Selection(unittest.TestCase):
                 self.assertEqual(module, cp.current().name)
                 self.assertIs(cp.current(), cp.current())
 
-    def test_unported_os_says_so(self):
+    def test_unported_os_runs_headless(self):
         with patch.object(cp.sys, "platform", "linux"):
             cp.use(None)
-            with self.assertRaisesRegex(NotImplementedError, "PORTING.md"):
-                cp.current()
+            platform = cp.current()
+            self.assertEqual("headless", platform.name)
+            self.assertIsNone(platform.capture.foreground_window())
+            self.assertFalse(platform.capture.permitted())
+            self.assertEqual(cp.DEVICE_NOT_PRESENT, platform.unlock.check())
 
     def test_use_swaps_and_returns_previous(self):
         first, second = (cp.Platform(n, None, None, None, None) for n in ("a", "b"))
@@ -177,9 +180,21 @@ class FrontWindow(unittest.TestCase):
     ]
 
     def test_topmost_normal_window_of_the_app(self):
-        fg = mac._front_window(7, self.WINDOWS, "Mail", "/System/Applications/Mail.app/Contents/MacOS/Mail")
+        fg = mac._front_window(7, self.WINDOWS, "Mail", "/System/Applications/Mail.app/Contents/MacOS/Mail",
+                               "com.apple.mail")
         self.assertEqual({"hwnd": 3, "title": "Inbox", "exe": "/System/Applications/Mail.app/Contents/MacOS/Mail",
-                          "app": "Mail", "cx": 500, "cy": 350}, fg)
+                          "app": "Mail", "bundle": "com.apple.mail", "pid": 7, "cx": 500, "cy": 350}, fg)
+
+    def test_front_pid_skips_overlays_and_system_windows(self):
+        windows = [
+            {"kCGWindowOwnerPID": 1, "kCGWindowLayer": 0, "kCGWindowOwnerName": "Dock"},
+            {"kCGWindowOwnerPID": 2, "kCGWindowLayer": 25, "kCGWindowOwnerName": "Capy Space"},
+            {"kCGWindowOwnerPID": 3, "kCGWindowLayer": 0, "kCGWindowOwnerName": "Strip",
+             "kCGWindowBounds": {"Height": 20}},
+            *self.WINDOWS[1:],
+        ]
+        self.assertEqual(9, mac._front_pid(windows))
+        self.assertIsNone(mac._front_pid([]))
 
     def test_no_window_and_no_title_permission(self):
         self.assertIsNone(mac._front_window(42, self.WINDOWS, "Finder", ""))

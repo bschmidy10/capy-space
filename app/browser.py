@@ -1,8 +1,9 @@
 """What is the foreground browser window showing? Private (InPrivate / Incognito / Private Browsing) and which site.
 
-Uses Windows UI Automation (the accessibility API screen readers use): the address bar's value and, for Chrome-family
+Windows: UI Automation (the accessibility API screen readers use): the address bar's value and, for Chrome-family
 browsers, the "Incognito"/"InPrivate browsing" toolbar button. ~35 ms per query, done only for browser windows, on
-a dedicated COM thread so it can't disturb the OCR (WinRT) on the capture thread. Cached per window + title.
+a dedicated COM thread so it can't disturb the OCR (WinRT) on the capture thread. macOS: AppleScript (see
+_mac_inspect). Cached per window + title.
 """
 from __future__ import annotations
 
@@ -56,13 +57,48 @@ def _worker():
         reply.put(out)
 
 
-threading.Thread(target=_worker, daemon=True, name="uia").start()
+import sys  # noqa: E402
+
+if sys.platform == "win32":
+    threading.Thread(target=_worker, daemon=True, name="uia").start()
+
+# macOS: the foreground app's executable name, as platform_macos reports it ("Google Chrome", "Safari", ...).
+MAC_CHROMIUM = {"google chrome": "Google Chrome", "microsoft edge": "Microsoft Edge", "brave browser": "Brave Browser",
+                "arc": "Arc", "vivaldi": "Vivaldi", "chromium": "Chromium", "opera": "Opera"}
+MAC_BROWSERS = {*MAC_CHROMIUM, "safari", "firefox", "orion", "zen"}
+
+
+def _osascript(script: str) -> str:
+    import subprocess
+    try:
+        out = subprocess.run(["/usr/bin/osascript", "-e", script], capture_output=True, text=True, timeout=2)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return out.stdout.strip() if out.returncode == 0 else ""
+
+
+def _mac_inspect(app: str, want_url: bool, want_private: bool) -> dict:
+    """Ask the browser with AppleScript (macOS asks once for Automation permission per browser). Chrome-family
+    browsers report Incognito windows as mode "incognito"; Safari and Firefox fall back to the window title."""
+    out = {"url": None, "private": False}
+    if app in MAC_CHROMIUM:
+        name = MAC_CHROMIUM[app]
+        if want_private:
+            out["private"] = _osascript(f'tell application "{name}" to get mode of front window') == "incognito"
+        if want_url and not out["private"]:
+            out["url"] = _osascript(f'tell application "{name}" to get URL of active tab of front window') or None
+    elif app == "safari" and want_url:
+        out["url"] = _osascript('tell application "Safari" to get URL of front document') or None
+    return out
 
 
 def inspect(hwnd: int, exe_name: str, title: str, need_url: bool, need_private: bool) -> dict:
     """{"browser": bool, "private": bool, "url": str|None, "host": str|None}"""
     exe_name = exe_name.lower()
-    if exe_name not in BROWSERS:
+    if sys.platform == "darwin":
+        if exe_name not in MAC_BROWSERS:
+            return {"browser": False, "private": False, "url": None, "host": None}
+    elif exe_name not in BROWSERS:
         return {"browser": False, "private": False, "url": None, "host": None}
     private = bool(PRIVATE_TITLE.search(title or ""))
     if private or not (need_url or need_private):
@@ -71,12 +107,15 @@ def inspect(hwnd: int, exe_name: str, title: str, need_url: bool, need_private: 
     hit = _cache.get(key)
     if hit and time.time() - hit["t"] < 60:
         return hit["v"]
-    reply: queue.Queue = queue.Queue()
-    _q.put((hwnd, need_private and exe_name != "firefox.exe", reply))
-    try:
-        r = reply.get(timeout=2)
-    except queue.Empty:
-        r = {"url": None, "private": False}
+    if sys.platform == "darwin":
+        r = _mac_inspect(exe_name, need_url, need_private)
+    else:
+        reply: queue.Queue = queue.Queue()
+        _q.put((hwnd, need_private and exe_name != "firefox.exe", reply))
+        try:
+            r = reply.get(timeout=2)
+        except queue.Empty:
+            r = {"url": None, "private": False}
     url = r["url"]
     host = None
     if url:

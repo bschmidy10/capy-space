@@ -191,6 +191,15 @@ DEFAULT_CONFIG = {
         "Bitwarden", "1Password", "KeePass", "MyRecall", *DISPLAY_NAMES,
     ],
 }
+if sys.platform == "darwin":
+    # On a Mac, exclude_processes also matches bundle ids (and app names). Password managers, the system's own
+    # password and login windows, and Capy Space itself are never recorded.
+    DEFAULT_CONFIG["exclude_processes"] = [
+        "com.1password.1password", "com.agilebits.onepassword7", "com.bitwarden.desktop", "me.proton.pass.electron",
+        "org.keepassxc.keepassxc", "com.apple.keychainaccess", "com.apple.Passwords", "com.apple.loginwindow",
+        "com.apple.SecurityAgent", "com.apple.ScreenSaver.Engine", "io.github.bschmidy10.capyspace",
+        "1Password", "Bitwarden", "Proton Pass", "KeePassXC", "Keychain Access", "Passwords",
+    ]
 
 log = logging.getLogger("myrecall")
 
@@ -290,7 +299,12 @@ def foreground_window() -> dict | None:
 
 
 def _clipboard_sequence() -> int:
-    return ctypes.windll.user32.GetClipboardSequenceNumber() if IS_WINDOWS else 0
+    if IS_WINDOWS:
+        return ctypes.windll.user32.GetClipboardSequenceNumber()
+    if sys.platform == "darwin":
+        import clipboard_mac
+        return clipboard_mac.sequence()
+    return 0
 
 
 # --------------------------------------------------------------------------- OCR (Windows.Media.Ocr / Vision)
@@ -626,8 +640,8 @@ def _words(t: str) -> set[str]:
 
 
 def excluded(cfg, fg: dict) -> str | None:
-    app = fg["app"].lower()
-    if any(app == p.lower() for p in cfg["exclude_processes"]):
+    names = {fg["app"].lower(), (fg.get("bundle") or "").lower()} - {""}
+    if any(p.lower() in names for p in cfg["exclude_processes"]):
         return f"excluded app {fg['app']}"
     title = fg["title"].lower()
     # Saved keyword lists can predate either branding; never capture our own branded windows.
@@ -646,6 +660,34 @@ def excluded(cfg, fg: dict) -> str | None:
         if hit:
             return f"excluded website {hit}"
     return None
+
+
+CAPTURE_OS = IS_WINDOWS or sys.platform == "darwin"  # screen history, clipboard history, "what's on my screen"
+
+
+def capture_available() -> bool:
+    if not CAPTURE_OS:
+        return False
+    try:
+        return capyplatform.current().capture.permitted()
+    except Exception:
+        return False
+
+
+def _request_mac_permissions():
+    """First run on a Mac: macOS shows its Screen Recording and Accessibility prompts once. Capy keeps running
+    without them (no screen history / OCR instead of app text) and picks them up after a restart."""
+    try:
+        if not capyplatform.current().capture.request_permission():
+            log.info("Screen Recording permission not granted yet: screen history is off until it is")
+    except Exception as e:
+        log.info("screen permission: %s", e)
+    if _CFG.get("screen_aware", True):
+        try:
+            import platform_macos
+            platform_macos.accessibility_trusted(prompt=True)
+        except Exception as e:
+            log.info("accessibility permission: %s", e)
 
 
 def capture_loop(cfg, state: State, stop: threading.Event):
@@ -699,6 +741,10 @@ def capture_loop(cfg, state: State, stop: threading.Event):
                 last_small, last_words, last_title = small, words, fg["title"]
                 state.last_capture = time.time()
                 state.last_skip_reason = ""
+            except PermissionError as e:  # macOS: Screen Recording not granted (yet)
+                state.last_skip_reason = "needs Screen Recording permission"
+                log.info("capture: %s", e)
+                stop.wait(30)
             except Exception:
                 log.exception("capture")
                 stop.wait(5)
@@ -1458,8 +1504,16 @@ def make_clip_handler(cfg, state, source=None):
     return store
 
 
-def make_clip_watcher(cfg, state, *, ignore_next=None):
+def _clipboard_module():
+    if sys.platform == "darwin":
+        import clipboard_mac
+        return clipboard_mac
     import clipboard
+    return clipboard
+
+
+def make_clip_watcher(cfg, state, *, ignore_next=None):
+    clipboard = _clipboard_module()
     consume_skip = ignore_next or getattr(state, "ignore_clipboard_notification", None)
     origin = None
 
@@ -3307,7 +3361,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                                 raise KeyError(cid)
                         if not current():
                             return self._json(locked, 423)
-                        import clipboard
+                        clipboard = _clipboard_module()
                         plain = op == "copy-result" or body.get("plain", False)
                         sequence = clipboard.restore_entry_with_sequence(*item, plain=plain, allowed=current)
                         if not current():
@@ -3403,7 +3457,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                                        "pending_embeddings": pending, "disk_mb": round(size / 1e6, 1),
                                        "last_capture": state.last_capture, "skip_reason": state.last_skip_reason,
                                        "retention_days": cfg["retention_days"], "llm_running": _port_open(urllib.parse.urlparse(cfg["llm_url"]).port or 80),
-                                       "capture_available": IS_WINDOWS})  # no screen capture on macOS / Linux yet
+                                       "capture_available": capture_available()})
                 if u.path == "/api/timeline":
                     try:
                         before = float(qs.get("before", [time.time() + 1])[0])
@@ -4507,8 +4561,9 @@ def main():
                        prompt=lambda app: trigger_helper("clicktodo", "callprompt " + app), quiet=lambda: quiet(cfg))
     threading.Thread(target=meetings.REC.resume_unfinished, name="meeting-resume", daemon=True).start()
     threading.Thread(target=LOCK.check, name="hello-check", daemon=True).start()
-    if IS_WINDOWS:  # call detection (WASAPI) and the clipboard listener are Win32 for now (PORTING.md)
+    if IS_WINDOWS:  # call detection (WASAPI) is Win32 for now (PORTING.md)
         threading.Thread(target=meetings.WATCH.run, args=(stop,), name="call-watch", daemon=True).start()
+    if CAPTURE_OS:  # clipboard history: WM_CLIPBOARDUPDATE on Windows, NSPasteboard on macOS
         state.clipboard_watcher = make_clip_watcher(cfg, state)
         threading.Thread(target=state.clipboard_watcher.run, args=(stop,), name="clipboard", daemon=True).start()
     import convo
@@ -4530,7 +4585,7 @@ def main():
         "file_answer": lambda q, deep: indexed_answer(cfg, embedder, q, deep),
         "memory_command": lambda q: memory_command(cfg, q), "memory_block": lambda q: memory_block(cfg, q),
         "briefing": lambda: __import__("briefing").build(cfg, briefing_ctx(cfg), intro=False),
-        "screen": lambda q, fresh: IS_WINDOWS and cfg.get("screen_aware", True) and __import__("screenctx").is_screen_question(q, fresh),
+        "screen": lambda q, fresh: CAPTURE_OS and cfg.get("screen_aware", True) and __import__("screenctx").is_screen_question(q, fresh),
         "screen_context": lambda q: __import__("screenctx").context(q, cfg, ocr, excluded)})
 
     def on_wake():  # "Hey Capy": start talking, and show the conversation in the Capy Space window
@@ -4558,7 +4613,7 @@ def main():
     import briefing
     threading.Thread(target=briefing.nudge_loop, args=(lambda: cfg, lambda: briefing_ctx(cfg), idle_seconds, stop),
                      name="nudges", daemon=True).start()
-    if IS_WINDOWS:  # UI Automation; the Accessibility API on macOS later
+    if CAPTURE_OS:  # which window you were using, for "what's on my screen"
         import screenctx
         threading.Thread(target=screenctx.tracker, args=(foreground_window, stop), name="fg-tracker", daemon=True).start()
 
@@ -4598,9 +4653,12 @@ def main():
     HEALTH["started"] = time.time()
     log.info("Capy Space started on http://127.0.0.1:%d", cfg["web_port"])
     try:
-        if IS_WINDOWS:
+        if CAPTURE_OS:
+            if not IS_WINDOWS:
+                print(f"Capy Space is running: http://127.0.0.1:{cfg['web_port']}/?t={token}", flush=True)
+                _request_mac_permissions()
             capture_loop(cfg, state, stop)  # OCR (WinRT) runs on the main thread
-        else:  # headless on macOS / Linux: server and web UI only; screen history needs ScreenCaptureKit + Vision
+        else:  # headless on Linux: server and web UI only
             print(f"Capy Space is running: http://127.0.0.1:{cfg['web_port']}/?t={token}", flush=True)
             while not stop.wait(3600):
                 pass

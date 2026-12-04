@@ -8,3 +8,4 @@ pyobjc-framework-ScreenCaptureKit==13.1
 pyobjc-framework-Vision==13.1
 pyobjc-framework-LocalAuthentication==13.1
 pyobjc-framework-Security==13.1
+pyobjc-framework-ApplicationServices==13.1
