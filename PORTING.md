@@ -37,8 +37,8 @@ for every OS).
 | Screen text (`screenctx.py`, `myrecall.ocr`) | UI Automation TextPattern, Windows OCR | same | Accessibility API (AXUIElement), Vision OCR | AT-SPI, Tesseract/PaddleOCR | AccessibilityService, ML Kit |
 | Encryption at rest (`capymem.py`, `backup.py`, `sim.py`: DPAPI) | DPAPI (entropy `b"MyRecall-v1"`, keep as is) | same | Keychain-wrapped key + AES-GCM | libsecret-wrapped key | Android Keystore |
 | Unlock (`hello.ps1`, `HelloLock`) | Windows Hello | same | Touch ID (LocalAuthentication) | polkit / password | BiometricPrompt |
-| Overlay window (`overlay/` .NET WinForms + WebView2) | WebView2, DWM cloak, capture exclusion | rebuild for x64 (`-p:Platform=x64`) | Swift + WKWebView, or Tauri | Tauri / GTK WebKit | the app itself |
-| Tray, hotkeys, Copilot key (`tray.py`, `hubwin.py`, `clicktodo.py`) | Win32 | same | menu-bar app, CGEvent tap | AppIndicator, global shortcuts portal | quick-settings tile |
+| Overlay window (`overlay/` .NET WinForms + WebView2) | WebView2, DWM cloak, capture exclusion | rebuild for x64 (`-p:Platform=x64`) | Swift + WKWebView menu-bar app (`macos/`) | Tauri / GTK WebKit | the app itself |
+| Tray, hotkeys, Copilot key (`tray.py`, `hubwin.py`, `clicktodo.py`) | Win32 | same | menu-bar app + Carbon hotkey (`macos/`) | AppIndicator, global shortcuts portal | quick-settings tile |
 | Mini bar (`minibar.py`, Tk) | Tk + Win32 tweaks | same | Tk works; tweaks differ | Tk works | n/a |
 | Settings agent (`settings_agent.py`) | ms-settings:, WMI, WinRT radios | same | System Settings URLs, `osascript` | gsettings / nmcli / bluetoothctl | Settings intents |
 | Power modes (`powermodes.py`) | power plans via powercfg (CPU caps, EPP) | same + real TDP: Intel (RAPL) / AMD (ryzenadj) | `pmset` (low power mode) | power-profiles-daemon, RAPL | n/a |
@@ -48,7 +48,7 @@ for every OS).
 | Wake word (`wakeword.ps1`) | Windows offline speech recognizer | same | (port) openWakeWord | openWakeWord | openWakeWord |
 | Live captions, Click to Do (`livecaptions.py`, `clicktodo.py`) | Win32 overlays | same | NSPanel | layer-shell / X11 | overlay permission |
 | Command Palette extension (`cmdpal/`) | Windows only | x64 build | Spotlight/Raycast extension | KRunner / Ulauncher | n/a |
-| Shortcuts, `capy:` links (`myrecall.ps1`) | Start menu, registry | same | `.app` bundle, URL scheme in Info.plist | `.desktop` file, `x-scheme-handler` | intent filter |
+| Shortcuts, `capy:` links (`myrecall.ps1`) | Start menu, registry | same | `.app` bundle, URL scheme in Info.plist (`macos/`) | `.desktop` file, `x-scheme-handler` | intent filter |
 | Python env (`install.ps1`, `requirements.txt`) | ARM64 wheels | x64 wheels (simpler) | universal2 / arm64 | manylinux | (not Python: Kotlin) |
 
 ## Order of work

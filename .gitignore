@@ -23,3 +23,8 @@ dist/
 
 # overlay builds for other architectures (packaged into release zips)
 overlay/bin-*/
+
+# macOS app build output (macos/build-app.sh) and SwiftPM state
+macos/build/
+macos/.build/
+macos/.swiftpm/

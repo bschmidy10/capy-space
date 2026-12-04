@@ -1,0 +1,120 @@
+import XCTest
+@testable import CapyCore
+
+final class HubOriginTests: XCTestCase {
+    private func origin(_ json: String) -> HubOrigin? { HubOrigin.fromConfig(data: Data(json.utf8)) }
+
+    func testConfigPort() {
+        XCTAssertEqual(origin("{}")?.port, 18200)
+        XCTAssertEqual(origin(#"{"web_port": 18300, "theme": "dark"}"#)?.port, 18300)
+        XCTAssertNil(origin(#"{"web_port": 0}"#))
+        XCTAssertNil(origin(#"{"web_port": 70000}"#))
+        XCTAssertNil(origin(#"{"web_port": "18200"}"#))
+        XCTAssertNil(origin(#"{"web_port": true}"#))
+        XCTAssertNil(origin(#"{"web_port": 18200.5}"#))
+        XCTAssertNil(origin("[18200]"))
+        XCTAssertNil(origin("not json"))
+    }
+
+    func testMissingConfigFileUsesDefault() {
+        let missing = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString + ".json")
+        XCTAssertEqual(HubOrigin.fromConfig(at: missing)?.port, 18200)
+    }
+
+    func testContainsOnlyTheHub() {
+        let hub = HubOrigin(port: 18200)!
+        XCTAssertTrue(hub.contains("http://127.0.0.1:18200/"))
+        XCTAssertTrue(hub.contains("HTTP://127.0.0.1:18200/api/status"))
+        XCTAssertFalse(hub.contains("http://127.0.0.1:18201/"))
+        XCTAssertFalse(hub.contains("http://127.0.0.1:182000/"))
+        XCTAssertFalse(hub.contains("http://localhost:18200/"))
+        XCTAssertFalse(hub.contains("https://127.0.0.1:18200/"))
+        XCTAssertFalse(hub.contains("http://127.0.0.1:18200@evil.example/"))
+        XCTAssertFalse(hub.contains(nil))
+    }
+
+    func testHubPage() {
+        let hub = HubOrigin(port: 18200)!
+        XCTAssertTrue(hub.isHubPage("http://127.0.0.1:18200/?t=abc&overlay=1"))
+        XCTAssertFalse(hub.isHubPage("http://127.0.0.1:18200/api/status"))
+        XCTAssertFalse(hub.isHubPage("http://127.0.0.1:18201/"))
+    }
+
+    func testStartupURL() {
+        let hub = HubOrigin(port: 18200)!
+        XCTAssertEqual(hub.startupURL(token: "aB3_-x")?.absoluteString,
+                       "http://127.0.0.1:18200/?t=aB3_-x&overlay=1&view=home")
+        XCTAssertNil(hub.startupURL(token: "a&b"))
+        XCTAssertNil(hub.startupURL(token: ""))
+    }
+
+    func testLightboxImages() {
+        let hub = HubOrigin(port: 18200)!
+        XCTAssertTrue(hub.isLightboxImage("http://127.0.0.1:18200/api/create/img/cat_1.png"))
+        XCTAssertTrue(hub.isLightboxImage("http://127.0.0.1:18200/api/edit/0123456789abcdef/original.png"))
+        XCTAssertTrue(hub.isLightboxImage("http://127.0.0.1:18200/img/42_t"))
+        XCTAssertFalse(hub.isLightboxImage("http://127.0.0.1:18200/api/files/thumb/x"))
+        XCTAssertFalse(hub.isLightboxImage("https://example.com/img/42"))
+    }
+
+    func testContentRulesAreValidJSON() throws {
+        for port in [80, 18200] {
+            let json = HubOrigin(port: port)!.contentRuleListJSON
+            let rules = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: Any]])
+            XCTAssertEqual((rules.first?["action"] as? [String: String])?["type"], "block")
+            let filters = rules.compactMap { ($0["trigger"] as? [String: Any])?["url-filter"] as? String }
+            XCTAssertTrue(filters.contains(#"^http://127\.0\.0\.1:\#(port)/"#))
+        }
+    }
+}
+
+final class CapyLinkTests: XCTestCase {
+    func testQuestions() {
+        XCTAssertEqual(CapyLink.question(from: "capy:what%20did%20I%20work%20on%20today"), "what did I work on today")
+        XCTAssertEqual(CapyLink.question(from: "CAPY://weather%20tomorrow/"), "weather tomorrow")
+        XCTAssertEqual(CapyLink.question(from: "myrecall:hello"), "hello")
+        XCTAssertEqual(CapyLink.question(from: "capy:"), "")
+        XCTAssertEqual(CapyLink.question(from: "capy:%20/%20"), "")
+        XCTAssertNil(CapyLink.question(from: "https://example.com"))
+        XCTAssertNil(CapyLink.question(from: "nocolon"))
+        XCTAssertEqual(CapyLink.question(from: "capy:" + String(repeating: "a", count: 1500))?.count, 1000)
+    }
+}
+
+final class HotkeySpecTests: XCTestCase {
+    func testParsing() {
+        let spec = HotkeySpec("option+space")
+        XCTAssertEqual(spec?.keyCode, 49)
+        XCTAssertEqual(spec?.modifiers, HotkeySpec.option)
+        XCTAssertEqual(spec?.description, "⌥Space")
+        XCTAssertEqual(HotkeySpec("Cmd + Shift + K")?.modifiers, HotkeySpec.command | HotkeySpec.shift)
+        XCTAssertEqual(HotkeySpec("ctrl+alt+c")?.description, "⌃⌥C")
+        XCTAssertEqual(HotkeySpec("f13")?.keyCode, 105)
+        XCTAssertNil(HotkeySpec("space"))
+        XCTAssertNil(HotkeySpec("k"))
+        XCTAssertNil(HotkeySpec("hyper+k"))
+        XCTAssertNil(HotkeySpec("option+"))
+    }
+
+    func testConfig() {
+        XCTAssertEqual(HotkeySpec.fromConfig(data: Data(#"{"mac_hotkey": "cmd+shift+space"}"#.utf8)).description, "⇧⌘Space")
+        XCTAssertEqual(HotkeySpec.fromConfig(data: Data(#"{"mac_hotkey": "nonsense"}"#.utf8)).description, "⌥Space")
+        XCTAssertEqual(HotkeySpec.fromConfig(data: Data(#"{"mac_hotkey": 5}"#.utf8)).description, "⌥Space")
+        XCTAssertEqual(HotkeySpec.fromConfig(data: nil).description, "⌥Space")
+    }
+}
+
+final class CapyPathsTests: XCTestCase {
+    func testRootOverrideAndToken() throws {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
+        let paths = CapyPaths.current(environment: ["CAPY_ROOT": dir.path])
+        XCTAssertEqual(paths.root.standardizedFileURL.path, dir.standardizedFileURL.path)
+        XCTAssertNil(paths.readToken())
+        try FileManager.default.createDirectory(at: paths.token.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "Ab-_09\n".write(to: paths.token, atomically: true, encoding: .utf8)
+        XCTAssertEqual(paths.readToken(), "Ab-_09")
+        try "bad token".write(to: paths.token, atomically: true, encoding: .utf8)
+        XCTAssertNil(paths.readToken())
+        try? FileManager.default.removeItem(at: dir)
+    }
+}

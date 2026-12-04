@@ -1,0 +1,70 @@
+import Foundation
+
+/// The global shortcut that shows and hides Capy Space, e.g. "option+space" (the default) or "cmd+shift+k".
+/// Set `mac_hotkey` in config.json to change it. Values are Carbon virtual key codes and modifier masks, so
+/// RegisterEventHotKey can use them directly without Accessibility permission.
+public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
+    public static let defaultSpec = "option+space"
+
+    // Carbon modifier masks (Events.h): cmdKey, shiftKey, optionKey, controlKey.
+    public static let command: UInt32 = 0x0100
+    public static let shift: UInt32 = 0x0200
+    public static let option: UInt32 = 0x0800
+    public static let control: UInt32 = 0x1000
+
+    public let keyCode: UInt32
+    public let modifiers: UInt32
+    public let key: String
+
+    /// Parses "modifier+modifier+key". Needs at least one modifier unless the key is a function key, so a stray
+    /// setting can't take over a plain letter or the space bar.
+    public init?(_ text: String) {
+        let parts = text.lowercased().split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let last = parts.last, !last.isEmpty, let code = Self.keyCodes[last] else { return nil }
+        var mods: UInt32 = 0
+        for part in parts.dropLast() {
+            switch part {
+            case "cmd", "command", "⌘": mods |= Self.command
+            case "shift", "⇧": mods |= Self.shift
+            case "option", "opt", "alt", "⌥": mods |= Self.option
+            case "control", "ctrl", "⌃": mods |= Self.control
+            default: return nil
+            }
+        }
+        guard mods != 0 || last.hasPrefix("f") && last.count > 1 else { return nil }
+        keyCode = code
+        modifiers = mods
+        key = last
+    }
+
+    /// Reads `mac_hotkey` from config.json; a missing, unreadable or invalid value falls back to the default.
+    public static func fromConfig(data: Data?) -> HotkeySpec {
+        struct HotkeyOnly: Decodable { let mac_hotkey: String? }
+        if let data, let value = (try? JSONDecoder().decode(HotkeyOnly.self, from: data))?.mac_hotkey,
+           let spec = HotkeySpec(value) {
+            return spec
+        }
+        return HotkeySpec(defaultSpec)!
+    }
+
+    /// Menu-style label, e.g. "⌥Space".
+    public var description: String {
+        var label = ""
+        if modifiers & Self.control != 0 { label += "⌃" }
+        if modifiers & Self.option != 0 { label += "⌥" }
+        if modifiers & Self.shift != 0 { label += "⇧" }
+        if modifiers & Self.command != 0 { label += "⌘" }
+        return label + (key.count == 1 ? key.uppercased() : key.prefix(1).uppercased() + key.dropFirst())
+    }
+
+    // kVK_* codes from HIToolbox/Events.h (ANSI layout positions).
+    static let keyCodes: [String: UInt32] = [
+        "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13,
+        "e": 14, "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24, "9": 25,
+        "7": 26, "-": 27, "8": 28, "0": 29, "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35, "return": 36,
+        "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44, "n": 45, "m": 46, ".": 47,
+        "tab": 48, "space": 49, "`": 50, "escape": 53,
+        "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100, "f9": 101, "f10": 109,
+        "f11": 103, "f12": 111, "f13": 105, "f14": 107, "f15": 113, "f16": 106, "f17": 64, "f18": 79, "f19": 80,
+    ]
+}

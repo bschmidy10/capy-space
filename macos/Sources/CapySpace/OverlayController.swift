@@ -1,0 +1,368 @@
+import AppKit
+import WebKit
+import CapyCore
+
+/// A borderless panel that can take the keyboard (plain borderless windows can't become key).
+final class OverlayPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+}
+
+/// The Mac counterpart of overlay/MyRecallOverlay/Program.cs: one long-lived WKWebView keeps the hub loaded so it
+/// appears instantly. Between uses the panel is ordered out (the page stays loaded); "show" puts it over the screen
+/// with the pointer, takes focus, and "hide" gives focus back to the app you were in.
+@MainActor
+final class OverlayController: NSObject {
+    private let paths: CapyPaths
+    let hub: HubOrigin
+    private let panel: OverlayPanel
+    private let webView: WKWebView
+    private var ruleList: WKContentRuleList?
+
+    private(set) var isShown = false
+    private(set) var isReady = false
+    private var awaitingReveal = false
+    /// A view asked for before the page was ready, and when: it opens once loaded, unless that's over 30 s later.
+    private var pending: (view: String, at: Date)?
+    private var mainResponseOK = false
+    private var previousApp: NSRunningApplication?
+    private var retryDelay: TimeInterval = 1
+    private var retryTimer: Timer?
+    private var revealTimer: Timer?
+    private var lastLoadError: String?
+
+    /// Called whenever the server becomes reachable or unreachable, for the menu bar.
+    var onAvailabilityChange: ((Bool) -> Void)?
+
+    init(paths: CapyPaths, hub: HubOrigin) {
+        self.paths = paths
+        self.hub = hub
+
+        let configuration = WKWebViewConfiguration()
+        let content = WKUserContentController()
+        content.addUserScript(WKUserScript(source: WebBridge.userScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        configuration.userContentController = content
+        configuration.websiteDataStore = .default()
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        configuration.mediaTypesRequiringUserActionForPlayback = []
+        webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.setValue(false, forKey: "drawsBackground")  // no white flash before the page paints
+
+        panel = OverlayPanel(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
+                             styleMask: [.borderless], backing: .buffered, defer: false)
+        super.init()
+
+        content.add(WeakScriptHandler(self), name: WebBridge.handlerName)
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+
+        panel.title = "Capy Space"
+        panel.isFloatingPanel = true
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.backgroundColor = NSColor(calibratedRed: 6 / 255, green: 6 / 255, blue: 9 / 255, alpha: 1)
+        panel.hasShadow = false
+        panel.animationBehavior = .none
+        // Keep Capy out of screenshots, screen sharing and its own screen history (WDA_EXCLUDEFROMCAPTURE on Windows).
+        panel.sharingType = .none
+        panel.contentView = webView
+
+        NotificationCenter.default.addObserver(self, selector: #selector(appDidResignActive),
+                                               name: NSApplication.didResignActiveNotification, object: nil)
+    }
+
+    // MARK: Startup
+
+    /// Compiles the "hub only" content rules, then loads the hub. Nothing loads if the rules can't be installed.
+    func boot() {
+        WKContentRuleListStore.default().compileContentRuleList(
+            forIdentifier: "capy-hub-only-\(hub.port)", encodedContentRuleList: hub.contentRuleListJSON
+        ) { [weak self] list, error in
+            Task { @MainActor in
+                guard let self else { return }
+                guard let list else {
+                    self.log("content rules failed: \(error?.localizedDescription ?? "unknown")")
+                    self.lastLoadError = "Capy Space couldn't set up its network protection."
+                    return
+                }
+                self.ruleList = list
+                self.webView.configuration.userContentController.add(list)
+                self.load()
+            }
+        }
+    }
+
+    private func load() {
+        retryTimer?.invalidate()
+        retryTimer = nil
+        guard ruleList != nil else { return }
+        guard let token = paths.readToken(), let url = hub.startupURL(token: token) else {
+            lastLoadError = "Capy Space's local service hasn't started yet (no token in \(paths.token.path))."
+            scheduleRetry()
+            return
+        }
+        webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
+    }
+
+    /// The server may start after this app (or restart): keep trying, backing off to 15 s.
+    private func scheduleRetry() {
+        if isReady { isReady = false; onAvailabilityChange?(false) }
+        retryTimer?.invalidate()
+        retryTimer = Timer.scheduledTimer(withTimeInterval: retryDelay, repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.load() }
+        }
+        retryDelay = min(retryDelay * 2, 15)
+    }
+
+    // MARK: Commands (the same verbs as the Windows host: show [view], hide, toggle)
+
+    func toggle(view: String = "home") {
+        isShown ? hide(restoreFocus: true) : show(view: view)
+    }
+
+    func show(view: String = "home") {
+        guard isReady, hub.isHubPage(webView.url?.absoluteString) else {
+            pending = (view, Date())
+            if webView.isLoading { return }  // opens when the load in progress finishes
+            if lastLoadError != nil { explainUnavailable() }
+            load()  // try now instead of waiting for the next retry
+            return
+        }
+        if isShown {  // already up: just switch page
+            post(["type": "show", "view": view])
+            focus()
+            return
+        }
+        let front = NSWorkspace.shared.frontmostApplication
+        if front?.processIdentifier != ProcessInfo.processInfo.processIdentifier { previousApp = front }
+        panel.setFrame(currentScreen().frame, display: false)
+        isShown = true
+        awaitingReveal = true
+        // No screen-capture backdrop on the Mac (that would need Screen Recording permission): "bg": "" tells the
+        // page to use its own background. The page switches view synchronously, so reveal once the script ran.
+        post(["type": "show", "view": view, "bg": "", "lum": 0.2]) { [weak self] in self?.reveal("delivered") }
+        revealTimer?.invalidate()
+        revealTimer = Timer.scheduledTimer(withTimeInterval: 0.16, repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.reveal("timeout") }
+        }
+    }
+
+    func hide(restoreFocus: Bool) {
+        guard isShown else { return }
+        isShown = false
+        awaitingReveal = false
+        revealTimer?.invalidate()
+        panel.orderOut(nil)
+        post(["type": "hide"])
+        if restoreFocus, NSApp.isActive {  // never leave the keyboard with an invisible window
+            if let previousApp, !previousApp.isTerminated {
+                previousApp.activate(options: [])
+            } else {
+                NSApp.hide(nil)
+            }
+        }
+        previousApp = nil
+    }
+
+    private func reveal(_ why: String) {
+        revealTimer?.invalidate()
+        guard awaitingReveal, isShown, isReady else { return }
+        awaitingReveal = false
+        panel.orderFrontRegardless()
+        focus()
+        log("show (\(why))")
+    }
+
+    private func focus() {
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(webView)
+    }
+
+    private func currentScreen() -> NSScreen {
+        let mouse = NSEvent.mouseLocation
+        return NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main ?? NSScreen.screens[0]
+    }
+
+    private func post(_ message: [String: Any], then: (() -> Void)? = nil) {
+        guard isReady, hub.isHubPage(webView.url?.absoluteString), let script = WebBridge.deliver(message) else {
+            then?()
+            return
+        }
+        webView.evaluateJavaScript(script) { _, _ in then?() }
+    }
+
+    private func explainUnavailable() {
+        let alert = NSAlert()
+        alert.messageText = "Capy Space isn't ready yet"
+        alert.informativeText = (lastLoadError ?? "The local service isn't answering.")
+            + "\n\nIt opens as soon as the service on port \(hub.port) is running."
+        alert.addButton(withTitle: "OK")
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
+
+    // Clicking into another app hides Capy, like Spotlight. Its own sheets and panels (file pickers, alerts) keep
+    // the app active, so they don't count.
+    @objc private func appDidResignActive() {
+        if isShown && !awaitingReveal { hide(restoreFocus: false) }
+    }
+
+    fileprivate func received(_ message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, isReady,
+              hub.isHubPage(message.frameInfo.request.url?.absoluteString),
+              hub.isHubPage(webView.url?.absoluteString),
+              let text = message.body as? String else { return }
+        switch text {
+        case "hide": hide(restoreFocus: true)
+        case "ready", "prepped": reveal(text)
+        default: break
+        }
+    }
+
+    func log(_ text: String) {
+        let line = "\(ISO8601DateFormatter().string(from: Date())) \(text)\n"
+        guard let data = line.data(using: .utf8) else { return }
+        if let handle = try? FileHandle(forWritingTo: paths.log) {
+            handle.seekToEndOfFile()
+            handle.write(data)
+            try? handle.close()
+        } else {
+            try? data.write(to: paths.log)
+        }
+    }
+}
+
+// MARK: Navigation: only the hub, and only its home page may talk to the host
+
+extension OverlayController: WKNavigationDelegate {
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        decisionHandler(hub.contains(navigationAction.request.url?.absoluteString) ? .allow : .cancel)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if navigationResponse.isForMainFrame {
+            let status = (navigationResponse.response as? HTTPURLResponse)?.statusCode ?? 0
+            mainResponseOK = (200..<300).contains(status)
+        }
+        decisionHandler(hub.contains(navigationResponse.response.url?.absoluteString) ? .allow : .cancel)
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        isReady = false
+        mainResponseOK = false
+        if isShown {  // the page is reloading under the user: hide, and come back once it's loaded
+            pending = ("home", Date())
+            hide(restoreFocus: false)
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard mainResponseOK, hub.isHubPage(webView.url?.absoluteString) else {
+            lastLoadError = "The local service answered, but not with the Capy Space page."
+            scheduleRetry()
+            return
+        }
+        isReady = true
+        lastLoadError = nil
+        retryDelay = 1
+        onAvailabilityChange?(true)
+        if let request = pending {
+            pending = nil
+            if Date().timeIntervalSince(request.at) < 30 { show(view: request.view) }
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        lastLoadError = "The local service isn't answering (\(error.localizedDescription))."
+        scheduleRetry()
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        lastLoadError = "The Capy Space page didn't finish loading (\(error.localizedDescription))."
+        scheduleRetry()
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        log("web content process ended; reloading")
+        if isShown { hide(restoreFocus: true) }
+        isReady = false
+        load()
+    }
+}
+
+// MARK: Pop-ups, file pickers and dialogs (WKWebView ignores them unless the host implements them)
+
+extension OverlayController: WKUIDelegate {
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        // Capy's own images open in the page's lightbox instead of a hidden second window; nothing else opens.
+        if let url = navigationAction.request.url?.absoluteString, hub.isLightboxImage(url),
+           navigationAction.sourceFrame.isMainFrame, hub.isHubPage(webView.url?.absoluteString),
+           let data = try? JSONSerialization.data(withJSONObject: [url]),
+           let json = String(data: data, encoding: .utf8) {
+            webView.evaluateJavaScript("window.mrLightbox && mrLightbox(\(json)[0])")
+        }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        let open = NSOpenPanel()
+        open.allowsMultipleSelection = parameters.allowsMultipleSelection
+        open.canChooseDirectories = parameters.allowsDirectories
+        open.canChooseFiles = true
+        open.level = .modalPanel
+        open.beginSheetModal(for: panel) { response in
+            completionHandler(response == .OK ? open.urls : nil)
+        }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        let alert = dialog(message)
+        alert.addButton(withTitle: "OK")
+        alert.beginSheetModal(for: panel) { _ in completionHandler() }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        let alert = dialog(message)
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: panel) { completionHandler($0 == .alertFirstButtonReturn) }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
+        let alert = dialog(prompt)
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        field.stringValue = defaultText ?? ""
+        alert.accessoryView = field
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: panel) { completionHandler($0 == .alertFirstButtonReturn ? field.stringValue : nil) }
+    }
+
+    private func dialog(_ text: String) -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = "Capy Space"
+        alert.informativeText = text
+        return alert
+    }
+}
+
+/// WKUserContentController keeps a strong reference to its handlers; this breaks the cycle.
+private final class WeakScriptHandler: NSObject, WKScriptMessageHandler {
+    weak var owner: OverlayController?
+    init(_ owner: OverlayController) { self.owner = owner }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        MainActor.assumeIsolated { owner?.received(message) }
+    }
+}

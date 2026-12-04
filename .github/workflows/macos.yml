@@ -1,0 +1,32 @@
+name: macOS app
+
+on:
+  push:
+    paths: ["macos/**", "app/web/**", ".github/workflows/macos.yml"]
+  pull_request:
+    paths: ["macos/**", "app/web/**", ".github/workflows/macos.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests
+        working-directory: macos
+        run: swift test
+      - name: Build Capy Space.app
+        working-directory: macos
+        run: ./build-app.sh
+      - name: Check the bundle
+        working-directory: macos
+        run: |
+          plutil -lint "build/Capy Space.app/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes" "build/Capy Space.app/Contents/Info.plist" | grep -q capy
+          lipo -archs "build/Capy Space.app/Contents/MacOS/CapySpace"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Capy-Space-macOS
+          path: macos/build/Capy Space.app
