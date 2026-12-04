@@ -26,9 +26,9 @@ verify() {  # file sha256
 # --- Python: a pinned python-build-standalone CPython 3.13 for arm64 macOS, like llama.cpp in install-mac.sh, so the
 # same commit always bundles the same Python. Refresh the pin with tools/mac-download-hashes.sh. With no pin (or
 # PY_BUILD_LATEST=1) the newest build is used and CI prints the pin to commit.
-PY_BUILD_TAG=""
-PY_BUILD_ASSET=""
-PY_BUILD_SHA=""
+PY_BUILD_TAG="20261201"
+PY_BUILD_ASSET="cpython-3.13.18+20261201-aarch64-apple-darwin-install_only_stripped.tar.gz"
+PY_BUILD_SHA="268742d897c489ab565f7d6d00079ddf27cf5960abae4901dfb9abe51a774474"
 echo "Python…"
 if [ -n "$PY_BUILD_TAG" ] && [ "${PY_BUILD_LATEST:-0}" != 1 ]; then
   url="https://github.com/astral-sh/python-build-standalone/releases/download/$PY_BUILD_TAG/${PY_BUILD_ASSET//+/%2B}"
