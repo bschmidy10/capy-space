@@ -12,10 +12,11 @@ from __future__ import annotations
 
 import base64
 import ctypes
-import ctypes.wintypes as wt
+import ctypes.wintypes as wt  # imports on every OS; only the Win32 calls below are Windows-only
 import io
 import logging
 import re
+import sys
 import threading
 import time
 
@@ -24,7 +25,8 @@ from PIL import Image
 from branding import HUB_TITLES as OURS
 
 log = logging.getLogger("screenctx")
-user32, gdi32, dwm = ctypes.windll.user32, ctypes.windll.gdi32, ctypes.windll.dwmapi
+if sys.platform == "win32":
+    user32, gdi32, dwm = ctypes.windll.user32, ctypes.windll.gdi32, ctypes.windll.dwmapi
 LAST: dict = {}
 
 SCREEN_RE = re.compile(
@@ -45,6 +47,8 @@ VISUAL = re.compile(r"\b(picture|image|photo|chart|graph|diagram|look(?:s)? like
 def is_screen_question(q: str, fresh: bool) -> bool:
     """Named screen things always count; a bare "this / that / it" only at the start of a conversation (later it
     usually means the previous answer)."""
+    if sys.platform != "win32":  # window capture + OCR need ScreenCaptureKit / Vision on macOS (PORTING.md)
+        return False
     s = (q or "").strip()
     if not s or NOT_SCREEN.search(s) and not SCREEN_RE.search(s):
         return False

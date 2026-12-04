@@ -56,7 +56,11 @@ def _installed():
 
 
 def try_dpapi(data: bytes, protect: bool, *, profile=HISTORY) -> bytes | None:
-    """None means the DLL has not been installed. Native validation/DPAPI errors propagate."""
+    """None means the DLL has not been installed. Native validation/DPAPI errors propagate.
+    On macOS and Linux there is no DPAPI: records are sealed with a per-user key instead (app/keystore.py)."""
+    if sys.platform != "win32":
+        import keystore
+        return keystore.transform(data, protect, profile)
     bridge = _installed()
     return None if bridge is None else bridge.dpapi(data, protect, profile)
 

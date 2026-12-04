@@ -22,6 +22,26 @@ so engines are interchangeable.
 Config: `llm_backend` = `auto` (default) | `geniex` | `llamacpp`; `llm_gguf` / `llm_mmproj` point at the model files
 when there's no GenieX cache (any non-Snapdragon PC); `llm_fast_cpu: false` keeps Snapdragon on the NPU always.
 
+## macOS: what runs today (2026-12)
+
+`install-mac.sh` + `myrecall.sh` run the Python server and web UI headless on macOS (and Linux). Verified on Linux
+against a stand-in llama-server; first run on a real Mac still to do.
+
+- `app/osenv.py`: OS flags; on macOS/Linux sets `LOCALAPPDATA` (~/Library/Application Support, or XDG data) and
+  `USERPROFILE` (home) so every `...\MyRecall` path resolves, and drops Windows-only `creationflags` from `Popen`.
+- Engine: `llmbackend` uses `bin/llama-server` (the llama.cpp macOS arm64 build, Metal built in) with `-ngl 99`;
+  hardware from `sysctl`. Same GGUF location as Windows (`~/.cache/geniex/models/local/capy-chat-vl`).
+- Encryption at rest: `app/keystore.py` (AES-256-GCM, key in the login Keychain; a 0600 file on Linux), wired in at
+  `nativestorage.try_dpapi`, so history, memory and SIM all use it. Not DPAPI-compatible by design.
+- Local engine identity (`trustedlocal`): `lsof` finds the process on the server end of the loopback socket, libproc
+  (`proc_pidpath`) / `/proc/<pid>/exe` gives its executable, checked against `bin/llama-server` as on Windows.
+- Shield's local-drive rule: no symlinks, no `..`, only the system and home volumes, no iCloud placeholders.
+- Battery: `pmset` (macOS) / `/sys/class/power_supply` (Linux). Idle time: `ioreg` HIDIdleTime. Dark mode: `defaults`.
+- Off on macOS for now (gated by `IS_WINDOWS`): screen capture loop, foreground window tracking and "what's on my
+  screen", clipboard listener, call detection, wake word, overlay / Active Overlay, power plans, Win32 helpers
+  (fileindex runs), "Do it for me", changing settings, Windows Hello (treated as not set up, so the UI is unlocked;
+  the access token still guards it). Backups still need a non-CNG format.
+
 ## Portable already
 
 Python server and web UI (`myrecall.py` HTTP + `app/web`), web answers (`websearch.py`), SIM (`sim.py`), Capy's memory
@@ -67,7 +87,7 @@ in the table below from "Overlay window" down.
 | Live captions, Click to Do (`livecaptions.py`, `clicktodo.py`) | Win32 overlays | same | NSPanel | layer-shell / X11 | overlay permission |
 | Command Palette extension (`cmdpal/`) | Windows only | x64 build | Spotlight/Raycast extension | KRunner / Ulauncher | n/a |
 | Shortcuts, `capy:` links (`myrecall.ps1`) | Start menu, registry | same | `.app` bundle, URL scheme in Info.plist (`macos/`) | `.desktop` file, `x-scheme-handler` | intent filter |
-| Python env (`install.ps1`, `requirements.txt`) | ARM64 wheels | x64 wheels (simpler) | universal2 / arm64 | manylinux | (not Python: Kotlin) |
+| Python env (`install.ps1`, `requirements.txt`) | ARM64 wheels | x64 wheels (simpler) | arm64 (`install-mac.sh`; Windows-only packages have `sys_platform` markers) | manylinux | (not Python: Kotlin) |
 
 ## Order of work
 

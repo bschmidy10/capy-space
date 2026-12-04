@@ -63,7 +63,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
 
 
 def default_roots() -> list[str]:
-    home = Path(os.environ["USERPROFILE"])
+    home = Path(os.environ.get("USERPROFILE") or Path.home())
     roots = [home / "Documents", home / "Desktop", home / "Downloads", home / "Pictures"]
     shieldpolicy.require_local_path(home)
     roots += [p for p in home.glob("OneDrive*") if _accessible(p) and p.is_dir()]
@@ -484,7 +484,10 @@ def main():
     mr.DATA.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(filename=mr.DATA / "fileindex.log", level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
-    ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x4000)  # below normal
+    if sys.platform == "win32":
+        ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x4000)  # below normal
+    else:
+        os.nice(5)  # the same "below normal" on macOS / Linux
     import socket
     lock = socket.socket()
     try:

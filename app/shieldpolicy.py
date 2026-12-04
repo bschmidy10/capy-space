@@ -114,14 +114,18 @@ def set_enabled(enabled: bool):
     if type(enabled) is not bool:
         raise ValueError("Shield protection requires a boolean.")
     install()
-    import msvcrt
     path = _state_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     # Lock a stable sibling, never the file that is replaced. Closing the
     # descriptor releases the Windows byte-range lock even on process exit.
     with _guard.write_lock, path.with_suffix(".lock").open("a+b") as lock:
         lock.seek(0)
-        msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        if sys.platform == "win32":
+            import msvcrt
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:  # macOS / Linux: an advisory lock, released the same way when the descriptor closes
+            import fcntl
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
         _write_state(path, enabled)
         return status()
 
@@ -186,6 +190,8 @@ def require_local_path(value):
 
 def require_local_storage_path(value):
     """Require local, non-reparse storage independently of Shield's current setting."""
+    if sys.platform != "win32":
+        return _require_local_posix(value)
     path = Path(value).absolute()
     if (".." in path.parts or not re.fullmatch("[A-Za-z]:", path.drive)
             or any(":" in part or part.endswith((" ", ".")) or PureWindowsPath(part).is_reserved()
@@ -200,6 +206,35 @@ def require_local_storage_path(value):
         # Includes junctions, cloud recall placeholders and offline files.
         if stat.S_ISLNK(info.st_mode) or info.st_file_attributes & (0x400 | 0x400000 | 0x40000 | 0x1000):
             raise PermissionError("Capy Shield requires locally stored files without links.")
+
+
+def _local_devices():
+    """The volumes Capy treats as this Mac's (or PC's) own disk: the system volume and the one holding home."""
+    devices = set()
+    for anchor in ("/", Path.home()):
+        try:
+            devices.add(os.stat(anchor).st_dev)
+        except OSError:
+            pass
+    return devices
+
+
+def _require_local_posix(value):
+    """macOS / Linux: the same promise as on Windows. No '..', no symlinks on the way, no network shares or external
+    volumes (only the system volume and the home volume count as local), and no iCloud placeholders (SF_DATALESS)."""
+    path = Path(value).absolute()
+    if ".." in path.parts:
+        raise PermissionError("Capy Shield requires a local drive.")
+    devices = _local_devices()
+    for parent in reversed((path, *path.parents)):
+        try:
+            info = parent.lstat()
+        except FileNotFoundError:
+            break
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_flags", 0) & 0x40000000:  # SF_DATALESS
+            raise PermissionError("Capy Shield requires locally stored files without links.")
+        if info.st_dev not in devices and parent != Path(parent.anchor):
+            raise PermissionError("Capy Shield requires a local drive.")
 
 
 def _numeric(host):

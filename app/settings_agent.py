@@ -13,16 +13,19 @@ import shieldpolicy
 
 import asyncio
 import ctypes
-import ctypes.wintypes as wt
 import hashlib
 import json
 import os
 import re
 import subprocess
 import threading
+import sys
 import time
-import winreg
 from pathlib import Path
+
+if sys.platform == "win32":
+    import ctypes.wintypes as wt
+    import winreg
 
 import numpy as np
 
@@ -331,6 +334,8 @@ def _requested(action, value):
 
 def apply(action: str, value) -> dict:
     """Apply once, then verify only the requested setting. HTTP maps ValueError to 400."""
+    if sys.platform != "win32":  # System Settings / osascript on macOS later (PORTING.md)
+        raise ValueError("Changing settings is only available on Windows for now.")
     value = _requested(action, value)
     before = _read(action)
     if action == "theme":
@@ -361,4 +366,6 @@ def apply(action: str, value) -> dict:
 def open_page(uri: str):
     if uri not in {row[2] for row in CATALOG}:
         raise ValueError("invalid settings page")
+    if sys.platform != "win32":
+        raise ValueError("Opening Windows Settings pages is only available on Windows.")
     os.startfile(uri)

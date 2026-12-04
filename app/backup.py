@@ -37,7 +37,7 @@ ITERATIONS = 600_000
 CHECK = b"MyRecall backup passphrase check"
 
 # ----------------------------------------------------------------------------- Windows CNG (bcrypt.dll)
-_bc = ctypes.windll.bcrypt
+_bc = ctypes.windll.bcrypt if os.name == "nt" else None  # backups use Windows CNG; macOS backups need their own format (PORTING.md)
 _H = ctypes.c_void_p
 
 

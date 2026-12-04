@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -82,7 +83,7 @@ class _GUID(ctypes.Structure):
         return g
 
 
-_P = ctypes.WinDLL("powrprof")
+_P = ctypes.WinDLL("powrprof") if sys.platform == "win32" else None  # power plans are Windows-only (pmset on macOS later)
 
 
 def active_plan() -> str:
@@ -155,6 +156,8 @@ def battery() -> dict:
     s = power.status()
     out = {"percent": s.get("percent"), "ac": s.get("ac"), "has_battery": s.get("battery"), "saver": s.get("saver"),
            "draw_w": None, "charge_w": None, "full_wh": None, "left_wh": None, "minutes_left": None}
+    if sys.platform != "win32":
+        return out
     try:
         ps = ("$b = Get-CimInstance -Namespace root\\wmi -ClassName BatteryStatus | Select -First 1;"
               "$f = Get-CimInstance -Namespace root\\wmi -ClassName BatteryFullChargedCapacity | Select -First 1;"

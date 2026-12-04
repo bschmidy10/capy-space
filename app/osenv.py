@@ -1,0 +1,46 @@
+"""Which OS Capy Space is running on, and where its files live there.
+
+Windows keeps everything under %LOCALAPPDATA%\\MyRecall. Most modules build that path from os.environ["LOCALAPPDATA"],
+so on macOS and Linux this module fills LOCALAPPDATA with the OS's per-user app data folder on import:
+
+  macOS   ~/Library/Application Support   (so Capy's files are in ~/Library/Application Support/MyRecall)
+  Linux   $XDG_DATA_HOME or ~/.local/share
+
+USERPROFILE (the home folder on Windows) is set to the home folder. Child processes inherit both. Import this module before any other Capy module that reads LOCALAPPDATA.
+"""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+IS_WINDOWS = sys.platform == "win32"
+IS_MAC = sys.platform == "darwin"
+IS_LINUX = sys.platform.startswith("linux")
+EXE = ".exe" if IS_WINDOWS else ""  # suffix of native executables such as llama-server
+
+
+def app_data() -> Path:
+    if IS_WINDOWS:
+        return Path(os.environ["LOCALAPPDATA"])
+    if IS_MAC:
+        return Path.home() / "Library" / "Application Support"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+
+
+if not IS_WINDOWS:
+    os.environ.setdefault("LOCALAPPDATA", str(app_data()))
+    os.environ.setdefault("USERPROFILE", str(Path.home()))  # Documents, Pictures, ~/.cache/geniex: same layout
+
+
+if not IS_WINDOWS:
+    # Many call sites pass Windows-only process flags (CREATE_NO_WINDOW, BELOW_NORMAL_PRIORITY_CLASS, ...).
+    # POSIX Popen rejects any non-zero creationflags, and they have no meaning there: drop them in one place
+    # instead of branching at every call site.
+    import subprocess as _subprocess
+
+    class _PosixPopen(_subprocess.Popen):
+        def __init__(self, *args, creationflags=0, **kwargs):
+            super().__init__(*args, **kwargs)
+
+    _subprocess.Popen = _PosixPopen
