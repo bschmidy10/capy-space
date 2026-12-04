@@ -18,6 +18,8 @@ final class ServiceSupervisor {
     private var crashes: [Date] = []
     private var stopping = false
     private var pendingStart: DispatchWorkItem?
+    private var stopTimeout: DispatchWorkItem?
+    private var afterStop: (@MainActor () -> Void)?
     private(set) var status: Status = .stopped { didSet { if status != oldValue { onChange?(status) } } }
     var onChange: ((Status) -> Void)?
 
@@ -194,7 +196,10 @@ final class ServiceSupervisor {
     private func ended(_ child: Process) {
         guard child === process else { return }
         process = nil
-        if stopping { status = .stopped; return }
+        if stopping {
+            finishStop()
+            return
+        }
         if Self.portOpen(port) { status = .external; return }  // another copy took over
         let now = Date()
         crashes = crashes.filter { now.timeIntervalSince($0) < 180 } + [now]
@@ -215,24 +220,35 @@ final class ServiceSupervisor {
         stopping = true
         pendingStart?.cancel()
         pendingStart = nil
-        guard let child = process, child.isRunning else {
-            process = nil
-            completion()
+        // A quit requested during a restart supersedes the pending restart.
+        afterStop = completion
+        guard let child = process else {
+            finishStop()
             return
         }
+        guard child.isRunning else {
+            ended(child)
+            return
+        }
+        guard stopTimeout == nil else { return }
         child.terminate()
-        let deadline = Date().addingTimeInterval(12)
-        func check() {
-            if !child.isRunning {
-                completion()
-            } else if Date() > deadline {
+        let timeout = DispatchWorkItem { [weak self, weak child] in
+            MainActor.assumeIsolated {
+                guard let self, let child, child === self.process, child.isRunning else { return }
                 kill(child.processIdentifier, SIGKILL)
-                completion()
-            } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { MainActor.assumeIsolated { check() } }
             }
         }
-        check()
+        stopTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: timeout)
+    }
+
+    private func finishStop() {
+        stopTimeout?.cancel()
+        stopTimeout = nil
+        let completion = afterStop
+        afterStop = nil
+        status = .stopped
+        completion?()
     }
 
     nonisolated static func portOpen(_ port: Int) -> Bool {

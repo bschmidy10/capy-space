@@ -1256,7 +1256,26 @@ def backup_ctx(cfg, grant_id=None) -> dict:
 
 
 def pick_path(mode: str) -> str | None:
-    """Native Windows folder/file picker (shown on top), via Windows PowerShell + WinForms."""
+    """Show the platform's native file or folder picker."""
+    if sys.platform == "darwin":
+        dialogs = {
+            "folder": 'chooseFolder({withPrompt: "Where should Capy Space save backups?"})',
+            "send-file": 'chooseFile({withPrompt: "Choose a file for Capy Send"})',
+            "file": 'chooseFile({withPrompt: "Choose a Capy Space backup", ofType: ["mrbak"]})',
+        }
+        script = "const app = Application.currentApplication(); app.includeStandardAdditions = true; "
+        script += f"app.{dialogs[mode]}.toString();"
+        try:
+            result = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", script],
+                                    capture_output=True, text=True, encoding="utf-8", timeout=600)
+        except subprocess.TimeoutExpired:
+            return None
+        if result.returncode == 0:
+            return result.stdout.removesuffix("\n") or None
+        if "(-128)" in result.stderr:
+            return None
+        raise ValueError("macOS could not open the Capy Space file picker.")
+
     ps = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
     if mode == "folder":
         dlg = ("$d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = 'Where should Capy Space save backups?'; "

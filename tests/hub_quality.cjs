@@ -137,6 +137,20 @@ async function conversation(page) {
   await undo.press("Enter"); await textIs(page, ".sres", "Restored to light");
   assert.equal(await page.evaluate(() => applyCount), 3);
   await checkLayout(page,"#conv,.msg.ai,.card.setting");
+
+  await page.evaluate(() => {
+    showHome();
+    window.showScoreboard = async () => {
+      setNav("capyplugins");
+      main.innerHTML = "<h1>Fixture Sports Scores</h1>";
+    };
+    fetch = async () => new Response(JSON.stringify({web:{kind:"scoreboard",outcome:"source_disabled"}}) + "\n" +
+      JSON.stringify({t:"Choose a league to get scores."}) + "\n");
+  });
+  await ask("NHL scores today");
+  await textIs(page, ".msg.ai", "Choose a league to get scores");
+  await page.getByRole("button", {name:"Choose leagues",exact:true}).press("Enter");
+  await page.getByRole("heading", {name:"Fixture Sports Scores"}).waitFor();
 }
 
 async function settings(page) {

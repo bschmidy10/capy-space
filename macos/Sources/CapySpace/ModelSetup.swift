@@ -20,13 +20,15 @@ final class ModelSetup {
     var isRunning: Bool { process != nil }
     var log: URL { paths.root.appendingPathComponent("data/setup.log") }
 
-    /// The search model in the data folder and the chat model where llmbackend.py looks for it.
+    /// The search model and both parts of the bundled chat model.
     var modelsMissing: Bool {
         let fm = FileManager.default
         let embed = paths.root.appendingPathComponent("models/embeddinggemma-300M-Q8_0.gguf")
         let chat = URL(fileURLWithPath: NSHomeDirectory())
-            .appendingPathComponent(".cache/geniex/models/local/capy-chat-vl/capy-chat-Q4_0.gguf")
-        return !fm.fileExists(atPath: embed.path) || !fm.fileExists(atPath: chat.path)
+            .appendingPathComponent(".cache/geniex/models/local/capy-chat-vl", isDirectory: true)
+        return !fm.fileExists(atPath: embed.path)
+            || !fm.fileExists(atPath: chat.appendingPathComponent("capy-chat-Q4_0.gguf").path)
+            || !fm.fileExists(atPath: chat.appendingPathComponent("capy-chat-mmproj-Q8_0.gguf").path)
     }
 
     var canInstall: Bool { FileManager.default.fileExists(atPath: installer.path) }

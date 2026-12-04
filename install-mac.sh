@@ -65,6 +65,7 @@ ARCH="$(uname -m)"
 
 ask() { [ "$YES" = 1 ] && return 0; read -r -p "$1 [y/N] " r; [[ "$r" =~ ^([yY]|[yY][eE][sS])$ ]]; }
 size_bytes() { curl -sIL "$1" | awk 'tolower($1)=="content-length:"{n=$2} END{printf "%d", n}' | tr -d '\r'; }
+file_sha() { shasum -a 256 "$1" | awk '{print $1}'; }
 # Downloads resume where they stopped (curl -C -) and retry on network errors. curl runs in the background so a
 # TERM (the app's Quit or Cancel) stops it too, instead of leaving it writing the .part file.
 CURL_PID=""
@@ -80,7 +81,7 @@ get_file() {  # url dest label sha256
   wait "$CURL_PID" || rc=$?
   CURL_PID=""
   [ -n "$PROGRESS" ] && rm -f "$PROGRESS"
-  got=""; [ -f "$2.part" ] && got="$(shasum -a 256 "$2.part" | awk '{print $1}')"
+  got=""; [ -f "$2.part" ] && got="$(file_sha "$2.part")"
   if [ "$got" = "$4" ]; then mv "$2.part" "$2"; return 0; fi
   if [ "$rc" != 0 ] && [ "$rc" != 33 ] && [ "$rc" != 36 ]; then  # 33/36: the server can't resume that file
     echo "  download stopped: $3 (curl error $rc). It picks up where it left off next time."
@@ -101,7 +102,40 @@ for cand in python3.13 python3.12 python3.14 python3.11 python3; do
 done
 EMBED="$MODELS/embeddinggemma-300M-Q8_0.gguf"
 CHAT="$CHAT_DIR/capy-chat-Q4_0.gguf"
+CHAT_PROJ="$CHAT_DIR/capy-chat-mmproj-Q8_0.gguf"
 PHOTO="$MODELS/embeddinggemma-2-Q8_0.gguf"; PHOTO_PROJ="$MODELS/mmproj-embeddinggemma-2-Q8_0.gguf"
+
+chat_models() {
+  local model_sha model_url proj_url proj_sha label have_chat=0
+  if [ -f "$CHAT" ]; then
+    [ ! -f "$CHAT_PROJ" ] || return 0
+    # Recovery only: the file name is shared by E2B and E4B. Match the already installed weights,
+    # even if they were moved from a Mac with a different amount of memory.
+    have_chat=1
+    model_sha="$(file_sha "$CHAT")" || return 1
+  elif [ "$RAM_GB" -gt 0 ] && [ "$RAM_GB" -le 8 ]; then
+    model_sha="$E2B_SHA"
+  else
+    model_sha="$E4B_SHA"
+  fi
+
+  case "$model_sha" in
+    "$E2B_SHA") model_url="$E2B_URL"; proj_url="$E2B_PROJ_URL"; proj_sha="$E2B_PROJ_SHA"; label="Gemma 4 E2B" ;;
+    "$E4B_SHA") model_url="$E4B_URL"; proj_url="$E4B_PROJ_URL"; proj_sha="$E4B_PROJ_SHA"; label="Gemma 4 E4B" ;;
+    *) echo "The installed chat model is custom. Use the vision projector that matches its weights."; return 1 ;;
+  esac
+
+  if [ "$have_chat" = 0 ] && [ -f "$CHAT_PROJ" ] && [ "$(file_sha "$CHAT_PROJ")" != "$proj_sha" ]; then
+    # Replace an incompatible projector before installing the matching chat weights.
+    get_file "$proj_url" "$CHAT_PROJ" "$label vision projector" "$proj_sha" || return 1
+  fi
+  if [ "$have_chat" = 0 ]; then
+    get_file "$model_url" "$CHAT" "chat model $label (Apache-2.0)" "$model_sha" || return 1
+  fi
+  if [ ! -f "$CHAT_PROJ" ]; then
+    get_file "$proj_url" "$CHAT_PROJ" "$label vision projector" "$proj_sha" || return 1
+  fi
+}
 
 models_section() {
   # --- models (same sources as install.ps1) --------------------------------------------------------------------------
@@ -114,17 +148,10 @@ models_section() {
       echo "  skipped: search by meaning stays off until the model is installed"
     fi
   fi
-  if [ ! -f "$CHAT" ]; then
-    if [ "$RAM_GB" -gt 0 ] && [ "$RAM_GB" -le 8 ]; then  # 8 GB Macs: the smaller model leaves room for everything else
-      get_file "$E2B_URL" "$CHAT" "chat model Gemma 4 E2B (Apache-2.0, for ${RAM_GB} GB Macs)" "$E2B_SHA" &&
-        { get_file "$E2B_PROJ_URL" "$CHAT_DIR/capy-chat-mmproj-Q8_0.gguf" "Gemma 4 E2B vision projector" "$E2B_PROJ_SHA" || true; }
-    else
-      get_file "$E4B_URL" "$CHAT" "chat model Gemma 4 E4B (Apache-2.0)" "$E4B_SHA" &&
-        { get_file "$E4B_PROJ_URL" "$CHAT_DIR/capy-chat-mmproj-Q8_0.gguf" "Gemma 4 E4B vision projector" "$E4B_PROJ_SHA" || true; }
-    fi
-  fi
-  if [ "$MODELS_ONLY" = 0 ] && { [ ! -f "$PHOTO" ] || [ ! -f "$PHOTO_PROJ" ]; }; then  # optional: not in the app's first run
-    if get_file "$PHOTO_URL" "$PHOTO" "optional photo search model EmbeddingGemma 2 (Apache-2.0)" "$PHOTO_SHA"; then
+  chat_models || true
+  if [ "$MODELS_ONLY" = 0 ]; then  # optional: not in the app's first run
+    [ -f "$PHOTO" ] || get_file "$PHOTO_URL" "$PHOTO" "optional photo search model EmbeddingGemma 2 (Apache-2.0)" "$PHOTO_SHA" || true
+    if [ -f "$PHOTO" ] && [ ! -f "$PHOTO_PROJ" ]; then
       get_file "$PHOTO_PROJ_URL" "$PHOTO_PROJ" "EmbeddingGemma 2 image projector" "$PHOTO_PROJ_SHA" || true
     fi
   fi
@@ -134,7 +161,7 @@ if [ "$MODELS_ONLY" = 1 ]; then
   echo "Capy Space model download · $(date)"
   mkdir -p "$ROOT/data"; PROGRESS="$ROOT/data/setup-progress.tsv"
   models_section
-  if [ -f "$EMBED" ] && [ -f "$CHAT" ]; then echo "Models ready."; exit 0; fi
+  if [ -f "$EMBED" ] && [ -f "$CHAT" ] && [ -f "$CHAT_PROJ" ]; then echo "Models ready."; exit 0; fi
   echo "Some models are still missing."; exit 1
 fi
 
@@ -144,6 +171,7 @@ status environment "$([ -x "$PY" ] && echo "ok ($VENV)" || echo 'missing (create
 status "llama.cpp (Metal)" "$([ -x "$BIN/llama-server" ] && echo ok || echo missing)"
 status "search model" "$([ -f "$EMBED" ] && echo ok || echo missing)"
 status "chat model" "$([ -f "$CHAT" ] && echo "ok ($(basename "$CHAT"))" || { [ "$RAM_GB" -gt 0 ] && [ "$RAM_GB" -le 8 ] && echo 'missing (Gemma 4 E2B, about 3.4 GB with its vision part)' || echo 'missing (Gemma 4 E4B, about 5.2 GB with its vision part)'; })"
+status "chat vision projector" "$([ -f "$CHAT_PROJ" ] && echo ok || echo missing)"
 status "photo search (optional)" "$([ -f "$PHOTO" ] && [ -f "$PHOTO_PROJ" ] && echo ok || echo 'not installed (825 MB, optional)')"
 [ "$CHECK" = 1 ] && exit 0
 

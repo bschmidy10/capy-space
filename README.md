@@ -54,11 +54,15 @@ and shows its source and size:
 | [EmbeddingGemma 2](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF) + projector (optional) | photo search by look | 825 MB | Apache-2.0 |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) server | runs the models | ~15-40 MB | MIT |
 
-### macOS (preview: server and web UI)
+### macOS (developer preview)
 
-On a Mac (Apple Silicon recommended) the Python server and web UI run headless: chat on llama.cpp with Metal, search
-by meaning, Capy's memory, web answers, briefings and file search. Screen history, the overlay, hotkeys and Touch ID
-unlock are not ported yet; see [PORTING.md](PORTING.md).
+On Apple Silicon with macOS 14 or later, install the DMG from [GitHub Releases](https://github.com/bschmidy10/capy-space/releases/latest).
+Open Capy Space from Applications, then use the menu bar or **⌥Space** to open the overlay. The app offers to
+download the local chat, vision and search models. Screen history, Touch ID unlock, text clipboard history,
+voice and live captions are available on macOS. See [macos/README.md](macos/README.md) for setup and
+[PORTING.md](PORTING.md) for the platform feature list.
+
+A source installation is also available:
 
 ```bash
 git clone https://github.com/bschmidy10/capy-space ~/Library/Application\ Support/MyRecall

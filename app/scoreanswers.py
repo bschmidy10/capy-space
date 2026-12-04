@@ -291,8 +291,8 @@ def answer(question, previous, snapshot):
         return {"answer": "The saved ESPN scoreboard is unavailable. Its last update could not be read.",
                 "outcome": "unavailable", "turn": None}
     if not active:
-        return {"answer": "Private scores are unavailable. Open Plugins → Sports Scores → choose leagues → Apply. "
-                          "ESPN scoreboard · no saved update.", "outcome": "source_disabled", "turn": None}
+        return {"answer": "Choose a league to get scores. Open Plugins → Sports Scores → choose leagues → Apply. "
+                          "Capy Shield can stay on.", "outcome": "source_disabled", "turn": None}
     named = [lg for lg in LEAGUES if re.search(rf"\b{lg}\b", q)]
     if not named:
         named = [lg for word, ids in SPORTS.items() if re.search(rf"\b{word}\b", q) for lg in ids]
@@ -358,7 +358,14 @@ def answer(question, previous, snapshot):
                 "turn": _remember(lg, focus, ids, choices) if outcome != "source_disabled" else None}
 
     if not scope:
-        return result("This league is unavailable. Open Plugins → Sports Scores → choose leagues → Apply.", "source_disabled")
+        return result("Scores for that league are turned off. Open Plugins → Sports Scores → choose leagues → Apply.",
+                      "source_disabled")
+    if not games and not any(_stamp(feeds.get(lg, {}).get("fetched_at")) for lg in scope):
+        if any(feeds.get(lg, {}).get("error") for lg in scope):
+            return result("ESPN could not load scores for the selected leagues. Capy will retry automatically.",
+                          "unavailable")
+        return result("The selected leagues are waiting for their first ESPN update. Try your question again shortly.",
+                      "unavailable")
     if explicit_day is None and re.search(r"\b(?:last (?:week|month|season)|next week|(?:19|20)\d\d)\b", q):
         return result("Which calendar date do you mean? This scoreboard covers individual game days.", "clarify")
     if re.search(r"\b(?:who scored|player stats|box score|most points|most goals|roster|highlights)\b", q):

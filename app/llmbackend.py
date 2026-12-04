@@ -25,9 +25,9 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from osenv import EXE, IS_MAC, IS_WINDOWS, bin_dir
+from osenv import EXE, IS_MAC, IS_WINDOWS, bin_dir, data_root
 
-ROOT = Path(os.environ["LOCALAPPDATA"]) / "MyRecall"
+ROOT = data_root(Path(os.environ["LOCALAPPDATA"]) / "MyRecall")
 LLAMA = f"llama-server{EXE}"
 
 

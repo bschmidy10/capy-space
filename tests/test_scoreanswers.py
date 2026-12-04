@@ -72,6 +72,16 @@ class ScoreAnswers(unittest.TestCase):
             self.assertIsNone(r["turn"])
             self.assertIn("Plugins → Sports Scores → choose leagues → Apply",r["answer"])
 
+    def test_pending_first_update_is_not_reported_as_an_unknown_team(self):
+        self.snap.update(games=[], feeds={"nba": {"fetched_at": None}})
+        pending = self.ask("What's the Bulls score today?")
+        self.assertEqual(pending["outcome"], "unavailable")
+        self.assertIn("waiting for their first ESPN update", pending["answer"])
+        self.snap["feeds"]["nba"]["error"] = "Feed unavailable"
+        self.assertIn("retry automatically", self.ask("What's the Bulls score today?")["answer"])
+        self.snap["feeds"]["nba"].update(fetched_at=AT, error=None)
+        self.assertIn("couldn't find that team", self.ask("What's the Bulls score today?")["answer"])
+
     def test_last_night_reselects_date_then_record_pins_exact_event(self):
         now = self.ask("What's the Bulls score today?")
         self.assertIn("71",now["answer"])

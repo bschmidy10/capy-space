@@ -43,10 +43,13 @@ def _private(types) -> bool:
 def read_text() -> tuple[str | None, str]:
     """(text, why skipped). Never returns concealed or oversized text."""
     board = _board()
+    count = board.changeCount()
     types = [str(t) for t in (board.types() or [])]
     if _private(types):
         return None, "marked private by the app"
     text = board.stringForType_(_TEXT)
+    if board.changeCount() != count:
+        return None, "clipboard changed"
     if text is None:
         return None, "no text"
     text = str(text)
@@ -112,12 +115,18 @@ def restore_entry_with_sequence(kind, text, payload, plain=False, *, allowed=Non
                 return 0
         except Exception:
             return 0
+    item = _pasteboard_item()
+    if not item.setString_forType_(text, _TEXT) or not item.setString_forType_("", "org.nspasteboard.TransientType"):
+        return 0
     board = _board()
     board.clearContents()
-    if not board.setString_forType_(text, _TEXT):
-        return 0
-    board.setString_forType_("", "org.nspasteboard.TransientType")
-    return sequence()
+    # Publish the text and its privacy marker as one item.
+    return int(board.changeCount()) if board.writeObjects_([item]) else 0
+
+
+def _pasteboard_item():
+    from AppKit import NSPasteboardItem
+    return NSPasteboardItem.alloc().init()
 
 
 def restore_entry(kind, text, payload, plain=False) -> bool:

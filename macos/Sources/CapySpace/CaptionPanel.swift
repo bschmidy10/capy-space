@@ -14,6 +14,10 @@ final class CaptionPanel: NSObject {
     private var timer: Timer?
     private var lastVersion = -1
     private var placed = false
+    private var captureRequested = false
+    private var changingCapture = false
+    private var pollInFlight = false
+    private var presentation = 0
 
     private(set) var isShown = false
 
@@ -88,24 +92,13 @@ final class CaptionPanel: NSObject {
     func show() {
         guard !isShown else { return }
         isShown = true
+        presentation += 1
         lastVersion = -1
+        dot.textColor = .secondaryLabelColor
         place()
         render(["label": "Starting…", "lines": [], "partial": "", "hint": ""])
         panel.orderFrontRegardless()
-        client.call("/api/captions/start", body: [:]) { [weak self] reply in
-            guard let self, self.isShown else { return }
-            if let reply {
-                self.apply(reply)
-            } else {
-                self.render(["label": "Captions unavailable",
-                             "hint": "Capy Space's service isn't running, or Live Captions are off in Preferences.",
-                             "lines": [], "partial": ""])
-            }
-        }
-        timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.poll() }
-        }
+        syncCapture()
     }
 
     func hide() {
@@ -114,14 +107,46 @@ final class CaptionPanel: NSObject {
         timer?.invalidate()
         timer = nil
         panel.orderOut(nil)
-        client.call("/api/captions/stop", body: [:])
+        syncCapture()
     }
 
     @objc private func closeClicked() { hide() }
 
+    /// Serialize start and stop so a delayed start can never reach the service after its stop.
+    private func syncCapture() {
+        guard !changingCapture, captureRequested != isShown else { return }
+        let start = isShown
+        captureRequested = start
+        changingCapture = true
+        client.call(start ? "/api/captions/start" : "/api/captions/stop", body: [:]) { [weak self] reply in
+            guard let self else { return }
+            self.changingCapture = false
+            if start && self.isShown {
+                if let reply {
+                    self.apply(reply)
+                    let timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+                        MainActor.assumeIsolated { self?.poll() }
+                    }
+                    timer.tolerance = 0.05
+                    self.timer = timer
+                } else {
+                    self.render(["label": "Captions unavailable",
+                                 "hint": "Capy Space's service isn't running, or Live Captions are off in Preferences.",
+                                 "lines": [], "partial": ""])
+                }
+            }
+            self.syncCapture()
+        }
+    }
+
     private func poll() {
+        guard isShown, !pollInFlight else { return }
+        let currentPresentation = presentation
+        pollInFlight = true
         client.call("/api/captions/state") { [weak self] reply in
-            guard let self, self.isShown, let reply else { return }
+            guard let self else { return }
+            self.pollInFlight = false
+            guard self.isShown, self.presentation == currentPresentation, let reply else { return }
             self.apply(reply)
         }
     }

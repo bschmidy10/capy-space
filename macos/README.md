@@ -57,12 +57,15 @@ Two ways to install:
   (`ServiceSupervisor.swift`, `bundle-runtime.sh`). The data folder holds only settings, history and models. The app
   keeps the data key in the Keychain (`DataKey.swift`, item `data-key-v2`, readable without a prompt only by this app)
   and hands it to the server on stdin; it also cleans the server's environment (no `DYLD_*`, `PYTHON*`).
+  If the chat model downloads and the vision projector is interrupted, **Download AI models…** resumes the
+  missing projector for the installed model.
 - **A clone** in that folder: `install-mac.sh` puts `venv/` and `app/` there and builds this app, which then runs the
   clone's code.
 
 ## Build
 
-Needs Xcode 15 or later (or the Command Line Tools). The app runs on macOS 14 (Sonoma) or later: screen history uses ScreenCaptureKit's SCScreenshotManager.
+The app needs Xcode 15 or later or a compatible Command Line Tools installation to build. Running `swift test`
+also requires XCTest from Xcode. The app runs on macOS 14 (Sonoma) or later.
 
 ```bash
 cd macos

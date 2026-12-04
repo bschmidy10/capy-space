@@ -610,7 +610,9 @@ function aiBody(m) {
   if (m.briefing) return briefingCard(m.briefing, text) + mem + (m.via || fb ? `<div class="via">${esc(m.via || "")}${fb}</div>` : "");
   const see = m.screen ? `<div class="seechip">${m.screen.thumb ? `<img src="${m.screen.thumb}" alt="">` : ""}<span>👀 Looking at
     <b>${esc((m.screen.title || "").slice(0, 70))}</b><i>${esc((m.screen.app || "").replace(/\.exe$/i, ""))}</i></span></div>` : "";
-  return see + (m.web ? webCards(m.web.cards) : "") + text + (m.web ? webSources(m.web.sources) : "") + mem +
+  const scoresSetup = m.web?.kind === "scoreboard" && m.web.outcome === "source_disabled" ?
+    '<div class="row"><button type="button" class="btn" data-scoreboard-settings>Choose leagues</button></div>' : "";
+  return see + (m.web ? webCards(m.web.cards) : "") + text + scoresSetup + (m.web ? webSources(m.web.sources) : "") + mem +
     (m.via || fb ? `<div class="via">${esc(m.via || "")}${fb}</div>` : "");
 }
 
@@ -677,6 +679,10 @@ const WEB_LABEL = { sports: "Live scores · ESPN", weather: "Weather · Open-Met
 const sourceLink = url => /^https?:\/\//i.test(url || "")
   ? `href="#" data-source-url="${esc(url)}"` : `aria-disabled="true"`;
 main.addEventListener("click", async event => {
+  if (event.target.closest("[data-scoreboard-settings]")) {
+    await showScoreboard();
+    return;
+  }
   const link = event.target.closest("[data-source-url]");
   if (!link) return;
   event.preventDefault();
@@ -792,7 +798,7 @@ async function handle(q, mode, voice = false, image = null) {
   if (shield) return openCapyUtility("capyshield", shield[1] || "", image);
   if (image) return handleVision(q || "Describe this image.", image);
   if (mode === "auto") {
-    if (/^(?:open|show) (?:the )?(?:private scoreboard|scoreboard|sports scores plugin)[.!]?$/i.test(q.trim())) {
+    if (/^(?:(?:open|show) (?:the )?(?:private scoreboard|scoreboard|sports scores(?: plugin)?)|(?:set up|enable|configure) sports scores)[.!]?$/i.test(q.trim())) {
       return showScoreboard();
     }
     const tool = /^(?:open\s+)?capy\s+(send|find)\b(?:\s*:\s*|\s+)?(.*)$/i.exec(q.trim());
