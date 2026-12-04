@@ -162,8 +162,8 @@ DEFAULT_CONFIG = {
     "exclude_private": True,              # never record InPrivate / Incognito / Private Browsing windows
     "exclude_sites": [],                  # websites never recorded, e.g. ["mybank.com", "mail.google.com"]
     "redact_secrets": True,               # cover card numbers, IBANs, ID numbers, API keys, passwords before saving
-    "lock_with_hello": True,              # Windows Hello before showing history, meeting notes and file answers
-    "lock_minutes": 0,                    # zero lasts through the current unlocked Windows session
+    "lock_with_hello": True,              # device authentication before showing protected history and files
+    "lock_minutes": 0,                    # zero uses the platform session
     "power_save": True,                   # battery-aware: on battery, pause indexing and check the screen less often
     "power_pause_history_on_saver": True, # energy saver on (or battery low): pause screen history, like Windows Recall
     "power_low_percent": 20,              # battery % treated like energy saver
@@ -1213,8 +1213,10 @@ class HelloLock:
         minutes = int(cfg.get("lock_minutes", 0))
         locked = self.locked(cfg)
         remaining = max(0, round((self.until - time.monotonic()) / 60)) if minutes and not locked else None
+        method = self._unlocker().name
+        session = "macos_session" if method == "Touch ID" else "windows_session"
         return {"required": self.required(cfg), "locked": locked, "hello": self.available,
-                "duration": "timed" if minutes else "windows_session", "minutes_left": remaining}
+                "method": method, "duration": "timed" if minutes else session, "minutes_left": remaining}
 
 
 def quiet(cfg) -> str | None:
@@ -2489,6 +2491,7 @@ def get_prefs(cfg: dict) -> dict:
         out["web_brave_key"] = MASK  # never handed back to the page
     out["files_roots_effective"] = cfg.get("files_roots") or fileindex.default_roots()
     out["hub_styles"] = list(PREF_CHOICES["hub_style"])  # what this OS offers (no Active Overlay off Windows)
+    out["auth_method"] = LOCK._unlocker().name
     return out
 
 
@@ -4597,7 +4600,15 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
 # --------------------------------------------------------------------------- main
 
 
+def stop_with_mac_host(pid, stop):
+    # Closing or crashing the menu-bar app ends its server and login grant.
+    while pid > 1 and os.getppid() == pid and not stop.wait(2):
+        pass
+    stop.set()
+
+
 def main():
+    mac_host = os.getppid() if sys.platform == "darwin" and os.environ.get("CAPY_HOST") == "mac-app" else None
     if sys.platform == "darwin":  # first: the Mac app hands the data key over on stdin (before any helper starts)
         import platform_macos
         platform_macos.accept_handed_key()
@@ -4636,6 +4647,9 @@ def main():
         threading.Thread(target=embed_worker, args=(cfg, embedder, stop), name="embed", daemon=True),
         threading.Thread(target=retention_loop, args=(cfg, stop), name="retention", daemon=True),
     ]
+    if mac_host:
+        threads.append(threading.Thread(target=stop_with_mac_host, args=(mac_host, stop),
+                                        name="mac-host", daemon=True))
     class LocalHubServer(http.server.ThreadingHTTPServer):
         def server_bind(self):
             # A numeric loopback listener needs no reverse DNS.

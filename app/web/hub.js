@@ -192,10 +192,21 @@ async function showHome(localItem = null, skipBriefing = false, draft = "") {
           <button type="button" id="hubdeep" aria-pressed="${!!hub.deep}">${icon("brain")} Deep think</button>
           <button type="button" id="hubspk" aria-pressed="${!!hub.speak}">${icon("speaker")} Read aloud</button>
           <button type="button" id="hubtalk">${icon("talk")} Voice conversation</button>
-        </div>`}
+        </div>
+        <button class="btn sm" id="chatDetailsToggle" type="button" aria-controls="chatDetails" aria-expanded="false">Details</button>`}
         <button class="btn go" type="submit">Send<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button></div></div>
     </form>
     <div id="attachmentStatus" class="muted" role="status"></div></div>
+    ${localItem ? "" : `<dialog id="chatDetails" aria-labelledby="chatDetailsTitle">
+      <div class="chat-details-heading"><h2 id="chatDetailsTitle">Conversation details</h2>
+        <button type="button" class="btn sm" id="chatDetailsClose" aria-label="Close conversation details">×</button></div>
+      <section><label for="chatDetailsMode"><b>Answer mode</b></label>
+        <select id="chatDetailsMode" class="hkrec">${MODES.map(([v, label]) => `<option value="${v}" ${hub.mode === v ? "selected" : ""}>${label}</option>`).join("")}</select></section>
+      <section><h3>Latest answer</h3><p class="muted" id="chatDetailsAnswer"></p>
+        <ul id="chatDetailSources" class="chat-detail-sources" hidden></ul></section>
+      <section><h3>Attachment</h3><p class="muted" id="chatDetailsAttachment"></p>
+        <button type="button" class="btn sm" id="chatDetailsAttach">Attach image</button></section>
+    </dialog>`}
     ${localItem ? "" : '<details id="homeRecent" class="home-recent home-start"><summary>Recent activity</summary><div id="recentbox"></div></details>'}</div>`;
   const q = $("#hubq");
   q.value = draft;
@@ -205,7 +216,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = "") {
   if (localItem) return mountLocalComposer(localItem, revision, q, attachmentStatus);
   const recent = document.getElementById("homeRecent");
   recent.ontoggle = () => { if (recent.open) renderRecent(); };
-  const followConversation = watchConversationScroll();
+  const followConversation = watchConversationScroll(mountChatDetails());
   renderConv();
   q.focus();
   $("#hubform").addEventListener("submit", (e) => {
@@ -274,14 +285,16 @@ async function showHome(localItem = null, skipBriefing = false, draft = "") {
     if (msg.retry.image) setImage(msg.retry.image);
     selectMode(msg.retry.mode);
   });
-  const selectMode = value => {
+  const selectMode = (value, focusComposer = true) => {
     hub.mode = value;
-    $("#compactMode").value = value;
+    $("#compactMode").value = $("#chatDetailsMode").value = value;
     $(".hello h1").textContent = homeTitle(value);
     q.placeholder = PLACEHOLDER[value] || DEFAULT_PLACEHOLDER;
-    $("#answerOptions").hidePopover(); q.focus();
+    $("#answerOptions").hidePopover();
+    if (focusComposer) q.focus();
   };
   $("#compactMode").onchange = e => selectMode(e.target.value);
+  $("#chatDetailsMode").onchange = e => selectMode(e.target.value, false);
   $("#hubmic").addEventListener("click", micToggle);
   $("#hubdeep").addEventListener("click", () => { hub.deep = !hub.deep; $("#hubdeep").setAttribute("aria-pressed", String(hub.deep)); });
   $("#hubweb").addEventListener("click", () => { hub.web = !hub.web; $("#hubweb").classList.toggle("on", hub.web); $("#hubweb").setAttribute("aria-pressed", String(hub.web)); $("#answerOptions").hidePopover(); q.focus(); });
@@ -343,7 +356,7 @@ async function renderRecent() {
   }
   const locked = status?.lock?.locked || box.dataset.locked;
   box.innerHTML = (cards.length ? `<div class="recent">${cards.join("")}</div>` : "") +
-    (locked ? '<p class="muted">Unlock with Windows Hello to see recent meetings and copies.</p>' : "") +
+    (locked ? '<p class="muted">Unlock Capy to see recent meetings and copies.</p>' : "") +
     (incomplete ? '<p role="status">Some recent activity couldn’t be loaded.</p><button type="button" class="btn" data-recent-retry>Try again</button>'
       : !cards.length && !locked ? '<span role="status">No recent activity.</span>' : "");
   box.querySelector("[data-recent-retry]")?.addEventListener("click", () => { details.querySelector("summary").focus(); renderRecent(); });
@@ -368,6 +381,7 @@ function setImage(dataUrl) {
   if (typeof dataUrl === "string" && /^data:image\/(?:png|jpeg|webp);base64,/i.test(dataUrl)) {
     slot.querySelector("img").src = dataUrl;
   }
+  updateChatDetails();
   slot.querySelector("button")?.addEventListener("click", () => {
     setImage(null);
     $("#attachmentStatus").textContent = "Image removed.";
@@ -488,12 +502,12 @@ function utilityLockScreen(id, draft = "") {
     if (box && hub.mode === "files") { id = "askfiles"; draft = box.value; }
   }
   const revision = navRevision;
-  main.innerHTML = '<section class="capytools" data-utility-locked><h1>Capy is locked</h1><button type="button" class="btn go">Unlock with Windows Hello</button><p role="status"></p></section>';
+  main.innerHTML = '<section class="capytools" data-utility-locked><h1>Capy is locked</h1><button type="button" class="btn go">Unlock Capy</button><p role="status"></p></section>';
   const button = main.querySelector("button"), message = main.querySelector("[role=status]");
   button.onclick = async () => {
     if (button.disabled) return;
     button.disabled = true;
-    message.textContent = "Waiting for Windows Hello…";
+    message.textContent = "Waiting for device authentication…";
     try {
       await requireUnlock();
       if (revision === navRevision && button.isConnected) await openCapyUtility(id, draft);
@@ -574,7 +588,68 @@ function openTile(id) {
 }
 
 // ---------------------------------------------------------------- conversation + routing
-function watchConversationScroll() {
+function mountChatDetails() {
+  const panel = $("#chatDetails"), toggle = $("#chatDetailsToggle");
+  const home = panel.closest(".home-hub");
+  const desktop = matchMedia("(min-width:1120px)");
+  const reflect = () => {
+    home.classList.toggle("details-docked", desktop.matches && panel.open);
+    toggle.setAttribute("aria-expanded", String(panel.open));
+  };
+  const layout = () => {
+    if (panel.matches(":modal")) panel.close();
+    panel.open = desktop.matches && !hub.detailsClosed;
+    reflect();
+  };
+  const close = () => {
+    if (desktop.matches) {
+      hub.detailsClosed = true;
+      panel.open = false;
+    } else panel.close();
+    reflect();
+    toggle.focus({preventScroll:true});
+  };
+  toggle.addEventListener("click", () => {
+    if (panel.open) return close();
+    if (desktop.matches) {
+      hub.detailsClosed = false;
+      panel.open = true;
+    } else panel.showModal();
+    reflect();
+  });
+  panel.addEventListener("close", reflect);
+  panel.addEventListener("cancel", event => { event.preventDefault(); close(); });
+  $("#chatDetailsClose").addEventListener("click", close);
+  $("#chatDetailsAttach").addEventListener("click", () => {
+    if (panel.matches(":modal")) close();
+    $("#hubatt").click();
+  });
+  desktop.addEventListener("change", layout);
+  layout();
+  return () => desktop.removeEventListener("change", layout);
+}
+
+const chatDetailSources = new WeakMap();
+function updateChatDetails() {
+  const panel = $("#chatDetails");
+  if (!panel) return;
+  const last = hub.chat.findLast(item => item.role === "assistant");
+  const question = hub.chat.findLast(item => item.role === "user");
+  const answer = $("#chatDetailsAnswer"), attachment = $("#chatDetailsAttachment");
+  const via = last?.via || "Waiting for Capy’s answer…";
+  const image = hub.image ? "Image attached to your draft." : question?.image ? "Image included in the latest question." : "No image attached.";
+  if (answer.textContent !== via) answer.textContent = via;
+  if (attachment.textContent !== image) attachment.textContent = image;
+  const sources = last?.web?.sources || null;
+  if (chatDetailSources.get(panel) === sources) return;
+  chatDetailSources.set(panel, sources);
+  const list = $("#chatDetailSources");
+  const links = (sources || []).filter(s => /^https?:\/\//i.test(s.url || "")).slice(0, 8);
+  list.hidden = !links.length;
+  list.innerHTML = links.map(s => `<li><a ${sourceLink(s.url)}>${esc(s.title || s.site || "Source")}</a></li>`).join("");
+}
+
+function watchConversationScroll(disposeDetails) {
   const transcript = $("#chatTranscript"), conversation = $("#conv"), latest = $("#chatLatest");
   let following = true, lastTop = 0;
   const nearEnd = () => transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight <= 32;
@@ -603,6 +678,7 @@ function watchConversationScroll() {
   });
   const observer = new ResizeObserver(() => {
     if (!transcript.isConnected) {
+      disposeDetails();
       observer.disconnect();
       return;
     }
@@ -648,6 +724,7 @@ function renderConv() {
     }
   });
   for (const row of Array.from(c.children || [])) if (!visible.has(row)) row.remove();
+  updateChatDetails();
 }
 
 function aiBody(m) {
@@ -911,6 +988,7 @@ async function doChat(msg) {
       pendingPaint = 0;
       const el = document.getElementById(replyId);
       if (el && hub.chat[turn] === msg) el.innerHTML = aiBody(msg);
+      updateChatDetails();
     });
   };
   for (;;) {
@@ -1093,7 +1171,7 @@ async function doAskFilesInline(q, msg) {
   msg.html = `<span class="spinner"></span>Reading ${ps.length} passages from ${nFiles} file${nFiles > 1 ? "s" : ""}…` + sourceList(ps);
   renderConv();
   const r = await fetch("/api/files/answer", { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" }, body: JSON.stringify({ q, deep: !!hub.deep }) });
-  if (r.status === 423) { msg.html = msg.content = "Your files are locked. Unlock with Windows Hello to ask about them."; return renderConv(); }
+  if (r.status === 423) { msg.html = msg.content = "Your files are locked. Unlock Capy to ask about them."; return renderConv(); }
   if (!r.ok) throw new Error("File answer failed (" + r.status + ")");
   const work = JSON.parse(r.headers?.get("X-Grounding") || "{}").work?.at(-1);
   if (workLabel(work)) msg.via += " · " + workLabel(work);
@@ -1418,14 +1496,17 @@ function renderMorePrefs(p, shortcuts) {
   const tog = (k, label, desc) => `<label class="pref pref-switch"><span class="pref-copy"><b id="label-${k}">${label}</b><span id="help-${k}" class="muted">${desc}</span></span>
     <input type="checkbox" id="pref-${k}" data-pk="${k}" aria-labelledby="label-${k}" aria-describedby="help-${k}" ${p[k] ? "checked" : ""}></label>`;
   const box = $("#prefGroups");
+  const mac = p.auth_method === "Touch ID";
   box.innerHTML = `
     <section class="pref-group" id="prefs-privacy" data-icon="lock" aria-labelledby="prefs-privacy-title" hidden><h2 id="prefs-privacy-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("lock")}</span>Privacy &amp; recording</h2>
     <div class="pref-body">
     <h3>Device lock</h3><div class="prefs">
-      ${tog("lock_with_hello", "Lock with Windows Hello", "Ask for your face, fingerprint or PIN before showing screen history, meeting notes or answers from your files")}
+      ${tog("lock_with_hello", mac ? "Lock with Touch ID or Mac password" : "Lock with Windows Hello",
+        mac ? "Authenticate once to view protected history and files. Capy pauses access while your Mac is locked."
+          : "Ask for your face, fingerprint or PIN before showing screen history, meeting notes or answers from your files")}
       <div class="pref"><label for="helloDuration"><b>Stay unlocked</b></label>
         <select id="helloDuration" class="hkrec">
-          <option value="session" ${p.lock_minutes > 0 ? "" : "selected"}>Until Windows locks or restarts</option>
+          <option value="session" ${p.lock_minutes > 0 ? "" : "selected"}>${mac ? "Until Capy quits or you sign out" : "Until Windows locks or restarts"}</option>
           <option value="timed" ${p.lock_minutes > 0 ? "selected" : ""}>For a set time</option>
         </select>
         <label id="helloTimed" ${p.lock_minutes > 0 ? "" : "hidden"}><input type="number" id="helloMinutes" min="1" max="240"

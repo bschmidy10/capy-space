@@ -6,8 +6,8 @@
 * Encryption: AES-256-GCM. One random 256-bit key lives in the login Keychain as a generic password (see
   KeychainKeyStore for exactly what that protects against). Each profile gets its own
   subkey via HKDF, and the profile is bound as associated data, the same separation DPAPI entropy gives on Windows.
-* Unlock: LocalAuthentication with LAPolicyDeviceOwnerAuthentication, i.e. Touch ID with the account password as
-  the fallback, like Windows Hello with its PIN. A session lasts until the screen locks or the user switches away.
+* Unlock: LocalAuthentication with LAPolicyDeviceOwnerAuthentication, including Touch ID and the Mac password.
+  Authentication lasts for the running app and macOS login, and access pauses whenever the login is inactive.
 
 Native frameworks come from PyObjC (requirements-macos.txt) and are imported only when used, so this module
 imports anywhere and its pure parts are unit tested on any OS.
@@ -546,25 +546,43 @@ def la_result(success, error) -> str:
     return _LA_RESULTS.get(int(error.code()) if error is not None else 0, cp.ERROR)
 
 
-def _screen_locked() -> bool:
+def _login_session() -> tuple[int | None, bool]:
     import Quartz
+    import Security
+
+    # PyObjC can expose callerSecuritySession as a signed -1.
+    status, uid_session, flags = Security.SessionGetInfo(Security.callerSecuritySession & 0xffffffff, None, None)
+    if status or uid_session in (0, 0xffffffff) or not flags & Security.sessionHasGraphicAccess:
+        return None, False
     info = Quartz.CGSessionCopyCurrentDictionary()
-    if not info:  # no GUI session (started over SSH, or before login): never treat that as unlocked
-        return True
-    return bool(info.get("CGSSessionScreenIsLocked")) or not info.get("kCGSSessionOnConsoleKey", True)
+    active = bool(info and info.get(Quartz.kCGSessionUserIDKey) == os.getuid()
+                  and info.get(Quartz.kCGSessionLoginDoneKey) and info.get(Quartz.kCGSessionOnConsoleKey)
+                  and not info.get("CGSSessionScreenIsLocked"))
+    return uid_session, active
 
 
 class TouchId(cp.Unlocker):
     """Touch ID, falling back to the account password (as Hello falls back to the PIN).
 
-    The session is held by this process (Capy Space's server); it ends when the screen locks, the user switches
-    away (fast user switching) or session_revoke() is called."""
+    Authentication lasts for this Capy process and macOS login. A locked or
+    inactive desktop suspends access and retires the current attachment grant."""
     name = "Touch ID"
 
-    def __init__(self, screen_locked=_screen_locked):
-        self._screen_locked = screen_locked
+    def __init__(self, login_session=_login_session):
+        self._login_session = login_session
+        self._host_pid = os.getppid() if os.environ.get("CAPY_HOST") == "mac-app" else None
+        self._login: int | None = None
         self._grant: bytes | None = None
+        self._revision = 0
         self._lock = threading.Lock()
+
+    def _console(self):
+        if self._host_pid is not None and (self._host_pid <= 1 or os.getppid() != self._host_pid):
+            return None, False
+        try:
+            return self._login_session()
+        except Exception:
+            return None, False
 
     @staticmethod
     def _policy():
@@ -592,8 +610,17 @@ class TouchId(cp.Unlocker):
 
     def session_grant(self):
         with self._lock:
-            if self._grant is not None and self._screen_locked():
+            if self._login is None:
+                return None
+            login, active = self._console()
+            if login != self._login:
+                self._login = None
                 self._grant = None
+                self._revision += 1
+            elif not active:
+                self._grant = None
+            elif self._grant is None:
+                self._grant = secrets.token_bytes(16)
             return self._grant
 
     def session_active(self):
@@ -602,13 +629,25 @@ class TouchId(cp.Unlocker):
     def session_unlock(self):
         if self.session_active():
             return cp.VERIFIED
-        result = self.verify("unlock Capy Space to see your screen history, meeting notes and files")
         with self._lock:
-            self._grant = secrets.token_bytes(16) if result == cp.VERIFIED else None
-        return result
+            login, active = self._console()
+            if login is None or not active:
+                return cp.CANCELED
+            revision = self._revision
+        result = self.verify("unlock Capy Space to see your screen history, meeting notes and files")
+        if result != cp.VERIFIED:
+            return result
+        with self._lock:
+            if revision != self._revision or self._console() != (login, True):
+                return cp.CANCELED
+            self._login = login
+            self._grant = secrets.token_bytes(16)
+            return cp.VERIFIED
 
     def session_revoke(self):
         with self._lock:
+            self._revision += 1
+            self._login = None
             self._grant = None
 
 

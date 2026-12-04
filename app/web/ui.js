@@ -141,10 +141,11 @@ const TILE_COLORS = {
   camera: ["#0ea5e9", "#14b8a6"], prefs: ["#475569", "#64748b"], rewind: ["#f97316", "#ec4899"], clipboard: ["#22c55e", "#0ea5e9"],
 };
 
-// ---------------------------------------------------------------- Windows Hello lock
+// ---------------------------------------------------------------- device lock
 // Any request the server refuses with 423 (locked) shows the unlock sheet, then is retried once.
 const _fetch = window.fetch.bind(window);
 let _unlocking = null;
+let capyUnlockMethod = /Macintosh/.test(globalThis.navigator?.userAgent || "") ? "Touch ID" : "Windows Hello";
 // The snapshot viewer also handles arrows and Escape on document. When another
 // modal is above it, leave those keys to the active dialog and its native controls.
 function keepDialogKeys(event) {
@@ -157,13 +158,15 @@ function showShellDialog(dialog) {
 function requireUnlock() {
   window.hideClipboard?.();
   if (_unlocking) return _unlocking;
+  const mac = capyUnlockMethod === "Touch ID";
+  const method = mac ? "Touch ID or Mac password" : capyUnlockMethod;
   _unlocking = new Promise((resolve, reject) => {
     const ov = document.createElement("dialog");
     ov.className = "lockov";
     ov.setAttribute("aria-labelledby", "unlockTitle");
     ov.innerHTML = `<div class="lockcard"><div class="lockic">${icon("lock")}</div><h2 id="unlockTitle">Capy Space is locked</h2>
-      <p>Your screen history, meeting notes and file answers are protected with Windows Hello.</p>
-      <button class="btn go" id="unlk">Unlock with Windows Hello</button>
+      <p>Unlock to view your saved history, meeting notes and file answers.</p>
+      <button class="btn go" id="unlk">Unlock with ${esc(method)}</button>
       <button class="btn" id="unlkx" autofocus>Not now</button><div class="muted" id="unlkmsg" role="status"></div></div>`;
     document.body.appendChild(ov);
     showShellDialog(ov);
@@ -177,13 +180,15 @@ function requireUnlock() {
     ov.addEventListener("cancel", event => { event.preventDefault(); done(false); });
     const go = async () => {
       const b = ov.querySelector("#unlk"), m = ov.querySelector("#unlkmsg");
-      b.disabled = true; m.innerHTML = `<span class="spinner"></span>Look at the camera, touch the fingerprint reader or enter your PIN…`;
+      b.disabled = true;
+      m.textContent = mac ? "Use Touch ID or enter your password in the macOS prompt…"
+        : "Look at the camera, touch the fingerprint reader or enter your PIN…";
       try {
         const r = await (await _fetch("/api/unlock", { method: "POST", headers: { "X-MyRecall": "1" } })).json();
         if (!ov.open) return;
         if (r.unlocked) { if (window.refreshStatus) refreshStatus(); return done(true); }
         m.textContent = r.result === "Canceled" ? "Cancelled." : `Not unlocked (${r.result || "unknown"}).`;
-      } catch (e) { m.textContent = "Couldn't ask Windows Hello: " + e.message; }
+      } catch (e) { m.textContent = "Couldn’t open the system unlock prompt: " + e.message; }
       b.disabled = false;
     };
     ov.querySelector("#unlk").addEventListener("click", go);
@@ -428,7 +433,8 @@ if (OVERLAY) {
   });
   window.addEventListener("keydown", (e) => {  // capture phase: runs before pages close their own pop-ups
     if (e.key !== "Escape" || e.defaultPrevented) return;
-    const busy = document.querySelector(":popover-open, .tour, .viewer.open, dialog[open]") || (typeof viewing !== "undefined" && viewing);
+    const busy = document.querySelector(":popover-open, .tour, .viewer.open, dialog[open]:not(#chatDetails), #chatDetails:modal") ||
+      (typeof viewing !== "undefined" && viewing);
     if (!busy) { e.preventDefault(); hideOverlay(); }
   }, true);
   // The host sends a tiny pre-blurred copy of the screen ("prep" on Copilot key down, or with "show"). It is decoded

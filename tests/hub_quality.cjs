@@ -164,6 +164,10 @@ async function chatLayout(page) {
       const lines = (text, count) => new TextEncoder().encode(JSON.stringify({
         t: Array.from({length:count}, (_, index) => text + " " + (index + 1)).join("\n")
       }) + "\n");
+      if (prompt === "Fixture reply 1") {
+        const web = {kind:"web", sources:[{title:"Fixture source", site:"Example", url:"https://example.invalid/source"}]};
+        return new Response(JSON.stringify({web}) + "\n" + new TextDecoder().decode(lines(prompt, 34)));
+      }
       if (prompt !== "Streaming fixture") return new Response(lines(prompt, 34));
       return new Response(new ReadableStream({
         start(controller) {
@@ -215,8 +219,19 @@ async function chatLayout(page) {
     await textIs(page, ".msg.ai", "Fixture reply " + turn + " 34");
     await followsTail();
     await checkVisible();
+    assert.equal(await get(page,"chatDetails").getByRole("link", {name:"Fixture source"}).count(), turn === 1 ? 1 : 0);
   }
   assert.equal(await question.evaluate(el => document.activeElement === el), true);
+  const details = get(page,"chatDetails"), detailsButton = get(page,"chatDetailsToggle");
+  assert.equal(await detailsButton.getAttribute("aria-expanded"), "true");
+  const sideBySide = await details.evaluate(panel => panel.getBoundingClientRect().left >
+    document.getElementById("chatTranscript").getBoundingClientRect().right);
+  assert.ok(sideBySide, "Conversation details should sit beside the transcript");
+  await details.getByRole("button", {name:"Close conversation details"}).click();
+  assert.equal(await details.isVisible(), false);
+  await detailsButton.click();
+  await details.getByLabel("Answer mode").selectOption("chat");
+  assert.equal(await get(page,"compactMode").inputValue(), "chat");
   await ask("Streaming fixture");
   await page.waitForFunction(() => !!window.addChatLines);
   await page.evaluate(() => addChatLines("Streaming first"));
@@ -259,6 +274,13 @@ async function chatLayout(page) {
     await page.keyboard.press("Escape");
     await get(page,"answerOptions").waitFor({state:"hidden"});
   }
+  await question.fill("Draft inside compact chat");
+  await detailsButton.click();
+  assert.equal(await details.evaluate(el => el.matches(":modal")), true);
+  await page.keyboard.press("Escape");
+  await details.waitFor({state:"hidden"});
+  assert.equal(await question.inputValue(), "Draft inside compact chat");
+  assert.equal(await detailsButton.getAttribute("aria-expanded"), "false");
 }
 
 async function settings(page) {
@@ -326,7 +348,7 @@ async function tools(page) {
     requireUnlock = () => new Promise(r => window.unlock = r);
     return openCapyUtility("capyfind");
   });
-  await page.getByRole("button",{name:"Unlock with Windows Hello"}).press("Enter");
+  await page.getByRole("button",{name:"Unlock Capy"}).press("Enter");
   await page.evaluate(() => showHome());
   await page.evaluate(() => unlock());
   await get(page,"hubq").waitFor();

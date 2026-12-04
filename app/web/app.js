@@ -1173,6 +1173,7 @@ async function refreshStatus() {
     const since = s.oldest ? `since ${new Date(s.oldest * 1000).toLocaleDateString()}` : "";
     if (s.theme && s.theme !== document.documentElement.dataset.theme) applyTheme(s.theme);
     const lk = s.lock || {};
+    if (lk.method) capyUnlockMethod = lk.method;
     if (lk.locked !== false) window.hideClipboard?.();
     if (lk.locked && (viewing || viewerPending)) closeViewer();
     if (lk.locked && main.querySelector(".history-list .card, .rewind-dock:not([hidden])")) {
@@ -1191,9 +1192,11 @@ async function refreshStatus() {
     if (lk.locked && !$("#shieldSettings") && ["capysend", "files", "capyshield", "capyplugins"].includes(activeTool) && typeof utilityLockScreen === "function")
       utilityLockScreen(activeTool);
     $("#lockBtn").hidden = !(lk.required && !lk.locked);
-    if (lk.required && !lk.locked) $("#lockBtn").title = lk.duration === "windows_session"
-      ? "Unlocked until Windows locks or restarts. Click to lock Capy now."
-      : `Unlocked for ${lk.minutes_left} more min. Click to lock Capy now.`;
+    if (lk.required && !lk.locked) {
+      const duration = lk.duration === "macos_session" ? "until Capy quits or you sign out"
+        : lk.duration === "windows_session" ? "until Windows locks or restarts" : `for ${lk.minutes_left} more min`;
+      $("#lockBtn").title = `Unlocked ${duration}. Click to lock Capy now.`;
+    }
     if (s.capture_available === false) {
       $("#stats").textContent = Number.isSafeInteger(s.frames)
         ? `${s.frames.toLocaleString()} saved snapshots · Screen capture is off in this host`

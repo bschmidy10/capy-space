@@ -210,6 +210,7 @@ async function checkHistoryStatus(page, proof) {
     await page.addInitScript(({overlay,scenario}) => {
       window.fixture = {writes:[], pending:[], host:[]};
       if (overlay) {
+        window.chrome ??= {};
         window.chrome.webview = {postMessage:value => fixture.host.push(value),addEventListener:()=>{}};
       }
       localStorage.mrBriefed = new Date().toLocaleDateString();
@@ -235,7 +236,8 @@ async function checkHistoryStatus(page, proof) {
             await new Promise(resolve=>{fixture.releaseStatus=resolve;});
           }
           if (status === null) throw new TypeError("Synthetic disconnection");
-          return Response.json({ui_version:1,lock:{locked:false},shield,frames:0,power:{},...status});
+          const method = scenario === "unlock" ? "Touch ID" : "Windows Hello";
+          return Response.json({ui_version:1,lock:{locked:false,method},shield,frames:0,power:{},...status});
         }
         const replies = {
           "/api/shield/status":shield,"/api/rewind":{frames:[]},"/api/hub/inbox":[],
@@ -470,6 +472,8 @@ async function checkHistoryStatus(page, proof) {
       await el("#q").focus();
       await page.evaluate(()=>{window.result=requireUnlock().then(()=>"unlocked",()=>"dismissed");});
       assert.equal(await el(".lockov").evaluate(d=>d.matches(":modal")),true);
+      assert.equal(await el("#unlk").textContent(),"Unlock with Touch ID or Mac password");
+      assert.match(await el("#unlkmsg").textContent(), /macOS prompt/);
       assert.equal(await focus(),"unlkx");
       await page.evaluate(()=>document.querySelector("#q").focus()); assert.ok(await contained(".lockov"));
       await page.evaluate(()=>fixture.pending.shift()({unlocked:false,result:"Canceled"}));
