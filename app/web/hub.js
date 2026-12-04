@@ -171,8 +171,12 @@ async function showHome(localItem = null, skipBriefing = false, draft = "") {
       #localItemReply .msg {flex:none;margin:0;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
     </style>
     <div class="hello"><div class="hero-mark" aria-hidden="true">${capy(100, "still", false)}</div><h1>${localItem ? "Ask about a saved item" : homeTitle(hub.mode)}</h1></div>
-    ${localItem ? '<div id="localItemReply" role="log" aria-label="Questions and answers about this item" aria-relevant="additions"></div>' : '<div id="conv"></div>'}
-    <form class="ask" id="hubform">
+    ${localItem ? '<div id="localItemReply" role="log" aria-label="Questions and answers about this item" aria-relevant="additions"></div>' : `
+      <div class="chat-thread">
+        <div id="chatTranscript" class="chat-transcript" role="region" aria-label="Conversation" tabindex="0"><div id="conv"></div></div>
+        <button type="button" class="btn chat-latest" id="chatLatest" hidden>↓ Jump to latest</button>
+      </div>`}
+    <div class="chat-composer"><form class="ask" id="hubform">
       ${localItem ? '<div id="localItemChip"><span id="localItemLabel" data-item-label>Local attachment</span><button class="btn sm" type="button" aria-label="Remove attachment">Remove</button></div>' : ""}
       <textarea id="hubq" aria-label="Ask Capy" ${localItem ? 'aria-describedby="localItemLabel"' : ""} rows="2" placeholder="${esc(PLACEHOLDER[hub.mode] || DEFAULT_PLACEHOLDER)}"></textarea>
       <div class="askbar">
@@ -191,7 +195,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = "") {
         </div>`}
         <button class="btn go" type="submit">Send<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button></div></div>
     </form>
-    <div id="attachmentStatus" class="muted" role="status"></div>
+    <div id="attachmentStatus" class="muted" role="status"></div></div>
     ${localItem ? "" : '<details id="homeRecent" class="home-recent home-start"><summary>Recent activity</summary><div id="recentbox"></div></details>'}</div>`;
   const q = $("#hubq");
   q.value = draft;
@@ -201,6 +205,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = "") {
   if (localItem) return mountLocalComposer(localItem, revision, q, attachmentStatus);
   const recent = document.getElementById("homeRecent");
   recent.ontoggle = () => { if (recent.open) renderRecent(); };
+  const followConversation = watchConversationScroll();
   renderConv();
   q.focus();
   $("#hubform").addEventListener("submit", (e) => {
@@ -212,7 +217,11 @@ async function showHome(localItem = null, skipBriefing = false, draft = "") {
     const image = hub.image;
     if (image) setImage(null);
     q.value = "";
-    if (t || image) handle(t, hub.mode, false, image);
+    handle(t, hub.mode, false, image);
+    if (q.isConnected) {
+      followConversation();
+      q.focus({preventScroll: true});
+    }
   });
   $("#hubatt").addEventListener("click", () => $("#hubfile").click());
   async function attach(load, pending, failure) {
@@ -565,14 +574,56 @@ function openTile(id) {
 }
 
 // ---------------------------------------------------------------- conversation + routing
+function watchConversationScroll() {
+  const transcript = $("#chatTranscript"), conversation = $("#conv"), latest = $("#chatLatest");
+  let following = true, lastTop = 0;
+  const nearEnd = () => transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight <= 32;
+  const updateLatest = () => { latest.hidden = nearEnd() && document.activeElement !== latest; };
+  const scrollToEnd = () => {
+    transcript.scrollTop = transcript.scrollHeight;
+    lastTop = transcript.scrollTop;
+  };
+  const follow = () => {
+    following = true;
+    scrollToEnd();
+    updateLatest();
+  };
+  transcript.addEventListener("scroll", () => {
+    const top = transcript.scrollTop;
+    // A queued event from our own scroll may arrive after more text has streamed in.
+    if (nearEnd()) following = true;
+    else if (top < lastTop) following = false;
+    lastTop = top;
+    updateLatest();
+  }, {passive: true});
+  latest.addEventListener("blur", () => { latest.hidden = nearEnd(); });
+  latest.addEventListener("click", () => {
+    transcript.focus({preventScroll: true});
+    follow();
+  });
+  const observer = new ResizeObserver(() => {
+    if (!transcript.isConnected) {
+      observer.disconnect();
+      return;
+    }
+    // Replies stream and images load after a row is added. Follow their height
+    // changes only while the reader is at the end of the conversation.
+    if (following && !conversation.contains(document.activeElement)) {
+      scrollToEnd();
+    }
+    updateLatest();
+  });
+  observer.observe(transcript);
+  observer.observe(conversation);
+  return follow;
+}
+
 // A turn owns its row. Keep focus, staged setting choices and Undo handlers across paints.
 const conversationRows = new WeakMap();
 function renderConv() {
   const c = $("#conv"); if (!c) return;
   c.closest(".hub")?.classList.toggle("in-chat", hub.chat.length > 0);
-  const focusedInReply = c.contains?.(document.activeElement);
   const visible = new Set();
-  let appended = false;
   hub.chat.forEach((m, i) => {
     let entry = conversationRows.get(m);
     if (!entry) {
@@ -585,7 +636,7 @@ function renderConv() {
       conversationRows.set(m, entry);
     }
     visible.add(entry.row);
-    if (entry.row.parentElement !== c) { c.appendChild(entry.row); appended = true; }
+    if (entry.row.parentElement !== c) c.appendChild(entry.row);
     if (m.role === "assistant") {
       const content = aiBody(m);
       if (content !== entry.content) {
@@ -597,7 +648,6 @@ function renderConv() {
     }
   });
   for (const row of Array.from(c.children || [])) if (!visible.has(row)) row.remove();
-  if (appended && !focusedInReply) c.lastElementChild?.scrollIntoView({block: "nearest"});
 }
 
 function aiBody(m) {

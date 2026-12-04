@@ -153,6 +153,114 @@ async function conversation(page) {
   await page.getByRole("heading", {name:"Fixture Sports Scores"}).waitFor();
 }
 
+async function chatLayout(page) {
+  await page.setViewportSize({width:1200,height:640});
+  await page.evaluate(() => showHome());
+  const composer = get(page,"hubform"), question = get(page,"hubq");
+  const transcript = get(page,"chatTranscript"), latest = get(page,"chatLatest");
+  await page.evaluate(() => {
+    fetch = async (_, options) => {
+      const prompt = JSON.parse(options.body).messages.at(-1).content;
+      const lines = (text, count) => new TextEncoder().encode(JSON.stringify({
+        t: Array.from({length:count}, (_, index) => text + " " + (index + 1)).join("\n")
+      }) + "\n");
+      if (prompt !== "Streaming fixture") return new Response(lines(prompt, 34));
+      return new Response(new ReadableStream({
+        start(controller) {
+          window.addChatLines = text => controller.enqueue(lines(text, 34));
+          window.endChatReply = () => controller.close();
+        }
+      }));
+    };
+  });
+  const ask = async text => {
+    await question.fill(text);
+    await question.press("Enter");
+  };
+  const followsTail = async () => {
+    try {
+      await page.waitForFunction(() => {
+        const el = document.getElementById("chatTranscript");
+        return el && el.scrollHeight > el.clientHeight && el.scrollHeight - el.clientHeight - el.scrollTop <= 2;
+      });
+    } catch {
+      const sizes = await transcript.evaluate(el => ({
+        scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, scrollTop: el.scrollTop,
+        threadHeight: el.parentElement.clientHeight, viewport: innerHeight
+      }));
+      assert.fail("Conversation did not follow the latest reply: " + JSON.stringify(sizes));
+    }
+  };
+  const checkVisible = async () => {
+    const bounds = await composer.evaluate(form => {
+      const panel = form.parentElement.getBoundingClientRect();
+      const send = form.querySelector("[type=submit]").getBoundingClientRect();
+      const messages = document.getElementById("chatTranscript").getBoundingClientRect();
+      const header = document.querySelector(".content > header").getBoundingClientRect();
+      return {top:panel.top, left:panel.left,
+        bottom:panel.bottom, right:panel.right, width:innerWidth, height:innerHeight,
+        sendBottom:send.bottom, sendRight:send.right, messagesTop:messages.top,
+        messagesBottom:messages.bottom, messagesHeight:messages.height, headerBottom:header.bottom,
+        pageHeight:document.scrollingElement.scrollHeight};
+    });
+    assert.ok(bounds.top > 0 && bounds.bottom <= bounds.height && bounds.left >= 0 &&
+      bounds.right <= bounds.width && bounds.sendBottom <= bounds.bottom && bounds.sendRight <= bounds.right &&
+      bounds.messagesTop >= bounds.headerBottom && bounds.messagesBottom <= bounds.top &&
+      bounds.messagesHeight > 40 && bounds.pageHeight <= bounds.height + 2, JSON.stringify(bounds));
+  };
+
+  assert.equal(await transcript.isVisible(), false);
+  for (let turn = 1; turn <= 6; turn++) {
+    await ask("Fixture reply " + turn);
+    await textIs(page, ".msg.ai", "Fixture reply " + turn + " 34");
+    await followsTail();
+    await checkVisible();
+  }
+  assert.equal(await question.evaluate(el => document.activeElement === el), true);
+  await ask("Streaming fixture");
+  await page.waitForFunction(() => !!window.addChatLines);
+  await page.evaluate(() => addChatLines("Streaming first"));
+  await textIs(page, ".msg.ai", "Streaming first 34");
+  await followsTail();
+  await transcript.evaluate(el => { el.scrollTop = 120; });
+  await latest.waitFor();
+  await checkVisible();
+  await question.fill("Draft stays here");
+  const position = await transcript.evaluate(el => el.scrollTop);
+  await page.evaluate(() => { addChatLines("Streaming last"); endChatReply(); });
+  await textIs(page, ".msg.ai", "Streaming last 34");
+  assert.equal(await transcript.evaluate(el => el.scrollTop), position);
+  await latest.press("Enter");
+  await followsTail();
+  assert.equal(await latest.isVisible(), false);
+  assert.equal(await question.inputValue(), "Draft stays here");
+  assert.equal(await transcript.evaluate(el => document.activeElement === el), true);
+
+  await question.fill("");
+  for (const [width,height,overlay] of [
+    [1080,660,true], [760,520,true], [640,420,false], [320,360,true]
+  ]) {
+    await page.setViewportSize({width,height});
+    await page.evaluate(overlay => {
+      const narrow = matchMedia("(max-width:720px)").matches;
+      document.body.classList.toggle("overlay", overlay);
+      document.body.classList.toggle("nav-drawer", narrow);
+      document.querySelector(".side").style.display = narrow ? "none" : "";
+    }, overlay);
+    await followsTail();
+    await checkVisible();
+    await page.getByRole("button",{name:"Answer options"}).click();
+    await get(page,"answerOptions").waitFor();
+    const bounds = await get(page,"answerOptions").evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      return rect.top >= 0 && rect.left >= 0 && rect.bottom <= innerHeight + 1 && rect.right <= innerWidth + 1;
+    });
+    assert.ok(bounds, `Answer options overflowed at ${width} × ${height}`);
+    await page.keyboard.press("Escape");
+    await get(page,"answerOptions").waitFor({state:"hidden"});
+  }
+}
+
 async function settings(page) {
   await page.evaluate(() => showPrefs());
   const select = id => page.locator('[data-section="prefs-' + id + '"]').press("Enter");
@@ -282,7 +390,12 @@ async function jobs(page) {
     page.on("pageerror", err => errors.push(err.message));
     await page.route("**/*", r => {
       if (r.request().isNavigationRequest() && r.request().url() === url) {
-        return r.fulfill({contentType:"text/html", body:'<!doctype html><meta charset=utf-8><nav class="nav"><button class="brand-home">Home</button><button id="homeBtn">Home</button></nav><main id="main"></main>'});
+        const nav = '<nav class="nav"><button class="brand-home">Home</button><button id="homeBtn">Home</button></nav>';
+        const main = '<main id="main"></main>';
+        const shell = cfg.case === "chatLayout" ? '<div class="shell"><aside class="side">' + nav +
+          '</aside><div class="content"><header><div class="bar"><button id="shieldIndicator">Shield on</button></div></header>' +
+          main + '</div></div>' : nav + main;
+        return r.fulfill({contentType:"text/html", body:'<!doctype html><meta charset=utf-8>' + shell});
       }
       unexpected.push(r.request().url()); return r.abort();
     });
@@ -292,6 +405,7 @@ async function jobs(page) {
       window.$ = s => document.querySelector(s);
       window.main = $("main"); window.navRevision = 0;
       window.setNav = () => ++navRevision;
+      window.meetingRoute = () => null;
       window.icon = window.capy = () => "";
       window.esc = s => String(s ?? "").replace(/[&<>"']/g,c => "&#"+c.charCodeAt(0)+";");
       window.thinking = () => '<span class="spinner"></span>';
@@ -318,7 +432,7 @@ async function jobs(page) {
     });
     if (cfg.case === "settings") await page.addStyleTag({path:path.join(cfg.web,"settings-workspace.css")});
     await page.addScriptTag({path:path.join(cfg.web,"hub.js")});
-    await ({home,conversation,settings,tools,jobs})[cfg.case](page);
+    await ({home,conversation,chatLayout,settings,tools,jobs})[cfg.case](page);
     assert.deepEqual(errors, []);
     assert.deepEqual(unexpected, []);
   } finally { await browser.close(); }

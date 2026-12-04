@@ -98,6 +98,36 @@ body.overlay :is(#appNav,header,footer) {
   background-image:radial-gradient(ellipse at 4% 0%,var(--space-reflection),transparent 64%),
                    var(--space-sheen);
 }
+.content:has(> #main > .home-hub.in-chat) { height:100dvh; min-height:0; }
+.content:has(> #main > .home-hub.in-chat) > header { flex:none; }
+#main:has(> .home-hub.in-chat) {
+  display:flex; min-height:0; padding-block:clamp(6px,1.2dvh,14px);
+}
+#main > .home-hub.in-chat {
+  display:flex; flex-direction:column; width:100%; min-height:0; gap:8px; padding-top:0;
+}
+body.overlay #main > .home-hub.in-chat {
+  margin-block:0; padding:clamp(8px,1.5vw,16px);
+}
+.home-hub:not(.in-chat) .chat-thread { display:none; }
+.chat-thread { position:relative; flex:1; min-height:0; }
+.chat-transcript {
+  height:100%; overflow:auto; overscroll-behavior-y:contain;
+  scrollbar-gutter:stable; padding:4px 8px 8px; scroll-padding-block:8px;
+}
+.chat-transcript:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; border-radius:8px; }
+.chat-latest {
+  position:absolute; inset:auto auto 12px 50%; transform:translateX(-50%);
+  white-space:nowrap; border-radius:999px; background:var(--panel); box-shadow:var(--shadow);
+}
+.chat-composer { flex:none; min-width:0; }
+#main .home-hub.in-chat .ask { margin:0; padding:10px clamp(10px,1.6vw,16px); }
+.home-hub.in-chat .ask textarea { display:block; min-height:0; font-size:16px; }
+.home-hub.in-chat .askbar { margin-top:4px; }
+.home-hub.in-chat .answer-options { position-area:top span-left; }
+.home-hub.in-chat #attachmentStatus:not(:empty) { padding:4px 10px 0; }
+#conv .msgimg { max-width:min(100%,280px); }
+#conv .games { grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr)); }
 :is(.btn,.pill,.chip,.chip2,.hkrec,.pill2,.ovctl button) { background-image:var(--space-sheen); }
 .btn:is(.go,.primary),.askbar .btn.go,.card.setting .btn.primary,.edbar .btn.primary {
   background:linear-gradient(155deg,#f1f1ff 0%,#ced4ff 36%,#b7c2f5 72%,#d2ddff 100%)!important;
