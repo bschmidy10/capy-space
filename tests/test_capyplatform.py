@@ -13,6 +13,26 @@ sys.path.insert(0, str(APP))
 import capyplatform as cp  # noqa: E402
 import platform_macos as mac  # noqa: E402
 
+
+class MacBatterySource(unittest.TestCase):
+    def test_discharging_takes_priority_over_the_ac_header(self):
+        from types import SimpleNamespace
+        import power
+        report = "Now drawing from 'AC Power'\n -InternalBattery-0 (id=4)\t100%; discharging; present: true\n"
+        with patch.object(power.subprocess, "run", side_effect=[
+            SimpleNamespace(stdout=report), SimpleNamespace(stdout="lowpowermode 0\n")
+        ]):
+            self.assertEqual(power._mac_status(), {"ac": False, "percent":100, "saver":False, "battery":True})
+
+    def test_charged_on_ac_stays_in_full_power(self):
+        from types import SimpleNamespace
+        import power
+        report = "Now drawing from 'AC Power'\n -InternalBattery-0 (id=4)\t99%; charged; present: true\n"
+        with patch.object(power.subprocess, "run", side_effect=[
+            SimpleNamespace(stdout=report), SimpleNamespace(stdout="lowpowermode 0\n")
+        ]):
+            self.assertTrue(power._mac_status()["ac"])
+
 HAVE_CRYPTOGRAPHY = importlib.util.find_spec("cryptography") is not None
 
 

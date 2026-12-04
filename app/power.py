@@ -32,10 +32,12 @@ def _mac_status() -> dict:
         settings = subprocess.run(["/usr/bin/pmset", "-g"], capture_output=True, text=True, timeout=5).stdout
     except (OSError, subprocess.SubprocessError):
         return dict(_NO_BATTERY)
-    pct = re.search(r"InternalBattery[^\n]*?(\d{1,3})%", batt)
+    battery_line = re.search(r"InternalBattery[^\n]*", batt)
+    pct = re.search(r"(\d{1,3})%", battery_line[0]) if battery_line else None
     if not pct:
         return dict(_NO_BATTERY)
-    return {"ac": "AC Power" in batt, "percent": min(100, int(pct.group(1))),
+    discharging = bool(re.search(r";\s*discharging\b", battery_line[0], re.I))
+    return {"ac": "AC Power" in batt and not discharging, "percent": min(100, int(pct.group(1))),
             "saver": bool(re.search(r"lowpowermode\s+1", settings)), "battery": True}
 
 
