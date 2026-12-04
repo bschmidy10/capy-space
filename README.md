@@ -1,0 +1,82 @@
+# Capy Space
+
+A private AI assistant for Windows that runs on your PC. Capy remembers what you've seen on screen, answers
+questions about your files, meetings and clipboard, looks up live information when you ask for it, and can carry
+out tasks in your apps one approved step at a time. The models run locally; your history, files and screen never
+leave the machine.
+
+> **Status: developer preview.** Built and tested on one Windows 11 laptop with a Snapdragon X Elite. Intel and AMD
+> PCs should work through llama.cpp but have not been tested yet. Expect rough edges.
+
+## What it does
+
+- **Screen history** ("what was that article about…?"): searchable snapshots of what you've seen, encrypted, with
+  apps, websites and private windows you choose excluded, and secrets (passwords, card numbers) blanked out
+- **Chat with Capy**: on the NPU (Snapdragon) or CPU, with web lookups only for live questions (scores, news,
+  weather), sending just the question
+- **Files**: find documents and photos by meaning ("the lease PDF", "beach sunset photo") and ask what's inside them
+- **Meetings and captions**: local transcription and notes
+- **"Do it for me"**: an agent that works your apps through Windows UI Automation and asks before every change
+- **Power modes**: battery-aware CPU limits and a battery power budget
+- **Capy Shield**: one switch that blocks recording and outbound network calls
+
+## Requirements
+
+- Windows 11 (ARM64 or x64), 16 GB RAM or more, about 8 GB of free disk space for the core models
+- [Python 3.11](https://www.python.org/downloads/) for your PC's architecture
+- [.NET 9 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/9.0) (for the full-screen overlay)
+- [Git](https://git-scm.com/download/win)
+- **Snapdragon X PCs**: [GenieX CLI](https://geniex.aihub.qualcomm.com) to run the chat model on the NPU
+  (optional: without it, Capy uses llama.cpp on the CPU)
+- To build the native components: the [Rust toolchain](https://rustup.rs) (prebuilt components will be published with
+  releases)
+
+## Install
+
+```powershell
+git clone https://github.com/bschmidy10/capy-space "$env:LOCALAPPDATA\MyRecall"
+cd "$env:LOCALAPPDATA\MyRecall"
+.\install.ps1 -Check   # shows what's installed and what's missing; changes nothing
+.\install.ps1          # sets up Python packages, asks before each download, starts Capy
+```
+
+Capy installs into `%LOCALAPPDATA%\MyRecall` (its original working name). The installer asks before every download
+and shows its source and size:
+
+| Model | Used for | Size | License |
+|---|---|---|---|
+| [Gemma 4 E4B](https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF) (Q4_0 + vision projector) | chat, reading screenshots | ~4.9 GB | Apache-2.0 |
+| [EmbeddingGemma 300M](https://huggingface.co/ggml-org/embeddinggemma-300M-GGUF) | search by meaning | 318 MB | [Gemma Terms of Use](https://ai.google.dev/gemma/terms) |
+| [EmbeddingGemma 2](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF) + projector (optional) | photo search by look | 825 MB | Apache-2.0 |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) server | runs the models | ~15-40 MB | MIT |
+
+Voice, image creation and editing, the larger "deep think" model and live captions use further optional models that
+are not set up by the installer yet; see [THIRD-PARTY.md](THIRD-PARTY.md).
+
+## Use
+
+- Open Capy with the **Copilot key**, **Ctrl+Alt+A** for the mini bar, the Start menu entry, or `.\myrecall.ps1 open`
+- `.\myrecall.ps1 start | stop | status`
+- Private data (history, files, meetings) is locked behind **Windows Hello**
+
+## Privacy
+
+Everything Capy records stays in `%LOCALAPPDATA%\MyRecall\data` on your PC: snapshots and notes are encrypted for your
+Windows account (DPAPI). Web lookups send only the question (or a city for weather) to the sources shown in the
+answer. Nothing is uploaded anywhere else, and there is no telemetry.
+
+**Capy Shield is on after a fresh install.** While it's on, Capy doesn't go online at all (it says so instead of
+guessing) and doesn't record your microphone or system sound; screen history and everything local keep working.
+Turn Shield off in Capy Space when you want live answers, captions or meeting notes.
+
+## Development
+
+- Python app: `app/`; web UI: `app/web/`; native components (Rust): `native/` (`native\build.ps1`, then
+  `native\stage.ps1 -Component <name>`)
+- Tests: `venv\Scripts\python.exe -m unittest discover -s tests` and `cargo test` in `native/`
+- Porting notes for other platforms: [PORTING.md](PORTING.md)
+
+## License
+
+[Apache License 2.0](LICENSE). Models and third-party components keep their own licenses: see
+[THIRD-PARTY.md](THIRD-PARTY.md).

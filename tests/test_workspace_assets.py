@@ -1,0 +1,57 @@
+"""Exercise the installed HTTP allowlist for every resource referenced by the shell."""
+import http.client
+from contextlib import closing
+from html.parser import HTMLParser
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+import sys
+import threading
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+import myrecall
+
+
+class ShellAssets(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.urls = {}
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "script" and "src" in attrs:
+            self.urls[attrs["src"]] = "text/javascript"
+        if tag == "link" and attrs.get("rel") in {"stylesheet", "icon"}:
+            self.urls[attrs["href"]] = "text/css" if attrs["rel"] == "stylesheet" else "image/png"
+
+
+class WorkspaceAssets(unittest.TestCase):
+    def test_authenticated_shell_serves_every_script_and_stylesheet(self):
+        handler = myrecall.make_handler({}, None, None, "fixture", threading.Event())
+        server = self.enterContext(ThreadingHTTPServer(("127.0.0.1", 0), handler))
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": .02}, daemon=True).start()
+        self.addCleanup(server.shutdown)
+
+        def get(path, headers=None):
+            with closing(http.client.HTTPConnection(*server.server_address, timeout=3)) as conn:
+                conn.request("GET", path, headers=headers or {})
+                res = conn.getresponse()
+                return res.status, res.getheader("Content-Type", "").split(";")[0], res.read()
+
+        headers = {"X-MyRecall-Token": "fixture"}
+        with patch.object(myrecall, "db", side_effect=AssertionError("Static assets opened History")):
+            code, mime, html = get("/", headers)
+            self.assertEqual((code, mime), (200, "text/html"))
+            shell = ShellAssets()
+            shell.feed(html.decode("utf-8"))
+            for entry in ("/clipboard-workspace.css", "/toolsview.js", "/tools-workspace.css", "/plugins-workspace.css", "/settings-workspace.css", "/devicechecks.js"):
+                self.assertIn(entry, shell.urls)
+            for path, expected in shell.urls.items():
+                with self.subTest(path=path):
+                    self.assertTrue(path.startswith("/") and not path.startswith("//"))
+                    self.assertEqual(get(path)[0], 403)
+                    status, mime, body = get(path, headers)
+                    self.assertEqual((status, mime), (200, expected))
+                    self.assertTrue(body)
+                    self.assertEqual(body, (myrecall.WEB_DIR / path[1:]).read_bytes())

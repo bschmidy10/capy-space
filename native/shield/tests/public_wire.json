@@ -1,0 +1,182 @@
+[
+  {
+    "route": "plugins",
+    "request": {
+      "plugin": "decision-review",
+      "request": "brief",
+      "provider": "openai",
+      "model": "gpt-4.1-mini"
+    },
+    "provider": "OpenAI",
+    "model": "gpt-4.1-mini",
+    "endpoint": "https://api.openai.com/v1/chat/completions",
+    "body": "{\"model\":\"gpt-4.1-mini\",\"messages\":[{\"role\":\"user\",\"content\":\"Create a one-page decision brief template for an individual reviewer. Include the decision, deadline, alternatives, weighted criteria, evidence, uncertainty, and a review date. Show how to fill one criterion using a fictional choice between two meeting formats.\"}],\"max_completion_tokens\":512,\"store\":false}"
+  },
+  {
+    "route": "plugins",
+    "request": {
+      "plugin": "decision-review",
+      "request": "brief",
+      "provider": "openai",
+      "model": "gpt-5.3-codex"
+    },
+    "provider": "OpenAI",
+    "model": "gpt-5.3-codex",
+    "endpoint": "https://api.openai.com/v1/responses",
+    "body": "{\"model\":\"gpt-5.3-codex\",\"input\":\"Create a one-page decision brief template for an individual reviewer. Include the decision, deadline, alternatives, weighted criteria, evidence, uncertainty, and a review date. Show how to fill one criterion using a fictional choice between two meeting formats.\",\"max_output_tokens\":2048,\"reasoning\":{\"effort\":\"low\"},\"store\":false}"
+  },
+  {
+    "route": "plugins",
+    "request": {
+      "plugin": "decision-review",
+      "request": "workshop",
+      "provider": "openai",
+      "model": "gpt-4.1-mini"
+    },
+    "provider": "OpenAI",
+    "model": "gpt-4.1-mini",
+    "endpoint": "https://api.openai.com/v1/chat/completions",
+    "body": "{\"model\":\"gpt-4.1-mini\",\"messages\":[{\"role\":\"user\",\"content\":\"Design a 30-minute workshop for choosing between alternatives. Give timed activities, a silent scoring sheet, a way to record dissent, and a decision log with an owner and review date. Use a fictional meeting-format decision to illustrate one scoring disagreement.\"}],\"max_completion_tokens\":512,\"store\":false}"
+  },
+  {
+    "route": "plugins",
+    "request": {
+      "plugin": "decision-review",
+      "request": "workshop",
+      "provider": "openai",
+      "model": "gpt-5.3-codex"
+    },
+    "provider": "OpenAI",
+    "model": "gpt-5.3-codex",
+    "endpoint": "https://api.openai.com/v1/responses",
+    "body": "{\"model\":\"gpt-5.3-codex\",\"input\":\"Design a 30-minute workshop for choosing between alternatives. Give timed activities, a silent scoring sheet, a way to record dissent, and a decision log with an owner and review date. Use a fictional meeting-format decision to illustrate one scoring disagreement.\",\"max_output_tokens\":2048,\"reasoning\":{\"effort\":\"low\"},\"store\":false}"
+  },
+  {
+    "route": "plugins",
+    "request": {
+      "plugin": "decision-review",
+      "request": "checklist",
+      "provider": "openai",
+      "model": "gpt-4.1-mini"
+    },
+    "provider": "OpenAI",
+    "model": "gpt-4.1-mini",
+    "endpoint": "https://api.openai.com/v1/chat/completions",
+    "body": "{\"model\":\"gpt-4.1-mini\",\"messages\":[{\"role\":\"user\",\"content\":\"Give a short checklist for comparing options and documenting a decision.\"}],\"max_completion_tokens\":512,\"store\":false}"
+  },
+  {
+    "route": "plugins",
+    "request": {
+      "plugin": "decision-review",
+      "request": "checklist",
+      "provider": "openai",
+      "model": "gpt-5.3-codex"
+    },
+    "provider": "OpenAI",
+    "model": "gpt-5.3-codex",
+    "endpoint": "https://api.openai.com/v1/responses",
+    "body": "{\"model\":\"gpt-5.3-codex\",\"input\":\"Give a short checklist for comparing options and documenting a decision.\",\"max_output_tokens\":2048,\"reasoning\":{\"effort\":\"low\"},\"store\":false}"
+  },
+  {
+    "route": "plugins",
+    "request": {
+      "plugin": "data-reconciliation",
+      "request": "counts",
+      "provider": "openai",
+      "model": "gpt-4.1-mini"
+    },
+    "provider": "OpenAI",
+    "model": "gpt-4.1-mini",
+    "endpoint": "https://api.openai.com/v1/chat/completions",
+    "body": "{\"model\":\"gpt-4.1-mini\",\"messages\":[{\"role\":\"user\",\"content\":\"Create a reconciliation worksheet for two fictional event tables. Include table grain, unique keys, counts by date, duplicate keys, missing rows on each side, and acceptance criteria. Give a three-row example that catches a duplicate hidden by equal total counts.\"}],\"max_completion_tokens\":512,\"store\":false}"
+  },
+  {
+    "route": "plugins",
+    "request": {
+      "plugin": "data-reconciliation",
+      "request": "counts",
+      "provider": "openai",
+      "model": "gpt-5.3-codex"
+    },
+    "provider": "OpenAI",
+    "model": "gpt-5.3-codex",
+    "endpoint": "https://api.openai.com/v1/responses",
+    "body": "{\"model\":\"gpt-5.3-codex\",\"input\":\"Create a reconciliation worksheet for two fictional event tables. Include table grain, unique keys, counts by date, duplicate keys, missing rows on each side, and acceptance criteria. Give a three-row example that catches a duplicate hidden by equal total counts.\",\"max_output_tokens\":2048,\"reasoning\":{\"effort\":\"low\"},\"store\":false}"
+  },
+  {
+    "route": "plugins",
+    "request": {
+      "plugin": "data-reconciliation",
+      "request": "amounts",
+      "provider": "openai",
+      "model": "gpt-4.1-mini"
+    },
+    "provider": "OpenAI",
+    "model": "gpt-4.1-mini",
+    "endpoint": "https://api.openai.com/v1/chat/completions",
+    "body": "{\"model\":\"gpt-4.1-mini\",\"messages\":[{\"role\":\"user\",\"content\":\"Create an amount reconciliation worksheet for two fictional order exports. Include currency, units, rounding, refunds, joins, signed differences and an unexplained residual. Work through one invented order where line-level and order-level rounding differ.\"}],\"max_completion_tokens\":512,\"store\":false}"
+  },
+  {
+    "route": "plugins",
+    "request": {
+      "plugin": "data-reconciliation",
+      "request": "amounts",
+      "provider": "openai",
+      "model": "gpt-5.3-codex"
+    },
+    "provider": "OpenAI",
+    "model": "gpt-5.3-codex",
+    "endpoint": "https://api.openai.com/v1/responses",
+    "body": "{\"model\":\"gpt-5.3-codex\",\"input\":\"Create an amount reconciliation worksheet for two fictional order exports. Include currency, units, rounding, refunds, joins, signed differences and an unexplained residual. Work through one invented order where line-level and order-level rounding differ.\",\"max_output_tokens\":2048,\"reasoning\":{\"effort\":\"low\"},\"store\":false}"
+  },
+  {
+    "route": "plugins",
+    "request": {
+      "plugin": "quote-compare",
+      "request": "checklist",
+      "provider": "openai",
+      "model": "gpt-4.1-mini"
+    },
+    "provider": "OpenAI",
+    "model": "gpt-4.1-mini",
+    "endpoint": "https://api.openai.com/v1/chat/completions",
+    "body": "{\"model\":\"gpt-4.1-mini\",\"messages\":[{\"role\":\"user\",\"content\":\"Give a short checklist for comparing two vendor quotes. Cover scope, total price and currency, exclusions, delivery dates, payment terms, and warranty. Explain how to flag missing terms, ambiguous units, and conditional prices. Use no real vendor or buyer.\"}],\"max_completion_tokens\":512,\"store\":false}"
+  },
+  {
+    "route": "plugins",
+    "request": {
+      "plugin": "quote-compare",
+      "request": "checklist",
+      "provider": "openai",
+      "model": "gpt-5.3-codex"
+    },
+    "provider": "OpenAI",
+    "model": "gpt-5.3-codex",
+    "endpoint": "https://api.openai.com/v1/responses",
+    "body": "{\"model\":\"gpt-5.3-codex\",\"input\":\"Give a short checklist for comparing two vendor quotes. Cover scope, total price and currency, exclusions, delivery dates, payment terms, and warranty. Explain how to flag missing terms, ambiguous units, and conditional prices. Use no real vendor or buyer.\",\"max_output_tokens\":2048,\"reasoning\":{\"effort\":\"low\"},\"store\":false}"
+  },
+  {
+    "route": "shield",
+    "request": {
+      "request": "decision",
+      "provider": "openai",
+      "model": "gpt-4.1-mini"
+    },
+    "provider": "OpenAI",
+    "model": "gpt-4.1-mini",
+    "endpoint": "https://api.openai.com/v1/chat/completions",
+    "body": "{\"model\":\"gpt-4.1-mini\",\"messages\":[{\"role\":\"user\",\"content\":\"Give a short checklist for comparing options and documenting a decision.\"}],\"max_completion_tokens\":512,\"store\":false}"
+  },
+  {
+    "route": "shield",
+    "request": {
+      "request": "decision",
+      "provider": "openai",
+      "model": "gpt-5.3-codex"
+    },
+    "provider": "OpenAI",
+    "model": "gpt-5.3-codex",
+    "endpoint": "https://api.openai.com/v1/responses",
+    "body": "{\"model\":\"gpt-5.3-codex\",\"input\":\"Give a short checklist for comparing options and documenting a decision.\",\"max_output_tokens\":2048,\"reasoning\":{\"effort\":\"low\"},\"store\":false,\"tool_choice\":\"none\"}"
+  }
+]

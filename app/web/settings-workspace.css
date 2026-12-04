@@ -1,0 +1,168 @@
+/* Settings uses the shell's theme and transparency preferences. */
+#preferences {
+  --prefs-edge: var(--space-rim, var(--line));
+  --prefs-glass: var(--space-glass, var(--panel));
+  --prefs-solid: var(--space-glass-raised, var(--panel));
+  max-width: 1120px;
+  min-width: 0;
+  container-type: inline-size;
+  padding-block: clamp(12px, 3.5vh, 36px) 28px;
+}
+#preferences [hidden] { display: none !important; }
+#preferences :is(button, input, select, textarea, summary, h2):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+#preferences .prefs-heading {
+  display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap;
+  gap: 12px; margin: 0 0 20px;
+}
+#preferences .pref-home {
+  appearance: none; border: 0; background: transparent; color: var(--text2);
+  padding: 3px 2px; margin-bottom: 5px; cursor: pointer; font: inherit; font-size: .84rem;
+}
+#preferences .pref-home span { margin-right: .22em; }
+#preferences #prefsTitle { margin: 0; font-size: clamp(2rem, 5cqw, 3rem); line-height: 1.1; letter-spacing: -.045em; }
+#preferences #prefShield {
+  display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0;
+  padding: 8px 12px 8px 8px; text-align: left; border-radius: 14px;
+  border: 1px solid var(--prefs-edge); color: var(--text); background: var(--prefs-glass);
+  box-shadow: var(--space-shadow); font: inherit; cursor: pointer;
+}
+#preferences .shield-core, #preferences .section-glyph {
+  flex: none; display: grid; place-items: center; color: var(--accent);
+  border: 1px solid var(--prefs-edge); background: var(--active-fill); border-radius: 11px;
+}
+#preferences .shield-core { width: 36px; height: 36px; }
+#preferences #prefShield > span:last-child { color: var(--text2); }
+#preferences #prefShield[data-state="on"] .shield-core { color: light-dark(#256455, #93d9bc); }
+#preferences #prefShield small { font-size: .78rem; color: var(--text2); }
+#preferences .pref-searchbar {
+  display: flex; gap: 10px; align-items: center; margin-bottom: 18px; min-height: 44px;
+  padding: 0 12px; border-radius: 13px; border: 1px solid var(--prefs-edge);
+  background: var(--space-inset, var(--field)); color: var(--text2);
+}
+#preferences .pref-searchbar:focus-within { border-color: var(--accent); }
+#preferences #prefSearch {
+  min-width: 0; flex: 1; appearance: none; outline: none; border: 0;
+  background: transparent; font: inherit; color: var(--text); padding: 10px 0;
+}
+#preferences #prefSearch::-webkit-search-cancel-button { appearance: none; }
+#preferences .settings-layout { display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; align-items: start; }
+#preferences .pref-directory, #preferences #prefGroups { min-width: 0; }
+#preferences .pref-directory { display: grid; gap: 14px; }
+#preferences #prefSections, #preferences .pref-jumps { display: none; }
+#preferences .pref-mobile-section {
+  display: flex; gap: 10px; align-items: center; color: var(--text2); font-size: .9rem;
+}
+#preferences #prefSectionSelect {
+  flex: 1; min-width: 0; padding: 9px; border-radius: 9px; border: 1px solid var(--prefs-edge);
+  font: inherit; color: var(--text); background: var(--space-inset, var(--field));
+}
+#preferences :is(.pref-group, #prefResults) {
+  padding: clamp(13px, 2.5cqw, 28px);
+  border: 1px solid var(--prefs-edge); border-radius: 18px;
+  background-color: var(--prefs-glass); background-image: var(--space-sheen); box-shadow: var(--space-shadow);
+}
+#preferences .pref-group > h2, #preferences .pref-results-heading h2 {
+  display: flex; gap: 11px; align-items: center; margin: 0; color: var(--text);
+  font-size: clamp(1.25rem, 2.6cqw, 1.65rem); font-weight: 630; letter-spacing: -.028em;
+  line-height: 1.2; overflow-wrap: anywhere; text-transform: none;
+}
+#preferences .section-glyph { width: 35px; height: 35px; }
+#preferences .pref-body { margin-top: 18px; }
+#preferences .pref-body h3 { margin: 1.4rem 0 .3rem; font-size: .98rem; color: var(--text); }
+#preferences .pref-body > :first-child { margin-top: 0; }
+#preferences .prefs { margin: 0 0 12px; gap: 0; }
+#preferences .pref {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 13px 0;
+  background: transparent; box-shadow: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0;
+}
+#preferences .pref :is(label, b) { color: inherit; min-width: 0; overflow-wrap: anywhere; }
+#preferences .pref > label:first-child, #preferences .pref > b:first-child { flex: 1 1 12rem; }
+#preferences .pref-copy { display: grid; flex: 1 1 13rem; gap: 3px; min-width: 0; }
+#preferences .pref-copy :is(.muted, small), #preferences #shortcutHelp { font-size: .85rem; line-height: 1.45; color: var(--text2); }
+#preferences .pref :is(.hkrec, textarea, select) { max-width: 100%; min-width: 0; box-sizing: border-box; }
+#preferences .pref-measure, #preferences #helloTimed { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+#preferences #helloDuration { width: min(100%, 18rem); }
+#preferences :is(#vtestStatus,#webclearStatus):empty { display: none; }
+#preferences .hkrec:is(textarea, input:not([readonly])) { cursor: text; }
+#preferences .pref-switch { display: grid; grid-template-columns: minmax(0,1fr) auto; cursor: pointer; }
+#preferences .pref-switch > input {
+  appearance: none; width: 35px; height: 21px; position: relative; padding: 0; margin: 0; cursor: pointer;
+  background: var(--space-inset, var(--field)); border: 1px solid var(--muted); border-radius: 99px;
+}
+#preferences .pref-switch > input::before {
+  content: ""; display: block; width: 13px; height: 13px; margin: 3px;
+  background: var(--text2); border-radius: 50%;
+}
+#preferences .pref-switch > input:checked { background: var(--accent); border-color: var(--accent); }
+#preferences .pref-switch > input:checked::before { transform: translateX(13px); background: var(--bgdeep); }
+#preferences .pref.pref-edited { box-shadow: inset 3px 0 0 var(--accent); padding-left: 10px; }
+#preferences .pref-sub {
+  border: 1px solid var(--line); border-radius: 11px; margin: 8px 0; padding: 0 12px;
+  background: var(--space-inset, var(--field)); min-width: 0;
+}
+#preferences .pref-sub > summary { font-weight: 570; padding: 11px 0; cursor: pointer; list-style: revert; }
+#preferences .pref-sub > summary::-webkit-details-marker { display: inline; }
+#preferences .pref-sub > summary::marker { color: var(--text2); }
+#preferences .pref-sub[open] { padding-bottom: 8px; }
+#preferences .pref-actions {
+  position: sticky; bottom: 6px; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  border: 1px solid var(--prefs-edge); border-radius: 12px; margin-top: 10px; padding: 10px 12px;
+  background: var(--prefs-solid); box-shadow: var(--space-shadow);
+}
+#preferences #pmsg2 { flex: 1 1 10rem; font-size: .9rem; }
+#preferences .pref-actions[data-state="error"] { border-color: var(--warn); }
+#preferences .pref-actions[data-state="error"] #pmsg2 { color: var(--warn); }
+#preferences .pref-results-heading { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+#preferences .pref-results-heading [role=status], #preferences .pref-empty { font-size: .9rem; color: var(--text2); }
+#preferences .pref-matches { display: grid; gap: 0; }
+#preferences .pref-matches button {
+  display: grid; gap: 4px; padding: 12px 7px; color: var(--text); background: transparent;
+  border: 0; border-bottom: 1px solid var(--line); text-align: left; font: inherit; cursor: pointer;
+}
+#preferences .pref-matches button:hover { background: var(--hover); }
+#preferences .pref-matches small { color: var(--text2); }
+#preferences .power-limits { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)); gap:10px 26px; margin-top:10px; }
+#preferences .power-knob { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:2px 8px; margin:8px 0; }
+#preferences .power-knob input { grid-column:1/-1; width:100%; min-width:0; }
+#preferences #pwseg { flex-wrap: wrap; }
+
+@container (min-width: 730px) {
+  #preferences .settings-layout { grid-template-columns: 205px minmax(0,1fr); gap: 22px; }
+  #preferences .pref-directory { position: sticky; top: 12px; }
+  #preferences .pref-mobile-section { display: none; }
+  #preferences #prefSections { display: grid; gap: 3px; }
+  #preferences #prefSections button, #preferences .pref-jumps button {
+    display: flex; align-items: center; gap: 9px; min-width: 0; width: 100%;
+    padding: 10px 9px; border: 1px solid transparent; border-radius: 9px; background: transparent;
+    color: var(--text2); text-align: left; font: inherit; font-size: .91rem; cursor: pointer;
+  }
+  #preferences #prefSections button[aria-current="page"] {
+    color: var(--text); background: var(--active-fill); border-color: var(--prefs-edge); font-weight: 600;
+  }
+  #preferences #prefSections button[aria-current="page"] .ico { color: var(--accent); }
+  #preferences :is(#prefSections, .pref-jumps) button:hover { background: var(--hover); color: var(--text); }
+  #preferences .pref-jumps { display: grid; border-top: 1px solid var(--line); padding-top: 14px; }
+  #preferences .pref-jumps h2 { font-size: .82rem; line-height: 1.3; margin: 0 9px 5px; color: var(--text2); }
+  #preferences .pref-jumps button { padding-block: 6px; }
+}
+@container (max-width: 520px) {
+  #preferences .pref:not(.pref-switch) > .pref-copy { flex-basis: 100%; }
+  #preferences .pref-actions #pmsg2 { flex-basis: 100%; }
+  #preferences .pref-group { border-radius: 14px; }
+}
+@container (max-width: 390px) {
+  #preferences .prefs-heading { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 6px; }
+  #preferences #prefShield { max-width: 53cqw; gap: 6px; font-size: .9rem; }
+  #preferences .shield-core { width: 27px; height: 29px; }
+  #preferences #prefShield > span:last-child { display: none; }
+  #preferences .pref:has(> .pref-measure) { display: grid; grid-template-columns: minmax(0,1fr) auto; }
+}
+@media (forced-colors: active) {
+  #preferences .pref-switch > input { appearance: auto; }
+  #preferences .pref-switch > input::before { display: none; }
+  #preferences #prefSections button[aria-current="page"] { border-color: Highlight; }
+}
+

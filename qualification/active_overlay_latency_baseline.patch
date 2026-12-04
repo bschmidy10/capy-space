@@ -1,0 +1,105 @@
+--- a/activeoverlay.py
++++ b/activeoverlay.py
+@@ -355,11 +355,7 @@
+                 self.agent(data)
+         if kind in ("ask", "act", "decide"):
+             self.ui.show_panel(False)
+-        # A fresh run can publish its first proposal just after the start reply.
+-        # Probe it once early. Pending decisions and subsequent polls stay on
+-        # the normal cadence, including when inference takes several seconds.
+-        early = kind == "act" and self.run and not self.pending and not isinstance(data, Exception)
+-        self.next_poll = time.monotonic() + (.06 if early else .7)
++        self.next_poll = time.monotonic() + .7
+         self.render()
+ 
+     def tick(self, now):
+@@ -759,13 +755,7 @@
+         self.win.position(hwnd, -1, 0, 0, 0, 0, 0x53)
+         if active:
+             self.win.activate(hwnd)
+-            self.focus_question_or_response()
+-
+-    def focus_question_or_response(self):
+-        if not self.entry.instate(["disabled"]):
+             self.entry.focus_set()
+-        elif self.has_message:
+-            self.output.focus_set()
+ 
+     def prepare(self, target):
+         def matches(t):
+@@ -926,7 +916,7 @@
+         frame.columnconfigure(1,weight=0)
+         self.entry.bind("<Return>", lambda e: self.controller.action(
+             "answer" if self.controller.pending else "ask", self.entry.get()))
+-        panel.bind("<Alt-q>", lambda e: self.focus_question_or_response())
++        panel.bind("<Alt-q>", lambda e: self.entry.focus_set())
+         body = self.colors.body if glass else "SystemButtonFace"
+         actions = tk.Frame(frame,background=body)
+         actions.grid(row=4,column=0,sticky="w")
+@@ -949,7 +939,7 @@
+         self.output.configure(yscrollcommand=scroll_range)
+         self.output.bind("<Tab>", lambda e: (e.widget.tk_focusNext().focus_set(), "break")[1])
+         self.output.bind("<Shift-Tab>", lambda e: (e.widget.tk_focusPrev().focus_set(), "break")[1])
+-        panel.bind("<Alt-s>", lambda e: self.output.focus_set() if self.has_message else None)
++        panel.bind("<Alt-s>", lambda e: self.output.focus_set())
+         bottom = tk.Frame(frame,background=body)
+         bottom.grid(row=4,column=1,sticky="e")
+         for kind, title in (("ask","Ask"), ("act","Act"), ("approve","Approve step"), ("skip","Skip"),
+@@ -1071,8 +1061,6 @@
+     replies = queue.SimpleQueue()
+     closed = threading.Event()
+     delivery = threading.Lock()
+-    timer = None
+-    quick_until = 0.0
+ 
+     def call(path, body):
+         try:
+@@ -1083,15 +1071,6 @@
+             return HubError(0, "Capy Space could not be reached.")
+ 
+     def send(generation, kind, path, body):
+-        nonlocal timer, quick_until
+-        if kind in ("ask", "act"):
+-            # Briefly check the local reply queue more often after submission.
+-            # Only the Tk thread owns this timer. Slow calls return to 80 ms.
+-            quick_until = time.monotonic() + .16
+-            if timer is not None:
+-                root.after_cancel(timer)
+-                timer = root.after(12, tick)
+-
+         def work():
+             value = call(path, body)
+             with delivery:
+@@ -1113,8 +1092,6 @@
+             closed.wait(.5)
+ 
+     def tick():
+-        nonlocal timer
+-        timer = None
+         while ui.running:
+             try:
+                 generation, kind, value = replies.get_nowait()
+@@ -1125,12 +1102,8 @@
+             else:
+                 controller.reply(generation, kind, value)
+         if ui.running:
+-            now = time.monotonic()
+-            controller.tick(now)
+-            delay = 32 if controller.mode == "follow" else 80
+-            if now < quick_until and (controller.busy or controller.run and not controller.pending):
+-                delay = 12
+-            timer = root.after(delay, tick)
++            controller.tick(time.monotonic())
++            root.after(32 if controller.mode == "follow" else 80, tick)
+ 
+     try:
+         threading.Thread(target=watch, daemon=True).start()
+@@ -1139,8 +1112,6 @@
+     finally:
+         with delivery:
+             closed.set()
+-        if timer is not None:
+-            root.after_cancel(timer)
+         controller.clear("hidden")
+         while not replies.empty():
+             _, kind, value = replies.get_nowait()

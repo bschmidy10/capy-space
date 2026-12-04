@@ -1,0 +1,3 @@
+[workspace]
+resolver = "2"
+members = ["recorder", "audio", "tray", "clipboard", "db", "find", "history", "hub", "model", "pixels", "overlay", "runtime", "platform", "send", "session", "scorefeed", "shield", "speech", "storage", "vision"]

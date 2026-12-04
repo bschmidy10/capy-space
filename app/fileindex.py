@@ -1,0 +1,533 @@
+"""Capy Space file index - semantic search over your documents and images, fully on-device.
+
+Runs as a low-priority background process. Every few minutes it scans the configured folders, and for new or
+changed files it:
+  * extracts text (txt/code/html, PDF, Word, PowerPoint, Excel) and splits it into chunks
+  * embeds chunks with nomic-embed-text (the local llama-server Capy Space already runs)
+  * embeds images with nomic-embed-vision (same meaning space, so typed queries find pictures) and reads any
+    text inside them with Windows OCR
+Online-only cloud placeholders are skipped so indexing never triggers downloads.
+The index lives in MyRecall\\data\\files.db; search is served by myrecall.py.
+"""
+from __future__ import annotations
+
+import shieldlocal
+import shieldpolicy
+
+import ctypes
+import html
+import json
+import logging
+import os
+import re
+import sqlite3
+import sys
+import time
+import urllib.request
+import zipfile
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(__file__))
+import myrecall as mr  # noqa: E402
+
+import numpy as np  # noqa: E402
+from PIL import Image, ImageOps  # noqa: E402
+
+log = logging.getLogger("fileindex")
+FILES_DB = mr.DATA / "files.db"
+STATUS = mr.DATA / "fileindex_status.json"
+
+TEXT_EXT = {".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".xml", ".html", ".htm", ".log", ".py", ".js",
+            ".ts", ".tsx", ".jsx", ".ps1", ".psm1", ".psd1", ".java", ".c", ".h", ".cpp", ".cs", ".go", ".rs",
+            ".rb", ".php", ".yaml", ".yml", ".ini", ".toml", ".sql", ".sh", ".bat", ".css", ".rtf", ".tex", ".srt"}
+DOC_EXT = {".pdf", ".docx", ".pptx", ".xlsx"}
+IMG_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
+SKIP_DIRS = re.compile(r"\\(node_modules|\.git|\.svn|\.venv|venv|__pycache__|AppData|\$Recycle\.Bin|site-packages|"
+                       r"\.cache|\.idea|\.vs|bin\\Debug|obj)(\\|$)", re.I)
+CLOUD_ONLY = 0x400000 | 0x40000 | 0x1000  # RECALL_ON_DATA_ACCESS | RECALL_ON_OPEN | OFFLINE
+HIDDEN_SYSTEM = 0x2 | 0x4
+CHUNK, OVERLAP, MAX_CHUNKS = 1200, 200, 250  # 250 chunks ~ 250 KB of text, enough for long PDFs
+INDEX_VERSION = 3  # v2: PDF page markers "[p. N]" and more chunks per file; v3: OCR for scanned PDF pages
+
+SCHEMA = """
+PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS files(
+  id INTEGER PRIMARY KEY, path TEXT UNIQUE NOT NULL, name TEXT, ext TEXT, kind TEXT,
+  size INTEGER, mtime REAL, indexed_at REAL, status TEXT);
+CREATE TABLE IF NOT EXISTS chunks(
+  id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL, idx INTEGER, space TEXT, text TEXT, emb BLOB);
+CREATE INDEX IF NOT EXISTS chunks_file ON chunks(file_id);
+CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
+  text, name, content='', contentless_delete=1, tokenize='unicode61 remove_diacritics 2');
+"""
+
+
+def default_roots() -> list[str]:
+    home = Path(os.environ["USERPROFILE"])
+    roots = [home / "Documents", home / "Desktop", home / "Downloads", home / "Pictures"]
+    shieldpolicy.require_local_path(home)
+    roots += [p for p in home.glob("OneDrive*") if _accessible(p) and p.is_dir()]
+    return [str(p) for p in roots if _accessible(p) and p.exists()]
+
+
+def files_db() -> sqlite3.Connection:
+    c = sqlite3.connect(FILES_DB, timeout=30, check_same_thread=False)
+    c.row_factory = sqlite3.Row
+    return c
+
+
+def init_files_db():
+    with files_db() as c:
+        c.executescript(SCHEMA)
+        v = c.execute("PRAGMA user_version").fetchone()[0]
+        if v < INDEX_VERSION:
+            # re-read on the next scan only what the new version reads differently (images keep their vectors)
+            kinds = "('pdf','word','slides','sheet','text')" if v < 2 else "('pdf')"
+            c.execute(f"UPDATE files SET mtime=0 WHERE kind IN {kinds}")
+            c.execute(f"PRAGMA user_version={INDEX_VERSION}")
+
+
+# --------------------------------------------------------------------------- text extraction
+
+
+def _decode(b: bytes) -> str:
+    if b.startswith(b"\xff\xfe") or b.startswith(b"\xfe\xff"):
+        return b.decode("utf-16", "ignore")
+    try:
+        return b.decode("utf-8")
+    except UnicodeDecodeError:
+        return b.decode("cp1252", "ignore")
+
+
+def _xml_text(xml: bytes, tag: str) -> str:
+    # pulls text runs like <w:t>..</w:t> / <a:t>..</a:t>; paragraph ends become newlines
+    s = xml.decode("utf-8", "ignore")
+    s = re.sub(r"</(w|a):p>", "\n", s)
+    parts = re.findall(rf"<{tag}(?:\s[^>]*)?>([^<]*)</{tag}>", s)
+    return html.unescape(" ".join(parts)) if parts else ""
+
+
+def extract_text(p: Path) -> str:
+    ext = p.suffix.lower()
+    if ext in TEXT_EXT:
+        if p.stat().st_size > 5_000_000:
+            return ""
+        t = _decode(p.read_bytes())
+        if ext in (".html", ".htm", ".xml"):
+            t = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", t)
+            t = html.unescape(re.sub(r"<[^>]+>", " ", t))
+        if ext == ".rtf":
+            t = re.sub(r"\\[a-z]+-?\d* ?|[{}]", " ", t)
+        return t
+    if ext == ".pdf":
+        from pypdf import PdfReader
+        r = PdfReader(str(p))
+        out, scanned = [], 0
+        for i, page in enumerate(r.pages[:200]):
+            try:
+                t = page.extract_text() or ""
+            except Exception:
+                t = ""
+            if len(t.strip()) < 20 and scanned < OCR_PAGES:  # no text layer: a scan or photo of paper
+                scanned += 1
+                o = ocr_pdf_page(page)
+                if o:
+                    t = o
+            if t.strip():
+                out.append(f"[p. {i + 1}] {t}")  # page marker: Ask my files cites and opens the right page
+        if scanned:
+            log.info("read %d scanned page(s) of %s with OCR", scanned, p.name)
+        return "\n".join(out)
+    if ext in (".docx", ".pptx", ".xlsx"):
+        with zipfile.ZipFile(p) as z:
+            names = z.namelist()
+            if ext == ".docx":
+                return "\n".join(_xml_text(z.read(n), "w:t") for n in names
+                                 if re.fullmatch(r"word/(document|header\d*|footer\d*|footnotes)\.xml", n))
+            if ext == ".pptx":
+                slides = sorted((n for n in names if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
+                                key=lambda n: int(re.findall(r"\d+", n)[-1]))
+                return "\n\n".join(_xml_text(z.read(n), "a:t") for n in slides)
+            if ext == ".xlsx":
+                txt = _xml_text(z.read("xl/sharedStrings.xml"), "t") if "xl/sharedStrings.xml" in names else ""
+                for n in names:
+                    if n.startswith("xl/worksheets/sheet"):
+                        txt += " " + " ".join(re.findall(r"<v>([^<]*)</v>", z.read(n).decode("utf-8", "ignore"))[:5000])
+                return txt
+    return ""
+
+
+OCR_PAGES = 120  # scanned pages read per PDF (~0.15 s each with Windows OCR)
+
+
+def _words(t: str) -> int:
+    return len(re.findall(r"[A-Za-z]{3,}", t))
+
+
+def ocr_pdf_page(page) -> str:
+    """Text of a page that has no text layer: OCR the page's scanned image(s) with Windows OCR (on this PC).
+
+    Uses the images embedded in the PDF (no renderer needed), turned upright with the page's /Rotate. If that
+    still reads poorly (a page scanned sideways), the other three orientations are tried and the best kept."""
+    try:
+        imgs = [im.image for im in page.images if im.image is not None]
+    except Exception as e:
+        log.info("pdf page images unreadable: %s", e)
+        return ""
+    imgs = sorted((im for im in imgs if im.width * im.height >= 200_000), key=lambda im: -im.width * im.height)[:3]
+    rot = int(page.get("/Rotate", 0) or 0) % 360
+    texts = []
+    for im in imgs:
+        im = im.convert("RGB")
+        if max(im.size) > 6000:
+            im.thumbnail((6000, 6000))
+        best = mr.ocr(im.rotate(-rot, expand=True) if rot else im)
+        if _words(best) < 15:
+            for extra in (90, 180, 270):
+                t = mr.ocr(im.rotate(-(rot + extra) % 360, expand=True))
+                if _words(t) > _words(best):
+                    best = t
+        if best.strip():
+            texts.append(best)
+    return "\n".join(texts)
+
+
+def chunks_of(text: str) -> list[str]:
+    text = re.sub(r"[ \t\r\f\v]+", " ", text)
+    text = re.sub(r"\n\s*\n+", "\n\n", text).strip()
+    out, i = [], 0
+    while i < len(text) and len(out) < MAX_CHUNKS:
+        end = min(len(text), i + CHUNK)
+        if end < len(text):  # prefer to break at a paragraph or sentence
+            brk = max(text.rfind("\n\n", i + CHUNK // 2, end), text.rfind(". ", i + CHUNK // 2, end))
+            if brk > 0:
+                end = brk + 1
+        out.append(text[i:end].strip())
+        i = max(end - OVERLAP, i + 1) if end < len(text) else end
+    return [c for c in out if len(c) > 20]
+
+
+# --------------------------------------------------------------------------- embeddings
+
+
+def embed_texts(cfg, texts: list[str]) -> np.ndarray:
+    import embedfmt
+    body = json.dumps({"input": embedfmt.adapt(texts, cfg.get("embed_model", ""))}).encode()
+    req = urllib.request.Request(f"http://127.0.0.1:{cfg['embed_port']}/v1/embeddings", body,
+                                 {"Content-Type": "application/json"})
+    with shieldlocal.open_model(req, timeout=300) as r:
+        data = json.loads(r.read())["data"]
+    v = np.array([d["embedding"] for d in sorted(data, key=lambda d: d["index"])], dtype=np.float32)
+    return v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-6)
+
+
+class VisionEmbedder:
+    MEAN = np.array([0.48145466, 0.4578275, 0.40821073], dtype=np.float32)
+    STD = np.array([0.26862954, 0.26130258, 0.27577711], dtype=np.float32)
+
+    def __init__(self):
+        import onnxruntime as ort
+        ort.disable_telemetry_events()
+        so = ort.SessionOptions()
+        so.intra_op_num_threads = 3
+        model = mr.ROOT / "models" / "nomic-embed-vision-v1.5" / "model_int8.onnx"
+        shieldpolicy.require_local_path(model)
+        self.sess = ort.InferenceSession(str(model), so, providers=["CPUExecutionProvider"])
+
+    def prep(self, img: Image.Image) -> np.ndarray:
+        img = img.convert("RGB")
+        s = 224 / min(img.size)
+        img = img.resize((max(224, round(img.width * s)), max(224, round(img.height * s))), Image.BICUBIC)
+        l, t = (img.width - 224) // 2, (img.height - 224) // 2
+        a = np.asarray(img.crop((l, t, l + 224, t + 224)), dtype=np.float32) / 255.0
+        return ((a - self.MEAN) / self.STD).transpose(2, 0, 1)
+
+    def embed(self, imgs: list[Image.Image]) -> np.ndarray:
+        x = np.stack([self.prep(i) for i in imgs])
+        v = self.sess.run(None, {"pixel_values": x})[0][:, 0, :]
+        return v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-6)
+
+
+# --------------------------------------------------------------------------- indexing
+
+
+def kind_of(ext: str) -> str:
+    if ext in IMG_EXT:
+        return "image"
+    if ext == ".pdf":
+        return "pdf"
+    if ext in (".docx", ".pptx", ".xlsx"):
+        return {"docx": "word", "pptx": "slides", "xlsx": "sheet"}[ext[1:]]
+    if ext in TEXT_EXT:
+        return "text"
+    return "other"
+
+
+def _accessible(path):
+    try:
+        shieldpolicy.require_local_path(path)
+    except OSError:
+        return False
+    return True
+
+
+def scan(roots: list[str], max_mb: int):
+    for root in roots:
+        if not _accessible(root):
+            continue
+        for dirpath, dirnames, filenames in os.walk(root):
+            shieldpolicy.require_local_path(dirpath)
+            if SKIP_DIRS.search(dirpath + "\\"):
+                dirnames[:] = []
+                continue
+            dirnames[:] = [d for d in dirnames if not d.startswith(".") and _accessible(os.path.join(dirpath, d))]
+            for fn in filenames:
+                p = os.path.join(dirpath, fn)
+                try:
+                    shieldpolicy.require_local_path(p)
+                    st = os.stat(p)
+                except OSError:
+                    continue
+                attrs = getattr(st, "st_file_attributes", 0)
+                if attrs & CLOUD_ONLY or attrs & HIDDEN_SYSTEM or st.st_size > max_mb * 1_000_000:
+                    continue
+                yield p, st.st_size, st.st_mtime
+
+
+def index_file(c, cfg, vision, path: str, size: int, mtime: float):
+    shieldpolicy.require_local_path(path)
+    p = Path(path)
+    ext = p.suffix.lower()
+    kind = kind_of(ext)
+    c.execute("INSERT INTO files(path, name, ext, kind, size, mtime, status) VALUES (?,?,?,?,?,?, 'pending') "
+              "ON CONFLICT(path) DO UPDATE SET size=excluded.size, mtime=excluded.mtime, kind=excluded.kind",
+              (path, p.name, ext, kind, size, mtime))
+    fid = c.execute("SELECT id FROM files WHERE path=?", (path,)).fetchone()[0]
+    for (cid,) in c.execute("SELECT id FROM chunks WHERE file_id=?", (fid,)).fetchall():
+        c.execute("DELETE FROM chunks_fts WHERE rowid=?", (cid,))
+    c.execute("DELETE FROM chunks WHERE file_id=?", (fid,))
+    folder = p.parent.name
+    texts: list[str] = []
+    status = "ok"
+    try:
+        if kind == "image":
+            with Image.open(p) as im:
+                im.load()
+                img = ImageOps.exif_transpose(im).convert("RGB")  # phone photos of paper: upright before OCR
+            if vision is not None:
+                v = vision.embed([img])[0]
+                c.execute("INSERT INTO chunks(file_id, idx, space, text, emb) VALUES (?,?,?,?,?)",
+                          (fid, -1, "image", p.name, v.tobytes()))
+            if img.width * img.height > 60_000:
+                ocr = mr.ocr(img if max(img.size) <= 4000 else img.resize((img.width // 2, img.height // 2)))
+                if len(ocr.strip()) > 20:
+                    texts = chunks_of(ocr)[:10]
+        elif kind in ("text", "pdf", "word", "slides", "sheet"):
+            texts = chunks_of(extract_text(p))
+    except Exception as e:
+        status = f"error: {type(e).__name__}"
+        log.info("could not read %s: %s", path, e)
+    # every file is findable by name/folder, even with no readable content
+    texts = [f"{p.stem} (in {folder})"] + texts
+    for i in range(0, len(texts), 16):
+        batch = texts[i:i + 16]
+        vecs = embed_texts(cfg, [f"search_document: {p.stem}: {t[:3000]}" for t in batch])
+        for j, (t, v) in enumerate(zip(batch, vecs)):
+            cur = c.execute("INSERT INTO chunks(file_id, idx, space, text, emb) VALUES (?,?,?,?,?)",
+                            (fid, i + j, "text", t, v.tobytes()))
+            c.execute("INSERT INTO chunks_fts(rowid, text, name) VALUES (?,?,?)", (cur.lastrowid, t, p.name))
+    c.execute("UPDATE files SET indexed_at=?, status=? WHERE id=?", (time.time(), status, fid))
+    c.commit()
+
+
+def refresh_image_vectors(c, cfg, vision, batch: int = 8) -> int:
+    """Photo vectors from different models can't be compared: when the photo model changes, drop the old ones
+    (all at once) and rebuild them in the background, resuming after restarts. Returns how many were made."""
+    import imagesearch
+    name = getattr(vision, "name", "") or ""
+    if imagesearch.indexed_with() != name:
+        c.execute("DELETE FROM chunks WHERE space='image'")
+        c.commit()
+        imagesearch.MARK.write_text(name, encoding="utf-8")
+        log.info("photo model is now %s: re-embedding photos", name or "nomic-embed-vision")
+    done = 0
+    while True:
+        rows = c.execute("SELECT f.id, f.path, f.name FROM files f WHERE f.kind='image' AND NOT EXISTS "
+                         "(SELECT 1 FROM chunks ch WHERE ch.file_id=f.id AND ch.space='image') LIMIT ?", (batch,)).fetchall()
+        if not rows:
+            return done
+        wait_for_power(cfg, done=done, total=done + len(rows), current="", roots=cfg.get("files_roots") or default_roots())
+        write_status(state="re-indexing photos", done=done, total=done + len(rows), current=rows[0]["name"],
+                     roots=cfg.get("files_roots") or default_roots())
+        imgs, keep = [], []
+        for r in rows:
+            try:
+                with Image.open(r["path"]) as im:
+                    im.load()
+                    imgs.append(ImageOps.exif_transpose(im).convert("RGB"))
+                keep.append(r)
+            except Exception:  # unreadable now: a placeholder so it isn't retried forever (rescans replace it)
+                c.execute("INSERT INTO chunks(file_id, idx, space, text, emb) VALUES (?,?,?,?,NULL)", (r["id"], -1, "image", r["name"]))
+        if imgs:
+            for r, v in zip(keep, vision.embed(imgs)):
+                c.execute("INSERT INTO chunks(file_id, idx, space, text, emb) VALUES (?,?,?,?,?)",
+                          (r["id"], -1, "image", r["name"], v.astype(np.float32).tobytes()))
+        c.commit()
+        done += len(rows)
+        write_status(state="idle", done=done, total=done, current="", roots=cfg.get("files_roots") or default_roots())
+
+
+CAPTION_PROMPT = ("Describe this image in one or two sentences for a search index: the main subject, people or "
+                  "objects, setting, style (photo, screenshot, diagram, drawing) and any important visible text.")
+
+
+def caption_images(c, cfg, limit: int = 500) -> int:
+    """Background: describe each indexed image with the local vision model (Gemma 4 + projector on the NPU) and
+    index the description as text, so photos are findable by what they show. idx=-2 marks 'captioned'."""
+    import base64
+    import io as _io
+    rows = c.execute("SELECT f.id, f.path, f.name FROM files f WHERE f.kind='image' AND NOT EXISTS "
+                     "(SELECT 1 FROM chunks ch WHERE ch.file_id=f.id AND ch.idx=-2) ORDER BY f.mtime DESC").fetchall()
+    if not rows or mr.ensure_llm(cfg):
+        return 0
+    done = 0
+    for n, r in enumerate(rows[:limit], 1):
+        wait_for_power(cfg, done=n - 1, total=len(rows), current="", roots=cfg.get("files_roots") or default_roots())
+        write_status(state="describing images", done=n - 1, total=len(rows), current=r["name"],
+                     roots=cfg.get("files_roots") or default_roots())
+        text = ""
+        try:
+            shieldpolicy.require_local_path(r["path"])
+            with Image.open(r["path"]) as im:
+                im = im.convert("RGB")
+                im.thumbnail((768, 768))
+                buf = _io.BytesIO()
+                im.save(buf, "JPEG", quality=85)
+            url = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+            body = json.dumps({"model": cfg["llm_model"], "max_tokens": 90, "temperature": 0.1, "messages": [
+                {"role": "user", "content": [{"type": "text", "text": CAPTION_PROMPT}, {"type": "image_url", "image_url": {"url": url}}]}]}).encode()
+            req = urllib.request.Request(cfg["llm_url"].rstrip("/") + "/chat/completions", body, {"Content-Type": "application/json"})
+            with shieldlocal.open_model(req, timeout=180) as resp:
+                text = json.loads(resp.read())["choices"][0]["message"]["content"].strip().replace("**", "")
+        except PermissionError:
+            continue  # retry when the source or model is permitted
+        except Exception as e:
+            log.info("caption failed for %s: %s", r["path"], e)
+        if text:
+            v = embed_texts(cfg, [f"search_document: {Path(r['path']).stem}: {text}"])[0]
+            cur = c.execute("INSERT INTO chunks(file_id, idx, space, text, emb) VALUES (?,?,?,?,?)",
+                            (r["id"], -2, "text", f"Image description: {text}", v.tobytes()))
+            c.execute("INSERT INTO chunks_fts(rowid, text, name) VALUES (?,?,?)", (cur.lastrowid, text, r["name"]))
+            done += 1
+        else:  # remember the attempt so a broken image isn't retried forever
+            c.execute("INSERT INTO chunks(file_id, idx, space, text, emb) VALUES (?,?,?,?,NULL)", (r["id"], -2, "none", ""))
+        c.commit()
+    write_status(state="idle", done=len(rows), total=len(rows), current="", roots=cfg.get("files_roots") or default_roots())
+    return done
+
+
+def remove_file(c, fid: int):
+    for (cid,) in c.execute("SELECT id FROM chunks WHERE file_id=?", (fid,)).fetchall():
+        c.execute("DELETE FROM chunks_fts WHERE rowid=?", (cid,))
+    c.execute("DELETE FROM chunks WHERE file_id=?", (fid,))
+    c.execute("DELETE FROM files WHERE id=?", (fid,))
+
+
+def write_status(**kw):
+    try:
+        STATUS.write_text(json.dumps({**kw, "updated": time.time()}))
+    except OSError:
+        pass
+
+
+def wait_for_power(cfg, **progress):
+    """Battery-aware mode: indexing and image descriptions are heavy, so they wait for the charger."""
+    import power
+    if power.mode(cfg) == "full":
+        return
+    log.info("on battery: file indexing paused until the PC is plugged in")
+    while power.mode(cfg) != "full":
+        write_status(state="paused", reason="on battery - continues when you plug in", **progress)
+        time.sleep(20)
+    log.info("plugged in: file indexing continues")
+
+
+def run_once(c, cfg, vision):
+    roots = cfg.get("files_roots") or default_roots()
+    known = {r["path"]: (r["id"], r["size"], r["mtime"]) for r in c.execute("SELECT id, path, size, mtime FROM files")}
+    seen, todo = set(), []
+    for path, size, mtime in scan(roots, cfg.get("files_max_mb", 200)):
+        seen.add(path)
+        k = known.get(path)
+        if not k or k[1] != size or abs(k[2] - mtime) > 1:
+            todo.append((path, size, mtime))
+    # Keep existing records for sources excluded while protected.
+    gone = [known[path][0] for path in known.keys() - seen if _accessible(path)]
+    for fid in gone:
+        remove_file(c, fid)
+    c.commit()
+    total = len(seen)
+    for n, (path, size, mtime) in enumerate(todo, 1):
+        wait_for_power(cfg, done=total - len(todo) + n - 1, total=total, current="", roots=roots)
+        write_status(state="indexing", done=total - len(todo) + n - 1, total=total, current=Path(path).name, roots=roots)
+        try:
+            with c:
+                index_file(c, cfg, vision, path, size, mtime)
+        except Exception:
+            log.exception("index %s", path)
+    write_status(state="idle", done=total, total=total, current="", roots=roots, last_scan=time.time())
+    return len(todo), len(gone)
+
+
+def main():
+    shieldpolicy.install()
+    mr.DATA.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(filename=mr.DATA / "fileindex.log", level=logging.INFO,
+                        format="%(asctime)s %(levelname)s %(message)s")
+    ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x4000)  # below normal
+    import socket
+    lock = socket.socket()
+    try:
+        lock.bind(("127.0.0.1", 18203))  # single instance
+    except OSError:
+        return
+    cfg = mr.load_config()
+    init_files_db()
+    c = files_db()
+    import imagesearch
+    vision = imagesearch.vision()  # EmbeddingGemma 2: photos and typed words share one space
+    if vision is None:
+        try:
+            vision = VisionEmbedder()
+        except Exception:
+            log.exception("vision model unavailable; images indexed by name and text only")
+    once = "--once" in sys.argv
+    while True:
+        for _ in range(60):  # wait for Capy Space's embedding server
+            if mr._port_open(cfg["embed_port"]):
+                break
+            time.sleep(2)
+        try:
+            st = json.loads(STATUS.read_text()) if STATUS.exists() else {}
+            wait_for_power(cfg, done=st.get("done", 0), total=st.get("total", 0), current="",
+                           roots=cfg.get("files_roots") or default_roots())  # scans resume the moment you plug in
+            if vision is not None:
+                refresh_image_vectors(c, cfg, vision)  # a new photo model re-embeds every photo once
+            t = time.time()
+            new, gone = run_once(c, cfg, vision)
+            if new or gone:
+                log.info("indexed %d files, removed %d, in %.0fs", new, gone, time.time() - t)
+            if cfg.get("files_captions", True):
+                t = time.time()
+                n = caption_images(c, cfg)
+                if n:
+                    log.info("described %d images in %.0fs", n, time.time() - t)
+        except Exception:
+            log.exception("scan")
+        if once:
+            break
+        time.sleep(cfg.get("files_rescan_minutes", 10) * 60)
+
+
+if __name__ == "__main__":
+    main()

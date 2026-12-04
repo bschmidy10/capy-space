@@ -1,0 +1,282 @@
+"use strict";
+// Capy Space Meeting notes: live transcript (mic = You, PC sound = Others) and NPU-written notes. Text only, encrypted.
+const MT = { since: 0, segs: [], timer: null, sources: localStorage.mrMeetSrc || "both" };
+const mmss = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60;
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
+const segLine = (s, cls = "") => `<div class="seg-line ${cls}"><span class="ts">${mmss(s.t)}</span><span class="who ${esc(s.who)}">${esc(s.who)}</span><span>${esc(s.text)}</span></div>`;
+const fmtMeet = (ts) => new Date(ts * 1000).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const SOURCES = [["both", "Call", "your mic + this PC's sound"], ["mic", "In person", "mic only"], ["system", "PC sound only", "e.g. a webinar"]];
+
+// Wait for each poll to finish before scheduling another. A detached view owns no more polls.
+function pollMeetingView(view, tick, delay) {
+  const poll = async () => {
+    if (!view.isConnected) return;
+    try { await tick(); }
+    finally { if (view.isConnected) MT.timer = setTimeout(poll, delay); }
+  };
+  if (view.isConnected) MT.timer = setTimeout(poll, delay);
+}
+
+async function showMeetings(q = "") {
+  clearInterval(MT.timer);
+  setNav("meetings");
+  main.innerHTML = `<div class="hub"><h1 style="font-size:24px;margin:10px 0 4px">Meeting notes</h1>
+    <p class="muted">Transcribes your microphone (<b class="who You">You</b>) and what this PC plays (<b class="who Others">Others</b>) on the NPU, then writes a summary,
+      decisions and action items. No audio is kept; transcripts are encrypted on this PC. Let people know they're being transcribed.</p>
+    <div class="mrec" id="mrec"></div>
+    <div class="row" style="display:flex;gap:10px;align-items:center;margin-top:18px">
+      <h2 style="margin:0;flex:1">Past meetings</h2>
+      <label for="msearch">Search meetings</label>
+      <input id="msearch" class="hkrec" type="search" style="width:min(16em,100%);min-width:0" value="${esc(q)}"></div>
+    <div class="mlist" id="mlist"><div class="empty"><span class="spinner"></span></div></div></div>`;
+  const search = $("#msearch"), recorder = $("#mrec");
+  search.addEventListener("input", debounce(() => {
+    if (search.isConnected) renderMeetingList(search.value.trim());
+  }, 300));
+  await Promise.all([renderRecorder(), renderMeetingList(q)]);
+  pollMeetingView(recorder, meetingTick, 1000);
+}
+
+function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+
+async function renderRecorder() {
+  const box = $("#mrec"); if (!box) return;
+  let st;
+  try { st = await api("/api/meetings/status"); }
+  catch {
+    if (!box.isConnected) return;
+    box.innerHTML = '<p role="status">Couldn’t check the recorder.</p><button class="btn">Try again</button>';
+    box.querySelector("button").onclick = renderRecorder;
+    return;
+  }
+  if (!box.isConnected) return;
+  MT.recording = st.recording;
+  box.classList.toggle("on", st.recording);
+  if (!st.recording) {
+    box.innerHTML = `<div class="row"><input type="text" id="mtitle" placeholder="Meeting name (optional) - e.g. Weekly sync with design">
+        <span class="seg" id="msrc">${SOURCES.map(([v, l, d]) => `<button type="button" data-v="${v}" title="${d}" class="${MT.sources === v ? "on" : ""}">${l}</button>`).join("")}</span>
+        <button class="btn recgo" id="mstart">● Start taking notes</button></div>
+      <div class="muted" style="margin-top:8px;font-size:12.5px">Tip: start and stop from the tray icon too, or say “start meeting notes”. Headphones give the cleanest “You / Others” split.</div>`;
+    box.querySelectorAll("#msrc button").forEach((b) => b.addEventListener("click", () => {
+      MT.sources = b.dataset.v; localStorage.mrMeetSrc = MT.sources;
+      box.querySelectorAll("#msrc button").forEach((x) => x.classList.toggle("on", x === b));
+    }));
+    const start = $("#mstart");
+    start.addEventListener("click", async () => {
+      box.dataset.pending = "start";
+      start.disabled = true; start.innerHTML = `<span class="spinner"></span>Starting…`;
+      try { await api("/api/meetings/start", { sources: MT.sources, title: $("#mtitle").value }); }
+      catch {
+        if (start.isConnected) { start.disabled = false; start.textContent = "Try starting notes again"; }
+        return;
+      } finally { delete box.dataset.pending; }
+      if (!box.isConnected) return;
+      MT.since = 0; MT.segs = [];
+      renderRecorder();
+    });
+    return;
+  }
+  box.innerHTML = `<div class="row"><span class="mclock" id="mclock">${mmss(st.elapsed)}</span>
+      <span id="mmeters" class="row" style="flex:1"></span>
+      <button class="btn primary" id="mstop">■ Stop and write notes</button></div>
+    <span role="status"></span><div class="mlive" id="mlive"><div class="muted">Listening… words appear a second or two after they're spoken.</div></div>`;
+  const stop = $("#mstop");
+  stop.addEventListener("click", async () => {
+    box.dataset.pending = "stop";
+    stop.disabled = true; stop.innerHTML = `<span class="spinner"></span>Stopping…`;
+    let r;
+    try { r = await api("/api/meetings/stop", {}); }
+    catch {
+      if (stop.isConnected) {
+        stop.disabled = false; stop.textContent = "Stop and write notes";
+        box.querySelector("[role=status]").textContent = "Couldn’t confirm that recording stopped. Try again.";
+      }
+      return;
+    } finally { delete box.dataset.pending; }
+    if (!stop.isConnected) return;
+    MT.recording = false;
+    if (r.id) showMeeting(r.id); else showMeetings();
+  });
+  MT.since = 0; MT.segs = [];
+}
+
+async function meetingTick() {
+  const box = $("#mrec"), live = $("#mlive");
+  if (!box || box.dataset.pending) return;
+  const lv = await api(`/api/meetings/live?since=${MT.since}`).catch(() => null);
+  if (!lv || !box.isConnected || box.dataset.pending || live !== $("#mlive")) return;
+  if (lv.recording !== !!MT.recording) return Promise.all([renderRecorder(), renderMeetingList($("#msearch").value.trim())]);
+  if (MT.listBusy) { MT.listBusy = false; renderMeetingList($("#msearch")?.value.trim() || ""); }
+  if (!lv.recording || !live) return;
+  MT.segs.push(...lv.segments); MT.since += lv.segments.length;
+  $("#mclock").textContent = mmss(lv.elapsed);
+  $("#mmeters").innerHTML = lv.tracks.map((t) => `<span class="meter"><b class="who ${esc(t.who)}">${esc(t.who)}</b><i><b style="width:${Math.round(t.level * 100)}%"></b></i>${t.error ? `<span style="color:var(--rec)">⚠ ${esc(t.error)}</span>` : ""}</span>`).join("");
+  const atEnd = live.scrollHeight - live.scrollTop - live.clientHeight < 40;
+  const partials = lv.tracks.filter((t) => t.partial).map((t) => segLine({ t: lv.elapsed, who: t.who, text: t.partial }, "partial"));
+  live.innerHTML = (MT.segs.length || partials.length) ? MT.segs.slice(-200).map((s) => segLine(s)).join("") + partials.join("")
+    : `<div class="muted">Listening… words appear a second or two after they're spoken.</div>`;
+  if (atEnd) live.scrollTop = live.scrollHeight;
+}
+
+async function renderMeetingList(q) {
+  const list = $("#mlist"); if (!list) return;
+  const search = $("#msearch");
+  const current = () => list.isConnected && search.value.trim() === q;
+  let rows;
+  try { rows = await api(`/api/meetings${q ? "?q=" + encodeURIComponent(q) : ""}`); }
+  catch {
+    if (current()) {
+      list.innerHTML = '<p role="status">Couldn’t load meetings.</p><button class="btn">Try again</button>';
+      list.querySelector("button").onclick = () => renderMeetingList(search.value.trim());
+    }
+    return;
+  }
+  if (!current()) return;
+  MT.listBusy = rows.some((r) => r.status === "processing" || r.phase);
+  if (!rows.length) { list.innerHTML = `<div class="empty">${q ? "No meetings match that." : "No meetings yet. Start one above when your next call begins."}</div>`; return; }
+  list.innerHTML = rows.map((r) => {
+    const chip = r.status === "recording" ? `<span class="chip err">● recording</span>`
+      : (r.phase || r.status === "processing") ? `<span class="chip busy"><span class="spinner" style="width:9px;height:9px"></span>${esc(r.phase || "writing notes")}</span>`
+      : r.status === "error" ? `<span class="chip err">notes failed</span>` : r.actions ? `<span class="chip">${r.actions} action item${r.actions > 1 ? "s" : ""}</span>` : "";
+    return `<button type="button" class="mitem" style="text-align:left" data-mid="${r.id}"><span class="row" style="display:flex;justify-content:space-between;gap:10px"><b>${esc(r.title)}</b>${chip}</span>
+      <div class="t"><span>${esc(fmtMeet(r.started))} · ${Math.max(1, Math.round(r.duration / 60))} min · ${r.words} words</span></div>
+      ${r.snippet ? `<span class="s">“${esc(r.snippet)}”</span>` : r.summary ? `<span class="s">${esc(r.summary)}</span>` : ""}</button>`;
+  }).join("");
+  list.querySelectorAll("[data-mid]").forEach((el) => el.addEventListener("click", () => showMeeting(el.dataset.mid)));
+}
+
+// ---------------------------------------------------------------- one meeting
+async function showMeeting(id) {
+  clearInterval(MT.timer);
+  setNav("meetings");
+  const revision = navRevision;
+  main.innerHTML = '<div class="empty" role="status">Opening meeting…</div>';
+  let m;
+  try { m = await api(`/api/meetings/${id}`); } catch { if (revision === navRevision) return showMeetings(); return; }
+  if (revision !== navRevision) return;
+  if (m.status === "recording") return showMeetings();  // still live: the recorder panel shows it
+  MT.detail = id; MT.detailStatus = m.status + (m.phase || "");
+  const n = m.notes || {};
+  const list = (arr) => arr?.length ? `<ul>${arr.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<span class="muted">None</span>`;
+  const busy = !!(m.status === "processing" || m.phase);
+  MT.detailBusy = busy;
+  const notes = busy ? `<div class="mrec"><span class="spinner"></span>Writing notes on the NPU… ${esc(m.phase || "")} <span class="muted">(about 20 s for a short call, a few minutes for an hour)</span></div>`
+    : m.status === "error" ? `<div class="mrec" style="border-color:var(--rec)">Couldn't write notes: ${esc(m.error || "")} <button class="btn" id="mredo2">Try again</button></div>`
+    : `<div class="mnotes">
+      <section class="wide"><h3>Summary</h3>${esc(n.summary || "")}</section>
+      <section class="wide"><h3>Action items</h3>${(n.action_items || []).length ? n.action_items.map((a, i) => `<label class="act ${a.done ? "done" : ""}">
+        <input type="checkbox" data-ai="${i}" ${a.done ? "checked" : ""}><span>${esc(a.task)}${a.owner ? `<small>👤 ${esc(a.owner)}</small>` : ""}${a.due ? `<small>📅 ${esc(a.due)}</small>` : ""}</span></label>`).join("") : `<span class="muted">None</span>`}</section>
+      <section><h3>Decisions</h3>${list(n.decisions)}</section>
+      <section><h3>Open questions</h3>${list(n.open_questions)}</section>
+      <section class="wide"><h3>Key points</h3>${list(n.key_points)}</section></div>`;
+  main.innerHTML = `<div class="hub" id="mdetail">
+    <div class="row" style="display:flex;gap:8px;align-items:center;margin-top:10px"><button class="btn" id="mback">← All meetings</button><span style="flex:1"></span>
+      <a class="btn" href="/api/meetings/${id}.md" download>Export .md</a>
+      <button class="btn" id="mcopy">Copy notes</button>
+      <button class="btn" id="mredo" ${busy ? "disabled" : ""}>Rewrite notes</button>
+      <button class="btn danger" id="mdel">Delete</button></div>
+    <h1 style="font-size:24px;margin:14px 0 2px" id="mttl" title="Click to rename">${esc(m.title || n.title || "Untitled meeting")}</h1>
+    <div class="muted">${esc(fmtMeet(m.started))} · ${Math.max(1, Math.round(m.duration / 60))} min · ${m.segments.length} lines ·
+      ${m.sources === "both" ? "mic + PC sound" : m.sources === "mic" ? "mic only" : "PC sound only"}</div>
+    ${notes}
+    <form class="mask" id="mask"><input id="maskq" placeholder="Ask about this meeting… e.g. what did we agree about the budget? who owns the timeline?" ${busy ? "disabled" : ""}>
+      <button class="btn primary">Ask</button></form><div id="mans"></div>
+    <details class="mtrans" ${n.summary ? "" : "open"}><summary>Transcript (${m.segments.length} lines)</summary>
+      <input id="mfilter" class="hkrec" style="width:260px;margin-top:10px" placeholder="Find in transcript…">
+      <div class="lines" id="mlines">${m.segments.map((s) => segLine(s)).join("") || `<span class="muted">No speech was heard.</span>`}</div></details></div>`;
+  $("#mback").addEventListener("click", () => showMeetings());
+  $("#mttl").addEventListener("click", async () => {
+    const title = $("#mttl"), t = prompt("Rename meeting", title.textContent); if (!t) return;
+    const r = await api(`/api/meetings/${id}/rename`, {title:t}); title.textContent = r.title;
+  });
+  $("#mcopy").addEventListener("click", async () => {
+    const button = $("#mcopy");
+    try {
+      const response = await fetch(`/api/meetings/${id}.md`);
+      if (!response.ok) throw new Error();
+      const md = await response.text();
+      if (!button.isConnected) return;
+      await navigator.clipboard.writeText(md.split("\n## Transcript")[0]); button.textContent = "Copied ✓";
+    } catch { button.textContent = "Retry copying notes"; }
+  });
+  const redo = async () => { await api(`/api/meetings/${id}/renotes`, {}); if (revision === navRevision) showMeeting(id); };
+  $("#mredo").addEventListener("click", redo); $("#mredo2")?.addEventListener("click", redo);
+  $("#mdel").addEventListener("click", async () => {
+    if (!confirm("Delete this meeting's notes and transcript permanently?")) return;
+    await api(`/api/meetings/${id}/delete`, {}); if (revision === navRevision) showMeetings();
+  });
+  main.querySelectorAll("[data-ai]").forEach((cb) => cb.addEventListener("change", async () => {
+    await api(`/api/meetings/${id}/action`, { i: +cb.dataset.ai, done: cb.checked });
+    cb.closest(".act").classList.toggle("done", cb.checked);
+  }));
+  $("#mfilter").addEventListener("input", () => {
+    const f = $("#mfilter").value.trim().toLowerCase();
+    $("#mlines").innerHTML = m.segments.filter((s) => !f || s.text.toLowerCase().includes(f) || s.who.toLowerCase() === f)
+      .map((s) => segLine(s)).join("") || `<span class="muted">No lines match.</span>`;
+  });
+  $("#mask").addEventListener("submit", (e) => { e.preventDefault(); const q = $("#maskq").value.trim(); if (q) askMeeting(id, q, $("#mans")); });
+  if (busy) pollMeetingView($("#mdetail"), meetingDetailTick, 2000);
+}
+
+async function meetingDetailTick() {
+  if (!MT.detailBusy) return;
+  const revision = navRevision;
+  const m = await api(`/api/meetings/${MT.detail}`).catch(() => null);
+  if (revision === navRevision && m && m.status + (m.phase || "") !== MT.detailStatus) return showMeeting(MT.detail);
+}
+
+async function askMeeting(id, q, box, msg = null) {
+  const answer = document.createElement("div");
+  answer.className = "manswer";
+  answer.textContent = "Reading the meeting…";
+  box?.replaceChildren(answer);
+  try {
+    const r = await fetch(`/api/meetings/${id}/ask`, {method:"POST",
+      headers:{"Content-Type":"application/json", "X-MyRecall":"1"}, body:JSON.stringify({q})});
+    return await readToolAnswer(r, text => {
+      if (box && answer.isConnected) answer.innerHTML = mdLite(text);
+      if (msg) { msg.content = text; msg.html = null; renderConv(); }
+    });
+  } catch (error) {
+    if (!box) throw error;
+    answer.textContent = "Couldn’t answer from this meeting. Try again.";
+  }
+}
+
+// ---------------------------------------------------------------- hub integration ("start meeting notes", "what did we decide…")
+function meetingRoute(s) {
+  if (/\b(start|begin|take|taking|record)\b.*\b(meeting notes|notes|minutes|transcri\w*)\b/.test(s) || /\brecord (this|the) (meeting|call)\b/.test(s)) return "meetstart";
+  if (/\b(stop|end|finish)\b.*\b(meeting notes|notes|transcri\w*|recording the (meeting|call))\b/.test(s)) return "meetstop";
+  if (/\b(meeting|meetings|call|standup|stand-up|sync|1:1|one on one)\b/.test(s) && /\b(what|who|when|did|decide|decided|agree|agreed|action items?|summar\w*|said|say|todo|to-do|follow.?ups?|recap)\b/.test(s)) return "meetask";
+  return null;
+}
+
+async function doMeetingInline(kind, q, msg) {
+  if (kind === "meetstart") {
+    const st = await api("/api/meetings/start", { sources: MT.sources, title: "" });
+    msg.content = "Taking meeting notes."; msg.spoken = "Okay, I'm taking notes. Say stop meeting notes when you're done.";
+    msg.html = `${st.recording ? "● Taking meeting notes (your mic + this PC's sound)." : "Couldn't start."} <a id="mopen">Open the live transcript</a>`;
+    renderConv(); $("#mopen")?.addEventListener("click", () => showMeetings());
+    return;
+  }
+  if (kind === "meetstop") {
+    const r = await api("/api/meetings/stop", {});
+    msg.content = r.id ? "Stopped. Writing your notes." : "No meeting was being recorded.";
+    msg.spoken = r.id ? "Stopped. I'm writing your notes now." : msg.content;
+    msg.html = esc(msg.content) + (r.id ? ` <a id="mopen">Open them</a>` : "");
+    renderConv(); $("#mopen")?.addEventListener("click", () => showMeeting(r.id));
+    return;
+  }
+  const latest = /\b(last|latest|most recent|today'?s|this morning'?s|just now|that)\b/.test(q.toLowerCase());
+  const stop = new Set(["meeting", "meetings", "call", "what", "did", "we", "the", "in", "about", "decide", "decided", "agree", "agreed", "who", "last", "latest", "say", "said", "from", "my", "our"]);
+  const terms = q.toLowerCase().replace(/[^\w\s]/g, " ").split(/\s+/).filter((w) => w.length > 2 && !stop.has(w)).join(" ");
+  let rows = (!latest && terms) ? await api(`/api/meetings?q=${encodeURIComponent(terms)}`) : [];
+  if (!rows.length) rows = await api("/api/meetings");
+  rows = rows.filter((r) => r.status === "done");
+  if (!rows.length) { msg.html = "I don't have any finished meeting notes yet."; msg.content = msg.html; return renderConv(); }
+  const m = rows[0];
+  msg.via = `Meeting notes · ${m.title} · ${fmtMeet(m.started)}`;
+  await askMeeting(m.id, q, null, msg);
+  msg.html = mdLite(msg.content) + `<div><a id="mopen${m.id}">Open the full notes</a></div>`;
+  renderConv(); $(`#mopen${m.id}`)?.addEventListener("click", () => showMeeting(m.id));
+}

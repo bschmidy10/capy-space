@@ -1,0 +1,75 @@
+"""Media jobs and tiles tested without loading models in the shared runner."""
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+import imagegen
+import upscale
+
+
+class TileModel:
+    def get_inputs(self):
+        return [type("Input", (), {"name":"pixels"})()]
+
+    def run(self, outputs, feed):
+        tile = feed["pixels"]
+        assert tile.shape == (1,3,128,128)
+        return [tile.repeat(4,axis=2).repeat(4,axis=3)]
+
+
+class MediaQuality(unittest.TestCase):
+    def test_tile_edges_and_transparency_survive(self):
+        rng = np.random.default_rng(812)
+        with patch.object(upscale,"_session",return_value=(TileModel(),"fixture")):
+            for width,height in ((1,1), (1,321), (325,1), (211,115), (99,25)):
+                rgb = rng.integers(0,256,(height,width,3),dtype=np.uint8)
+                image,info = upscale.upscale(Image.fromarray(rgb),4,"fast")
+                self.assertTrue(np.array_equal(np.array(image),rgb.repeat(4,axis=0).repeat(4,axis=1)))
+            index = Image.fromarray(np.array([[0,1],[0,1]],dtype=np.uint8)).convert("P")
+            index.info["transparency"] = 0
+            result,_ = upscale.upscale(index,2,"fast")
+            self.assertEqual((result.mode,result.size,result.getchannel("A").getextrema()),("RGBA",(4,4),(0,255)))
+
+    def test_invalid_input_does_not_load_model(self):
+        with patch.object(upscale,"_session") as session, self.assertRaises(ValueError):
+            upscale.upscale(Image.new("RGB",(32,32)),64,"fast")
+        session.assert_not_called()
+
+    def test_cancel_before_publication_and_repeated_cancel(self):
+        reached, release = threading.Event(), threading.Event()
+        def worker(job):
+            reached.set()
+            release.wait(2)
+            imagegen._publish(job,Image.new("RGB",(8,8)),{"seed":1})
+        with tempfile.TemporaryDirectory() as folder, patch.object(imagegen,"OUT_DIR",Path(folder)), \
+             patch.object(imagegen,"JOBS",{}), patch.object(imagegen,"engines",return_value={"fast":True}), \
+             patch.object(imagegen,"_run_fast",worker):
+            start=imagegen.start_job("fixture")
+            self.assertTrue(reached.wait(2))
+            try:
+                self.assertEqual(imagegen.cancel(start["id"])["status"],"cancelled")
+                self.assertEqual(imagegen.cancel(start["id"])["status"],"cancelled")
+            finally:
+                release.set()
+            deadline=time.monotonic()+3
+            job=imagegen.JOBS[start["id"]]
+            while "seconds" not in job and time.monotonic()<deadline:
+                time.sleep(.01)
+            self.assertIn("seconds",job)
+            self.assertEqual((job["status"],job["images"]),("cancelled",[]))
+            self.assertFalse(list(Path(folder).iterdir()))
+
+    def test_same_seed_preserves_both_creations(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(imagegen,"OUT_DIR",Path(folder)):
+            names=[imagegen._save(Image.new("RGB",(3,3),colour),"demo",{"seed":42}) for colour in ("red","blue")]
+            self.assertNotEqual(*names)
+            with Image.open(Path(folder)/names[0]) as first, Image.open(Path(folder)/names[1]) as second:
+                self.assertEqual((first.getpixel((0,0)),second.getpixel((0,0))),((255,0,0),(0,0,255)))

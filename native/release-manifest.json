@@ -1,0 +1,34 @@
+{
+  "version": "0.1.0",
+  "arm64": {
+    "built_from": "d553171",
+    "asset": "capy-native-arm64.zip",
+    "files": {
+      "bin/capy_audio.dll": "7af0032b07f7430e4162e6f5967ed0e258db945de35a0d18ec889599d3fdfae5",
+      "bin/capy_clipboard.dll": "c8e373e69f5114e560b4c66a43c78410771968c2ed7822738da42694add3396b",
+      "bin/capy_find.dll": "e73dcfe389cc9b10c102c992a0737ddf3d02e28a8a38bce6aebcc9ebf8524fbc",
+      "bin/capy_history.dll": "12dd6ed73b3f5c23cb356b8aa68c18c15a8bcb75b86ffbe34b6c8fe4a24f6975",
+      "bin/capy_model.dll": "91a94e5d471c91425056fc00d3e52521fb6416369a38d020d54dd9ae46ed3eb9",
+      "bin/capy_pixels.dll": "8aaddf6e61e0110e6f6998291e5c7b1a426a38cef2d454dbff031f5a1b97d77c",
+      "bin/capy_platform.dll": "cf4a13123fc16c8ce806d340c2e57720665d25ae491e14010fee820dafcbb1f2",
+      "bin/capy_runtime.dll": "4b68b4272306b1ac0e6213e802c669b665d91f1b013455a989bdf20adb9a8dc6",
+      "bin/capy_send.dll": "1910255a456e001f573312a2efb8759829858cc30bc0f07b1a98660dc1ac5de7",
+      "bin/capy_shield.dll": "ba07c85475b5baceec046d24cbc6a69b302975bc5abc8b68392b4eab3bf7c3fa",
+      "bin/capy_storage.dll": "928accd47cfe837412990ebf275afac840ce08b51a4e5a376bf2260f7e79b59d",
+      "bin/capy_vision.dll": "3c69643bf670a5794810db54df09e4515b8c0dc7bfea1c0c6cf5ff99bd05c994",
+      "bin/capy-faces.exe": "3495101ce893379431b6712f8bc1ab974501db56f35a374b6ed77fa687f5079c",
+      "bin/capy-find.exe": "89fa12618651c2d54acc4416a20ad61f338b9aadfff8b3fd7d654f39905ce90e",
+      "bin/capy-session-broker.exe": "5df0a56d3fa5d9ab4a7f14db1d743843e2fa1f8e98d32206e81a21084c6a7de6",
+      "bin/capy-speech.exe": "f5b7de54769d19ed12c00295a6035eb910f8a182a78484f15d25ab53980a2b89",
+      "overlay/bin/Microsoft.Web.WebView2.Core.dll": "43319abb99f77a74cc7e05c987e8e3dc9029bfd95bb2bbb9eef61c4976998313",
+      "overlay/bin/Microsoft.Web.WebView2.WinForms.dll": "8419329e63a8f20c3ebd7acb45895779d252c06c47a325eb5d21a00c78441fb5",
+      "overlay/bin/Microsoft.Web.WebView2.Wpf.dll": "cdff3f5ff6c317224274786423f3c7aabace34397ce391232fc630df941d75c2",
+      "overlay/bin/MyRecallOverlay.deps.json": "a654896353dd1779be87c18ae42e23abfe71be7fa71bf1ade79376fa3b790f1d",
+      "overlay/bin/MyRecallOverlay.dll": "282e36b5a31fe9f64923d26bf08c374d0ca0ff7c48353c305b16f039a2e75f9d",
+      "overlay/bin/MyRecallOverlay.exe": "bf0d301a44caff7ac44450b084bb80ab6c5c45d4fbf1b741c7ad756b40224d17",
+      "overlay/bin/MyRecallOverlay.runtimeconfig.json": "05917b409d59af31bc8d3021bc06302a0c21c7d05b449603d6cc9f0301a2b66c",
+      "overlay/bin/runtimes/win-arm64/native/WebView2Loader.dll": "048df2f5366a771b8b358be6d0180b7f663f0c5fcc5ab61b5c78888e97408d13",
+      "overlay/bin/WebView2Loader.dll": "048df2f5366a771b8b358be6d0180b7f663f0c5fcc5ab61b5c78888e97408d13"
+    }
+  }
+}

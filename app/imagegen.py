@@ -1,0 +1,259 @@
+"""Capy Space Image Creator - text-to-image on this PC.
+
+Two engines:
+  * "fast": Stable Diffusion 1.5 on the NPU (Qualcomm AI Hub w8a16 build), 512x512 in ~5 s
+  * "best": Z-Image Turbo (Alibaba, Apache-2.0, 6B) via stable-diffusion.cpp built for ARM64, on the CPU
+Jobs run in the background; images are saved to Pictures\\MyRecall Creations with the prompt in PNG metadata.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import subprocess
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+
+from PIL import Image, PngImagePlugin
+
+ROOT = Path(os.environ["LOCALAPPDATA"]) / "MyRecall"
+OUT_DIR = Path(os.environ["USERPROFILE"]) / "Pictures" / "MyRecall Creations"
+SD_CLI_GPU = ROOT / "bin" / "sd-cli-gpu.exe"   # Adreno OpenCL build: ~1.8x faster sampling than the CPU
+SD_CLI = SD_CLI_GPU if SD_CLI_GPU.exists() else ROOT / "bin" / "sd-cli.exe"
+ZDIR = ROOT / "models" / "z-image"
+ZFILES = {"diffusion": ZDIR / "z_image_turbo-Q4_0.gguf", "llm": ZDIR / "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+          "vae": ZDIR / "ae.safetensors"}
+
+STYLES = {
+    "none": "",
+    "photo": ", professional photograph, natural lighting, sharp focus, high detail",
+    "cinematic": ", cinematic film still, dramatic lighting, shallow depth of field, 35mm",
+    "oil": ", oil painting, visible brush strokes, rich colors, fine art",
+    "watercolor": ", watercolor painting, soft washes, paper texture",
+    "anime": ", anime style illustration, clean line art, vibrant colors",
+    "3d": ", 3D render, octane render, soft studio lighting, highly detailed",
+    "pixel": ", pixel art, 16-bit retro game style",
+    "sketch": ", pencil sketch, detailed linework, graphite on paper",
+}
+SD_NEGATIVE = "blurry, low quality, deformed, disfigured, extra limbs, bad anatomy, watermark, text, jpeg artifacts"
+
+JOBS: dict[str, dict] = {}
+_zlock = threading.Lock()
+_jobs_lock = threading.Lock()
+
+
+def engines() -> dict:
+    return {"fast": (ROOT / "models" / "sd15").exists(),
+            "best": SD_CLI.exists() and all(p.exists() for p in ZFILES.values())}
+
+
+def _save(img: Image.Image, prompt: str, info: dict) -> str:
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    slug = re.sub(r"[^a-z0-9]+", "-", prompt.lower()).strip("-")[:48] or "image"
+    name = f"{datetime.now():%Y%m%d-%H%M%S}-{slug}-{info['seed']}-{secrets.token_hex(4)}.png"
+    meta = PngImagePlugin.PngInfo()
+    meta.add_text("parameters", json.dumps({"prompt": prompt, **info}))
+    meta.add_text("Description", prompt)
+    temporary = (OUT_DIR / name).with_suffix(".partial")
+    try:
+        img.save(temporary, format="PNG", pnginfo=meta)
+        temporary.rename(OUT_DIR / name)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return name
+
+
+def _check_cancelled(job):
+    if job.get("cancelled"):
+        raise InterruptedError("Image creation cancelled.")
+
+
+def _publish(job, img, info):
+    with _jobs_lock:
+        _check_cancelled(job)
+        job["images"].append({"name": _save(img, job["prompt"], info), **info})
+
+
+def _run_fast(job):
+    import sd15
+    job["phase"] = "loading model" if sd15.SD15._instance is None else "generating"
+    sd = sd15.SD15.get()
+    job["phase"] = "generating"
+    for k in range(job["count"]):
+        seed = job["seed"] + k if job["seed"] >= 0 else -1
+        _check_cancelled(job)
+        def progress(fraction):
+            _check_cancelled(job)
+            job["progress"] = (k + fraction) / job["count"]
+        img, info = sd.generate(job["full_prompt"], job["negative"] or SD_NEGATIVE, job["steps"], job["guidance"], seed,
+                                progress=progress)
+        _publish(job, img, info)
+
+
+def _run_best(job):
+    with _zlock:  # one CPU-heavy job at a time
+        for k in range(job["count"]):
+            seed = (job["seed"] + k) if job["seed"] >= 0 else secrets.randbelow(2**31 - 1)
+            tmp = ROOT / "data" / f"zimg-{job['id']}-{k}.png"
+            size = job["size"]
+            w, h = job.get("width", size), job.get("height", size)
+            cmd = [str(SD_CLI), "--diffusion-model", str(ZFILES["diffusion"]), "--llm", str(ZFILES["llm"]),
+                   "--vae", str(ZFILES["vae"]), "-p", job["full_prompt"], "--cfg-scale", "1.0",
+                   "--steps", str(job["steps"]), "-H", str(h), "-W", str(w), "--seed", str(seed),
+                   "-o", str(tmp), "--threads", str(job.get("threads", 10))]
+            if job.get("init"):  # restyle: start from the user's photo instead of noise
+                cmd += ["-i", str(job["init"]), "--strength", f"{job['strength']:.2f}"]
+            if SD_CLI == SD_CLI_GPU:
+                cmd += ["--backend", "vae=cpu"]  # diffusion on the Adreno GPU; the VAE decodes faster on the CPU
+            t0 = time.time()
+            with _jobs_lock:
+                _check_cancelled(job)
+                p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                     encoding="utf-8", errors="ignore", creationflags=0x08000000 | 0x00004000)
+                job["proc"] = p
+            try:
+                tail = []
+                job["phase"] = "loading model"
+                for line in p.stdout:  # text mode splits on \r too, so each progress-bar redraw is its own line
+                    tail = (tail + [line.strip()])[-15:]
+                    m = re.search(r"\|\s*(\d+)/(\d+)\s*-", line)  # sampling progress bar "| 3/8 - 14.6s/it"
+                    if m and int(m.group(2)) == job["steps"]:  # sampling bar (loading bars count tensors instead)
+                        done, total = int(m.group(1)), int(m.group(2))
+                        job["phase"] = f"step {done} of {total}"
+                        job["progress"] = (k + 0.92 * done / total) / job["count"]  # last ~8% is decoding
+                    elif m:
+                        job["phase"] = "loading model"
+                    elif "sampling completed" in line:
+                        job["phase"] = "decoding the image"
+                p.wait()
+                if job.get("cancelled"):
+                    raise RuntimeError("cancelled")
+                if p.returncode != 0 or not tmp.exists():
+                    raise RuntimeError("sd-cli failed: " + " | ".join(tail[-4:]))
+                with Image.open(tmp) as saved:
+                    img = saved.copy()
+                info = {"seed": seed, "steps": job["steps"], "guidance": 1.0, "seconds": round(time.time() - t0, 1),
+                        "model": "Z-Image Turbo" + (" restyle" if job.get("init") else ""),
+                        "device": "GPU" if SD_CLI == SD_CLI_GPU else "CPU", "size": [w, h]}
+                _publish(job, img, info)
+            finally:
+                if p.poll() is None:
+                    p.kill()
+                p.wait()
+                p.stdout.close()
+                tmp.unlink(missing_ok=True)
+                with _jobs_lock:
+                    job.pop("proc", None)
+
+
+def start_job(prompt: str, engine: str = "fast", style: str = "none", negative: str = "", steps: int | None = None,
+              guidance: float = 7.5, seed: int = -1, count: int = 1, size: int = 1024) -> dict:
+    prompt = prompt.strip()[:800]
+    if not prompt:
+        raise ValueError("Type a description first.")
+    if not engines().get(engine):
+        raise ValueError(f"The '{engine}' engine isn't installed.")
+    jid = secrets.token_hex(6)
+    job = {"id": jid, "engine": engine, "prompt": prompt, "full_prompt": prompt + STYLES.get(style, ""),
+           "negative": negative.strip()[:400], "steps": int(steps or (20 if engine == "fast" else 8)),
+           "guidance": float(guidance), "seed": int(seed), "count": max(1, min(4 if engine == "fast" else 2, int(count))),
+           "size": int(size) if int(size) in (512, 768, 1024) else 1024, "status": "running", "progress": 0.0,
+           "phase": "starting", "images": [], "started": time.time()}
+    return _start(job)
+
+
+def _start(job):
+    with _jobs_lock:
+        # An active job must remain addressable to polling clients and Cancel.
+        expired = [k for k,v in JOBS.items() if v["status"] != "running"]
+        for key in expired[:max(0, len(JOBS) - 29)]:
+            JOBS.pop(key)
+        JOBS[job["id"]] = job
+
+    def run():
+        try:
+            _check_cancelled(job)
+            (_run_fast if job["engine"] == "fast" else _run_best)(job)
+            with _jobs_lock:
+                if not job.get("cancelled"):
+                    job["status"] = "done"
+        except Exception as exc:
+            with _jobs_lock:
+                if not job.get("cancelled"):
+                    job.update(status="error", error=str(exc))
+        finally:
+            if job.get("init"):
+                job["init"].unlink(missing_ok=True)
+            job["seconds"] = round(time.time() - job["started"], 1)
+
+    threading.Thread(target=run, daemon=True, name="imagegen-" + job["id"]).start()
+    return public(job)
+
+
+RESTYLES = {
+    "watercolor": "watercolor painting, soft washes of color, visible paper texture",
+    "oil": "oil painting, thick visible brush strokes, rich colors, fine art",
+    "anime": "anime illustration, clean line art, cel shading, vibrant colors",
+    "sketch": "detailed pencil sketch, graphite on paper, cross-hatching",
+    "comic": "comic book art, bold ink outlines, halftone shading, vivid flat colors",
+    "cyberpunk": "cyberpunk digital art, neon lights, futuristic city glow",
+    "clay": "3D claymation style, soft clay figures, studio lighting",
+    "pixel": "pixel art, 16-bit retro video game style",
+}
+
+
+def start_restyle(img: Image.Image, style: str, strength: float = 0.6, description: str = "", quick: bool = False) -> dict:
+    """Restyle a photo with Z-Image image-to-image: keeps the layout, changes the look."""
+    if not engines().get("best"):
+        raise ValueError("Restyle needs the Z-Image engine.")
+    if style not in RESTYLES:
+        raise ValueError("unknown style")
+    longest = 512 if quick else 768
+    s = longest / max(img.size)
+    w, h = max(256, round(img.width * s / 16) * 16), max(256, round(img.height * s / 16) * 16)
+    jid = secrets.token_hex(6)
+    init = ROOT / "data" / f"restyle-{jid}.png"
+    img.convert("RGB").resize((w, h), Image.LANCZOS).save(init)
+    subject = description.strip() or "the same scene, same composition and subjects"
+    prompt = f"{RESTYLES[style]}: {subject}"
+    job = {"id": jid, "engine": "best", "prompt": f"{style} restyle: {subject}"[:300], "full_prompt": prompt, "negative": "",
+           "steps": 8, "guidance": 1.0, "seed": -1, "count": 1, "size": max(w, h), "width": w, "height": h,
+           "init": init, "strength": max(0.3, min(0.9, float(strength))), "status": "running", "progress": 0.0,
+           "phase": "starting", "images": [], "started": time.time()}
+    return _start(job)
+
+
+def cancel(jid: str):
+    with _jobs_lock:
+        job = JOBS.get(jid)
+        if job is None:
+            return None
+        if job["status"] == "running" and len(job["images"]) < job["count"]:
+            job.update(cancelled=True, status="cancelled", phase="cancelled")
+            proc = job.get("proc")
+            if proc and proc.poll() is None:
+                proc.terminate()
+        return public(job)
+
+
+def public(job: dict) -> dict:
+    return {k: (str(v) if isinstance(v, Path) else v) for k, v in job.copy().items() if k != "proc"}
+
+
+def recent(limit=24) -> list[dict]:
+    if not OUT_DIR.exists():
+        return []
+    files = sorted(OUT_DIR.glob("*.png"), key=lambda p: p.stat().st_mtime, reverse=True)[:limit]
+    out = []
+    for p in files:
+        try:
+            with Image.open(p) as im:
+                meta = json.loads(im.info.get("parameters", "{}"))
+        except Exception:
+            meta = {}
+        out.append({"name": p.name, "prompt": meta.get("prompt", ""), "model": meta.get("model", ""),
+                    "seconds": meta.get("seconds"), "seed": meta.get("seed")})
+    return out

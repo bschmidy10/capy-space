@@ -1,0 +1,112 @@
+"""What is the foreground browser window showing? Private (InPrivate / Incognito / Private Browsing) and which site.
+
+Uses Windows UI Automation (the accessibility API screen readers use): the address bar's value and, for Chrome-family
+browsers, the "Incognito"/"InPrivate browsing" toolbar button. ~35 ms per query, done only for browser windows, on
+a dedicated COM thread so it can't disturb the OCR (WinRT) on the capture thread. Cached per window + title.
+"""
+from __future__ import annotations
+
+import queue
+import re
+import threading
+import time
+from urllib.parse import urlsplit
+
+BROWSERS = {"msedge.exe", "chrome.exe", "brave.exe", "vivaldi.exe", "opera.exe", "opera_gx.exe", "arc.exe",
+            "firefox.exe", "thorium.exe", "chromium.exe"}
+PRIVATE_TITLE = re.compile(r"\[InPrivate\]|Private Browsing|\(Incognito\)|Incognito\s*[-–]|InPrivate", re.I)
+PRIVATE_BUTTONS = ("incognito", "inprivate browsing", "private browsing")
+
+_q: queue.Queue = queue.Queue()
+_cache: dict = {}
+
+
+def _worker():
+    import comtypes
+    import comtypes.client
+    try:
+        comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+    except OSError:
+        pass  # importing comtypes on this thread already initialised COM (single-threaded): fine for UIA here
+    UIA = comtypes.client.GetModule("UIAutomationCore.dll")
+    uia = comtypes.client.CreateObject(UIA.CUIAutomation, interface=UIA.IUIAutomation)
+    c_edit = uia.CreatePropertyCondition(UIA.UIA_ControlTypePropertyId, UIA.UIA_EditControlTypeId)
+    c_btn = uia.CreatePropertyCondition(UIA.UIA_ControlTypePropertyId, UIA.UIA_ButtonControlTypeId)
+    while True:
+        hwnd, want_private, reply = _q.get()
+        out = {"url": None, "private": False}
+        try:
+            el = uia.ElementFromHandle(hwnd)
+            edits = el.FindAll(UIA.TreeScope_Descendants, c_edit)
+            for i in range(min(edits.Length, 6)):
+                e = edits.GetElement(i)
+                name = (e.CurrentName or "").lower()
+                if "address" in name or "search or enter" in name or "url" in (e.CurrentAutomationId or "").lower():
+                    out["url"] = e.GetCurrentPropertyValue(UIA.UIA_ValueValuePropertyId) or None
+                    break
+            if want_private:
+                btns = el.FindAll(UIA.TreeScope_Descendants, c_btn)
+                for i in range(min(btns.Length, 80)):
+                    n = (btns.GetElement(i).CurrentName or "").lower()
+                    if n in PRIVATE_BUTTONS or n.startswith("incognito"):
+                        out["private"] = True
+                        break
+        except Exception:
+            pass
+        reply.put(out)
+
+
+threading.Thread(target=_worker, daemon=True, name="uia").start()
+
+
+def inspect(hwnd: int, exe_name: str, title: str, need_url: bool, need_private: bool) -> dict:
+    """{"browser": bool, "private": bool, "url": str|None, "host": str|None}"""
+    exe_name = exe_name.lower()
+    if exe_name not in BROWSERS:
+        return {"browser": False, "private": False, "url": None, "host": None}
+    private = bool(PRIVATE_TITLE.search(title or ""))
+    if private or not (need_url or need_private):
+        return {"browser": True, "private": private, "url": None, "host": None}
+    key = (hwnd, title)
+    hit = _cache.get(key)
+    if hit and time.time() - hit["t"] < 60:
+        return hit["v"]
+    reply: queue.Queue = queue.Queue()
+    _q.put((hwnd, need_private and exe_name != "firefox.exe", reply))
+    try:
+        r = reply.get(timeout=2)
+    except queue.Empty:
+        r = {"url": None, "private": False}
+    url = r["url"]
+    host = None
+    if url:
+        u = url if "://" in url else "http://" + url
+        try:
+            host = (urlsplit(u).hostname or "").lower() or None
+        except ValueError:
+            host = None
+    v = {"browser": True, "private": r["private"], "url": url, "host": host}
+    if len(_cache) > 200:
+        _cache.clear()
+    _cache[key] = {"t": time.time(), "v": v}
+    return v
+
+
+def site_matches(host: str | None, url: str | None, patterns: list[str]) -> str | None:
+    """'bank.com' matches bank.com and *.bank.com; 'example.com/private' matches that path prefix."""
+    if not host:
+        return None
+    for p in patterns or []:
+        p = p.strip().lower()
+        p = re.sub(r"^[a-z]+://", "", p).removeprefix("www.").strip("/")
+        if not p:
+            continue
+        dom, _, path = p.partition("/")
+        h = host.removeprefix("www.")
+        if h == dom or h.endswith("." + dom):
+            if not path:
+                return p
+            u = re.sub(r"^[a-z]+://", "", (url or "").lower()).removeprefix("www.")
+            if u.startswith(f"{dom}/{path}") or u.startswith(f"{h}/{path}"):
+                return p
+    return None

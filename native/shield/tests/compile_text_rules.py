@@ -1,0 +1,144 @@
+"""Rebuild the fixed Rust matcher programs from the installed Shield rules (offline).
+Run with the project's Python 3.11. Pass --check to verify the checked-in tables.
+Only the fixed source patterns below are accepted. The runtime never compiles user input.
+"""
+from pathlib import Path
+import itertools
+import ipaddress
+import re
+from re import _parser
+import sys
+import unicodedata
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "app"))
+import shieldredaction as sr
+import redact
+
+assert unicodedata.unidata_version == "14.0.0"
+patterns = {n: getattr(sr, "_" + n) for n in (
+    "NAME_FIELD NAME_WORD NEXT_FIELD NAME_GAP ADDRESS_FIELD STREET UNIT LOCALITY "
+    "SPOKEN_EMAIL CONTACT_CUE VERSION_CUE PHONE URL IPV4").split()}
+patterns.update({n: getattr(redact, n) for n in ("CARD IBAN SSN TOKENS APP_LABEL PASSWORD").split()})
+patterns["SUFFIX"] = re.compile("(?:" + sr._USUAL_SUFFIX.pattern + r")\Z", re.I)
+patterns["SPOKEN_JOIN"] = re.compile(r"\b(?:dot|underscore|plus|dash|hyphen)\b", re.I)
+classes = []
+programs = []
+
+
+def char_class(op, arg, flags):
+    negate = op == "NOT_LITERAL"
+    terms = arg if op == "IN" else [(op, arg)]
+    atoms = []
+    for typ, val in terms:
+        typ = str(typ)
+        if typ == "NEGATE":
+            negate = True
+        elif typ in ("LITERAL", "NOT_LITERAL"):
+            atoms.append(f"Range({val},{val})")
+        elif typ == "RANGE":
+            atoms.append(f"Range({val[0]},{val[1]})")
+        elif typ == "CATEGORY":
+            atoms.append({"CATEGORY_WORD": "Word", "CATEGORY_NOT_WORD": "NonWord", "CATEGORY_DIGIT": "Digit",
+                          "CATEGORY_SPACE": "Space", "CATEGORY_NOT_SPACE": "NonSpace"}[str(val)])
+        else:
+            raise ValueError((typ,val))
+    expression = f"Class {{ fold: {str(bool(flags & re.I)).lower()}, neg: {str(negate).lower()}, atoms: &[{','.join(atoms)}] }}"
+    if expression not in classes:
+        classes.append(expression)
+    return classes.index(expression)
+
+
+def compile_program(nodes, flags):
+    code = []
+    def emit(seq):
+        for op, arg in seq:
+            op = str(op)
+            if op in ("LITERAL","NOT_LITERAL","IN","CATEGORY"):
+                code.append(f"Run({char_class(op,arg,flags)},1,1)")
+            elif op == "AT":
+                if str(arg) == "AT_BEGINNING": assert flags & re.M
+                name = {"AT_BEGINNING": "LineStart",
+                        "AT_END": "End", "AT_END_STRING": "ExactEnd", "AT_BOUNDARY": "Boundary"}[str(arg)]
+                code.append(name)
+            elif op == "SUBPATTERN":
+                group, add, remove, body = arg
+                assert not add and not remove and group in (1,2)
+                code.append(f"Save({2*(group-1)})")
+                emit(body)
+                code.append(f"Save({2*(group-1)+1})")
+            elif op in ("ASSERT","ASSERT_NOT"):
+                direction, body = arg
+                if direction < 0:
+                    assert body.getwidth() == (1,1)
+                child = compile_program(body,flags)
+                code.append(f"Look({child},{str(direction<0).lower()},{str(op=='ASSERT').lower()})")
+            elif op == "BRANCH":
+                jumps = []
+                for arm in arg[1][:-1]:
+                    split = len(code); code.append(None)
+                    emit(arm)
+                    jumps.append(len(code)); code.append(None)
+                    code[split] = f"Split({split+1},{len(code)})"
+                emit(arg[1][-1])
+                for j in jumps:
+                    code[j] = f"Jump({len(code)})"
+            elif op in ("MAX_REPEAT","MIN_REPEAT"):
+                lo,hi,body = arg
+                if len(body)==1 and str(body[0][0]) in ("LITERAL","NOT_LITERAL","IN","CATEGORY") and op=="MAX_REPEAT":
+                    cap = "usize::MAX" if hi==_parser.MAXREPEAT else hi
+                    code.append(f"Run({char_class(str(body[0][0]),body[0][1],flags)},{lo},{cap})")
+                    continue
+                assert body.getwidth()[0] > 0
+                for _ in range(lo): emit(body)
+                stops = []
+                infinite = hi==_parser.MAXREPEAT
+                for _ in range(1 if infinite else hi-lo):
+                    split=len(code); code.append(None); stops.append(split)
+                    emit(body)
+                    if infinite: code.append(f"Jump({split})")
+                for split in stops:
+                    first,other=split+1,len(code)
+                    if op=="MIN_REPEAT": first,other=other,first
+                    code[split]=f"Split({first},{other})"
+            else:
+                raise ValueError((op,arg))
+    emit(nodes)
+    code.append("Accept")
+    if code not in programs: programs.append(code)
+    return programs.index(code)
+
+
+names = {name:compile_program(_parser.parse(rx.pattern,rx.flags),rx.flags) for name,rx in patterns.items()}
+lines = ["// Generated by tests/compile_text_rules.py from the production Python rules.",
+         "use super::matcher::{Atom::*, Class, Op::{self, *}};",
+         "pub(super) static CLASSES: &[Class] = &["]
+lines += ["    "+c+"," for c in classes]+["];", "pub(super) static PROGRAMS: &[&[Op]] = &["]
+for prog in programs:
+    lines.append("    &[")
+    for i in range(0,len(prog),8): lines.append("        "+", ".join(prog[i:i+8])+",")
+    lines.append("    ],")
+lines += ["];"]+[f"pub(super) const {name}: usize = {n};" for name,n in names.items()]
+def ranges(name,predicate):
+    pairs=[]
+    for yes, group in itertools.groupby(range(0x110000), key=lambda i: predicate(chr(i))):
+        if yes:
+            nums=list(group)
+            pairs.append(f"(0x{nums[0]:x},0x{nums[-1]:x})")
+    lines.append(f"pub(super) static {name}: &[(u32,u32)] = &[")
+    for i in range(0,len(pairs),6): lines.append("    "+", ".join(pairs[i:i+6])+",")
+    lines.append("];")
+ranges("UPPER",str.isupper)
+ranges("DECIMAL",str.isdecimal)
+ranges("NETLOC_DELIMITER",lambda c: not c.isascii() and any(x in unicodedata.normalize("NFKC",c) for x in "/?#@:"))
+for ip,n in [(ipaddress.IPv4Address,32),(ipaddress.IPv6Address,128)]:
+    lines.append(f"pub(super) static PRIVATE_V{4 if n==32 else 6}: &[(u{n},u{n})] = &[")
+    for net in ip._constants._private_networks: lines.append(f"    ({int(net.network_address)},{int(net.broadcast_address)}),")
+    lines.append("];")
+path=ROOT/"native/shield/src/text/rules.rs"
+generated="\n".join(lines)+"\n"
+if "--check" in sys.argv:
+    assert generated == path.read_text(encoding="utf-8"), "Regenerate fixed matcher tables"
+else:
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(generated,encoding="utf-8",newline="\n")

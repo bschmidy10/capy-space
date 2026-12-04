@@ -1,0 +1,502 @@
+"use strict";
+// Capy Space shell: line icons, the sidebar, and which page is active. Loaded before app.js / hub.js / meetings.js.
+function applyTheme(t) {  // "auto" follows Windows light/dark via prefers-color-scheme (see index.html)
+  t = ["auto", "dark", "light"].includes(t) ? t : "auto";
+  document.documentElement.dataset.theme = t;
+  localStorage.mrTheme = t;
+}
+applyTheme(localStorage.mrTheme || "auto");  // before first paint: no flash
+const ICON_PATHS = {
+  tools: '<rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1.6"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1.6"/><rect x="14" y="14" width="6.5" height="6.5" rx="1.6"/><path d="M17.25 3v7.5M13.5 6.75H21"/>',
+  shieldoff: '<path d="M6.5 10.5v-3a4 4 0 0 1 7.7-1.6"/><rect x="4.5" y="10.5" width="15" height="10" rx="2.2"/><path d="M12 14.5v2.5"/>',
+  capyplugins: '<path d="M7 3v5m6-5v5M5 8h10v3a5 5 0 0 1-10 0zm5 8v2a3 3 0 0 0 3 3h3"/>',
+  capysend: '<path d="m3 10 17-7-6 18-3.5-7.5L3 10z"/><path d="m10.5 13.5 5.8-6"/>',
+  capyfind: '<path d="M12 6H9L7.4 4H3v14h6"/><circle cx="15.7" cy="12.3" r="4.2"/><path d="m18.7 15.5 3.2 3.5"/>',
+  capyshield: '<path d="m12 3 8 3v5.5c0 4.7-3.6 7.9-8 10-4.4-2.1-8-5.3-8-10V6z"/><path d="m8.8 12 2.1 2.1 4.5-4.5"/>',
+  home: '<path d="M3.5 10.2 12 3.5l8.5 6.7V19a1.5 1.5 0 0 1-1.5 1.5h-4.2v-5.6H9.2v5.6H5A1.5 1.5 0 0 1 3.5 19z"/>',
+  chat: '<path d="M12 3.2l1.7 4.4 4.4 1.7-4.4 1.7L12 15.4 10.3 11 5.9 9.3l4.4-1.7z"/><path d="M18.6 14.6l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/><path d="M5.6 15.6l.6 1.5 1.5.6-1.5.6-.6 1.5-.6-1.5-1.5-.6 1.5-.6z"/>',
+  timeline: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.4"/><path d="M3.5 3.8v4.6h4.6"/><path d="M12 7.5V12l3.2 2"/>',
+  recall: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m20.5 20.5-5.2-5.2"/><path d="M10.5 7.6l.8 2.1 2.1.8-2.1.8-.8 2.1-.8-2.1-2.1-.8 2.1-.8z"/>',
+  askfiles: '<path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5"/><path d="M9.6 12.2a2.4 2.4 0 1 1 3.2 2.3c-.5.2-.8.6-.8 1.1v.4"/><path d="M12 18.4h.01"/>',
+  files: '<path d="M3 7V5.5A1.5 1.5 0 0 1 4.5 4H9l2 2.2h8.5A1.5 1.5 0 0 1 21 7.7V11"/><path d="M3 7v11.5A1.5 1.5 0 0 0 4.5 20H11"/><circle cx="16.5" cy="16" r="3.2"/><path d="m21 20.5-2.2-2.2"/>',
+  meetings: '<rect x="9" y="2.8" width="6" height="11.4" rx="3"/><path d="M5.2 11a6.8 6.8 0 0 0 13.6 0"/><path d="M12 17.8v3.4"/><path d="M8.6 21.2h6.8"/>',
+  create: '<rect x="3" y="3.5" width="18" height="17" rx="2.5"/><circle cx="9" cy="9.2" r="1.9"/><path d="m21 15.5-4.6-4.6L6.5 20.5"/>',
+  edit: '<path d="M4 20 14.6 9.4"/><path d="m15.8 3.5.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z"/><path d="m19.5 10.5.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5z"/><path d="m8.2 3.8.4 1 1 .4-1 .4-.4 1-.4-1-1-.4 1-.4z"/>',
+  upscale: '<path d="M14.5 3.5h6v6"/><path d="M9.5 20.5h-6v-6"/><path d="m20.5 3.5-7 7"/><path d="m3.5 20.5 7-7"/>',
+  clicktodo: '<path d="m4.5 4.5 6.4 15.4 2.3-6.7 6.7-2.3z"/><path d="m13.6 13.6 5 5"/>',
+  captions: '<rect x="2.8" y="5" width="18.4" height="14" rx="2.5"/><path d="M10.4 10.2a2 2 0 1 0 0 3.6"/><path d="M16.6 10.2a2 2 0 1 0 0 3.6"/>',
+  settings: '<path d="M4 6.5h9.5M17.5 6.5H20M4 12h3M11 12h9M4 17.5h11.5M19.5 17.5H20"/><circle cx="15.5" cy="6.5" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17.5" cy="17.5" r="2"/>',
+  camera: '<path d="M3 8.5A2 2 0 0 1 5 6.5h2.2l1.6-2h6.4l1.6 2H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.6"/>',
+  prefs: '<circle cx="12" cy="12" r="3"/><path d="M19.4 14.6a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1v.2a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-2.7-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0-1.1-2.7h-.2a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.2-2.7l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 2.7-1.1v-.2a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.1 2.7h.2a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5.9z"/>',
+  pause: '<rect x="6.5" y="5" width="3.8" height="14" rx="1.2"/><rect x="13.7" y="5" width="3.8" height="14" rx="1.2"/>',
+  play: '<path d="M7.5 4.8v14.4a.8.8 0 0 0 1.2.7l11.4-7.2a.8.8 0 0 0 0-1.4L8.7 4.1a.8.8 0 0 0-1.2.7z"/>',
+  trash: '<path d="M4 7h16"/><path d="M9.5 7V4.5h5V7"/><path d="m6 7 1 12.5A1.5 1.5 0 0 0 8.5 21h7a1.5 1.5 0 0 0 1.5-1.5L18 7"/><path d="M10 11v6M14 11v6"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.5-4.5"/>',
+  attach: '<path d="m20.2 11.6-8.1 8.1a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/>',
+  screen: '<rect x="2.8" y="4" width="18.4" height="12.5" rx="2"/><path d="M8.5 20.5h7M12 16.5v4"/>',
+  speaker: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6"/><path d="M18.3 6.5a8 8 0 0 1 0 11"/>',
+  speakeroff: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/>',
+  mic: '<rect x="9" y="2.8" width="6" height="11.4" rx="3"/><path d="M5.2 11a6.8 6.8 0 0 0 13.6 0"/><path d="M12 17.8v3.4"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2.5"/>',
+  send: '<path d="M4.5 12h13"/><path d="m12 5.5 6.5 6.5-6.5 6.5"/>',
+  lock: '<rect x="4.5" y="10.5" width="15" height="10" rx="2.2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><path d="M12 14.5v2.5"/>',
+  agent: '<path d="M4 4.5 9.6 19l2.1-5.9 5.9-2.1z"/><path d="M17.5 3.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/><path d="M19.5 14.5l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5z"/>',
+  brain: '<path d="M9 4.5a3 3 0 0 0-3 3 3 3 0 0 0-2 5.2A3.2 3.2 0 0 0 7 17.5a2.8 2.8 0 0 0 5 1.5V6a2.5 2.5 0 0 0-3-1.5z"/><path d="M15 4.5a3 3 0 0 1 3 3 3 3 0 0 1 2 5.2 3.2 3.2 0 0 1-3 4.8 2.8 2.8 0 0 1-5 1.5"/><path d="M8.5 11h1.5M14 11h1.5M12 9v4"/>',
+  talk: '<path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 4v-4h0A2.5 2.5 0 0 1 4 13.5z"/><path d="M8.5 9v2M11 7.5v5M13.5 8.5v3M16 9.5v1"/>',
+  clipboard: '<rect x="5" y="4.5" width="14" height="16.5" rx="2"/><path d="M9 4.5V3.8A1.3 1.3 0 0 1 10.3 2.5h3.4A1.3 1.3 0 0 1 15 3.8v.7"/><path d="M8.5 10h7M8.5 13.5h7M8.5 17h4"/>',
+  rewind: '<path d="M11 7.5 5 12l6 4.5z"/><path d="M19 7.5 13 12l6 4.5z"/><path d="M3 20.5h18"/>',
+  globe: '<circle cx="12" cy="12" r="8.8"/><path d="M3.2 12h17.6"/><path d="M12 3.2c2.4 2.5 3.6 5.4 3.6 8.8s-1.2 6.3-3.6 8.8c-2.4-2.5-3.6-5.4-3.6-8.8s1.2-6.3 3.6-8.8z"/>',
+  whatsnew: '<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/><circle cx="12" cy="12" r="2.5"/>',
+};
+// Capy artwork generated by app/make_icons.py.
+const capyArt = {
+  midnight: "#0A0B12",
+  full: `<g class="cbody">
+  <g class="ears">
+    <path fill="#D59A72" stroke="#422E32" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round" d="M77 41C77 34 80 27 86 26C91 24 94 28 92 34C91 38 89 41 86 44Z"/>
+    <path fill="#895744" d="M82 37C82 33 85 29 88 30C90 31 88 36 86 38L84 37L82 38Z"/>
+    <path fill="#F4CC99" stroke="#422E32" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round" d="M25 49C20 44 18 36 21 31C24 27 30 28 35 32C39 35 40 39 40 44L33 50Z"/>
+    <path fill="#895744" d="M28 43C25 41 23 36 25 34C28 32 32 35 35 40L31 41L29 44Z"/>
+  </g>
+  <path fill="#F4CC99" d="M12 84C12 67 18 51 32 41C41 34 53 32 64 32C80 31 92 40 99 52C102 57 107 60 111 62C116 65 120 69 120 74L120 85C120 90 117 94 113 97C107 107 84 114 59 114C36 114 12 106 12 84Z"/>
+  <path fill="#FFE4B9" d="M13 76C16 61 24 48 38 39C46 34 56 32 65 32C72 32 76 33 80 35C67 35 55 39 47 45L34 52C25 58 18 69 13 76Z"/>
+  <path fill="#D59A72" d="M12 82C18 94 32 99 45 99C57 99 67 95 76 89L87 79C96 69 98 57 91 45L88 40C93 44 96 48 99 52C102 57 107 60 111 62C116 65 120 69 120 74L120 85C120 90 117 94 113 97C107 107 84 114 59 114C36 114 12 106 12 82Z"/>
+  <path fill="#E7B081" d="M52 87C53 79 60 75 73 72C87 69 99 63 106 61C113 62 120 69 120 74L120 85C120 90 116 94 111 96L106 98C100 99 96 98 92 96C86 102 80 104 72 104C58 104 50 98 52 87Z"/>
+  <path fill="#C58B69" d="M52 90C59 93 67 93 75 90L90 82L103 80L114 76L120 72L120 85C120 90 116 94 111 96L106 98C100 99 96 98 92 96C86 102 80 104 72 104C60 104 51 98 52 90Z"/>
+  <path fill="#895744" d="M52 89C51 83 56 77 63 75L59 78C55 81 54 85 52 89Z"/>
+  <path fill="none" stroke="#422E32" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round" d="M12 84C12 67 18 51 32 41C41 34 53 32 64 32C80 31 92 40 99 52C102 57 107 60 111 62C116 65 120 69 120 74L120 85C120 90 117 94 113 97C107 107 84 114 59 114C36 114 12 106 12 84"/>
+  <g class="eyes">
+    <path fill="#422E32" d="M35.6 66C35.1 61 38.3 56.8 42.7 56.8C46.9 56.8 50.3 60 50.5 64.4C50.8 69.8 47.8 73.2 43.7 73.2C39.8 73.2 36.1 70.3 35.6 66Z"/>
+    <path fill="#FFF3DB" d="M42.8 62.3C42.8 63.35 41.95 64.2 40.9 64.2C39.85 64.2 39 63.35 39 62.3C39 61.25 39.85 60.4 40.9 60.4C41.95 60.4 42.8 61.25 42.8 62.3Z"/>
+  </g>
+  <g class="eyes">
+    <path fill="#422E32" d="M78 56.5C77.8 52.1 80.2 48.8 83.7 48.8C87.1 48.8 89.9 51.7 90 55.9C90.1 60.1 87.8 63 84.5 63.1C81.2 63.2 78.2 60.5 78 56.5Z"/>
+    <path fill="#FFF3DB" d="M83.9 53.6C83.9 54.48 83.18 55.2 82.3 55.2C81.42 55.2 80.7 54.48 80.7 53.6C80.7 52.72 81.42 52 82.3 52C83.18 52 83.9 52.72 83.9 53.6Z"/>
+  </g>
+  <path fill="#422E32" d="M75 80C77 77 82 78 86 81L87 84C85 86 81 85 78 83L75 82Z"/>
+  <path fill="#422E32" d="M102 76C102 73 107 69 112 69L112 72C111 74 107 77 104 77Z"/>
+  <path fill="none" stroke="#422E32" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" d="M79 96C83 99 89 96 92 92C95 95 101 93 105 90"/>
+  <path fill="none" stroke="#422E32" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" d="M92 92L92 89"/>
+  <g class="orange">
+    <path fill="none" stroke="#422E32" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round" d="M38.76 30.47C38.38 29.3 40.17 27.47 43.76 25.39C47.34 23.31 52.41 21.15 57.86 19.38C63.31 17.61 68.69 16.38 72.81 15.95C76.93 15.53 79.46 15.95 79.84 17.13C80.22 18.3 78.43 20.13 74.84 22.21C71.26 24.29 66.19 26.45 60.74 28.22C55.29 29.99 49.91 31.22 45.79 31.65C41.67 32.07 39.14 31.65 38.76 30.47"/>
+    <path fill="none" stroke="#C5B7EF" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round" d="M38.76 30.47C38.38 29.3 40.17 27.47 43.76 25.39C47.34 23.31 52.41 21.15 57.86 19.38C63.31 17.61 68.69 16.38 72.81 15.95C76.93 15.53 79.46 15.95 79.84 17.13C80.22 18.3 78.43 20.13 74.84 22.21C71.26 24.29 66.19 26.45 60.74 28.22C55.29 29.99 49.91 31.22 45.79 31.65C41.67 32.07 39.14 31.65 38.76 30.47"/>
+    <path fill="#FF8843" d="M46 23C46 17 50 13 56 14L60 15C65 13 70 16 71 22C72 29 68 34 60 34C52 35 46 31 46 23Z"/>
+    <path fill="#DC683D" d="M48 29C53 31 62 28 66 24C68 22 69 19 69 18C74 24 70 34 60 34C54 35 50 33 48 29Z"/>
+    <path fill="none" stroke="#422E32" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" d="M46 23C46 17 50 13 56 14L60 15C65 13 70 16 71 22C72 29 68 34 60 34C52 35 46 31 46 23"/>
+    <path fill="none" stroke="#422E32" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round" d="M74.84 22.21C71.26 24.29 66.19 26.45 60.74 28.22C55.29 29.99 49.91 31.22 45.79 31.65"/>
+    <path fill="none" stroke="#C5B7EF" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round" d="M79.84 17.13C80.22 18.3 78.43 20.13 74.84 22.21C71.26 24.29 66.19 26.45 60.74 28.22C55.29 29.99 49.91 31.22 45.79 31.65C41.67 32.07 39.14 31.65 38.76 30.47"/>
+  </g>
+</g>`,
+  compact: `<g class="cbody">
+  <g class="ears">
+    <path fill="#D59A72" stroke="#422E32" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round" d="M77 41C77 34 80 27 86 26C91 24 94 28 92 34C91 38 89 41 86 44Z"/>
+    <path fill="#895744" d="M82 37C82 33 85 29 88 30C90 31 88 36 86 38L84 37L82 38Z"/>
+    <path fill="#F4CC99" stroke="#422E32" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round" d="M25 49C20 44 18 36 21 31C24 27 30 28 35 32C39 35 40 39 40 44L33 50Z"/>
+    <path fill="#895744" d="M28 43C25 41 23 36 25 34C28 32 32 35 35 40L31 41L29 44Z"/>
+  </g>
+  <path fill="#F4CC99" d="M12 84C12 67 18 51 32 41C41 34 53 32 64 32C80 31 92 40 99 52C102 57 107 60 111 62C116 65 120 69 120 74L120 85C120 90 117 94 113 97C107 107 84 114 59 114C36 114 12 106 12 84Z"/>
+  <path fill="#D59A72" d="M12 82C18 94 32 99 45 99C57 99 67 95 76 89L87 79C96 69 98 57 91 45L88 40C93 44 96 48 99 52C102 57 107 60 111 62C116 65 120 69 120 74L120 85C120 90 117 94 113 97C107 107 84 114 59 114C36 114 12 106 12 82Z"/>
+  <path fill="#E7B081" d="M52 87C53 79 60 75 73 72C87 69 99 63 106 61C113 62 120 69 120 74L120 85C120 90 116 94 111 96L106 98C100 99 96 98 92 96C86 102 80 104 72 104C58 104 50 98 52 87Z"/>
+  <path fill="#C58B69" d="M52 90C59 93 67 93 75 90L90 82L103 80L114 76L120 72L120 85C120 90 116 94 111 96L106 98C100 99 96 98 92 96C86 102 80 104 72 104C60 104 51 98 52 90Z"/>
+  <path fill="none" stroke="#422E32" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round" d="M12 84C12 67 18 51 32 41C41 34 53 32 64 32C80 31 92 40 99 52C102 57 107 60 111 62C116 65 120 69 120 74L120 85C120 90 117 94 113 97C107 107 84 114 59 114C36 114 12 106 12 84"/>
+  <g class="eyes">
+    <path fill="#422E32" d="M51.5 67C51.5 71.64 47.69 75.4 43 75.4C38.31 75.4 34.5 71.64 34.5 67C34.5 62.36 38.31 58.6 43 58.6C47.69 58.6 51.5 62.36 51.5 67Z"/>
+  </g>
+  <g class="eyes">
+    <path fill="#422E32" d="M91.3 59C91.3 63.09 88.03 66.4 84 66.4C79.97 66.4 76.7 63.09 76.7 59C76.7 54.91 79.97 51.6 84 51.6C88.03 51.6 91.3 54.91 91.3 59Z"/>
+  </g>
+  <path fill="#422E32" d="M75 80C77 77 82 78 86 81L87 84C85 86 81 85 78 83L75 82Z"/>
+  <path fill="#422E32" d="M102 76C102 73 107 69 112 69L112 72C111 74 107 77 104 77Z"/>
+  <path fill="none" stroke="#422E32" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round" d="M79 96C83 99 89 96 92 92C95 95 101 93 105 90"/>
+  <g class="orange">
+    <path fill="none" stroke="#422E32" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M38.76 30.47C38.38 29.3 40.17 27.47 43.76 25.39C47.34 23.31 52.41 21.15 57.86 19.38C63.31 17.61 68.69 16.38 72.81 15.95C76.93 15.53 79.46 15.95 79.84 17.13C80.22 18.3 78.43 20.13 74.84 22.21C71.26 24.29 66.19 26.45 60.74 28.22C55.29 29.99 49.91 31.22 45.79 31.65C41.67 32.07 39.14 31.65 38.76 30.47"/>
+    <path fill="none" stroke="#C5B7EF" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" d="M38.76 30.47C38.38 29.3 40.17 27.47 43.76 25.39C47.34 23.31 52.41 21.15 57.86 19.38C63.31 17.61 68.69 16.38 72.81 15.95C76.93 15.53 79.46 15.95 79.84 17.13C80.22 18.3 78.43 20.13 74.84 22.21C71.26 24.29 66.19 26.45 60.74 28.22C55.29 29.99 49.91 31.22 45.79 31.65C41.67 32.07 39.14 31.65 38.76 30.47"/>
+    <path fill="#FF8843" d="M46 23C46 17 50 13 56 14L60 15C65 13 70 16 71 22C72 29 68 34 60 34C52 35 46 31 46 23Z"/>
+    <path fill="none" stroke="#422E32" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" d="M46 23C46 17 50 13 56 14L60 15C65 13 70 16 71 22C72 29 68 34 60 34C52 35 46 31 46 23"/>
+    <path fill="none" stroke="#422E32" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M74.84 22.21C71.26 24.29 66.19 26.45 60.74 28.22C55.29 29.99 49.91 31.22 45.79 31.65"/>
+    <path fill="none" stroke="#C5B7EF" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" d="M79.84 17.13C80.22 18.3 78.43 20.13 74.84 22.21C71.26 24.29 66.19 26.45 60.74 28.22C55.29 29.99 49.91 31.22 45.79 31.65C41.67 32.07 39.14 31.65 38.76 30.47"/>
+  </g>
+</g>`,
+};
+// End generated Capy artwork.
+
+function capy(size = 40, state = "idle", orb = true) {
+  const compact = size <= 32;
+  const inset = compact ? 1 : 3;
+  const edge = 128 - 2 * inset;
+  return `<span class="capy ${state}" style="width:${size}px;height:${size}px" aria-hidden="true"><svg viewBox="0 0 128 128" focusable="false">
+    ${orb ? `<rect x="${inset}" y="${inset}" width="${edge}" height="${edge}" rx="27" fill="${capyArt.midnight}"/>` : ""}
+    ${compact ? capyArt.compact : capyArt.full}</svg></span>`;
+}
+const thinking = (label = "Capy is thinking…") => `<span class="capythink">${capy(24, "thinking")}<span>${label}</span><i></i><i></i><i></i></span>`;
+
+const icon = (k, cls = "") => `<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[k] || ""}</svg>`;
+// gradient chip colours for the home tiles
+const TILE_COLORS = {
+  capyplugins: ["#586cb2","#62468d"], capysend: ["#247b78","#236c9b"], capyfind: ["#795431","#ab6845"], capyshield: ["#665399","#3b6789"],
+  chat: ["#6366f1", "#8b5cf6"], timeline: ["#0ea5e9", "#6366f1"], recall: ["#8b5cf6", "#d946ef"],
+  askfiles: ["#10b981", "#0ea5e9"], files: ["#14b8a6", "#22c55e"], meetings: ["#f43f5e", "#f97316"],
+  create: ["#ec4899", "#8b5cf6"], edit: ["#a855f7", "#6366f1"], upscale: ["#06b6d4", "#3b82f6"],
+  clicktodo: ["#f59e0b", "#ef4444"], captions: ["#64748b", "#0ea5e9"], settings: ["#64748b", "#6366f1"],
+  camera: ["#0ea5e9", "#14b8a6"], prefs: ["#475569", "#64748b"], rewind: ["#f97316", "#ec4899"], clipboard: ["#22c55e", "#0ea5e9"],
+};
+
+// ---------------------------------------------------------------- Windows Hello lock
+// Any request the server refuses with 423 (locked) shows the unlock sheet, then is retried once.
+const _fetch = window.fetch.bind(window);
+let _unlocking = null;
+// The snapshot viewer also handles arrows and Escape on document. When another
+// modal is above it, leave those keys to the active dialog and its native controls.
+function keepDialogKeys(event) {
+  if (["ArrowLeft","ArrowRight","Escape"].includes(event.key)) event.stopPropagation();
+}
+function showShellDialog(dialog) {
+  dialog.addEventListener("keydown", keepDialogKeys);
+  dialog.showModal();
+}
+function requireUnlock() {
+  window.hideClipboard?.();
+  if (_unlocking) return _unlocking;
+  _unlocking = new Promise((resolve, reject) => {
+    const ov = document.createElement("dialog");
+    ov.className = "lockov";
+    ov.setAttribute("aria-labelledby", "unlockTitle");
+    ov.innerHTML = `<div class="lockcard"><div class="lockic">${icon("lock")}</div><h2 id="unlockTitle">Capy Space is locked</h2>
+      <p>Your screen history, meeting notes and file answers are protected with Windows Hello.</p>
+      <button class="btn go" id="unlk">Unlock with Windows Hello</button>
+      <button class="btn" id="unlkx" autofocus>Not now</button><div class="muted" id="unlkmsg" role="status"></div></div>`;
+    document.body.appendChild(ov);
+    showShellDialog(ov);
+    const done = ok => {
+      if (!ov.open) return;
+      ov.close();
+      ov.remove();
+      _unlocking = null;
+      if (ok) resolve(); else reject(new Error("Capy Space is locked"));
+    };
+    ov.addEventListener("cancel", event => { event.preventDefault(); done(false); });
+    const go = async () => {
+      const b = ov.querySelector("#unlk"), m = ov.querySelector("#unlkmsg");
+      b.disabled = true; m.innerHTML = `<span class="spinner"></span>Look at the camera, touch the fingerprint reader or enter your PIN…`;
+      try {
+        const r = await (await _fetch("/api/unlock", { method: "POST", headers: { "X-MyRecall": "1" } })).json();
+        if (!ov.open) return;
+        if (r.unlocked) { if (window.refreshStatus) refreshStatus(); return done(true); }
+        m.textContent = r.result === "Canceled" ? "Cancelled." : `Not unlocked (${r.result || "unknown"}).`;
+      } catch (e) { m.textContent = "Couldn't ask Windows Hello: " + e.message; }
+      b.disabled = false;
+    };
+    ov.querySelector("#unlk").addEventListener("click", go);
+    ov.querySelector("#unlkx").addEventListener("click", () => done(false));
+    go();  // ask straight away, like Recall does
+  });
+  return _unlocking;
+}
+window.fetch = async (url, opts) => {
+  let r = await _fetch(url, opts);
+  if (r.status === 423 && !String(url).includes("/api/unlock")) {
+    await requireUnlock();
+    r = await _fetch(url, opts);
+  }
+  return r;
+};
+
+let navRevision = 0;
+function setNav(id) {
+  if (id === "capyfind" || id === "askfiles") id = "files";
+  navRevision++;
+  document.querySelectorAll(".nav [data-nav]").forEach(b => {
+    const current = b.dataset.nav === id;
+    b.classList.toggle("on", current);
+    if (current) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  });
+  const toolIsOpen = !!document.querySelector("#toolGroups [data-nav].on") && !document.querySelector("#appNav [data-nav].on");
+  for (const link of document.querySelectorAll('#appNav [data-nav],.workspace-nav [data-nav]')) {
+    link.classList.toggle("section-current", (link.dataset.nav === "prefs" && id === "capyshield") ||
+      (link.dataset.nav === "tools" && toolIsOpen));
+  }
+}
+const drawerMQ = matchMedia("(max-width:720px)");
+const sidebar = document.getElementById("appNav");
+const shell = sidebar.parentNode;
+const drawer = document.getElementById("navDrawer");
+const navTrigger = document.querySelector(".nav-trigger");
+function syncDrawer() {
+  const narrow = drawerMQ.matches;
+  const focused = document.activeElement;
+  document.body.classList.toggle("nav-drawer", narrow);
+  document.querySelector(".workspace-nav").hidden = !narrow;
+  if (narrow) {
+    drawer.appendChild(sidebar);
+    if (sidebar.contains(focused)) navTrigger.focus();
+  } else {
+    hideDrawer();
+    shell.prepend(sidebar);
+    if (focused === navTrigger || drawer === focused || sidebar.contains(focused)) {
+      const destination = sidebar.contains(focused) && focused.checkVisibility() ? focused : sidebar.querySelector(".brand-home");
+      destination.focus();
+    }
+  }
+}
+function hideDrawer() { if (drawer.open) drawer.close(); }
+navTrigger.onclick = () => {
+  if (!drawer.open) showShellDialog(drawer);
+  (sidebar.querySelector('[aria-current="page"]') || sidebar.querySelector(".brand-home")).focus();
+};
+document.getElementById("closeNav").onclick = hideDrawer;
+syncDrawer();
+drawerMQ.addEventListener("change", syncDrawer);
+sidebar.addEventListener("click", e => { if (e.target.closest("[data-nav],.brand-home")) hideDrawer(); });
+const sideCollapse = document.getElementById("sideCollapse");
+function setCollapsed(collapsed) {
+  document.body.classList.toggle("side-collapsed", collapsed);
+  sideCollapse.title = collapsed ? "Expand navigation" : "Collapse navigation";
+  sideCollapse.setAttribute("aria-label", sideCollapse.title);
+}
+setCollapsed(localStorage.mrSideCollapsed === "1");
+sideCollapse.onclick = () => {
+  const collapsed = !document.body.classList.contains("side-collapsed");
+  setCollapsed(collapsed);
+  localStorage.mrSideCollapsed = collapsed ? "1" : "";
+};
+
+// Both presentations use app.js's existing mode handler for search and submission.
+const modeSelect = document.getElementById("searchMode");
+const modeButtons = Array.from(document.querySelectorAll("header .modes [data-mode]"));
+for (const button of modeButtons) {
+  modeSelect.add(new Option(button.textContent, button.dataset.mode));
+  button.addEventListener("click", () => {
+    modeSelect.value = button.dataset.mode;
+    document.getElementById("q").setAttribute("aria-label", button.dataset.queryLabel);
+    for (const other of modeButtons) other.setAttribute("aria-pressed", String(other === button));
+  });
+}
+modeSelect.onchange = () => modeButtons.find(button => button.dataset.mode === modeSelect.value)?.click();
+const picker = document.getElementById("toolPicker");
+const toolQuery = document.getElementById("toolQuery");
+function matchesTool(button, category, words) {
+  const description = button.dataset.description || "";
+  const searchable = [category, button.textContent, button.dataset.nav, button.dataset.keywords, description].join(" ").toLowerCase();
+  return words.every(word => searchable.includes(word));
+}
+function filterTools() {
+  const words = toolQuery.value.toLowerCase().match(/\S+/g) || [];
+  picker.querySelector(".tool-shortcuts").hidden = words.length > 0;
+  let matches = 0;
+  for (const group of picker.querySelectorAll(".tool-category")) {
+    const category = group.querySelector("summary").textContent.toLowerCase();
+    let count = 0;
+    for (const b of group.querySelectorAll("button")) {
+      b.hidden = !matchesTool(b, category, words);
+      if (!b.hidden) count++;
+    }
+    group.hidden = !count;
+    group.open = words.length > 0 && count > 0;
+    matches += count;
+  }
+  document.getElementById("noTools").hidden = matches > 0;
+}
+function openToolPicker() {
+  hideDrawer();
+  if (picker.open) return;
+  toolQuery.value = ""; filterTools(); showShellDialog(picker); toolQuery.focus();
+}
+document.getElementById("toolPickerBtn").onclick = openToolPicker;
+document.getElementById("closeTools").onclick = () => picker.close();
+toolQuery.oninput = filterTools;
+toolQuery.onkeydown = e => {
+  if (e.isComposing) return;
+  if (e.key === "Escape") {
+    e.preventDefault();
+    e.stopPropagation();
+    picker.close();
+    return;
+  }
+  if (e.key === "Enter" && toolQuery.value.trim()) {
+    e.preventDefault(); picker.querySelector(".tool-category:not([hidden]) button:not([hidden])")?.click();
+  }
+};
+picker.addEventListener("click", e => {
+  if (e.target === picker) { const r=picker.getBoundingClientRect(); if (e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) picker.close(); return; }
+  const b = e.target.closest("button");
+  if (!b || b.id === "closeTools") return;
+  if (b.dataset.launch) {
+    picker.querySelector(`#toolGroups [data-nav="${b.dataset.launch}"]`)?.click();
+    return;
+  }
+  picker.close();
+  if (b.dataset.utility) openCapyUtility(b.dataset.utility);
+  if (b.hasAttribute("data-guide")) startTour(0);
+  if (b.dataset.prompt) { showHome(); handle(b.dataset.prompt,"auto"); }
+}, true);
+async function toggleToolDock() {
+  const r = await fetch("/api/hub/dock", {method:"POST", headers:{"Content-Type":"application/json","X-MyRecall":"1"}, body:"{}"});
+  if (!r.ok) throw new Error("Open the compact panel from the Capy Space window.");
+}
+document.getElementById("dockBtn")?.addEventListener("click", () => toggleToolDock().catch(error => alert(error.message)));
+
+document.querySelectorAll(".side [data-icon]").forEach(el => {
+  const label = el.querySelector(".lbl")?.textContent;
+  if (label) {
+    el.setAttribute("aria-label", label);
+    if (!el.title) el.title = label;
+  }
+});
+document.querySelectorAll("[data-icon]").forEach((el) => el.insertAdjacentHTML("afterbegin", icon(el.dataset.icon)));
+function openShellDestination(id) {
+  const go = {
+    tools: () => showTools(), timeline: () => openTile("timeline"), recall: () => openTile("recall"), askfiles: () => openTile("askfiles"),
+    files: () => openTile("files"), meetings: () => showMeetings(), clicktodo: () => openTile("clicktodo"),
+    captions: () => openTile("captions"), settings: () => openTile("settings"), camera: () => openTile("camera"),
+    capyplugins: () => openTile("capyplugins"), capysend: () => openTile("capysend"), capyfind: () => openTile("capyfind"), capyshield: () => openTile("capyshield"),
+    talk: () => showTalk(), prefs: () => showPrefs(), clipboard: () => showClipboard(), agent: () => showAgent(),
+  }[id];
+  return go?.();
+}
+function navigateFromButton(e) {
+  const b = e.target.closest("[data-nav]");
+  if (!b) return;
+  if (b.id) {
+    if (["createBtn","editBtn","upBtn"].includes(b.id)) setNav(b.dataset.nav);
+    return;  // These controls have their own click handlers.
+  }
+  return openShellDestination(b.dataset.nav);
+}
+for (const container of [sidebar, picker, document.querySelector(".workspace-nav"), document.getElementById("sessionControls")]) {
+  container.addEventListener("click", event => {
+    if (event.detail !== 0 || !event.target.closest("[data-nav],.brand-home")) return;
+    const before = navRevision;
+    requestAnimationFrame(() => {
+      if (navRevision === before || document.querySelector("dialog:modal,.tour,.viewer.open")) return;
+      const focused = document.activeElement;
+      if (focused === document.body || focused === navTrigger || focused.id === "status" ||
+          sidebar.contains(focused) || picker.contains(focused) || container.contains(focused)) {
+        document.getElementById("main").focus();
+      }
+    });
+  }, true);
+  container.addEventListener("click", navigateFromButton);
+}
+const sessionControls = document.getElementById("sessionControls");
+const deleteMenu = document.getElementById("menu");
+new MutationObserver(() => {
+  document.getElementById("menuBtn").setAttribute("aria-expanded", String(deleteMenu.classList.contains("open")));
+}).observe(deleteMenu, {attributes:true, attributeFilter:["class"]});
+sessionControls.addEventListener("toggle", event => {
+  if (event.newState === "closed") deleteMenu.classList.remove("open");
+});
+sessionControls.addEventListener("click", e => {
+  if (e.target.closest("[data-nav],#lockBtn")) e.currentTarget.hidePopover();
+});
+
+// ---------------------------------------------------------------- full-screen glass overlay
+// In the overlay host (MyRecallOverlay.exe, WebView2) the page covers the whole screen. The host sends
+// {type:"show", bg, view} with a pre-blurred backdrop. Ordinary windows share the OS transparency preference.
+const reducedTransparency = matchMedia("(prefers-reduced-transparency: reduce)");
+const forcedColors = matchMedia("(forced-colors: active)");
+let windowsTransparencyReduced = false;
+function syncTransparency() {
+  if (windowsTransparencyReduced || forcedColors.matches || reducedTransparency.matches) {
+    document.documentElement.dataset.transparency = "reduced";
+  } else {
+    delete document.documentElement.dataset.transparency;
+  }
+}
+function applyWindowsTransparency(reduced) {
+  windowsTransparencyReduced = reduced === true;
+  syncTransparency();
+}
+reducedTransparency.addEventListener("change", syncTransparency);
+forcedColors.addEventListener("change", syncTransparency);
+syncTransparency();
+const OVERLAY = new URLSearchParams(location.search).get("overlay") === "1" && !!window.chrome?.webview;
+if (OVERLAY) {
+  document.body.classList.add("overlay");
+  localStorage.mrOnboarded = "1";  // the overlay has its own WebView2 profile; the tour already ran in the window
+  document.body.insertAdjacentHTML("afterbegin", '<div id="ovbg" aria-hidden="true"></div>');
+  document.getElementById("dockBtn")?.remove();
+  const hideOverlay = () => window.chrome.webview.postMessage("hide");
+  const bar = document.querySelector("header .bar");
+  bar.insertAdjacentHTML("beforeend", `<span class="ovctl">
+    <button type="button" id="ovpop" title="Open as a normal window (for long jobs beside your apps)">${icon("upscale")}</button>
+    <button type="button" id="ovclose" title="Close (Esc)">✕</button></span>`);
+  document.getElementById("ovclose").addEventListener("click", hideOverlay);
+  document.getElementById("ovpop").addEventListener("click", () => {
+    const on = document.querySelector(".nav [data-nav].on")?.dataset.nav;
+    fetch("/api/hub/popout", { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" },
+      body: JSON.stringify({ view: ["tools", "prefs", "meetings", "files", "capysend", "capyfind", "capyshield", "capyplugins"].includes(on) ? on : "home" }) });
+  });
+  window.addEventListener("keydown", (e) => {  // capture phase: runs before pages close their own pop-ups
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    const busy = document.querySelector(":popover-open, .tour, .viewer.open, dialog[open]") || (typeof viewing !== "undefined" && viewing);
+    if (!busy) { e.preventDefault(); hideOverlay(); }
+  }, true);
+  // The host sends a tiny pre-blurred copy of the screen ("prep" on Copilot key down, or with "show"). It is decoded
+  // ahead of time; once it's painted the page says "ready" and the host uncloaks the window - no animation to wait for.
+  const ovbg = document.getElementById("ovbg");
+  let prep = null, handoff = 0, backdropRevision = 0;
+  const clearBackdrop = () => {
+    ++backdropRevision;
+    document.body.classList.remove("overlay-backdrop");
+    ovbg.style.removeProperty("background-image");
+    document.body.style.removeProperty("--ovtint");
+  };
+  const opaque = () => document.documentElement.dataset.transparency === "reduced";
+  new MutationObserver(() => { if (opaque()) clearBackdrop(); }).observe(document.documentElement,
+    {attributes: true, attributeFilter: ["data-transparency"]});
+  const tint = (lum) => {  // keep the backdrop light, but dark (or bright, in light mode) enough for text to read
+    const light = document.documentElement.dataset.theme === "light" ||
+      (document.documentElement.dataset.theme === "auto" && matchMedia("(prefers-color-scheme: light)").matches);
+    const a = light ? Math.min(.7, Math.max(.25, (.84 - lum) / (1 - lum)))
+      : Math.min(.89, Math.max(.24, (lum - .13) / Math.max(.02, lum - .025)));
+    const t = light ? `rgba(245,246,251,${a.toFixed(2)})`
+      : `rgba(6,6,10,${a.toFixed(2)})`;
+    document.body.style.setProperty("--ovtint", t);
+  };
+  const painted = (msg, revision) => requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (handoff === revision) window.chrome.webview.postMessage(msg);
+  }));
+  const setBg = async (bg, lum) => {
+    clearBackdrop();
+    if (opaque() || typeof bg !== "string" || !/^data:image\/(?:jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(bg)) return;
+    const revision = backdropRevision;
+    const image = new Image();
+    image.src = bg;
+    try { await image.decode(); } catch { return; }
+    if (revision !== backdropRevision || opaque()) return;
+    ovbg.style.backgroundImage = `url("${bg}")`;
+    tint(Number.isFinite(lum) ? Math.max(0, Math.min(lum, 1)) : .2);
+    document.body.classList.add("overlay-backdrop");
+  };
+  window.chrome.webview.addEventListener("message", async (e) => {
+    const m = e.data || {};
+    if (!["prep", "show", "hide"].includes(m.type)) return;
+    const revision = ++handoff;
+    if (m.type === "hide") { prep = null; clearBackdrop(); return; }
+    if (m.type === "prep") { prep = setBg(m.bg, m.lum); await prep; painted("prepped", revision); return; }
+    const navigationAtShow = navRevision;
+    if (m.bg) await setBg(m.bg, m.lum);
+    else if (prep) await prep;
+    else if ("bg" in m) clearBackdrop();  // fresh show whose native capture was unavailable
+    if (handoff !== revision) return;
+    prep = null;
+    painted("ready", revision);
+    const open = { tools: () => showTools(), agent: () => showAgent(), capyplugins: () => openTile("capyplugins"), home: () => showHome(), prefs: () => showPrefs(), meetings: () => showMeetings(), files: () => openTile("files"), clipboard: () => showClipboard(), capysend: () => openTile("capysend"), capyfind: () => openTile("capyfind"), capyshield: () => openTile("capyshield") }[m.view];
+    const resumingHome = m.view === "home" && document.querySelector("#hubform") &&
+      document.getElementById("homeBtn")?.getAttribute("aria-current") === "page";
+    if (open && !resumingHome && navigationAtShow === navRevision) { setNav(m.view); open(); }
+    (document.querySelector("#findQuery, #clq, #toolsSearch, #hubq") || document.querySelector("#q"))?.focus();
+  });
+  // Capy Space's own pop-up pages (e.g. a created image) open on top of the overlay instead of in a hidden window
+  window.mrLightbox = (url) => {
+    const lb = document.createElement("dialog");
+    lb.className = "mrlb";
+    lb.setAttribute("aria-label", "Image preview");
+    lb.innerHTML = '<img alt="Expanded image"><button type="button" class="btn" autofocus aria-label="Close image preview">×</button>';
+    lb.querySelector("img").src = url;
+    lb.addEventListener("click", () => lb.close());
+    lb.addEventListener("close", () => lb.remove(), {once:true});
+    document.body.appendChild(lb);
+    showShellDialog(lb);
+  };
+}

@@ -1,0 +1,21 @@
+[package]
+name = "capy-tray"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[test]]
+name = "hosted_peer"  # not "installed_*": Windows makes programs named like installers ask for admin
+path = "tests/hosted_peer.rs"
+harness = false
+
+[dependencies]
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+capy-runtime = { path = "../runtime" }
+windows-sys = { version = "=0.61.2", features = [
+    "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security",
+    "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Threading",
+    "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
+] }

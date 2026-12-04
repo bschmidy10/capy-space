@@ -1,0 +1,461 @@
+"""Capy's persisted privacy preference and Python network dispatch guards.
+
+The audit hook covers participating CPython clients. Browsers, child processes,
+native libraries and OS file providers require checks at their own handoffs.
+"""
+import contextlib
+import ctypes
+import http.client
+import ipaddress
+import json
+import os
+from pathlib import Path, PureWindowsPath
+import re
+import secrets
+import socket
+import ssl
+import stat
+import sys
+import tempfile
+import threading
+import time
+
+# A fixture may substitute a temporary Path. Resolve the installation for this
+# process at use time, including subprocesses with an isolated LOCALAPPDATA.
+if "_STATE_PATH" not in globals():
+    _STATE_PATH = None
+_PROVIDERS = frozenset({
+    "api.anthropic.com", "api.openai.com", "api.x.ai", "generativelanguage.googleapis.com",
+})
+_BLOCKED = "Capy Shield blocks this outbound operation."
+class _Guard:
+    def __init__(self, module):
+        self.module = module
+        self.local = threading.local()
+        self.install_lock = threading.Lock()
+        self.write_lock = threading.Lock()
+        self.installed = False
+
+    def dispatch(self, event, args):
+        self.module._audit(event, args)
+
+
+# sys.addaudithook is permanent. Top-level imports, package imports and module
+# reloads must share both the callback and the grant active on this thread.
+_guard = sys.__dict__.setdefault("_myrecall_shield_guard_v1", _Guard(sys.modules[__name__]))
+_local = _guard.local
+
+
+def _state_path():
+    return _guard.module._STATE_PATH or Path(os.environ["LOCALAPPDATA"]) / "MyRecall" / "data" / "shield-policy.json"
+
+
+def install():
+    """Install once per interpreter, before starting network clients or helpers."""
+    if _guard.installed:
+        return
+    with _guard.install_lock:
+        if not _guard.installed:
+            sys.addaudithook(_guard.dispatch)
+            _local.observed = False
+            sys.audit("myrecall.shield.probe")
+            if not _local.observed:
+                raise RuntimeError("Capy Shield could not install its network guard.")
+            _guard.installed = True
+
+
+def _unique_keys(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate policy fields.")
+    return result
+
+
+def _state():
+    try:
+        path = _state_path()
+        with path.open("rb") as stream:
+            data = stream.read(257)
+        if len(data) <= 256:
+            value = json.loads(data, object_pairs_hook=_unique_keys)
+            if (type(value) is dict and set(value) == {"enabled", "revision"}
+                    and type(value["enabled"]) is bool and type(value["revision"]) is str
+                    and re.fullmatch("[0-9a-f]{32}", value["revision"])):
+                return value["enabled"], value["revision"]
+    except FileNotFoundError:
+        try:
+            if not path.is_symlink():
+                return True, "default"
+        except OSError:
+            pass
+    except (OSError, ValueError, KeyError, RecursionError):
+        pass
+    return True, "invalid"
+
+
+def status():
+    try:
+        install()
+    except (OSError, RuntimeError):
+        return {"enabled": True, "healthy": False}
+    on, version = _state()
+    return {"enabled": on, "healthy": version != "invalid"}
+
+
+def enabled():
+    return status()["enabled"]
+
+
+def revision():
+    return _state()[1]
+
+
+def set_enabled(enabled: bool):
+    if type(enabled) is not bool:
+        raise ValueError("Shield protection requires a boolean.")
+    install()
+    import msvcrt
+    path = _state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Lock a stable sibling, never the file that is replaced. Closing the
+    # descriptor releases the Windows byte-range lock even on process exit.
+    with _guard.write_lock, path.with_suffix(".lock").open("a+b") as lock:
+        lock.seek(0)
+        msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        _write_state(path, enabled)
+        return status()
+
+
+def _write_state(path, enabled):
+    # A unique sibling file permits independent writers. Readers see one whole
+    # generation even when several hub processes save at the same time.
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".shield-", delete=False) as stream:
+            tmp = Path(stream.name)
+            stream.write(json.dumps({"enabled": enabled, "revision": secrets.token_hex(16)}).encode("ascii"))
+            stream.flush()
+            os.fsync(stream.fileno())
+        for attempt in range(6):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError as exc:
+                # A concurrent Windows reader may briefly deny delete sharing.
+                if getattr(exc, "winerror", None) not in (5, 32) or attempt == 5:
+                    raise
+                time.sleep(0.01 * (attempt + 1))
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+
+
+def require_unprotected(expected_revision=None):
+    install()
+    on, current = _state()
+    if on or (expected_revision is not None and current != expected_revision):
+        raise PermissionError(_BLOCKED)
+    return current
+
+
+@contextlib.contextmanager
+def unprotected_operation(check=None):
+    """Recheck the preference at DNS, connect and HTTP writes, including local proxies."""
+    version = require_unprotected()
+    previous = getattr(_local, "off_only", ())
+    checks = previous + ((version, check),)
+    if check is not None:
+        check()
+    _local.off_only = checks
+    try:
+        yield
+    finally:
+        _local.off_only = previous
+
+
+def require_local_path(value):
+    """Reject network drives, device names and reparse points before following them.
+
+    Missing leaf components are allowed for local destinations. OS sync of an
+    ordinary file after an authorized write is outside the Python boundary.
+    """
+    if not enabled():
+        return
+    require_local_storage_path(value)
+
+
+def require_local_storage_path(value):
+    """Require local, non-reparse storage independently of Shield's current setting."""
+    path = Path(value).absolute()
+    if (".." in path.parts or not re.fullmatch("[A-Za-z]:", path.drive)
+            or any(":" in part or part.endswith((" ", ".")) or PureWindowsPath(part).is_reserved()
+                   for part in path.parts[1:])
+            or ctypes.windll.kernel32.GetDriveTypeW(str(path.anchor)) not in (2, 3, 6)):
+        raise PermissionError("Capy Shield requires a local drive.")
+    for parent in reversed((path, *path.parents)):
+        try:
+            info = parent.lstat()
+        except FileNotFoundError:
+            break
+        # Includes junctions, cloud recall placeholders and offline files.
+        if stat.S_ISLNK(info.st_mode) or info.st_file_attributes & (0x400 | 0x400000 | 0x40000 | 0x1000):
+            raise PermissionError("Capy Shield requires locally stored files without links.")
+
+
+def _numeric(host):
+    try:
+        return ipaddress.ip_address(host)
+    except ValueError:
+        return None
+
+
+def _loopback(host):
+    return host in ("127.0.0.1", "::1", b"127.0.0.1", b"::1")
+
+
+def _peer(sock):
+    try:
+        address = sock.getpeername()
+        if (isinstance(address, tuple) and len(address) in (2, 4)
+                and type(address[0]) is str and type(address[1]) is int and 0 < address[1] <= 65535):
+            return address[:2]
+    except Exception:
+        pass  # a closed socket or unsupported transport has no verifiable peer
+    return None
+
+
+def _public(host):
+    ip = _numeric(host)
+    return ip is not None and ip.is_global and not ip.is_multicast and not ip.is_reserved and not (
+        isinstance(ip, ipaddress.IPv6Address) and (ip.ipv4_mapped or ip.sixtofour or ip.teredo))
+
+
+class _Provider:
+    def __init__(self, conn, check):
+        self.conn = conn
+        self.check = check
+        self.resolving = False
+        self.connecting = None
+        self.peer = None
+
+    def allow_write(self, data):
+        # Provider preview grants validate the prepared payload in their own transport.
+        return True
+
+    def connect(self, endpoint, timeout, source_address):
+        if endpoint != (self.conn.host, 443) or source_address or self.peer is not None:
+            raise PermissionError(_BLOCKED)
+        self.check()
+        self.resolving = True
+        try:
+            rows = socket.getaddrinfo(*endpoint, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP)
+        finally:
+            self.resolving = False
+        if not rows or any(not _public(row[4][0]) or row[4][1] != 443 for row in rows):
+            raise PermissionError("The provider resolved to an ineligible network address.")
+        # Use the verified answer directly. The HTTPS layer retains the original
+        # hostname for SNI and certificate verification.
+        last_error = None
+        for family, kind, proto, _, target in rows:
+            sock = socket.socket(family, kind, proto)
+            try:
+                sock.settimeout(timeout)
+                self.check()
+                self.connecting = (sock, target)
+                sock.connect(target)
+                self.peer = target[:2]
+                return sock
+            except OSError as exc:
+                sock.close()
+                if isinstance(exc, PermissionError):
+                    raise
+                last_error = exc
+            except BaseException:
+                sock.close()
+                raise
+            finally:
+                self.connecting = None
+        raise last_error
+
+
+@contextlib.contextmanager
+def approved_provider(conn, check):
+    """One confirmed public payload on a fresh, direct, verified TLS connection.
+
+    The provider caller owns fixed path/body, user grant, expiry and one-shot
+    consumption. check() raises if that grant has ceased to be valid.
+    """
+    install()
+    if (type(conn) is not http.client.HTTPSConnection or conn.host not in _PROVIDERS
+            or conn.port != 443 or conn.sock is not None or conn._tunnel_host
+            or not conn._context.check_hostname or conn._context.verify_mode != ssl.CERT_REQUIRED
+            or getattr(_local, "provider", None) or getattr(_local, "off_only", False)):
+        raise PermissionError(_BLOCKED)
+    def validate():
+        if not status()["healthy"]:
+            raise PermissionError(_BLOCKED)
+        check()
+    validate()
+    with _pinned_connection(_Provider(conn, validate)):
+        yield
+
+
+@contextlib.contextmanager
+def _pinned_connection(grant):
+    conn = grant.conn
+    original = conn._create_connection
+    conn._create_connection = grant.connect
+    _local.provider = grant
+    try:
+        yield
+    finally:
+        _local.provider = None
+        conn._create_connection = original
+        conn.close()
+
+
+# Sports subscriptions have a separate, single-write GET grant. ESPN is never
+# a destination for the provider-preview exception.
+_SCORE_HOST = "site.api.espn.com"
+_SCORE_SPORTS = {"nhl": "hockey", "nba": "basketball", "nfl": "football", "mlb": "baseball", "wnba": "basketball"}
+_SCORE_HEADERS = (("Host", _SCORE_HOST), ("Accept", "application/json"), ("Accept-Encoding", "identity"),
+                  ("User-Agent", "Capy-Scoreboard/1"), ("Connection", "close"))
+_MAX_SCORE_RESPONSE = 4 * 1024 * 1024
+
+
+def _score_path(league, day):
+    return f"/apis/site/v2/sports/{_SCORE_SPORTS[league]}/{league}/scoreboard?dates={day:%Y%m%d}"
+
+
+class _ScoreboardGet(_Provider):
+    def __init__(self, conn, check, path):
+        super().__init__(conn, check)
+        headers = "".join(f"{k}: {v}\r\n" for k, v in _SCORE_HEADERS)
+        self.wire = f"GET {path} HTTP/1.1\r\n{headers}\r\n".encode("ascii")
+
+    def allow_write(self, data):
+        if type(data) is not bytes or data != self.wire:
+            return False
+        self.wire = None  # one header block, no body, replay or second request
+        return True
+
+
+def _fetch_scoreboard(league, day, attempt, stop):
+    """Issue one server-built request for a current scheduled subscription claim."""
+    from datetime import date
+    import scorefeed
+    install()
+    if type(league) is not str or league not in _SCORE_SPORTS:
+        raise ValueError("Unknown scoreboard league.")
+    today = date.today()
+    if type(day) is not date or abs((day - today).days) > 2:
+        raise ValueError("Invalid scheduled scoreboard date.")
+    path = _score_path(league, day)
+
+    def check():
+        if (stop.is_set() or date.today() != today or not status()["healthy"]
+                or getattr(_local, "off_only", ())):
+            raise PermissionError(_BLOCKED)
+        scorefeed._require_dispatch(league, day, attempt)
+
+    check()
+    if getattr(_local, "provider", None):
+        raise PermissionError(_BLOCKED)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    tls.load_default_certs()
+    conn = http.client.HTTPSConnection(_SCORE_HOST, 443, timeout=10, context=tls)
+    with _pinned_connection(_ScoreboardGet(conn, check, path)):
+        conn.connect()
+        conn.auto_open = False
+        conn.putrequest("GET", path, skip_host=True, skip_accept_encoding=True)
+        for name, value in _SCORE_HEADERS:
+            conn.putheader(name, value)
+        conn.endheaders()
+        with conn.getresponse() as response:
+            if (response.status != 200
+                    or response.getheader("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json"
+                    or response.getheader("Content-Encoding", "identity").lower() != "identity"):
+                raise ValueError("The scoreboard source did not return JSON.")
+            length = response.getheader("Content-Length")
+            if length is not None and (not re.fullmatch("[0-9]{1,9}", length) or int(length) > _MAX_SCORE_RESPONSE):
+                raise ValueError("Invalid scoreboard response size.")
+            deadline = time.monotonic() + 15
+            raw = bytearray()
+            while len(raw) <= _MAX_SCORE_RESPONSE:
+                if stop.is_set() or time.monotonic() >= deadline:
+                    raise TimeoutError("Scoreboard reading stopped.")
+                chunk = response.read1(min(65536, _MAX_SCORE_RESPONSE + 1 - len(raw)))
+                if not chunk:
+                    break
+                raw.extend(chunk)
+            if len(raw) > _MAX_SCORE_RESPONSE or (length is not None and len(raw) != int(length)):
+                raise ValueError("Invalid scoreboard response size.")
+    return bytes(raw)
+
+
+_NETWORK_EVENTS = frozenset({
+    "socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyaddr", "socket.getnameinfo",
+    "socket.connect", "socket.sendto", "socket.sendmsg", "http.client.connect", "http.client.send",
+    "urllib.Request",
+})
+
+
+def _audit(event, args):
+    if event == "myrecall.shield.probe":
+        _local.observed = True
+        return
+    if event not in _NETWORK_EVENTS:
+        return
+    grant = getattr(_local, "provider", None)
+    if grant:
+        grant.check()
+        if event == "http.client.connect" and args == (grant.conn, grant.conn.host, 443):
+            return
+        if event == "socket.getaddrinfo" and grant.resolving and args[:2] == (grant.conn.host, 443):
+            return
+        if event == "socket.connect" and args == grant.connecting:
+            return
+        if event == "http.client.send" and args[0] is grant.conn and grant.peer is not None:
+            if _peer(grant.conn.sock) == grant.peer and grant.allow_write(args[1]):
+                return
+        raise PermissionError(_BLOCKED)
+
+    checks = getattr(_local, "off_only", ())
+    for version, check in checks:
+        if check is not None:
+            check()
+    on, current = _state()
+    if any(version != current for version, _ in checks):
+        raise PermissionError(_BLOCKED)
+    if not on:
+        return
+    if checks:
+        raise PermissionError(_BLOCKED)
+
+    if event == "urllib.Request":
+        from urllib.parse import urlsplit
+        url = urlsplit(args[0])
+        if url.scheme == "http" and _loopback(url.hostname) and url.username is None and url.password is None:
+            return
+    elif event.startswith("http.client."):
+        conn = args[0]
+        # Absolute-form request lines are an HTTP proxy handoff, including
+        # when that proxy happens to listen on the local machine.
+        if event == "http.client.send" and isinstance(args[1], (bytes, bytearray, memoryview)):
+            if re.match(rb"(?:CONNECT |[A-Z]+ https?://)", bytes(args[1][:64]), re.I):
+                raise PermissionError(_BLOCKED)
+        if _loopback(conn.host) and not conn._tunnel_host:
+            if event == "http.client.connect" or _peer(conn.sock) == (conn.host, conn.port):
+                return
+    else:
+        addr = args[-1] if event in ("socket.connect", "socket.sendto", "socket.sendmsg") else args[0]
+        host = addr[0] if isinstance(addr, tuple) and addr else addr
+        if _loopback(host):
+            return
+    raise PermissionError(_BLOCKED)
+
+
+
+# A second import after a package/fixture has removed the normal module cache
+# entry must return the same policy object used by the irreversible audit hook.
+sys.modules[__name__] = _guard.module

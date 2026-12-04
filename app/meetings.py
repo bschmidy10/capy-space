@@ -1,0 +1,662 @@
+"""Capy Space Meeting notes - record a call or meeting, transcribe it live and write notes, all on this PC.
+
+Audio: the microphone ("You") and what the PC plays ("Others", WASAPI loopback) are transcribed as two
+separate live Nemotron 3.5 ASR sessions, so speaker turns come for free on calls. No audio is ever saved:
+only the text, encrypted with DPAPI like the screen history.
+Notes: Gemma 4 on the NPU writes a title, summary, decisions, action items and open questions. Long meetings
+are summarised in parts first (map-reduce) because the NPU model has an 8k context.
+"""
+from __future__ import annotations
+
+import shieldlocal
+import shieldpolicy
+from voiceinput import run_caption_capture
+
+import difflib
+import json
+import logging
+import os
+import queue
+import re
+import secrets
+import threading
+import time
+import urllib.request
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+
+log = logging.getLogger("meetings")
+TAG = re.compile(r"\s*<([a-z]{2,3})(?:-[A-Za-z0-9]{2,4})?>\s*")
+RATE = 16000
+ROTATE_AFTER = 600  # start a fresh ASR session at the next pause after 10 minutes (keeps long meetings stable)
+SINGLE_PASS_WORDS = 3600  # fits Gemma's 8k context with room for the notes
+CHUNK_WORDS = 2800
+
+_cfg: dict = {}
+_enc = _dec = _ensure_llm = _prompt = _quiet = None
+DIR: Path | None = None
+
+
+def configure(cfg: dict, encrypt, decrypt, data_dir: Path, ensure_llm, prompt=None, quiet=None):
+    """Called once by myrecall.main(); cfg is the live config dict (preference changes show up here).
+    prompt(app) shows the "Take meeting notes?" offer (Click to Do's helper owns the on-screen UI);
+    quiet() returns a reason not to pop anything up (Do not disturb, presenting, full screen) or None."""
+    global _cfg, _enc, _dec, _ensure_llm, _prompt, _quiet, DIR
+    _cfg, _enc, _dec, _ensure_llm, _prompt, _quiet = cfg, encrypt, decrypt, ensure_llm, prompt, quiet
+    DIR = data_dir / "meetings"
+    DIR.mkdir(parents=True, exist_ok=True)
+
+
+# --------------------------------------------------------------------------- storage (encrypted JSON per meeting)
+
+
+def _path(mid: str) -> Path:
+    if not re.fullmatch(r"[0-9a-f]{12}", mid):
+        raise ValueError("bad meeting id")
+    return DIR / f"{mid}.mtg"
+
+
+def save(m: dict):
+    p = _path(m["id"])
+    tmp = p.with_suffix(".tmp")
+    tmp.write_bytes(_enc(json.dumps(m).encode()))
+    tmp.replace(p)
+
+
+def load(mid: str) -> dict:
+    return json.loads(_dec(_path(mid).read_bytes()))
+
+
+def all_meetings() -> list[dict]:
+    out = []
+    for p in DIR.glob("*.mtg"):
+        try:
+            out.append(json.loads(_dec(p.read_bytes())))
+        except Exception as e:
+            log.warning("unreadable meeting %s: %s", p.name, e)
+    return sorted(out, key=lambda m: m["started"], reverse=True)
+
+
+def delete(mid: str) -> bool:
+    p = _path(mid)
+    if REC.current and REC.current["id"] == mid:
+        raise ValueError("stop the recording first")
+    if p.exists():
+        p.unlink()
+        return True
+    return False
+
+
+def summary_row(m: dict) -> dict:
+    n = m.get("notes") or {}
+    return {"id": m["id"], "title": m.get("title") or n.get("title") or "Untitled meeting", "started": m["started"],
+            "duration": m.get("duration", 0), "status": m.get("status"), "summary": n.get("summary", ""),
+            "actions": len(n.get("action_items") or []), "words": sum(len(s["text"].split()) for s in m["segments"])}
+
+
+def transcript_text(m: dict, stamps=True) -> str:
+    lines = []
+    for s in m["segments"]:
+        t = int(s["t"])
+        lines.append((f"[{t // 60:02d}:{t % 60:02d}] " if stamps else "") + f"{s['who']}: {s['text']}")
+    return "\n".join(lines)
+
+
+def search(q: str, limit=20) -> list[dict]:
+    words = [w for w in re.findall(r"\w+", q.lower()) if len(w) > 2]
+    rows = []
+    for m in all_meetings():
+        n = m.get("notes") or {}
+        head = " ".join([m.get("title") or "", n.get("summary", ""), " ".join(n.get("key_points") or []),
+                         " ".join(n.get("decisions") or []),
+                         " ".join(a.get("task", "") for a in n.get("action_items") or [])]).lower()
+        body = transcript_text(m, stamps=False).lower()
+        score = sum(3 * head.count(w) + body.count(w) for w in words) if words else 1
+        if score:
+            r = summary_row(m)
+            r["score"] = score
+            hit = next((s["text"] for s in m["segments"] if any(w in s["text"].lower() for w in words)), "")
+            r["snippet"] = hit[:220]
+            rows.append(r)
+    rows.sort(key=lambda r: (r["score"], r["started"]), reverse=True)
+    return rows[:limit]
+
+
+def to_markdown(m: dict) -> str:
+    n = m.get("notes") or {}
+    when = datetime.fromtimestamp(m["started"])
+    md = [f"# {m.get('title') or n.get('title') or 'Meeting'}",
+          f"{when:%A %B %d, %Y %H:%M} · {round(m.get('duration', 0) / 60)} min", ""]
+    if n.get("summary"):
+        md += ["## Summary", n["summary"], ""]
+    for key, head in (("key_points", "Key points"), ("decisions", "Decisions"), ("open_questions", "Open questions")):
+        if n.get(key):
+            md += [f"## {head}"] + [f"- {x}" for x in n[key]] + [""]
+    if n.get("action_items"):
+        md += ["## Action items"]
+        for a in n["action_items"]:
+            extra = " ".join(x for x in (f"({a['owner']})" if a.get("owner") else "", f"due {a['due']}" if a.get("due") else "") if x)
+            md.append(f"- [ ] {a.get('task', '')} {extra}".rstrip())
+        md.append("")
+    md += ["## Transcript", "", transcript_text(m)]
+    return "\n".join(md)
+
+
+# --------------------------------------------------------------------------- live transcription of one audio source
+
+
+class Track:
+    def __init__(self, rec: "Recorder", source: str, who: str):
+        self.rec, self.source, self.who = rec, source, who
+        self.partial = ""
+        self.level = 0.0
+        self.error = ""
+        self.fed = 0.0  # seconds of audio given to the speech model: the clock for timestamps
+        self.owner = rec.current
+        self.revision = rec.revision
+        self.closed = threading.Event()
+        self.capture_done = threading.Event()
+        self.q: queue.Queue = queue.Queue(maxsize=600)  # Up to one minute while ASR starts.
+        self.thread = threading.Thread(target=self.run, daemon=True, name=f"meeting-{source}")
+
+    def _capture(self):
+        """Record from the moment Start is pressed; audio waits in a queue while the speech model loads."""
+        def permitted():
+            return self.rec.current is self.owner and self.rec.recording.is_set() and not self.closed.is_set()
+
+        def enqueue(chunk, discontinuity):
+            if not permitted():
+                return False
+            try:
+                self.q.put_nowait(chunk)
+            except queue.Full:
+                raise RuntimeError("Speech recognition could not keep up with meeting audio.") from None
+            return True
+
+        try:
+            run_caption_capture(self.source, permitted=permitted, on_chunk=enqueue, revision=self.revision)
+        except Exception as exc:
+            log.exception("meeting audio %s", self.source)
+            self.error = f"audio: {exc}"
+        finally:
+            self.capture_done.set()
+
+    def _queued(self):
+        while self.rec.current is self.owner and not self.closed.is_set():
+            shieldpolicy.require_unprotected(self.revision)
+            try:
+                yield self.q.get(timeout=0.1)
+            except queue.Empty:
+                if self.capture_done.is_set() and self.q.empty():
+                    return
+
+    def run(self):
+        from voice import VOICE
+        capture = threading.Thread(target=self._capture, daemon=True, name=f"meeting-audio-{self.source}")
+        capture.start()
+        try:
+            model = VOICE._ensure_model(self.revision)  # shared with push-to-talk, already loaded if voice was used
+            audio = self._queued()
+            while self.rec.recording.is_set() or not self.q.empty():
+                if not self._session(model, audio):
+                    break
+        except Exception as e:
+            log.exception("meeting track %s", self.source)
+            self.error = str(e)
+        finally:
+            self.closed.set()
+            capture.join()
+            while not self.q.empty():
+                self.q.get_nowait()
+            self.level = 0.0
+
+    def _session(self, model, audio):
+        from voice import VOICE
+        shieldpolicy.require_unprotected(self.revision)
+        s = model.get_audio_client().create_live_transcription_session()
+        s.settings.sample_rate, s.settings.channels = RATE, 1
+        lang = _cfg.get("meetings_language")
+        if lang:
+            s.settings.language = lang
+        s.start()
+        born = time.time()
+        st = {"buf": "", "t0": None, "last": time.time()}
+        lock = threading.Lock()
+
+        def close(text):
+            if st["t0"] is not None:
+                self.rec.add(self.who, st["t0"], text, owner=self.owner, revision=self.revision)
+            st["buf"], st["t0"] = "", None
+
+        def reader():
+            for r in s.get_stream():
+                if self.rec.current is not self.owner or self.closed.is_set():
+                    break
+                if r.is_final:
+                    continue
+                with lock:
+                    if st["t0"] is None:  # first word of a sentence; the model lags the audio by ~1 s
+                        st["t0"] = max(0.0, self.fed - 1.0)
+                    st["buf"] += r.content[0].text
+                    st["last"] = time.time()
+                    while (m := TAG.search(st["buf"])):
+                        rest = st["buf"][m.end():]
+                        close(st["buf"][:m.start()])
+                        st["buf"] = rest
+                        if rest.strip():
+                            st["t0"] = max(0.0, self.fed - 1.0)
+                    self.partial = st["buf"].strip()
+
+        rt = threading.Thread(target=reader, daemon=True)
+        rt.start()
+        rotated = False
+        try:
+            for chunk in audio:  # ends when the meeting stops and the queued audio is used up
+                shieldpolicy.require_unprotected(self.revision)
+                s.append(chunk)
+                self.fed += len(chunk) / 2 / RATE
+                self.level = float(np.abs(np.frombuffer(chunk, np.int16)).mean() / 3000) if self.q.qsize() < 5 else 0.0
+                VOICE.last_used = time.time()  # keep the speech model loaded while the meeting runs
+                with lock:
+                    quiet = time.time() - st["last"] > 1.5
+                    if quiet and st["buf"].strip():  # 1.5 s pause closes the sentence
+                        close(st["buf"])
+                        self.partial = ""
+                    if quiet and not st["buf"].strip() and time.time() - born > ROTATE_AFTER:
+                        rotated = True
+                        break  # fresh session at a pause
+        finally:
+            try:
+                shieldpolicy.require_unprotected(self.revision)
+                if self.rec.current is self.owner:
+                    s.append(bytes(RATE * 2))  # Flush while the original grant still holds.
+                    time.sleep(0.3)
+            except Exception:
+                pass  # A failed final append still needs to release the session.
+            try:
+                s.stop()
+            except Exception:
+                pass
+            rt.join(timeout=10)
+            with lock:
+                if st["buf"].strip():
+                    close(st["buf"])
+                self.partial = ""
+        return rotated
+
+
+# --------------------------------------------------------------------------- recorder (one meeting at a time)
+
+
+class Recorder:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.recording = threading.Event()
+        self.current: dict | None = None
+        self.tracks: list[Track] = []
+        self.t_start = 0.0
+        self.processing: dict[str, str] = {}  # id -> phase
+
+    def start(self, sources: str = "both", title: str = "", auto_app: str | None = None) -> dict:
+        with self.lock:
+            if self.current:
+                return self.status()
+            self.revision = shieldpolicy.require_unprotected()
+            mid = secrets.token_hex(6)
+            self.t_start = time.time()
+            self.current = {"id": mid, "started": self.t_start, "title": title.strip()[:120], "sources": sources,
+                            "segments": [], "status": "recording", "notes": None, "duration": 0}
+            if auto_app:  # started for a detected call: stops by itself when that app lets go of the mic
+                self.current["auto_app"] = auto_app
+            self.recording.set()
+            self.tracks = []
+            if sources in ("both", "mic"):
+                self.tracks.append(Track(self, "mic", "You" if sources == "both" else "Speaker"))
+            if sources in ("both", "system"):
+                self.tracks.append(Track(self, "system", "Others"))
+            for t in self.tracks:
+                t.thread.start()
+            save(self.current)
+            threading.Thread(target=self._autosave, args=(mid,), daemon=True).start()
+            log.info("meeting %s started (%s)", mid, sources)
+            return self.status()
+
+    def add(self, who: str, t: float, text: str, *, owner=None, revision=None):
+        text = " ".join(text.split())
+        if not re.search(r"[^\W\d_]", text):
+            return
+        with self.lock:
+            m = self.current
+            if not m or (owner is not None and m is not owner):
+                return
+            if revision is not None:
+                try:
+                    shieldpolicy.require_unprotected(revision)
+                except PermissionError:
+                    return
+            # speakers + laptop mic: the mic can pick up what the PC plays. Keep the "Others" copy only.
+            low = text.lower()
+            for s in reversed(m["segments"][-12:]):
+                other = s["who"] != who and {s["who"], who} == {"You", "Others"}
+                if other and abs(s["t"] - t) < 12 and difflib.SequenceMatcher(None, low, s["text"].lower()).ratio() > 0.6:
+                    if who == "You":
+                        return
+                    m["segments"].remove(s)  # the echo arrived first
+                    break
+            m["segments"].append({"t": round(t, 1), "who": who, "text": text})
+            m["segments"].sort(key=lambda s: s["t"])
+
+    def _autosave(self, mid):
+        while self.recording.is_set() and self.current and self.current["id"] == mid:
+            time.sleep(20)
+            with self.lock:
+                if self.current and self.current["id"] == mid:
+                    self.current["duration"] = round(time.time() - self.t_start)
+                    save(self.current)
+
+    def stop(self, summarize: bool = True) -> dict:
+        with self.lock:
+            m = self.current
+            if not m:
+                return {"recording": False}
+            self.recording.clear()
+            tracks = tuple(self.tracks)
+        for t in tracks:
+            t.thread.join(timeout=15)
+        with self.lock:
+            if self.current is not m:
+                return {"recording": False, "id": m["id"]}
+            m["duration"] = round(time.time() - self.t_start)
+            m["status"] = "processing" if summarize else "interrupted"
+            save(m)
+            self.current, self.tracks = None, []
+        log.info("meeting %s stopped: %d segments, %d s", m["id"], len(m["segments"]), m["duration"])
+        if summarize:
+            threading.Thread(target=self.process, args=(m["id"],), daemon=True, name="meeting-notes").start()
+        return {"recording": False, "id": m["id"]}
+
+    def process(self, mid: str):
+        self.processing[mid] = "writing notes"
+        try:
+            m = load(mid)
+            m["status"] = "processing"
+            if not m["segments"]:
+                m["notes"] = {"title": m.get("title") or "Empty recording", "summary": "No speech was heard.",
+                              "key_points": [], "decisions": [], "action_items": [], "open_questions": []}
+            else:
+                m["notes"] = write_notes(m, lambda p: self.processing.__setitem__(mid, p))
+            if not m.get("title"):
+                m["title"] = m["notes"].get("title") or f"Meeting {datetime.fromtimestamp(m['started']):%b %d %H:%M}"
+            m["status"] = "done"
+            m.pop("error", None)
+        except Exception as e:
+            log.exception("meeting notes %s", mid)
+            m["status"], m["error"] = "error", str(e)
+        finally:
+            self.processing.pop(mid, None)
+        if _path(mid).exists():  # deleted while the notes were being written: don't bring it back
+            save(m)
+
+    def status(self) -> dict:
+        m = self.current
+        out = {"recording": bool(m), "processing": dict(self.processing), "call": WATCH.public()}
+        if m:
+            out.update(id=m["id"], elapsed=round(time.time() - self.t_start), sources=m["sources"], auto_app=m.get("auto_app"),
+                       tracks=[{"who": t.who, "level": round(min(1.0, t.level), 2), "partial": t.partial,
+                                "error": t.error} for t in self.tracks],
+                       segments=len(m["segments"]))
+        return out
+
+    def live(self, since: int = 0) -> dict:
+        m = self.current
+        if not m:
+            return {"recording": False, "segments": []}
+        with self.lock:
+            segs = m["segments"][since:]
+        return {**self.status(), "recording": True, "from": since, "segments": segs, "count": len(m["segments"])}
+
+    def resume_unfinished(self):
+        """After a crash or restart: write notes for meetings that never got them."""
+        for m in all_meetings():
+            if m.get("status") in ("recording", "processing", "interrupted"):
+                log.info("finishing meeting %s left %s", m["id"], m["status"])
+                self.process(m["id"])
+
+    def shutdown(self):
+        if self.current:
+            self.stop(summarize=False)
+
+
+REC = Recorder()
+
+
+# --------------------------------------------------------------------------- call detection ("Take meeting notes?")
+
+
+class CallWatcher:
+    """Every 2 s: which call apps hold an active microphone session? Offer (or start) notes once per call, and
+    stop notes that it started when the app lets go of the mic."""
+    HOLD = 8       # seconds the mic must be in use before asking (skips short probes and voice typing blips)
+    GRACE = 20     # seconds without the mic before a call counts as over (rejoins, device switches)
+
+    def __init__(self):
+        self.first_seen: dict[str, float] = {}
+        self.handled: set[str] = set()   # asked/started/snoozed during the current call
+        self.gone_since: float | None = None
+        self.prompt: dict | None = None  # {"app", "t"} while a "Take notes?" offer is open
+        self.last_error = ""
+        self.ended: dict | None = None   # {"app", "id", "t"} after an auto-stop, for the tray notification
+
+    def public(self) -> dict:
+        return {"active": sorted(self.first_seen), "prompt": self.prompt, "ended": self.ended,
+                "mode": _cfg.get("meetings_detect", "ask") if _cfg else "ask"}
+
+    def run(self, stop: threading.Event):
+        import calls
+        own = {os.getpid()}
+        while not stop.wait(2):
+            if shieldpolicy.enabled():
+                self.prompt = None
+                if REC.current:
+                    REC.stop(summarize=False)
+                continue
+            mode = _cfg.get("meetings_detect", "ask")
+            try:
+                users = calls.mic_users()
+                self.last_error = ""
+            except Exception as e:
+                if str(e) != self.last_error:
+                    log.warning("call detection: %s", e)
+                self.last_error = str(e)
+                continue
+            ignore = {a.lower() for a in _cfg.get("meetings_detect_ignore") or []}
+            browsers_ok = _cfg.get("meetings_detect_browsers", False)  # browsers also use the mic for dictation
+            apps = {u["app"] for u in users if u["app"] and u["pid"] not in own and u["app"].lower() not in ignore
+                    and (browsers_ok or u["app"] not in calls.BROWSERS)}
+            now = time.time()
+            for a in list(self.first_seen):
+                if a not in apps:  # call over (or never was one): forget it, so the next call asks again
+                    self.first_seen.pop(a)
+                    self.handled.discard(a)
+                    if self.prompt and self.prompt["app"] == a:
+                        self.prompt = None
+            for a in apps:
+                self.first_seen.setdefault(a, now)
+            if self.prompt and now - self.prompt["t"] > 90:
+                self.prompt = None
+            cur = REC.current
+            if cur:
+                app = cur.get("auto_app")
+                if app and _cfg.get("meetings_autostop", True):
+                    if app in apps:
+                        self.gone_since = None
+                    else:
+                        self.gone_since = self.gone_since or now
+                        if now - self.gone_since >= self.GRACE:
+                            log.info("%s released the microphone: stopping meeting notes", app)
+                            self.gone_since = None
+                            r = REC.stop()
+                            self.ended = {"app": app, "id": r.get("id"), "t": now}
+                continue
+            self.gone_since = None
+            if mode == "off":
+                continue
+            ready = sorted((a for a in apps if a not in self.handled and now - self.first_seen[a] >= self.HOLD),
+                           key=lambda a: (a in calls.BROWSERS, self.first_seen[a]))  # real call apps before browsers
+            if not ready:
+                continue
+            app = ready[0]
+            if mode == "ask" and _quiet and _quiet():
+                continue  # Do not disturb / presenting: don't pop up; ask once that ends if the call is still on
+            self.handled.add(app)
+            if mode == "auto":
+                log.info("call detected in %s: starting meeting notes", app)
+                try:
+                    REC.start("both", f"{app} call", auto_app=app)
+                except PermissionError:
+                    continue
+            else:
+                log.info("call detected in %s: offering meeting notes", app)
+                self.prompt = {"app": app, "t": now, "shown": False}
+                if _prompt:
+                    try:
+                        self.prompt["shown"] = bool(_prompt(app))  # False: Click to Do is off; the tray notifies instead
+                    except Exception as e:
+                        log.warning("could not show the meeting prompt: %s", e)
+
+    def answer(self, app: str, choice: str) -> dict:
+        """The prompt's buttons: take (start notes), later (not for this call), never (never for this app)."""
+        if self.prompt and self.prompt["app"] == app:
+            self.prompt = None
+        self.handled.add(app)
+        if choice == "take":
+            return REC.start("both", f"{app} call", auto_app=app)
+        if choice == "never":
+            return {"ignore": app}
+        return {"ok": True}
+
+
+WATCH = CallWatcher()
+
+
+# --------------------------------------------------------------------------- notes (Gemma on the NPU)
+
+
+def _llm(messages: list, max_tokens: int, temperature=0.2) -> str:
+    body = json.dumps({"model": _cfg["llm_model"], "messages": messages, "max_tokens": max_tokens,
+                       "temperature": temperature}).encode()
+    req = urllib.request.Request(_cfg["llm_url"].rstrip("/") + "/chat/completions", body, {"Content-Type": "application/json"})
+    with shieldlocal.open_model(req, timeout=600) as r:
+        return json.loads(r.read())["choices"][0]["message"]["content"].strip()
+
+
+SYSTEM = ("You write accurate meeting notes from a transcript. Use only what is said in the transcript; never invent "
+          "names, dates, numbers or decisions. 'You' is the person who recorded the meeting; 'Others' is everyone "
+          "heard through the computer (it can be several people). Speech recognition may have small errors. "
+          "The owner of an action item is whoever committed to it: a name if one is said, otherwise the label of the "
+          "line where someone says 'I will…' ('You' or 'Others'). Never assign a task to 'You' that 'Others' took on.")
+
+JSON_SPEC = ('Reply with only a JSON object with these keys: "title" (at most 8 words), "summary" (2-4 sentences), '
+             '"key_points" (list of short strings), "decisions" (list of strings), "action_items" (list of objects '
+             'with "task", "owner" and "due"; use "" when the owner or due date was not said), "open_questions" '
+             '(list of strings). Use empty lists when there is nothing.')
+
+
+def _parse(text: str) -> dict:
+    m = re.search(r"\{.*\}", text, re.S)
+    if not m:
+        raise ValueError("no JSON in model reply")
+    raw = m.group(0)
+    try:
+        d = json.loads(raw)
+    except json.JSONDecodeError:
+        d = json.loads(re.sub(r",\s*([}\]])", r"\1", raw))  # trailing commas
+    out = {"title": str(d.get("title", ""))[:100], "summary": str(d.get("summary", ""))}
+    for k in ("key_points", "decisions", "open_questions"):
+        out[k] = [str(x) for x in (d.get(k) or []) if str(x).strip()]
+    items = []
+    for a in d.get("action_items") or []:
+        if isinstance(a, str):
+            a = {"task": a}
+        if isinstance(a, dict) and str(a.get("task", "")).strip():
+            items.append({"task": str(a.get("task")), "owner": str(a.get("owner") or ""), "due": str(a.get("due") or "")})
+    out["action_items"] = items
+    return out
+
+
+def _chunks(m: dict, words: int) -> list[str]:
+    parts, cur, n = [], [], 0
+    for line in transcript_text(m).split("\n"):
+        k = len(line.split())
+        if cur and n + k > words:
+            parts.append("\n".join(cur))
+            cur, n = [], 0
+        cur.append(line)
+        n += k
+    if cur:
+        parts.append("\n".join(cur))
+    return parts
+
+
+def write_notes(m: dict, progress=lambda p: None) -> dict:
+    err = _ensure_llm(_cfg)
+    if err:
+        raise RuntimeError(err)
+    when = datetime.fromtimestamp(m["started"])
+    ctx = f"Meeting recorded {when:%A %B %d, %Y at %H:%M}, {round(m.get('duration', 0) / 60)} minutes."
+    text = transcript_text(m)
+    if len(text.split()) <= SINGLE_PASS_WORDS:
+        progress("writing notes")
+        reply = _llm([{"role": "system", "content": SYSTEM},
+                      {"role": "user", "content": f"{ctx}\n\nTranscript:\n{text}\n\n{JSON_SPEC}"}], 1100)
+    else:
+        parts = _chunks(m, CHUNK_WORDS)
+        partial = []
+        for i, p in enumerate(parts, 1):
+            progress(f"reading part {i} of {len(parts)}")
+            partial.append(_llm([{"role": "system", "content": SYSTEM},
+                                 {"role": "user", "content": f"{ctx} This is part {i} of {len(parts)} of the transcript:\n{p}\n\n"
+                                  "Write compact notes for this part: the main points, any decisions, any action items "
+                                  "(who does what, by when) and open questions. Keep timestamps like [12:30]. "
+                                  "Plain bullet points, at most 250 words."}], 450))
+        progress("combining notes")
+        joined = "\n\n".join(f"Notes for part {i}:\n{p}" for i, p in enumerate(partial, 1))
+        reply = _llm([{"role": "system", "content": SYSTEM},
+                      {"role": "user", "content": f"{ctx}\n\nThese are notes from each part of one meeting, in order:\n\n"
+                       f"{joined}\n\nCombine them into notes for the whole meeting. {JSON_SPEC}"}], 1100)
+    try:
+        return _parse(reply)
+    except Exception:
+        log.warning("notes were not JSON, retrying: %s", reply[:200])
+        reply = _llm([{"role": "system", "content": SYSTEM},
+                      {"role": "user", "content": f"Turn these notes into the required format.\n\n{reply}\n\n{JSON_SPEC}"}], 1100)
+        return _parse(reply)
+
+
+def ask_context(m: dict, q: str, budget_words=3000) -> str:
+    """Notes plus the transcript, or the parts of it that best match the question when it's too long."""
+    n = m.get("notes") or {}
+    head = json.dumps({k: n.get(k) for k in ("summary", "key_points", "decisions", "action_items", "open_questions")},
+                      ensure_ascii=False)
+    text = transcript_text(m)
+    if len(text.split()) > budget_words:
+        lines = text.split("\n")
+        words = set(w for w in re.findall(r"\w+", q.lower()) if len(w) > 2)
+        windows = []
+        for i in range(0, len(lines), 8):
+            win = lines[max(0, i - 4):i + 12]
+            score = sum(1 for w in words for line in win if w in line.lower())
+            windows.append((score, i, win))
+        keep, used = [], 0
+        for score, i, win in sorted(windows, key=lambda w: (-w[0], w[1])):
+            k = sum(len(x.split()) for x in win)
+            if used + k > budget_words:
+                break
+            keep.append((i, win))
+            used += k
+        text = "\n...\n".join("\n".join(w) for _, w in sorted(keep))
+    when = datetime.fromtimestamp(m["started"])
+    return (f"Meeting: {m.get('title') or 'untitled'} ({when:%A %B %d, %Y %H:%M}, {round(m.get('duration', 0) / 60)} min)\n"
+            f"Notes: {head}\n\nTranscript:\n{text}")

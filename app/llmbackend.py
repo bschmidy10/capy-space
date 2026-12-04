@@ -1,0 +1,320 @@
+"""Which engine runs Capy's chat model on this PC - the first piece of running Capy Space beyond Snapdragon.
+
+  geniex    Snapdragon X (Hexagon NPU) through Qualcomm's GenieX: what this PC uses.
+  llamacpp  Everything else: llama.cpp's llama-server with the same Gemma GGUF (+ vision projector), on the GPU when the
+            build has a GPU backend (Vulkan/CUDA/OpenCL) or else the CPU. Intel/AMD NPU engines (OpenVINO GenAI,
+            AMD Lemonade/ONNX) can slot in here later: they also serve an OpenAI-style /v1/chat/completions.
+
+Everything above this file talks to the model the same way (OpenAI-style HTTP on cfg["llm_url"]), so switching
+engines only changes how the server is started.
+"""
+from __future__ import annotations
+
+import functools
+import hashlib
+import http.client
+import json
+import os
+import platform
+import re
+import secrets
+import subprocess
+import threading
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+
+ROOT = Path(os.environ["LOCALAPPDATA"]) / "MyRecall"
+
+
+@functools.lru_cache(maxsize=1)
+def hardware() -> dict:
+    """CPU vendor/arch, NPUs (Windows lists them as ComputeAccelerator devices) and GPUs. Cached for the process."""
+    hw = {"arch": (os.environ.get("PROCESSOR_ARCHITECTURE") or platform.machine()).upper(), "cpu": "", "npu": [], "gpu": []}
+    try:
+        ps = ("$c = (Get-CimInstance Win32_Processor | Select -First 1).Name;"
+              "$g = @(Get-CimInstance Win32_VideoController | % Name);"
+              "$n = @(Get-CimInstance Win32_PnPEntity | ? { $_.PNPClass -eq 'ComputeAccelerator' } | % Name);"
+              "@{cpu=$c; gpu=$g; npu=$n} | ConvertTo-Json -Compress")
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=30,
+                           creationflags=0x08000000)
+        j = json.loads(r.stdout or "{}")
+        hw.update(cpu=j.get("cpu") or "", gpu=[x for x in (j.get("gpu") or []) if x], npu=[x for x in (j.get("npu") or []) if x])
+    except Exception:
+        pass
+    s = " ".join([hw["cpu"]] + hw["npu"]).lower()
+    hw["npu_kind"] = ("qualcomm" if "hexagon" in s or "snapdragon" in s else "intel" if "ai boost" in s or "intel" in s and hw["npu"]
+                      else "amd" if ("amd" in s or "ryzen" in s) and hw["npu"] else None)
+    return hw
+
+
+def choose(cfg) -> str:
+    """cfg llm_backend: 'auto' (default), 'geniex' or 'llamacpp'.
+    Auto on Snapdragon: measured 2026-11-27 with the same Gemma GGUF, llama.cpp on the Oryon CPU writes ~26 tok/s vs
+    ~14 on the NPU (whole answers ~25% sooner) but draws far more power. So: plugged in and not in a battery power
+    mode -> CPU (fast); on battery or in Battery efficiency / Max battery saver -> NPU (frugal)."""
+    want = cfg.get("llm_backend", "auto")
+    if want in ("geniex", "llamacpp"):
+        return want
+    if hardware()["npu_kind"] == "qualcomm" and Path(cfg.get("geniex_exe", "")).exists():
+        if cfg.get("llm_fast_cpu", True) and gguf_paths(cfg)[0] and (ROOT / "bin" / "llama-server.exe").exists():
+            try:
+                import power
+                import powermodes
+                s = powermodes.load()
+                eff = powermodes.effective_mode(s) if s["mode"] != "windows" else "windows"
+                if (power.status().get("ac", True) and eff not in ("efficiency", "saver")) or eff == "performance":
+                    return "llamacpp"  # (Max performance asks for speed even on battery)
+            except Exception:
+                pass
+        return "geniex"
+    return "llamacpp"
+
+
+def llamacpp_exe(cfg) -> Path:
+    """A GPU build if one is installed (bin\\llama-vulkan, bin\\llama-cuda, bin\\llama-opencl), else the CPU build."""
+    dirs = cfg.get("llama_gpu_dirs")
+    for sub in ("llama-vulkan", "llama-cuda", "llama-opencl") if dirs is None else dirs:  # [] = CPU only
+        p = ROOT / "bin" / sub / "llama-server.exe"
+        if p.exists():
+            return p
+    return ROOT / "bin" / "llama-server.exe"
+
+
+def gguf_paths(cfg) -> tuple[Path | None, Path | None]:
+    """The chat model and its vision projector for llama.cpp: cfg llm_gguf / llm_mmproj, else GenieX's cached copy."""
+    m = Path(cfg["llm_gguf"]) if cfg.get("llm_gguf") else None
+    v = Path(cfg["llm_mmproj"]) if cfg.get("llm_mmproj") else None
+    if not m:
+        name = str(cfg.get("llm_model", "")).split(":")[0].replace("/", os.sep)
+        d = Path.home() / ".cache" / "geniex" / "models" / name
+        if d.is_dir():
+            ggufs = sorted(d.glob("*.gguf"), key=lambda p: p.stat().st_size, reverse=True)
+            m = next((p for p in ggufs if not "mmproj" in p.name.lower()), None)
+            v = v or next((p for p in ggufs if "mmproj" in p.name.lower()), None)
+    if not m:
+        ggufs = [p for p in (ROOT / "models").glob("gemma*.gguf") if "embedding" not in p.name.lower()]
+        m = max(ggufs, key=lambda p: p.stat().st_size) if ggufs else None
+    return m, v
+
+
+def command(cfg, port: int, npu_mode: str = "burst") -> tuple[list[str], dict]:
+    """The command line that starts the chat model server for this PC, and its environment."""
+    env = dict(os.environ)
+    if choose(cfg) == "geniex":
+        env["GGML_HEXAGON_HOSTBUF"] = "0"
+        return ([cfg["geniex_exe"], "serve", "--host", f"127.0.0.1:{port}", "--model", cfg["llm_model"], "-c", "npu",
+                 "--vit-compute", "CPU",  # vision encoder on the CPU: on a second NPU session it runs out of NPU memory
+                 "--nctx", "8192", "--think=false", "--skip-update",
+                 "--keepalive", str(cfg.get("llm_keepalive", 14400)),  # stay loaded for hours: no cold first answer
+                 "--spec-type", cfg.get("llm_spec", "ngram-simple"),  # free speculative decoding: +15% when quoting sources
+                 "--power-mode", npu_mode], env)
+    # on Snapdragon the GPU (OpenCL) build is slower than the CPU and can't load Gemma 4: CPU build there
+    exe = llamacpp_exe(dict(cfg, llama_gpu_dirs=[]) if hardware()["npu_kind"] == "qualcomm" and cfg.get("llama_gpu_dirs") is None else cfg)
+    model, mmproj = gguf_paths(cfg)
+    if not model:
+        raise FileNotFoundError("no chat model (GGUF) found for llama.cpp - set llm_gguf in config.json")
+    gpu = exe.parent.name.startswith("llama-") and exe.parent != ROOT / "bin"
+    cmd = [str(exe), "-m", str(model), "--host", "127.0.0.1", "--port", str(port), "-c", "8192", "--jinja",
+           "--reasoning", "off", "--chat-template-kwargs", '{"enable_thinking": false}',  # like GenieX's --think=false
+           "-ngl", "99" if gpu else "0", "--threads", str(max(2, (os.cpu_count() or 4) - 2))]
+    if mmproj:
+        cmd += ["--mmproj", str(mmproj)]
+    if cfg.get("llamacpp_spec"):
+        cmd += ["--spec-type", "ngram-simple"]
+    return cmd, env
+
+
+def local_url(url):
+    try:
+        parsed = urlsplit(url)
+        return (parsed.scheme == "http" and parsed.hostname in ("localhost", "127.0.0.1", "::1")
+                and parsed.username is None and parsed.password is None and not parsed.query and not parsed.fragment)
+    except (ValueError, TypeError):
+        return False
+
+
+def attribution(proc=None, response_model=None):
+    """Only report launch settings for a live process we own. GPU offload is a request, not device telemetry."""
+    cmd = proc.args if proc is not None and proc.poll() is None else []
+    def arg(flag):
+        return cmd[cmd.index(flag) + 1] if flag in cmd and cmd.index(flag) + 1 < len(cmd) else None
+    backend = Path(cmd[0]).stem.lower() if cmd else None
+    model = arg("-m") or arg("--model")
+    artifact = Path(model).name if model else None
+    quant = re.search(r"(?:^|[-.:_])((?:I?Q|F)\d[\w]*)(?:\.gguf|$)", artifact or "", re.I)
+    cpu_build = bool(cmd and Path(cmd[0]) == ROOT / "bin" / "llama-server.exe")
+    return {"model": response_model or artifact, "artifact": artifact, "quantization": quant[1] if quant else None,
+            "backend": {"llama-server": "llamacpp", "geniex": "geniex"}.get(backend),
+            "device": "CPU" if arg("-ngl") == "0" or cpu_build else "NPU" if arg("-c") == "npu" else None,
+            "context": arg("--nctx") or (arg("-c") if backend == "llama-server" else None),
+            "settings": {flag: arg(flag) for flag in ("--spec-type", "--power-mode", "-ngl", "--threads", "-t", "--reasoning")
+                         if flag in cmd}}
+
+
+def launch_files(cmd):
+    """Remember file identity at dispatch. A selector in GenieX's model registry is not an observed GGUF path."""
+    paths = {"backend_build_sha256": Path(cmd[0])}
+    if "-m" in cmd:
+        model = Path(cmd[cmd.index("-m") + 1])
+        if model.suffix.lower() == ".gguf":
+            paths["artifact_sha256"] = model
+    stamps = {}
+    for key, path in paths.items():
+        try:
+            s = path.stat()
+            stamps[key] = (path, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+        except OSError:
+            pass
+    return stamps
+
+
+@functools.lru_cache(maxsize=24)
+def _file_hash(path, inode, size, modified, created):
+    def matches():
+        s = path.stat()
+        return (s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns) == (inode, size, modified, created)
+    if matches():
+        with path.open("rb") as f:
+            digest = hashlib.file_digest(f, "sha256").hexdigest()
+        if matches():
+            return digest
+    return None
+
+
+def sim_identity(proc):
+    """SIM only. Streaming multi-GB model hashes must stay off the interactive answer path."""
+    result = {"artifact_sha256": None, "backend_build_sha256": None}
+    if proc is not None and proc.poll() is None:
+        for key, stamp in getattr(proc, "launch_files", {}).items():
+            try:
+                result[key] = _file_hash(*stamp)
+            except OSError:
+                pass
+    return result
+
+
+def runtime_profile(proc, url, response_model=None):
+    """Use the dispatched process, or metadata advertised by an already-running loopback server."""
+    profile = attribution(proc, response_model)
+    if profile["backend"] or not local_url(url):
+        return profile
+    parsed = urlsplit(url)
+    conn = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=1)
+    try:
+        conn.request("GET", "/props")
+        response = conn.getresponse()
+        if response.status != 200:
+            return profile
+        props = json.loads(response.read(131072))
+        if not isinstance(props, dict):
+            return profile
+        server = (response.getheader("Server") or "").lower()
+        path = str(props.get("model_path") or "")
+        artifact = Path(path).name or None
+        model = response_model or props.get("model_alias") or artifact
+        quant = re.search(r"(?:^|[-.:_])((?:I?Q|F)\d[\w]*)(?:\.gguf|$)", artifact or str(model or ""), re.I)
+        profile.update(model=model, artifact=artifact, quantization=quant[1] if quant else None,
+                       backend="geniex" if "geniex" in server else "llamacpp" if "llama.cpp" in server else None,
+                       context=(props.get("default_generation_settings") or {}).get("n_ctx"))
+    except (OSError, ValueError, http.client.HTTPException, AttributeError):
+        pass
+    finally:
+        conn.close()
+    return profile
+
+
+def _completion(endpoint, prompt, schema, work, phase, profile):
+    url = endpoint["url"]
+    if not local_url(url):
+        raise ValueError("Structured decisions require a loopback endpoint.")
+    from urllib.request import Request
+    import shieldlocal
+    timeout = min(60, max(1, float(profile.get("timeout", 15))))
+    start = time.monotonic()
+    observed = dict(endpoint["attribution"], phase=phase, status="failed")
+    try:
+        body = {"model": endpoint["model"], "messages": [{"role": "user", "content": prompt}],
+                "max_tokens": 96, "temperature": 0, "stream": False}
+        if schema:
+            body["response_format"] = {"type": "json_schema", "json_schema": {"name": "decision", "strict": True, "schema": schema}}
+        req = Request(url.rstrip("/") + "/chat/completions", data=json.dumps(body).encode())
+        with shieldlocal.open_model(req, timeout=timeout) as response:
+            data = json.loads(response.read(65537))
+        observed.update(model=data.get("model") or observed.get("model"), status="returned")
+        return json.loads(data["choices"][0]["message"]["content"])
+    finally:
+        observed["ms"] = round(1000 * (time.monotonic() - start))
+        work.append(observed)
+
+
+_schema_cache = {}
+_schema_lock = threading.Lock()
+
+
+def _schema(values):
+    return {"type": "object", "properties": {"choice": {"type": "integer", "enum": values}},
+            "required": ["choice"], "additionalProperties": False}
+
+
+def schema_supported(endpoint, work, profile):
+    # A server may accept and silently ignore response_format. Ask for a deliberately incompatible value.
+    key = (endpoint["url"], endpoint["model"], endpoint.get("instance"))
+    with _schema_lock:
+        hit = _schema_cache.get(key)
+    if hit and time.monotonic() - hit[0] < 300:
+        return hit[1]
+    nonce = 10000 + secrets.randbelow(90000)
+    try:
+        value = _completion(endpoint, 'Return {"choice":0}', _schema([nonce]), work, "schema_probe", profile)
+        supported = value == {"choice": nonce} and type(value["choice"]) is int
+    except (OSError, http.client.HTTPException, ValueError, KeyError, IndexError, TypeError):
+        supported = False
+    with _schema_lock:
+        if len(_schema_cache) >= 32:
+            _schema_cache.clear()
+        _schema_cache[key] = time.monotonic(), supported
+    return supported
+
+
+def bounded_choice(question, choices, endpoint_for, work, profiles=None):
+    """One choice and at most one repair. Choice text is supplied by the harness, never generated arguments."""
+    if not choices or len(choices) > 64:
+        return None
+    for attempt in range(2):
+        endpoint = endpoint_for(attempt)
+        if not endpoint or not local_url(endpoint["url"]):
+            return None
+        profile = (profiles or {}).get(endpoint["model"], {})
+        if attempt == 0:
+            allow_repair = profile.get("repairs", 1) != 0
+        size = min(12000, max(256, int(profile.get("context_chars", 6000))))
+        options = json.dumps(choices, ensure_ascii=False)
+        prompt = (str(profile.get("instruction", "Select the option that answers the request."))[:300] +
+                  ' Return only {"choice":N} using the zero-based option index.' +
+                  (" Correct the invalid format or index." if attempt else "") +
+                  "\nRequest: " + question[:1000] + "\nOptions: " + options)
+        if len(prompt) > size:
+            return None
+        supported = schema_supported(endpoint, work, profile)
+        try:
+            reply = _completion(endpoint, prompt, _schema(list(range(len(choices)))) if supported else None,
+                                work, "repair" if attempt else "decision", profile)
+            if (isinstance(reply, dict) and set(reply) == {"choice"} and type(reply["choice"]) is int
+                    and 0 <= reply["choice"] < len(choices)):
+                return choices[reply["choice"]]
+        except (OSError, http.client.HTTPException, ValueError, KeyError, IndexError, TypeError):
+            pass
+        if not allow_repair or any(w.get("phase") == "repair" for w in work):
+            break
+    return None
+
+
+def describe(cfg) -> dict:
+    hw = hardware()
+    b = choose(cfg)
+    out = {"backend": b, **hw}
+    if b == "llamacpp":
+        m, v = gguf_paths(cfg)
+        out.update(exe=str(llamacpp_exe(cfg)), model=str(m) if m else None, vision=bool(v))
+    return out

@@ -1,0 +1,38 @@
+"""Exercise the Home, Settings and tool entry points in an isolated browser."""
+import json
+from pathlib import Path
+import subprocess
+import unittest
+
+import test_capyplugins_ui as plugins_ui
+
+
+class HubQualityTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.runtime = plugins_ui.PluginsBrowserTests
+        cls.runtime.setUpClass()
+
+    def exercise(self, case):
+        config = dict(self.runtime.config, web=str(plugins_ui.WEB), case=case)
+        result = subprocess.run(
+            [self.runtime.node, str(Path(__file__).with_name("hub_quality.cjs"))],
+            input=json.dumps(config), env=self.runtime.env, capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_composer_attachments_recent_and_retries(self):
+        self.exercise("home")
+
+    def test_streaming_and_conversation_setting_receipts(self):
+        self.exercise("conversation")
+
+    def test_preference_save_races_and_responsive_power(self):
+        self.exercise("settings")
+
+    def test_navigation_and_tool_retry(self):
+        self.exercise("tools")
+
+    def test_queued_cancelled_failed_and_partial_image_jobs(self):
+        self.exercise("jobs")
+

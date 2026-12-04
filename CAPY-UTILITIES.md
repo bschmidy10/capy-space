@@ -1,0 +1,43 @@
+# Capy Send, Find and Shield
+
+Press the Copilot key to ask Capy. Open **Tools** to find Capy Find or Capy Send. Open **Plugins** for Sports Scores and quote comparison. Manage protection in **Settings → Capy Shield**.
+
+## Capy Send
+
+Capy Shield pauses nearby transfers and discovery while protection is on.
+
+1. On the receiving computer, open **Capy Send**, select its Wi-Fi or Ethernet address, then choose **Start listening**. The default port is 53317. LocalSend peers need encrypted v2 transfers enabled.
+2. On the sending computer, connect to the receiver’s private IPv4 address and port. For discovery between two Capy devices, start the listener on each and choose **Discover devices for 30 seconds** on both.
+3. Choose **Browse file**, **Review file**, and check the destination, certificate fingerprint, filename and size. Compare the fingerprint on the receiving device before trusting a new peer. **Send this file** offers it to the recipient, who can accept or decline.
+4. The receiver displays the save location. On this installation it is `%LOCALAPPDATA%\MyRecall\data\capysend\Received`. An existing filename is preserved. Use **Stop Capy Send** to end listening and discovery.
+
+Send offers one regular file at a time and accepts up to 32 files per offer. The total offer limit is 256 MiB and the inbox limit is 1 GiB. Folders, PIN transfers and browser downloads are outside this version’s protocol coverage. [LocalSend protocol](https://github.com/localsend/protocol)
+
+## Capy Find
+
+Open **Indexed folders**, browse to one or more local folders, and press **Apply**. Select **Keep index updated** before applying if you want Find to follow filesystem changes. Applying an empty folder list clears the filename index. Use **Refresh index** for a manual rescan.
+
+Filename and full-path searches work as you type. For example, `ext:pdf invoice !draft` finds PDF filenames containing “invoice” and excludes drafts. `folder: "project notes"` finds folders by name. Narrow by size or date with `size:>1mb` or `dm:today`. Use **Reveal** to select a result in Explorer. You can also type `Capy Find ext:pdf invoice` into the overlay’s home bar.
+
+**Local semantic** searches by meaning when you press Enter. Results depend on overlap between the folders applied in Find and the documents covered by Capy’s content index. Ordinary filename searches need neither a model nor a content index. The scope and filters are documented in **Search help and index coverage**. [Everything search syntax](https://www.voidtools.com/support/everything/search_syntax/)
+
+## Capy Shield
+
+Open **Settings → Capy Shield**, or click the small lock in the header. Set **Protect outgoing data**, then press **Apply**. The lock shows the last status verified by Capy. If verification fails, it shows **Shield unverified**.
+
+With protection on, private questions and images stay local. **Plugins** can send fixed public prompts to supported providers after you review the destination and exact request and approve it. Capy can use the public response with your private information locally. General web lookups, nearby file transfers, live translation and meeting transcription pause under protection. To get scores with Shield on, open **Plugins → Sports Scores**, choose leagues and press **Apply**. The scheduler fetches public ESPN feeds for those leagues. Your questions and team lookups read the local cache. The setting governs Capy’s own features. Other apps have their own network access.
+
+### Review a custom question or image
+
+In Shield settings, expand **Advanced request review** and open the inspector. A Home message beginning with `Capy Shield:` can also open the inspector with your draft. With Shield on, a custom preview is local-only. Sending a custom request requires applying the off setting and creating a fresh preview.
+
+1. Enter your question under **Private original** and choose **Prepare redacted copy**. The default scan combines local rules with Gemma to find private details. **Quick rules only** skips model inference. Review and edit **Text for the provider** to keep the facts the provider needs. For an image-only question, you can leave this blank.
+2. For an image, choose a local picture or attach it to your Shield message from Home. In the editor, cover anything you want hidden by dragging over it. Then select **Include the masked image**.
+3. Select a provider and model, then **Preview exact request**. Check the destination, the outgoing text and the picture shown in the final review. This picture is rebuilt from the covered pixels, stripped of metadata and sized for transmission. Shield rechecks the text and image locally, masks detected faces and identifying OCR text, and reports unavailable scans. Names, handwriting, small faces, badges and backgrounds still warrant visual inspection. **Exact request JSON** shows the body that will be sent.
+4. With protection off, choose **Confirm and send once** to send the reviewed request and get an answer. An edit requires a fresh preview. An approval expires after 90 seconds and is bound to the unlock session that created it. The provider receives the reviewed text and pixels, along with ordinary connection and account information. Shield keeps your private draft, original attachment, filename and chat history out of the provider payload.
+
+The inspector’s **Public plugin library** offers 14 general questions for cases where you want external advice without including personal material. You can apply a provider’s general answer to your private text on-device using Gemma.
+
+The provider picker names the credential environment variable. With protection off, for LM Studio or a local OpenAI-compatible server, map `capyshield-public` to a text model or `capyshield-vision` to a vision model. Either server could forward a request, so both use the same explicit review and confirmation flow.
+
+For an independent local text client, open **Connect a local chat client**, create a key, and use base URL `http://127.0.0.1:18200/shield/v1` with model `capy-private`. The key works until revoked or Capy restarts. This endpoint accepts plain-text chat for Capy’s verified local engine. It operates while Capy is unlocked. A client that also uses its own cloud services, tools, telemetry or fallbacks controls those connections separately.

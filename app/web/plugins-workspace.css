@@ -1,0 +1,65 @@
+#capy-plugins :is([tabindex],select):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+#capy-plugins .plugin-stage {display:grid;gap:12px;margin:16px 0;padding:clamp(12px,3vw,22px);
+  border:1px solid var(--space-rim);border-radius:12px;min-width:0}
+#capy-plugins .plugin-stage > * {margin:0;min-width:0}
+#capy-plugins .plugin-fields {display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr))}
+#capy-plugins .plugin-fields > div, #capy-plugins label {display:grid;gap:5px;min-width:0}
+#capy-plugins pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:22rem;overflow:auto;
+  background:Canvas;color:CanvasText;border-radius:8px;padding:12px}
+#capy-plugins textarea {width:100%;resize:vertical}
+#capy-plugins .plugin-stage > button {justify-self:start}
+#capy-plugins dl {display:grid;grid-template-columns:auto 1fr;gap:4px 12px}
+#capy-plugins dd {margin:0;min-width:0}
+#capy-plugins .plugin-check {display:flex;align-items:baseline;gap:8px}
+#capy-plugins input[type=file] {width:100%;max-width:100%;font:inherit;padding:6px;border:1px solid var(--space-rim);border-radius:8px}
+#capy-plugins .quote-term {padding:12px 0;border-top:1px solid var(--line)}
+#capy-plugins .quote-term h4 {margin:0 0 8px}
+#capy-plugins .quote-term blockquote {margin:4px 0 8px;padding-left:9px;border-left:2px solid var(--line);white-space:pre-wrap}
+#capy-plugins .quote-term p {margin:4px 0}
+#capy-plugins .quote-term .plugin-fields > div {display:block;padding:12px;border:1px solid var(--space-rim);border-radius:8px}
+
+#capy-plugins {max-width:64rem;padding-top:clamp(12px,3.8vh,42px)}
+#capy-plugins .plugin-heading {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 20px}
+#capy-plugins .plugin-heading h1 {margin:.15em 0;font-size:clamp(2rem,5vw,3.1rem);line-height:1.15}
+#plugin-access {min-height:38px}
+#plugin-back {margin-bottom:10px}
+#plugin-discovery {margin:22px 0}
+#capy-plugins .plugin-search {display:flex;align-items:center;gap:8px;max-width:40rem}
+#capy-plugins #plugin-search {flex:1 1 10rem;min-width:0;height:44px;padding-inline:14px;border-radius:12px}
+#plugin-search::-webkit-search-cancel-button {appearance:none}
+#plugin-clear {flex:none}
+#capy-plugins #plugin-matches {margin:8px 0;color:var(--muted)}
+#capy-plugins :is(#plugin-matches,#plugin-status):empty {margin:0}
+#capy-plugins :is(#plugin-tools-stage,#plugin-worksheets) {margin:24px 0 12px}
+#capy-plugins :is(#plugin-tools-title,#plugin-worksheets-title) {margin:0 0 10px;font:600 1.05rem/1.4 var(--display);text-transform:none;color:var(--text)}
+#capy-plugins .plugin-tools {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(18rem,100%),1fr));gap:12px}
+#capy-plugins .plugin-card {width:100%;display:flex;align-items:center;gap:14px;min-height:82px;
+  padding:16px;text-align:left;white-space:normal;border:1px solid var(--space-rim);border-radius:14px}
+#capy-plugins .plugin-card:hover {border-color:var(--accent2)}
+#capy-plugins .plugin-card::after {content:"";flex:none;width:7px;height:7px;border:solid currentColor;
+  border-width:1.5px 1.5px 0 0;transform:rotate(45deg);color:var(--muted);margin-inline:0 4px}
+#capy-plugins .plugin-card-copy {flex:1;min-width:0;display:grid;gap:4px}
+#capy-plugins .plugin-card-copy strong {font:650 1.1rem/1.25 var(--display);color:var(--text)}
+#capy-plugins .plugin-card-copy .muted {font-size:.94rem;line-height:1.45;font-weight:400}
+#capy-plugins .plugin-glyph {flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:12px;
+  background:var(--space-inset);color:var(--accent);border:1px solid var(--space-rim)}
+#capy-plugins .plugin-glyph:empty {display:none}
+#capy-plugins .plugin-glyph .ico {width:20px;height:20px}
+#capy-plugins #plugin-cloud {margin-top:clamp(16px,2vw,24px)}
+#capy-plugins #plugin-permissions .plugin-access-list {display:block}
+#capy-plugins .plugin-access-list > div {display:grid;grid-template-columns:minmax(8rem,.8fr) minmax(0,2.5fr);
+  gap:8px 20px;padding:12px 0;border-block-start:1px solid var(--space-rim)}
+#capy-plugins .plugin-access-list dt {font-weight:600;color:var(--text)}
+#capy-plugins #plugin-provider-names {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr));
+  gap:12px 16px;margin:12px 0 0;padding:0;list-style:none}
+#plugin-provider-names li {display:grid;gap:3px;min-width:0}
+#plugin-provider-names li span {font-size:.93rem;color:var(--muted);overflow-wrap:anywhere}
+#capy-plugins :is(button,input,summary,textarea,pre):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+@media (max-width:420px) {
+  #capy-plugins .plugin-card {padding:12px;gap:10px}
+  #capy-plugins .plugin-access-list > div {grid-template-columns:minmax(0,1fr);gap:4px}
+}
+@media (forced-colors:active) {
+  #capy-plugins :focus-visible {outline-color:Highlight}
+  #capy-plugins .plugin-card,#capy-plugins .plugin-glyph {border-color:ButtonText}
+}

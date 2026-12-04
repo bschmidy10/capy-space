@@ -1,0 +1,22 @@
+# MyRecall: only the code is versioned. Never your data, models, settings or the Python environment.
+data/
+models/
+venv/
+bin/
+config.json
+__pycache__/
+*.pyc
+*.log
+*.partial
+*.part
+app/assets/preview.png
+cmdpal/**/bin/
+cmdpal/**/obj/
+overlay/**/obj/
+
+# staged overlay builds (content-addressed copies made by the build, not source)
+overlay/rust/*/*.exe
+overlay/rust/*/*.dll
+
+# release packages (published as GitHub release assets, not committed)
+dist/

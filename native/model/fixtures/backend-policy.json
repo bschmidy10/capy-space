@@ -1,0 +1,19 @@
+[
+  {"name":"windows on AC","config":{},"power":{"mode":"windows"},"ac":true,"percent":50,"qualcomm":true,"cpu_ready":true,"backend":"llamacpp","clock":"burst"},
+  {"name":"windows on DC","config":{},"power":{"mode":"windows"},"ac":false,"percent":50,"qualcomm":true,"cpu_ready":true,"backend":"geniex","clock":"burst"},
+  {"name":"windows low battery","config":{},"power":{"mode":"windows"},"ac":false,"percent":7,"qualcomm":true,"cpu_ready":true,"backend":"geniex","clock":"burst"},
+  {"name":"performance on DC","config":{},"power":{"mode":"performance"},"ac":false,"percent":87,"qualcomm":true,"cpu_ready":true,"backend":"llamacpp","clock":"burst"},
+  {"name":"performance steps down","config":{},"power":{"mode":"performance"},"ac":false,"percent":40,"qualcomm":true,"cpu_ready":true,"backend":"geniex","clock":"balanced"},
+  {"name":"critical threshold inclusive","config":{},"power":{"mode":"performance"},"ac":false,"percent":15,"qualcomm":true,"cpu_ready":true,"backend":"geniex","clock":"power_saver"},
+  {"name":"step down disabled","config":{},"power":{"mode":"performance","step_down":false},"ac":false,"percent":7,"qualcomm":true,"cpu_ready":true,"backend":"llamacpp","clock":"burst"},
+  {"name":"AC efficiency chooses NPU burst","config":{},"power":{"mode":"efficiency"},"ac":true,"percent":95,"qualcomm":true,"cpu_ready":true,"backend":"geniex","clock":"burst"},
+  {"name":"DC balanced clocks","config":{},"power":{"mode":"balanced"},"ac":false,"percent":62,"qualcomm":true,"cpu_ready":true,"backend":"geniex","clock":"burst"},
+  {"name":"custom AC low clocks","config":{},"power":{"mode":"custom","custom":{"npu":"low_power_saver"}},"ac":true,"percent":90,"qualcomm":true,"cpu_ready":true,"backend":"llamacpp","clock":"low_power_saver"},
+  {"name":"explicit NPU custom AC","config":{"llm_backend":"geniex","llm_spec":"none","llm_keepalive":90},"power":{"mode":"custom","custom":{"npu":"low_balanced"}},"ac":true,"percent":83,"qualcomm":true,"cpu_ready":true,"backend":"geniex","clock":"low_balanced"},
+  {"name":"explicit CPU saver","config":{"llm_backend":"llamacpp","llamacpp_spec":true},"power":{"mode":"saver"},"ac":false,"percent":9,"qualcomm":true,"cpu_ready":true,"backend":"llamacpp","clock":"power_saver"},
+  {"name":"fast CPU disabled","config":{"llm_fast_cpu":false},"power":{"mode":"windows"},"ac":true,"percent":82,"qualcomm":true,"cpu_ready":true,"backend":"geniex","clock":"burst"},
+  {"name":"non-Qualcomm","config":{},"power":{"mode":"windows"},"ac":false,"percent":null,"qualcomm":false,"cpu_ready":true,"backend":"llamacpp","clock":"burst"},
+  {"name":"missing CPU","config":{},"power":{"mode":"windows"},"ac":true,"percent":91,"qualcomm":true,"cpu_ready":false,"backend":"geniex","clock":"burst"},
+  {"name":"custom DC regardless of percentage","config":{},"power":{"mode":"custom","custom":{"npu":"high_performance"}},"ac":false,"percent":5,"qualcomm":true,"cpu_ready":true,"backend":"geniex","clock":"high_performance"},
+  {"name":"step down custom thresholds","config":{},"power":{"mode":"balanced","step_critical":30,"step_low":60},"ac":false,"percent":29,"qualcomm":true,"cpu_ready":true,"backend":"geniex","clock":"power_saver"}
+]

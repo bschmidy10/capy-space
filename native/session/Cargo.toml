@@ -1,0 +1,20 @@
+[package]
+name = "capy-session"
+version = "0.1.0"
+edition = "2021"
+publish = false
+autobins = false
+
+[[bin]]
+name = "capy-session-broker"
+path = "src/broker_main.rs"
+
+[target.'cfg(windows)'.dependencies]
+sha2 = "0.10"
+windows-future = "=0.3.2"
+windows = { version = "=0.62.2", features = ["Security_Credentials_UI", "Win32_System_WinRT"] }
+windows-sys = { version = "=0.61.2", features = [
+    "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Security",
+    "Win32_Security_Cryptography", "Win32_System_LibraryLoader", "Win32_System_Memory",
+    "Win32_System_RemoteDesktop", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging",
+] }

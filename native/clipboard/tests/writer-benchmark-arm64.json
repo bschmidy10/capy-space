@@ -1,0 +1,83 @@
+{
+  "utc": "2026-11-29T07:16:59+00:00",
+  "architecture": "ARM64",
+  "python": "3.11.9",
+  "python_sqlite": "3.45.1",
+  "workload": "six alternating passes, disposable WAL/NORMAL FTS5, 256 seeded unpinned rows, six generated RGB PNGs per pass, current-user history DPAPI",
+  "png_bytes": 788106,
+  "unit": "microseconds",
+  "profiles": {
+    "candidate": {
+      "dll_sha256": "566179398296bf709ea0582493853d5e08b4ce0edfda31127675d296b5602d9f",
+      "backend": "Rust DLL",
+      "operations": {
+        "insert_text": {
+          "n": 360,
+          "median": 197.5,
+          "p95": 284.3
+        },
+        "duplicate_text": {
+          "n": 360,
+          "median": 129.8,
+          "p95": 197.4
+        },
+        "insert_png_dpapi": {
+          "n": 36,
+          "median": 12085.1,
+          "p95": 24914.2
+        },
+        "duplicate_png": {
+          "n": 36,
+          "median": 2463.8,
+          "p95": 3766.4
+        },
+        "over_budget_insert": {
+          "n": 6,
+          "median": 4520.6,
+          "p95": 4988.7
+        },
+        "expire_all": {
+          "n": 6,
+          "median": 45777.2,
+          "p95": 48723.6
+        }
+      }
+    },
+    "staged": {
+      "dll_sha256": null,
+      "backend": "Python fallback",
+      "operations": {
+        "insert_text": {
+          "n": 360,
+          "median": 429.3,
+          "p95": 983.2
+        },
+        "duplicate_text": {
+          "n": 360,
+          "median": 352.6,
+          "p95": 709.5
+        },
+        "insert_png_dpapi": {
+          "n": 36,
+          "median": 13039.4,
+          "p95": 27246.7
+        },
+        "duplicate_png": {
+          "n": 36,
+          "median": 3475.7,
+          "p95": 4490.2
+        },
+        "over_budget_insert": {
+          "n": 6,
+          "median": 4186.8,
+          "p95": 4738.4
+        },
+        "expire_all": {
+          "n": 6,
+          "median": 44582.2,
+          "p95": 53576.1
+        }
+      }
+    }
+  }
+}
