@@ -159,8 +159,13 @@ def run_caption_capture(source, *, permitted, on_chunk, revision=None):
     else:
         endpoint = (-1, None)
         if not staged:
+            import sys
+
             import numpy as np
-            from wasapi_loopback import LoopbackRecorder
+            if sys.platform == "darwin":  # ScreenCaptureKit audio (audio_mac.py)
+                from audio_mac import MacLoopbackRecorder as LoopbackRecorder
+            else:
+                from wasapi_loopback import LoopbackRecorder
             if allowed():
                 with LoopbackRecorder(16000) as recorder:
                     while allowed():

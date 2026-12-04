@@ -99,3 +99,115 @@ def transcribe(pcm: bytes, rate: int = 16000) -> str:
             os.unlink(path)
         except OSError:
             pass
+
+
+# --------------------------------------------------------------------------- live (streaming) recognition
+
+class _Result:
+    """The shape meetings.py and voice.py read from a Foundry Local live session: is_final, content[0].text."""
+    def __init__(self, text: str, final: bool = False):
+        self.is_final = final
+        self.content = [type("Part", (), {"text": text})()]
+
+
+class LiveSession:
+    """On-device streaming recognition with the same calls as Foundry Local's live transcription session:
+    settings.sample_rate / channels / language, start(), append(pcm16 bytes), get_stream(), stop().
+
+    get_stream() yields text as it becomes stable (the newest two words can still change, so they're held back
+    until the next result or the end), each piece starting with a space."""
+
+    HOLD_BACK = 2
+
+    def __init__(self):
+        self.settings = type("Settings", (), {"sample_rate": 16000, "channels": 1, "language": None})()
+        self._results = None
+        self._request = None
+        self._task = None
+        self._format = None
+        self._emitted = 0
+        self._ended = threading.Event()
+
+    def start(self):
+        import queue
+
+        import AVFoundation
+        import Foundation
+        import Speech
+
+        language = self.settings.language or _LOCALE
+        recognizer = Speech.SFSpeechRecognizer.alloc().initWithLocale_(
+            Foundation.NSLocale.localeWithLocaleIdentifier_(language))
+        if recognizer is None or not recognizer.supportsOnDeviceRecognition():
+            raise Unavailable(f"This Mac has no on-device speech model for {language}.")
+        recognizer.setQueue_(Foundation.NSOperationQueue.alloc().init())
+        if not _authorized(Speech):
+            raise Unavailable("Capy Space isn't allowed to use Speech Recognition.")
+        self._results = queue.Queue()
+        self._format = AVFoundation.AVAudioFormat.alloc().initWithCommonFormat_sampleRate_channels_interleaved_(
+            AVFoundation.AVAudioPCMFormatFloat32, float(self.settings.sample_rate), 1, False)
+        request = Speech.SFSpeechAudioBufferRecognitionRequest.alloc().init()
+        request.setRequiresOnDeviceRecognition_(True)
+        request.setShouldReportPartialResults_(True)
+        if hasattr(request, "setAddsPunctuation_"):
+            request.setAddsPunctuation_(True)
+        self._request = request
+
+        def handler(result, error):
+            if result is not None:
+                self._deliver(str(result.bestTranscription().formattedString()), bool(result.isFinal()))
+            if error is not None or (result is not None and result.isFinal()):
+                self._ended.set()
+                self._results.put(None)
+        self._task = recognizer.recognitionTaskWithRequest_resultHandler_(request, handler)
+
+    def _deliver(self, text: str, final: bool):
+        words = text.split()
+        stable = words if final else words[:max(0, len(words) - self.HOLD_BACK)]
+        if len(stable) > self._emitted:
+            self._results.put(_Result(" " + " ".join(stable[self._emitted:])))
+            self._emitted = len(stable)
+
+    def append(self, pcm: bytes):
+        import AVFoundation
+        import numpy as np
+
+        samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
+        if not len(samples) or self._request is None:
+            return
+        buffer = AVFoundation.AVAudioPCMBuffer.alloc().initWithPCMFormat_frameCapacity_(self._format, len(samples))
+        buffer.setFrameLength_(len(samples))
+        channel = buffer.floatChannelData()[0]
+        try:
+            np.frombuffer(channel.as_buffer(len(samples)), dtype=np.float32)[:] = samples
+        except (AttributeError, TypeError, ValueError):  # older PyObjC: no writable buffer view
+            for i, value in enumerate(samples.tolist()):
+                channel[i] = value
+        self._request.appendAudioPCMBuffer_(buffer)
+
+    def get_stream(self):
+        while True:
+            item = self._results.get()
+            if item is None:
+                return
+            yield item
+
+    def stop(self):
+        if self._request is not None:
+            self._request.endAudio()
+        if not self._ended.wait(5) and self._task is not None:
+            self._task.cancel()
+            self._results.put(None)
+
+
+class LiveModel:
+    """Stands in for the Foundry Local speech model on a Mac (voice.py, meetings.py)."""
+
+    def get_audio_client(self):
+        return self
+
+    def create_live_transcription_session(self):
+        return LiveSession()
+
+    def unload(self):
+        pass

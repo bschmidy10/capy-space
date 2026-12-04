@@ -26,12 +26,15 @@ jobs:
           plutil -lint "build/Capy Space.app/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes" "build/Capy Space.app/Contents/Info.plist" | grep -q capy
           lipo -archs "build/Capy Space.app/Contents/MacOS/CapySpace"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
       - name: Python checks on macOS (platform layer, Mac port)
         run: |
-          python3 -m venv /tmp/venv
+          python3.13 -m venv /tmp/venv
           /tmp/venv/bin/pip install -q -r requirements.txt -r requirements-macos.txt pytest
           /tmp/venv/bin/python -m pytest -q tests/test_capyplatform.py tests/test_macos_port.py
-          /tmp/venv/bin/python -c "import sys; sys.path.insert(0, 'app'); import platform_macos, speech_mac, clipboard_mac, hubmac; import Speech, ScreenCaptureKit, Vision, ApplicationServices, LocalAuthentication, Security"
+          /tmp/venv/bin/python -c "import sys; sys.path.insert(0, 'app'); import platform_macos, speech_mac, clipboard_mac, hubmac, audio_mac, wake_mac; import Speech, ScreenCaptureKit, Vision, ApplicationServices, LocalAuthentication, Security, AVFoundation, CoreMedia; audio_mac._make_output_class()"
           bash -n install-mac.sh myrecall.sh
       - name: Download pins (informational)
         continue-on-error: true

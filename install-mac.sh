@@ -47,15 +47,18 @@ get_file() {  # url dest label
 }
 status() { printf "%-26s %s\n" "$1" "$2"; }
 
-SYS_PY="$(command -v python3.13 || command -v python3.12 || command -v python3.11 || command -v python3 || true)"
-PY_OK=0
-if [ -n "$SYS_PY" ] && "$SYS_PY" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then PY_OK=1; fi
+# 3.11 to 3.14: the Foundry Local SDK in requirements.txt has no build for 3.15 yet.
+SYS_PY=""; PY_OK=0
+for cand in python3.13 python3.12 python3.14 python3.11 python3; do
+  c="$(command -v "$cand" || true)"
+  if [ -n "$c" ] && "$c" -c 'import sys; sys.exit(not ((3, 11) <= sys.version_info[:2] <= (3, 14)))' 2>/dev/null; then SYS_PY="$c"; PY_OK=1; break; fi
+done
 EMBED="$MODELS/embeddinggemma-300M-Q8_0.gguf"
 CHAT="$CHAT_DIR/capy-chat-Q4_0.gguf"
 PHOTO="$MODELS/embeddinggemma-2-Q8_0.gguf"; PHOTO_PROJ="$MODELS/mmproj-embeddinggemma-2-Q8_0.gguf"
 
 echo "Capy Space installer · macOS $(sw_vers -productVersion) · $ARCH"
-status python "$([ $PY_OK = 1 ] && echo "$("$SYS_PY" -V) ($SYS_PY)" || echo 'missing: brew install python@3.13 (3.11 or newer)')"
+status python "$([ $PY_OK = 1 ] && echo "$("$SYS_PY" -V) ($SYS_PY)" || echo 'missing: brew install python@3.13 (3.11 to 3.14)')"
 status environment "$([ -x "$PY" ] && echo "ok ($VENV)" || echo 'missing (created by the installer)')"
 status "llama.cpp (Metal)" "$([ -x "$BIN/llama-server" ] && echo ok || echo missing)"
 status "search model" "$([ -f "$EMBED" ] && echo ok || echo missing)"
@@ -63,7 +66,7 @@ status "chat model" "$([ -f "$CHAT" ] && echo "ok ($(basename "$CHAT"))" || echo
 status "photo search (optional)" "$([ -f "$PHOTO" ] && [ -f "$PHOTO_PROJ" ] && echo ok || echo 'not installed (825 MB, optional)')"
 [ "$CHECK" = 1 ] && exit 0
 
-[ $PY_OK = 1 ] || { echo "Python 3.11 or newer is required: brew install python@3.13"; exit 1; }
+[ $PY_OK = 1 ] || { echo "Python 3.11 to 3.14 is required: brew install python@3.13"; exit 1; }
 "$ROOT/myrecall.sh" stop >/dev/null 2>&1 || true
 if [ "$CLEAN" = 1 ] && [ -d "$VENV" ]; then echo "Removing old environment…"; rm -rf "$VENV"; fi
 [ -x "$PY" ] || { echo "Creating environment…"; "$SYS_PY" -m venv "$VENV"; }

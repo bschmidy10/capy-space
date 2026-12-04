@@ -265,5 +265,41 @@ class PortableBackup(unittest.TestCase):
             backup.Gcm(backup.derive_key("wrong", b"s" * 16, 1000)).open(sealed, b"\x00" * 8)
 
 
+
+class MacSpeechPieces(unittest.TestCase):
+    """Pure-Python parts of the on-device speech, wake word and meeting audio modules."""
+
+    def test_wake_phrase(self):
+        import wake_mac
+        for heard in ("hey capy", "Okay Cappy space", "hi kappy what's up"):
+            self.assertTrue(wake_mac.PHRASE.search(heard), heard)
+        for heard in ("happy days", "hey copy that", "capybara"):
+            self.assertFalse(wake_mac.PHRASE.search(heard), heard)
+
+    def test_live_session_emits_stable_words_once(self):
+        import queue
+
+        import speech_mac
+        s = speech_mac.LiveSession()
+        s._results = queue.Queue()
+        s._deliver("one two three", False)
+        s._deliver("one two three four", False)
+        s._deliver("one two three four five", True)
+        s._results.put(None)
+        pieces = [r.content[0].text for r in s.get_stream()]
+        self.assertEqual("".join(pieces), " one two three four five")
+        self.assertTrue(all(p.startswith(" ") for p in pieces))
+        self.assertFalse(any(r for r in pieces if not r.strip()))
+
+    def test_resample(self):
+        import numpy as np
+
+        import audio_mac
+        x = np.sin(np.linspace(0, 20, 48000)).astype(np.float32)
+        y = audio_mac.resample(x, 48000, 16000)
+        self.assertEqual(len(y), 16000)
+        self.assertEqual(y.dtype, np.float32)
+        self.assertEqual(len(audio_mac.resample(x, 16000, 16000)), len(x))
+
 if __name__ == "__main__":
     unittest.main()

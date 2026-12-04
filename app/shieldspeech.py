@@ -96,6 +96,23 @@ def start_wake_listener(*, permitted=lambda: True):
     """Start only after the wake supervisor's opt-in and power checks. Caller owns the child."""
     if not permitted():
         raise PermissionError("Wake listening stopped.")
+    if sys.platform == "darwin":  # Apple's on-device recognizer in a small listener process (wake_mac.py)
+        import speech_mac
+        try:
+            speech_mac.require_available()
+        except speech_mac.Unavailable as exc:
+            raise OfflineSpeechError(str(exc)) from None
+        helper = Path(__file__).absolute().with_name("wake_mac.py")
+        proc = subprocess.Popen([sys.executable, str(helper)], cwd=str(helper.parent), stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        try:
+            proc.stdin.write("LISTEN\n")
+            proc.stdin.flush()
+        except OSError:
+            proc.kill()
+            proc.wait()
+            raise
+        return proc
     command = _command()
     native = len(command) == 1 and not _dictation_only(command[0])
     if native:

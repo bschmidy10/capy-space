@@ -192,6 +192,7 @@ DEFAULT_CONFIG = {
     ],
 }
 if sys.platform == "darwin":
+    DEFAULT_CONFIG["wake_word"] = False  # opt-in on a Mac: it keeps the microphone (and its menu-bar light) on
     # On a Mac, exclude_processes also matches bundle ids (and app names). Password managers, the system's own
     # password and login windows, and Capy Space itself are never recorded.
     DEFAULT_CONFIG["exclude_processes"] = [
@@ -4645,7 +4646,7 @@ def main():
         HUB_INBOX.append({"text": "", "nav": "talk", "t": time.time()})
         import hubwin
         threading.Thread(target=hubwin.show_hub, args=(cfg,), daemon=True).start()
-    if IS_WINDOWS:  # the offline Windows speech recognizer; openWakeWord on macOS later
+    if CAPTURE_OS:  # "Hey Capy": the Windows speech recognizer, or Apple's on-device one (wake_mac.py)
         threading.Thread(target=WAKE.run, args=(cfg, stop, on_wake), name="wakeword", daemon=True).start()
     import websearch
     import scorefeed
