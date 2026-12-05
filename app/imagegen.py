@@ -179,8 +179,12 @@ def _run_best(job):
                 exit_code, tail = _render_image(cmd + options, job, k)
                 _check_cancelled(job)
                 first_failure = ""
-                if device == "Metal" and exit_code in (-11, -6, -9):
-                    first_failure = f"Metal renderer stopped (status {exit_code}). "
+                metal_init_failed = exit_code != 0 and any(
+                    "failed to initialize backend 'MTL'" in line or
+                    "ggml_metal_init: error: failed to create command queue" in line for line in tail)
+                if device == "Metal" and (metal_init_failed or exit_code in (-11, -6, -9)):
+                    first_failure = ("Metal couldn’t initialize. " if metal_init_failed else
+                                     f"Metal renderer stopped (status {exit_code}). ")
                     device = "CPU (fallback)"
                     options = ["--backend", "cpu", "--vae-tiling"]
                     tmp.unlink(missing_ok=True)

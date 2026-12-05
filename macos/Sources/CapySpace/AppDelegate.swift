@@ -252,7 +252,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                                        #selector(requestCommandTapPermission))
         add(menu, "Check shortcuts…", #selector(checkShortcuts))
         menu.addItem(.separator())
-        pauseItem = add(menu, "Pause recording", #selector(togglePause))
+        pauseItem = add(menu, "Pause screen history", #selector(togglePause))
         menu.addItem(.separator())
         let state = NSMenuItem(title: "Waiting for the Capy Space service…", action: nil, keyEquivalent: "")
         state.isEnabled = false
@@ -350,7 +350,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         client?.call("/api/status") { [weak self] status in
             guard let self, let status else { return }
             self.paused = status["paused"] as? Bool ?? false
-            self.pauseItem?.title = self.paused ? "Resume recording" : "Pause recording"
+            self.pauseItem?.title = self.paused ? "Resume screen history" : "Pause screen history"
         }
     }
 
@@ -414,7 +414,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         client?.call(paused ? "/api/resume" : "/api/pause", body: [:]) { [weak self] reply in
             guard let self, reply != nil else { return }
             self.paused.toggle()
-            self.pauseItem?.title = self.paused ? "Resume recording" : "Pause recording"
+            self.pauseItem?.title = self.paused ? "Resume screen history" : "Pause screen history"
         }
     }
 

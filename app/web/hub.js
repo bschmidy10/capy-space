@@ -225,7 +225,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
           <button type="button" class="btn sm" data-context-kind="message" data-context-question="Draft a reply based on this window.">Draft a reply</button>
         </div>
       </section>
-      <section><label for="chatDetailsTurn"><b>Answer to inspect</b></label>
+      <section id="chatDetailsInspect" hidden><label for="chatDetailsTurn"><b>Answer to inspect</b></label>
         <input type="search" id="chatDetailsSearch" class="hkrec" aria-label="Search conversation questions" placeholder="Search questions…">
         <select id="chatDetailsTurn" class="hkrec"><option value="latest">Latest answer</option></select>
         <p class="muted" id="chatDetailsAnswer"></p>
@@ -238,7 +238,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
           <button type="button" class="btn sm" id="chatDetailsPin" aria-pressed="false">Pin answer</button>
         </div>
         <p class="muted" id="chatDetailsCopyStatus" role="status"></p></section>
-      <section><h3>Sources</h3>
+      <section id="chatDetailsSourcesSection" hidden><h3>Sources</h3>
         <p class="muted" id="chatDetailsNoSources">No sources for this answer.</p>
         <ul id="chatDetailSources" class="chat-detail-sources" hidden></ul></section>
       <section><label for="chatDetailsMode"><b>Answer mode</b></label>
@@ -1092,6 +1092,8 @@ function updateChatDetails() {
     state.turnCount = hub.chat.length;
   }
   const answer = inspectedAnswer(picker);
+  $("#chatDetailsInspect").hidden = !answer;
+  $("#chatDetailsSourcesSection").hidden = !answer;
   if (state.answer !== answer) {
     $("#chatDetailsCopyStatus").textContent = "";
     state.answer = answer;
