@@ -14,6 +14,7 @@ final class OverlayPanel: NSPanel {
 @MainActor
 final class OverlayController: NSObject {
     private let paths: CapyPaths
+    private let client: HubClient
     let hub: HubOrigin
     private let panel: OverlayPanel
     private let webView: WKWebView
@@ -27,12 +28,14 @@ final class OverlayController: NSObject {
     private var mainResponseOK = false
     private var previousApp: NSRunningApplication?
     private var retryDelay: TimeInterval = 1
+    private var loadGeneration = 0
     private var retryTimer: Timer?
     private var revealTimer: Timer?
     private var lastLoadError: String?
     private var workspace = false
     private var workspaceFrame: NSRect?
     var onMediaSetup: (() -> Void)?
+    var onPrivacySetup: (() -> Void)?
 
     /// Reload the hub now (the server restarted), instead of waiting for the next retry.
     func reload() {
@@ -43,9 +46,10 @@ final class OverlayController: NSObject {
     /// Called whenever the server becomes reachable or unreachable, for the menu bar.
     var onAvailabilityChange: ((Bool) -> Void)?
 
-    init(paths: CapyPaths, hub: HubOrigin) {
+    init(paths: CapyPaths, hub: HubOrigin, client: HubClient) {
         self.paths = paths
         self.hub = hub
+        self.client = client
 
         let configuration = WKWebViewConfiguration()
         let content = WKUserContentController()
@@ -121,12 +125,27 @@ final class OverlayController: NSObject {
         retryTimer?.invalidate()
         retryTimer = nil
         guard ruleList != nil else { return }
-        guard let token = paths.readToken(), let url = hub.startupURL(token: token) else {
-            lastLoadError = "Capy Space's local service hasn't started yet (no token in \(paths.token.path))."
-            scheduleRetry()
-            return
+        loadGeneration += 1
+        let generation = loadGeneration
+        client.call("/api/hub/launch-code") { [weak self] reply in
+            guard let self, self.loadGeneration == generation else { return }
+            guard let code = reply?["code"] as? String, let url = self.hub.startupURL(code: code) else {
+                self.lastLoadError = "Waiting for Capy Space’s own local service."
+                self.scheduleRetry()
+                return
+            }
+            self.webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
         }
-        webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
+    }
+
+    func serviceUnavailable(message: String? = nil) {
+        loadGeneration += 1
+        webView.stopLoading()
+        webView.evaluateJavaScript("window.location.replace('about:blank')", completionHandler: nil)
+        isReady = false
+        lastLoadError = message
+        if isShown { hide(restoreFocus: false) }
+        onAvailabilityChange?(false)
     }
 
     /// The server may start after this app (or restart): keep trying, backing off to 15 s.
@@ -272,6 +291,7 @@ final class OverlayController: NSObject {
         switch text {
         case "hide": hide(restoreFocus: true)
         case "media-setup": onMediaSetup?()
+        case "open-privacy": onPrivacySetup?()
         case "toggle-workspace": toggleWorkspace()
         case "ready", "prepped": reveal(text)
         default: break
@@ -297,6 +317,7 @@ extension OverlayController: WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         let url = navigationAction.request.url?.absoluteString
+        if url == "about:blank" && !isReady { decisionHandler(.allow); return }
         if navigationAction.shouldPerformDownload, navigationAction.sourceFrame.isMainFrame,
            hub.isHubPage(navigationAction.sourceFrame.request.url?.absoluteString),
            hub.contains(url) || (url?.hasPrefix("blob:http://127.0.0.1:\(hub.port)/") == true) {
@@ -327,6 +348,7 @@ extension OverlayController: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if webView.url?.absoluteString == "about:blank" { return }
         guard mainResponseOK, hub.isHubPage(webView.url?.absoluteString) else {
             lastLoadError = "The local service answered, but not with the Capy Space page."
             scheduleRetry()

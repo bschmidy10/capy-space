@@ -40,6 +40,12 @@ def _send(cmd: str) -> bool:
         return False
 
 
+def notify_activity(kind):
+    if kind in ("image-ready", "score-final"):
+        return _send(kind)
+    return False
+
+
 def overlay_cmd(cmd: str, cfg: dict | None = None) -> bool:
     """show [view] | toggle [view] | hide | quit | captions. Starts the app for show/toggle/captions when it isn't
     running. True once the app took the command."""

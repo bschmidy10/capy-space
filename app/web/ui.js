@@ -210,6 +210,11 @@ let navRevision = 0;
 function setNav(id) {
   if (id === "capyfind" || id === "askfiles") id = "files";
   navRevision++;
+  const name = {home:"Home", timeline:"History", files:"Files", clipboard:"Clipboard", tools:"Tools",
+    capyplugins:"Plugins", prefs:"Settings", capyshield:"Capy Shield", create:"Image Creator", meetings:"Meetings",
+    agent:"Do it for me", captions:"Live Captions", talk:"Voice", scoreboard:"Live scores", capysend:"Capy Send",
+    camera:"Camera", edit:"Image Editor", up:"Upscale"}[id];
+  document.getElementById("workspaceTitle").textContent = name || "Capy Space";
   document.querySelectorAll(".nav [data-nav]").forEach(b => {
     const current = b.dataset.nav === id;
     b.classList.toggle("on", current);
@@ -288,6 +293,12 @@ function filterTools() {
   const words = toolQuery.value.toLowerCase().match(/\S+/g) || [];
   picker.querySelector(".tool-shortcuts").hidden = words.length > 0;
   let matches = 0;
+  const destinations = document.getElementById("workspaceDestinations");
+  for (const button of destinations.querySelectorAll("button")) {
+    button.hidden = !matchesTool(button, "pages navigation", words);
+    if (!button.hidden) matches++;
+  }
+  destinations.hidden = !Array.from(destinations.children).some(button => !button.hidden);
   for (const group of picker.querySelectorAll(".tool-category")) {
     const category = group.querySelector("summary").textContent.toLowerCase();
     let count = 0;
@@ -301,6 +312,18 @@ function filterTools() {
   }
   document.getElementById("noTools").hidden = matches > 0;
 }
+const commandTrigger = document.getElementById("commandTrigger");
+const commandOnMac = /Mac/.test(navigator.platform);
+commandTrigger.querySelector("kbd").textContent = commandOnMac ? "⇧⌘K" : "Ctrl+Shift+K";
+commandTrigger.setAttribute("aria-keyshortcuts", commandOnMac ? "Meta+Shift+K" : "Control+Shift+K");
+commandTrigger.onclick = openToolPicker;
+window.addEventListener("keydown", event => {
+  if (event.isComposing || event.defaultPrevented || event.altKey || !event.shiftKey ||
+      !(commandOnMac ? event.metaKey : event.ctrlKey) || event.key.toLowerCase() !== "k" ||
+      document.querySelector("dialog:modal:not(#navDrawer),.lockov")) return;
+  event.preventDefault();
+  openToolPicker();
+});
 function openToolPicker() {
   hideDrawer();
   if (picker.open) return;
@@ -318,7 +341,8 @@ toolQuery.onkeydown = e => {
     return;
   }
   if (e.key === "Enter" && toolQuery.value.trim()) {
-    e.preventDefault(); picker.querySelector(".tool-category:not([hidden]) button:not([hidden])")?.click();
+    e.preventDefault();
+    picker.querySelector("#workspaceDestinations button:not([hidden]),.tool-category:not([hidden]) button:not([hidden])")?.click();
   }
 };
 picker.addEventListener("click", e => {
@@ -326,7 +350,8 @@ picker.addEventListener("click", e => {
   const b = e.target.closest("button");
   if (!b || b.id === "closeTools") return;
   if (b.dataset.launch) {
-    picker.querySelector(`#toolGroups [data-nav="${b.dataset.launch}"]`)?.click();
+    picker.close();
+    openShellDestination(b.dataset.launch);
     return;
   }
   picker.close();
@@ -350,8 +375,10 @@ document.querySelectorAll(".side [data-icon]").forEach(el => {
 document.querySelectorAll("[data-icon]").forEach((el) => el.insertAdjacentHTML("afterbegin", icon(el.dataset.icon)));
 function openShellDestination(id) {
   const go = {
+    home: () => goHome(),
     tools: () => showTools(), timeline: () => openTile("timeline"), recall: () => openTile("recall"), askfiles: () => openTile("askfiles"),
     files: () => openTile("files"), meetings: () => showMeetings(), clicktodo: () => openTile("clicktodo"),
+    create: () => showCreate(), scoreboard: () => showScoreboard(),
     captions: () => openTile("captions"), settings: () => openTile("settings"), camera: () => openTile("camera"),
     capyplugins: () => openTile("capyplugins"), capysend: () => openTile("capysend"), capyfind: () => openTile("capyfind"), capyshield: () => openTile("capyshield"),
     talk: () => showTalk(), prefs: () => showPrefs(), clipboard: () => showClipboard(), agent: () => showAgent(),
@@ -495,7 +522,7 @@ if (OVERLAY) {
     if (handoff !== revision) return;
     prep = null;
     painted("ready", revision);
-    const open = { tools: () => showTools(), agent: () => showAgent(), capyplugins: () => openTile("capyplugins"), home: () => showHome(), prefs: () => showPrefs(), meetings: () => showMeetings(), files: () => openTile("files"), clipboard: () => showClipboard(), capysend: () => openTile("capysend"), capyfind: () => openTile("capyfind"), capyshield: () => openTile("capyshield") }[m.view];
+    const open = m.view === "home" ? () => showHome() : () => openShellDestination(m.view);
     const resumingHome = m.view === "home" && document.querySelector("#hubform") &&
       document.getElementById("homeBtn")?.getAttribute("aria-current") === "page";
     if (open && !resumingHome && navigationAtShow === navRevision) { setNav(m.view); open(); }

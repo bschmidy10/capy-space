@@ -59,7 +59,18 @@ async function home(page) {
   await get(page, "hubimg").getByRole("button").press("Space");
   await page.getByRole("button", {name:"Answer options"}).press("Enter");
   await get(page,"hubscr").press("Enter");
-  await textIs(page, "#attachmentStatus", "Couldn’t capture");
+  await textIs(page, "#windowContextStatus", "Window context is unavailable");
+  await page.evaluate(() => {
+    const read = api;
+    window.api = (p, b) => p === "/api/context/window"
+      ? Promise.resolve({source:"fixture", app:"Preview", title:"Fixture.pdf"}) : read(p, b);
+  });
+  await get(page, "chooseWindowContext").press("Enter");
+  await textIs(page, "#windowContextStatus", "Preview · Fixture.pdf");
+  assert.ok(await get(page,"chatDetails").getByRole("button", {name:"Find a quote"}).isVisible());
+  assert.equal(await get(page,"chatDetails").getByRole("button", {name:"Draft a reply"}).isVisible(), false);
+  await get(page, "chatDetailsClose").press("Enter");
+  await get(page, "windowContextChip").getByRole("button", {name:"Remove window context"}).press("Enter");
   assert.equal(await q.inputValue(), "Fixture draft");
 
   await page.evaluate(() => {
@@ -576,7 +587,7 @@ async function jobs(page) {
           case "/api/prefs/all": return {platform,interval_seconds:5,idle_pause_seconds:60,retention_days:14,lock_minutes:0};
           case "/api/status": return {lock:{locked:false}};
           case "/api/lock/status": return {locked:false};
-          case "/api/vision/screen": throw Error("synthetic capture failure");
+          case "/api/context/window": throw Error("synthetic window permission failure");
           case "/api/power": return {engine:"llamacpp",mode:"windows",effective:"windows",
             custom:{ac:{cpu_max:50},dc:{cpu_max:50}},npu_modes:["balanced"],
             presets:Object.fromEntries(["performance","balanced","efficiency","saver"].map(m => [m,{label:m}]))};
@@ -585,6 +596,7 @@ async function jobs(page) {
       };
       window._fetch = window.fetch = async p => { throw Error("Unexpected fixture fetch " + p); };
     }, cfg.case === "macSettings" ? "macos" : "windows");
+    await page.addStyleTag({path:path.join(cfg.web,"workspace.css")});
     if (["settings","macSettings"].includes(cfg.case)) await page.addStyleTag({path:path.join(cfg.web,"settings-workspace.css")});
     await page.addScriptTag({path:path.join(cfg.web,"hub.js")});
     await ({home,temporaryAndBranches,conversation,chatLifecycle,chatLayout,settings,macSettings,tools,jobs})[cfg.case](page);

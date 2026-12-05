@@ -85,9 +85,11 @@ are not set up by the installer yet; see [THIRD-PARTY.md](THIRD-PARTY.md).
 
 Everything Capy records stays in `%LOCALAPPDATA%\MyRecall\data` on your PC (on a Mac,
 `~/Library/Application Support/MyRecall/data`): snapshot images and notes are encrypted for your Windows account
-(DPAPI; on a Mac, with a key in your login Keychain). The text read from your screen, window titles and app names are
-kept unencrypted in the search database, so search works without unlocking; they are protected by your account's
-file permissions and, if you use it, the device's disk encryption (BitLocker / FileVault). Web lookups send only the question (or a city for weather) to the sources shown in the
+(DPAPI; on a Mac, with a key in your login Keychain). On macOS, screen text, window titles, clipboard search and file
+search indexes also use Keychain-backed encryption. Capy migrates existing indexes on first launch. Old backups and
+filesystem snapshots can still contain copies made before migration. On Windows, the search indexes rely on account
+file permissions and BitLocker when enabled. Capy requires the configured device unlock for protected searches.
+Web lookups send only the question (or a city for weather) to the sources shown in the
 answer. Nothing is uploaded anywhere else, and there is no telemetry.
 
 **Capy Shield is on after a fresh install.** Shield blocks general web answers and microphone or system-audio recording.

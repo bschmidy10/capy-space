@@ -1380,7 +1380,17 @@ main.addEventListener("keydown", event => {
 });
 $("#createBtn").addEventListener("click", showCreate);
 $("#editBtn").addEventListener("click", () => showEditor());
-$("#toggle").addEventListener("click", async () => { await api($("#toggle").dataset.paused ? "/api/resume" : "/api/pause", {}); refreshStatus(); });
+$("#toggle").addEventListener("click", async () => {
+  const feedback = $("#historyControlFeedback");
+  feedback.textContent = "";
+  try {
+    await api($("#toggle").dataset.paused ? "/api/resume" : "/api/pause", {});
+    refreshStatus();
+  } catch (error) {
+    try { feedback.textContent = JSON.parse(error.message).error || "Couldn’t change screen history."; }
+    catch { feedback.textContent = "Couldn’t change screen history."; }
+  }
+});
 $("#menuBtn").addEventListener("click", () => $("#menu").classList.toggle("open"));
 $("#lockBtn").addEventListener("click", async () => {
   ++momentStatusVersion;

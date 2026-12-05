@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import ServiceManagement
 import CapyCore
+import UserNotifications
 
 @main
 enum CapySpaceMain {
@@ -18,7 +19,7 @@ enum CapySpaceMain {
 /// The menu-bar item, the global hotkeys, capy: links, and the local server's lifecycle. Replaces tray.py's tray
 /// icon and the startup task on Windows.
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
     private let paths = CapyPaths.current()
     private var overlay: OverlayController?
     private var client: HubClient?
@@ -63,22 +64,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         #endif
         if runningOutsideApplications && !askToContinueOutsideApplications() { NSApp.terminate(nil); return }
+        UNUserNotificationCenter.current().delegate = self
         try? FileManager.default.createDirectory(at: paths.token.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard let hub = HubOrigin.fromConfig(at: paths.config) else {
             fail("Capy Space couldn't read web_port in \(paths.config.path). Fix or remove the setting, then open Capy Space again.")
             return
         }
         hotkeySpec = HotkeySpec.fromConfig(data: try? Data(contentsOf: paths.config))
-        let client = HubClient(paths: paths, origin: hub)
+        let supervisor = ServiceSupervisor(paths: paths, port: hub.port)
+        let client = HubClient(origin: hub) { [weak supervisor] in supervisor?.token }
         self.client = client
         captions = CaptionPanel(client: client)
 
-        let overlay = OverlayController(paths: paths, hub: hub)
+        let overlay = OverlayController(paths: paths, hub: hub, client: client)
         overlay.onAvailabilityChange = { [weak self] up in self?.availabilityChanged(up) }
         self.overlay = overlay
 
         // The server is this app's child: it starts with the app and stops when you quit it.
-        let supervisor = ServiceSupervisor(paths: paths, port: hub.port)
         supervisor.onChange = { [weak self] status in self?.serviceChanged(status) }
         self.supervisor = supervisor
         let models = ModelSetup(paths: paths, installer: supervisor.installer)
@@ -91,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if (target == .core || target == .photo) && ok { supervisor?.restart() }
         }
         overlay.onMediaSetup = { [weak models] in models?.offerMedia() }
+        overlay.onPrivacySetup = { [weak self] in self?.openPrivacySettings() }
         self.models = models
         buildStatusItem()
         supervisor.start()
@@ -152,6 +155,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .hide, .quit: overlay.hide(restoreFocus: true)
         case .prep: break
         case .captions: captions?.toggle()
+        case .imageReady: postActivity("A Capy image is ready", view: "create")
+        case .scoreFinal: postActivity("A game you follow has a final score", view: "scoreboard")
+        }
+    }
+
+    private func postActivity(_ title: String, view: String) {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { allowed, _ in
+            guard allowed else { return }
+            DispatchQueue.main.async {
+                let content = UNMutableNotificationContent()
+                content.title = "Capy Space"
+                content.body = title
+                content.userInfo = ["view": view]
+                let request = UNNotificationRequest(identifier: "capy-" + view, content: content, trigger: nil)
+                UNUserNotificationCenter.current().add(request)
+            }
+        }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                           withCompletionHandler completionHandler: @escaping () -> Void) {
+        let view = response.notification.request.content.userInfo["view"] as? String
+        DispatchQueue.main.async { [weak self] in
+            if view == "create" || view == "scoreboard", let view { self?.overlay?.show(view: view) }
+            completionHandler()
         }
     }
 
@@ -164,7 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         models?.cancel()
         control?.stop()
         // Give the server time to save meeting notes and stop its model servers.
-        supervisor.stop { NSApp.reply(toApplicationShouldTerminate: true) }
+        supervisor.stop { DispatchQueue.main.async { NSApp.reply(toApplicationShouldTerminate: true) } }
         return .terminateLater
     }
 
@@ -205,16 +233,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             open.keyEquivalentModifierMask = modifierMask(hotkeySpec)
         }
         openItem = open
+        add(menu, "Screen history", #selector(openHistory))
+        add(menu, "Find files", #selector(openFiles))
+        add(menu, "Clipboard", #selector(openClipboard))
+        menu.addItem(.separator())
+        let toolsItem = NSMenuItem(title: "Tools", action: nil, keyEquivalent: "")
+        let tools = NSMenu(title: "Tools")
+        add(tools, "Meeting notes", #selector(openMeetings))
+        add(tools, "Live Captions", #selector(toggleCaptions))
+        add(tools, "Image Creator", #selector(openCreate))
+        add(tools, "Sports scores", #selector(openScoreboard))
+        toolsItem.submenu = tools
+        menu.addItem(toolsItem)
+        add(menu, "Settings & privacy", #selector(openPrefs))
+        menu.addItem(.separator())
         commandTapItem = add(menu, "Double-tap ⌘ to show or hide Capy Space", #selector(toggleCommandTapShortcut))
         commandTapPermissionItem = add(menu, "Allow double-tap shortcut in Input Monitoring…",
                                        #selector(requestCommandTapPermission))
         add(menu, "Check shortcuts…", #selector(checkShortcuts))
-        add(menu, "Clipboard", #selector(openClipboard))
-        add(menu, "Meeting notes…", #selector(openMeetings))
-        add(menu, "Live Captions", #selector(toggleCaptions))
         menu.addItem(.separator())
         pauseItem = add(menu, "Pause recording", #selector(togglePause))
-        add(menu, "Preferences & privacy", #selector(openPrefs))
         menu.addItem(.separator())
         let state = NSMenuItem(title: "Waiting for the Capy Space service…", action: nil, keyEquivalent: "")
         state.isEnabled = false
@@ -268,17 +306,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func serviceChanged(_ status: ServiceSupervisor.Status) {
+        switch status {
+        case .running, .external:
+            if overlay?.isReady != true { overlay?.reload() }
+        case .stopped, .crashed:
+            overlay?.serviceUnavailable()
+        case .starting:
+            if overlay?.isReady == true { overlay?.serviceUnavailable() }
+        case .portInUse:
+            overlay?.serviceUnavailable(message: "This port is already in use. Restart Capy’s service after freeing the port.")
+        default:
+            break
+        }
         guard !hotkeyTaken else { return }
         switch status {
         case .notInstalled:
             stateItem?.title = "Not installed: download Capy Space from the GitHub release, or run install-mac.sh"
         case .crashed:
             stateItem?.title = "The service stopped: see data/console.log"
+        case .portInUse:
+            stateItem?.title = "Local port is already in use"
         case .waitingForKeychain:
             stateItem?.title = "Waiting for the Capy Space data key in Keychain…"
         case .starting:
             stateItem?.title = "Starting the Capy Space service…"
-            overlay?.reload()
         case .running, .external, .stopped:
             break
         }
@@ -304,6 +355,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openHome() { overlay?.show(view: "home") }
+    @objc private func openHistory() { overlay?.show(view: "timeline") }
+    @objc private func openFiles() { overlay?.show(view: "files") }
+    @objc private func openCreate() { overlay?.show(view: "create") }
+    @objc private func openScoreboard() { overlay?.show(view: "scoreboard") }
     @objc private func openClipboard() { overlay?.show(view: "clipboard") }
     @objc private func openMeetings() { overlay?.show(view: "meetings") }
     @objc private func openPrefs() { overlay?.show(view: "prefs") }

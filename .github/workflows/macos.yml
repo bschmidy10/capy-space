@@ -6,9 +6,9 @@ on:
     # that release (path filters don't apply to tags).
     branches: ["**"]
     tags: ["v*"]
-    paths: ["macos/**", "app/**", "tests/**", "install-mac.sh", "qualification/search_index_cipher.py", "tools/mac-download-hashes.sh", ".github/workflows/macos.yml"]
+    paths: ["macos/**", "app/**", "tests/**", "install-mac.sh", "requirements*.txt", "qualification/search_index_cipher.py", "tools/mac-download-hashes.sh", ".github/workflows/macos.yml"]
   pull_request:
-    paths: ["macos/**", "app/**", "tests/**", "install-mac.sh", "qualification/search_index_cipher.py", "tools/mac-download-hashes.sh", ".github/workflows/macos.yml"]
+    paths: ["macos/**", "app/**", "tests/**", "install-mac.sh", "requirements*.txt", "qualification/search_index_cipher.py", "tools/mac-download-hashes.sh", ".github/workflows/macos.yml"]
 
 permissions:
   contents: read
@@ -16,18 +16,20 @@ permissions:
 jobs:
   build:
     runs-on: macos-15
-    env:
-      # tools/mac-signing-cert.sh stores these. Without them the app is signed ad hoc (macOS then asks for its
-      # permissions again after every update).
-      SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
-      SIGNING_P12_PASSWORD: ${{ secrets.MACOS_SIGNING_P12_PASSWORD }}
+    environment: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && 'macos-release' || 'macos-build' }}
+    outputs:
+      verified: ${{ steps.verify.outputs.verified }}
     steps:
       - uses: actions/checkout@v4
-      - name: Signing identity (the same one for every build)
+      - name: Import the release signing identity
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
+          SIGNING_P12_PASSWORD: ${{ secrets.MACOS_SIGNING_P12_PASSWORD }}
         run: |
           if [ -z "$SIGNING_P12" ]; then
-            echo "::warning::No MACOS_SIGNING_P12 secret: signing ad hoc. Run tools/mac-signing-cert.sh once so updates keep macOS permissions."
-            exit 0
+            echo "::error::A release requires the Developer ID certificate in the macos-release environment."
+            exit 1
           fi
           kc="$RUNNER_TEMP/signing.keychain-db"; kcpw="$(uuidgen)"
           security create-keychain -p "$kcpw" "$kc"
@@ -43,19 +45,13 @@ jobs:
           echo "CODESIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
           echo "Signing with certificate $identity"
       - name: Prepare Developer ID release signing
-        if: >-
-          github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') ||
-          (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-dmg]')))
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           NOTARY_KEY: ${{ secrets.MACOS_NOTARY_P8 }}
           NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
           DEVELOPER_TEAM_ID: ${{ vars.MACOS_TEAM_ID }}
         run: |
-          if [ -z "$NOTARY_KEY$NOTARY_KEY_ID$NOTARY_ISSUER" ]; then
-            echo "::warning::This is a development disk image. Apple notarization credentials are absent."
-            exit 0
-          fi
           if [ -z "${CODESIGN_IDENTITY:-}" ] || [ -z "$NOTARY_KEY" ] || [ -z "$NOTARY_KEY_ID" ] || [ -z "$NOTARY_ISSUER" ]; then
             echo "::error::Notarization requires a signing identity and all three Apple notary secrets."
             exit 1
@@ -142,8 +138,9 @@ jobs:
           grep -q -- '--diffusion-model' "$RUNNER_TEMP/diffusion-help.txt"
           # What the app does: code and llama.cpp run from the bundle, data in a separate folder (no /var link).
           root="$(cd "$(mktemp -d)" && pwd -P)"; touch "$root/stamp"
-          MYRECALL_ROOT="$root" CAPY_BIN_DIR="$RES/capy/bin" PYTHONNOUSERSITE=1 PYTHONPYCACHEPREFIX="$root/data/pycache" \
-            "$RES/python/bin/python3" "$RES/capy/app/myrecall.py" > "$root/server.log" 2>&1 < /dev/null &
+          printf '%064d\n' 1 | MYRECALL_ROOT="$root" CAPY_BIN_DIR="$RES/capy/bin" CAPY_DATA_KEY_ON_STDIN=1 \
+            PYTHONNOUSERSITE=1 PYTHONPYCACHEPREFIX="$root/data/pycache" \
+            "$RES/python/bin/python3" "$RES/capy/app/myrecall.py" > "$root/server.log" 2>&1 &
           pid=$!
           for i in $(seq 90); do nc -z 127.0.0.1 18200 && break; sleep 1; done
           if nc -z 127.0.0.1 18200; then echo "server answered"; else tail -60 "$root/server.log"; kill $pid || true; exit 1; fi
@@ -162,6 +159,7 @@ jobs:
         working-directory: macos
         run: ./make-dmg.sh
       - name: Notarize and staple the release disk image
+        id: verify
         if: env.CAPY_NOTARIZE == '1'
         working-directory: macos
         env:
@@ -179,6 +177,7 @@ jobs:
           xcrun notarytool submit "$dmg" --key "$key" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --wait --timeout 20m
           xcrun stapler staple "$dmg"
           bash verify-release.sh "$dmg" "$DEVELOPER_TEAM_ID"
+          echo "verified=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: Capy-Space-macOS
@@ -187,6 +186,12 @@ jobs:
         with:
           name: Capy-Space-macOS-dmg
           path: macos/build/Capy-Space-macOS.dmg
+      - uses: actions/upload-artifact@v4
+        if: steps.verify.outputs.verified == 'true'
+        with:
+          name: Capy-Space-macOS-verified-release
+          path: macos/build/Capy-Space-macOS.dmg
+          if-no-files-found: error
       - name: Render a test image with the bundled engine and pinned models
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[mac-image-smoke]')
         timeout-minutes: 20
@@ -237,28 +242,26 @@ jobs:
             --hash=sha256:8093773cd59b2a205d2cdb21383a93f7725126497032c269983ed89a89993631
           EOF
           python -m pip install --only-binary=:all: --no-deps --require-hashes -r "$RUNNER_TEMP/cipher-requirements.txt"
+          export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)"
           python qualification/search_index_cipher.py
 
-  # Attaches the disk image (and its SHA-256) to a release: the tag's own release for a pushed v* tag, or the latest
-  # release for a commit on main whose message has [release-dmg]. Never from another branch.
+  # Only the verified artifact from a tagged release can be published.
   release-dmg:
     needs: build
-    if: >-
-      github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') ||
-      (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-dmg]')))
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.build.outputs.verified == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Capy-Space-macOS-dmg
+          name: Capy-Space-macOS-verified-release
       - name: Upload to the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then tag="${GITHUB_REF#refs/tags/}"; else tag="$(gh release view --json tagName --jq .tagName)"; fi
+          tag="${GITHUB_REF#refs/tags/}"
           sha256sum Capy-Space-macOS.dmg | tee Capy-Space-macOS.dmg.sha256
-          gh release upload "$tag" Capy-Space-macOS.dmg Capy-Space-macOS.dmg.sha256 --clobber
+          gh release upload "$tag" Capy-Space-macOS.dmg Capy-Space-macOS.dmg.sha256
           echo "uploaded to $tag (built from $GITHUB_SHA)"

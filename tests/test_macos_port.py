@@ -19,6 +19,33 @@ import clipboard_mac  # noqa: E402
 import hubmac  # noqa: E402
 
 
+class WindowContextPrivacy(unittest.TestCase):
+    def setUp(self):
+        self.window = {"app": "Preview", "title": "Fixture.pdf", "hwnd": 17, "pid": 31}
+
+    def test_metadata_preview_waits_for_a_question_to_capture(self):
+        import screenctx
+
+        with patch.object(screenctx, "_window_for_use", return_value=self.window), \
+             patch.object(screenctx, "window_image") as capture:
+            result = screenctx.source_preview({}, lambda *_args, **_kwargs: None)
+            self.assertEqual(result["title"], "Fixture.pdf")
+            self.assertEqual(len(result["source"]), 64)
+            capture.assert_not_called()
+
+    def test_capture_rechecks_window_before_returning_evidence(self):
+        from PIL import Image
+        import screenctx
+
+        moved = {**self.window, "hwnd": 18}
+        with patch.object(screenctx, "_window_for_use", side_effect=[self.window, moved]), \
+             patch.object(screenctx, "window_image", return_value=Image.new("RGB", (70, 80))):
+            result = screenctx.context("Summarize it", {}, lambda _img: "fixture evidence",
+                                       lambda *_args, **_kwargs: None, source=screenctx._source_token(self.window))
+        self.assertIn("none", result)
+        self.assertNotIn("text", result)
+
+
 class HubControlSocket(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(dir="/tmp")

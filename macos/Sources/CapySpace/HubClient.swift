@@ -1,24 +1,33 @@
 import Foundation
 import CapyCore
 
+private final class HubSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
 /// Calls the local Capy Space server the way tray.py and launch.py do: loopback only, with the launcher token.
+@MainActor
 final class HubClient {
-    private let paths: CapyPaths
     private let origin: HubOrigin
     private let session: URLSession
 
-    init(paths: CapyPaths, origin: HubOrigin) {
-        self.paths = paths
+    private let token: () -> String?
+
+    init(origin: HubOrigin, token: @escaping () -> String?) {
         self.origin = origin
+        self.token = token
         let configuration = URLSessionConfiguration.ephemeral
         configuration.connectionProxyDictionary = [:]  // never route the token through a proxy
         configuration.timeoutIntervalForRequest = 5
-        session = URLSession(configuration: configuration)
+        session = URLSession(configuration: configuration, delegate: HubSessionDelegate(), delegateQueue: nil)
     }
 
     /// POST (with a body) or GET (without) one API path; the completion runs on the main queue with the JSON reply.
     func call(_ path: String, body: [String: Any]? = nil, completion: (([String: Any]?) -> Void)? = nil) {
-        guard path.hasPrefix("/api/"), let token = paths.readToken(),
+        guard path.hasPrefix("/api/"), let token = token(),
               let url = URL(string: "http://127.0.0.1:\(origin.port)\(path)") else {
             DispatchQueue.main.async { completion?(nil) }
             return

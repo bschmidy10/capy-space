@@ -153,8 +153,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   const revision = navRevision;
   const preferences = localItem ? null : api("/api/hub/prefs").catch(() => null);
   const hr = new Date().getHours();
-  const greet = hr < 5 ? "Hello" : hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
-  const homeTitle = mode => ({files:"Ask your files",recall:"Ask about your history",settings:"Change a device setting"}[mode] || greet + ".");
+  const homeTitle = mode => ({files:"Ask your files",recall:"Ask about your history",settings:"Change a device setting"}[mode] || "Ask Capy");
   main.innerHTML = `<div class="hub home-hub">
     <style>
       .home-hub .hero-mark {max-width:50%}
@@ -170,7 +169,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
       #localItemReply:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
       #localItemReply .msg {flex:none;margin:0;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
     </style>
-    <div class="hello"><div class="hero-mark" aria-hidden="true">${capy(100, "still", false)}</div><h1>${localItem ? "Ask about a saved item" : homeTitle(hub.mode)}</h1></div>
+    <div class="hello"><div class="hero-mark" aria-hidden="true">${capy(76, "still", false)}</div><h1>${localItem ? "Ask about a saved item" : homeTitle(hub.mode)}</h1></div>
     ${localItem ? '<div id="localItemReply" role="log" aria-label="Questions and answers about this item" aria-relevant="additions"></div>' : `
       <div class="chat-thread">
         <div class="chat-toolbar">
@@ -179,13 +178,14 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
           <button class="btn sm" id="chatTemporary" type="button" aria-pressed="${hub.temporary}">Temporary chat</button>
           <select class="hkrec" id="chatBranches" aria-label="Switch conversation branch" hidden></select>
           <button class="btn sm" id="chatStop" type="button" hidden>Stop reply</button>
-          <button class="btn sm" id="chatDetailsToggle" type="button" aria-controls="chatDetails" aria-expanded="false">Show details</button>
+          <button class="btn sm chat-details-toggle" id="chatDetailsToggle" type="button" aria-controls="chatDetails" aria-expanded="false">Show details</button>
         </div>
         <div id="chatTranscript" class="chat-transcript" role="region" aria-label="Conversation" tabindex="0"><div id="conv"></div></div>
         <button type="button" class="btn chat-latest" id="chatLatest" hidden>↓ Jump to latest</button>
       </div>`}
     <div class="chat-composer"><form class="ask" id="hubform">
       ${localItem ? '<div id="localItemChip"><span id="localItemLabel" data-item-label>Local attachment</span><button class="btn sm" type="button" aria-label="Remove attachment">Remove</button></div>' : ""}
+      ${localItem ? "" : '<div id="windowContextChip" hidden><span></span><button type="button" class="btn sm" aria-label="Remove window context">Remove</button></div>'}
       <textarea id="hubq" aria-label="Ask Capy" ${localItem ? 'aria-describedby="localItemLabel"' : ""} rows="2" placeholder="${esc(PLACEHOLDER[hub.mode] || DEFAULT_PLACEHOLDER)}"></textarea>
       <div class="askbar">
         <div class="row">${localItem ? "" : `<span id="hubimg"></span>
@@ -203,10 +203,28 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
         </div>`}
         <button class="btn go" type="submit">Send<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button></div></div>
     </form>
-    <div id="attachmentStatus" class="muted" role="status"></div></div>
+    <div id="attachmentStatus" class="muted" role="status"></div>
+    ${localItem ? "" : `<nav class="home-shortcuts" aria-label="Quick access">
+      <button type="button" data-home-destination="files">${icon("files")}<span>Find a file</span></button>
+      <button type="button" data-home-destination="meetings">${icon("meetings")}<span>Meeting notes</span></button>
+      <button type="button" data-home-destination="create">${icon("create")}<span>Create an image</span></button>
+    </nav>`}</div>
     ${localItem ? "" : `<dialog id="chatDetails" aria-labelledby="chatDetailsTitle">
       <div class="chat-details-heading"><h2 id="chatDetailsTitle" tabindex="-1">Conversation details</h2>
         <button type="button" class="btn sm" id="chatDetailsClose" aria-label="Close conversation details">×</button></div>
+      <section class="window-context" aria-labelledby="windowContextTitle">
+        <h3 id="windowContextTitle">Current window</h3>
+        <p id="windowContextStatus" role="status">Include the window you were using in your next question.</p>
+        <button type="button" class="btn sm" id="chooseWindowContext">Use current window</button>
+        <button type="button" class="btn sm" id="clearWindowContext" hidden>Remove</button>
+        <button type="button" class="btn sm" id="windowContextPermission" hidden>Open Mac privacy settings</button>
+        <div id="windowContextActions" class="chat-detail-actions" hidden>
+          <button type="button" class="btn sm" data-context-question="Summarize this window.">Summarize</button>
+          <button type="button" class="btn sm" data-context-question="What are the main points I should know from this window?">Find key points</button>
+          <button type="button" class="btn sm" data-context-kind="pdf" data-context-question="Find one short, relevant quote from this document.">Find a quote</button>
+          <button type="button" class="btn sm" data-context-kind="message" data-context-question="Draft a reply based on this window.">Draft a reply</button>
+        </div>
+      </section>
       <section><label for="chatDetailsTurn"><b>Answer to inspect</b></label>
         <input type="search" id="chatDetailsSearch" class="hkrec" aria-label="Search conversation questions" placeholder="Search questions…">
         <select id="chatDetailsTurn" class="hkrec"><option value="latest">Latest answer</option></select>
@@ -237,6 +255,10 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   q.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); q.form?.requestSubmit(); } });
   if (localItem) return mountLocalComposer(localItem, revision, q, attachmentStatus);
   hub.draft = q.value;
+  const windowContext = mountWindowContext(q);
+  for (const shortcut of main.querySelectorAll("[data-home-destination]")) {
+    shortcut.onclick = () => openShellDestination(shortcut.dataset.homeDestination);
+  }
   q.addEventListener("input", () => { hub.draft = q.value; });
   const recent = document.getElementById("homeRecent");
   recent.ontoggle = () => { if (recent.open) renderRecent(); };
@@ -287,9 +309,11 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     attachmentVersion++;
     attachmentStatus.textContent = "";
     const image = hub.image;
+    const source = image ? null : windowContext.selected();
+    windowContext.clear();
     if (image) setImage(null);
     hub.draft = q.value = "";
-    handle(t, hub.mode, false, image);
+    handle(t, hub.mode, false, image, source);
     if (q.isConnected) {
       followConversation();
       q.focus({preventScroll: true});
@@ -340,11 +364,10 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     const file = [...(e.clipboardData?.files || [])].find(x => x.type.startsWith("image/"));
     if (file) { e.preventDefault(); attachFile(file); }
   });
-  $("#hubscr").addEventListener("click", () => {
+  $("#hubscr").addEventListener("click", async () => {
     $("#answerOptions").hidePopover();
-    q.focus();
-    attach(async () => (await api("/api/vision/screen", {})).image,
-      "Capturing screen…", "Couldn’t capture the screen. Try again from Answer options.");
+    if (!$("#chatDetails").open) $("#chatDetailsToggle").click();
+    await windowContext.choose();
   });
   if (hub.image) setImage(hub.image);
   $("#conv").addEventListener("click", e => {
@@ -382,7 +405,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   const today = new Date().toDateString();
   if (!skipBriefing && hr >= 4 && hr < 12 && prefs.briefing_auto !== false && localStorage.mrBriefed !== today) {
     setTimeout(() => {
-      if (revision !== navRevision || !q.isConnected || hub.chat.length || q.value.trim() || hub.image) return;
+      if (revision !== navRevision || !q.isConnected || hub.chat.length || q.value.trim() || hub.image || windowContext.selected()) return;
       localStorage.mrBriefed = today;
       handle("Good morning ☀️", "auto");
     }, 300);
@@ -816,6 +839,76 @@ function openTile(id) {
 }
 
 // ---------------------------------------------------------------- conversation + routing
+function mountWindowContext(composer) {
+  const chip = $("#windowContextChip"), status = $("#windowContextStatus");
+  const use = $("#chooseWindowContext"), remove = $("#clearWindowContext"), actions = $("#windowContextActions");
+  const initial = status.textContent;
+  const events = new AbortController(), signal = events.signal;
+  const bridge = window.chrome?.webview;
+  const permission = $("#windowContextPermission");
+  let selected = null, generation = 0;
+
+  function update(item = null, message = initial) {
+    selected = item;
+    chip.hidden = remove.hidden = actions.hidden = !item;
+    permission.hidden = true;
+    const label = item ? item.app + " · " + item.title : "";
+    chip.firstElementChild.textContent = label;
+    status.textContent = item ? label : message;
+    use.textContent = item ? "Change window" : "Use current window";
+    actions.querySelector('[data-context-kind="pdf"]').hidden = !item || !/preview|acrobat|\.pdf\b/i.test(label);
+    actions.querySelector('[data-context-kind="message"]').hidden = !item || !/mail|message|slack|teams|outlook/i.test(label);
+  }
+  function clear() { generation++; use.disabled = false; update(); }
+  async function choose() {
+    if (use.disabled || document.hidden || signal.aborted) return;
+    const request = ++generation;
+    use.disabled = true;
+    update(null, "Checking the current window…");
+    try {
+      let result = await api("/api/context/window");
+      if (request !== generation || signal.aborted) return;
+      if (result.locked && await requireUnlock() && request === generation && !signal.aborted) {
+        result = await api("/api/context/window");
+      }
+      if (request === generation && !signal.aborted) {
+        update(result.source ? result : null, result.reason || "Capy couldn’t identify a window.");
+        permission.hidden = !(result.permission === "screen" && bridge?.platform === "macos");
+      }
+    } catch {
+      if (request === generation && !signal.aborted) update(null, "Window context is unavailable. Try again.");
+    } finally { if (request === generation) use.disabled = false; }
+  }
+  const handoff = event => { if (event.data?.type === "hide") clear(); };
+  const observer = new MutationObserver(() => {
+    if (composer.isConnected) return;
+    clear();
+    events.abort();
+    observer.disconnect();
+    bridge?.removeEventListener?.("message", handoff);
+  });
+  observer.observe(main, {childList:true});
+  use.onclick = choose;
+  permission.onclick = () => bridge?.postMessage("open-privacy");
+  remove.onclick = () => { clear(); use.focus(); };
+  chip.querySelector("button").onclick = () => { clear(); composer.focus(); };
+  actions.onclick = event => {
+    const action = event.target.closest("[data-context-question]");
+    if (!action || !selected) return;
+    if (composer.value.trim()) {
+      status.textContent = "Your draft is ready. Send it or clear it before starting another question.";
+      return;
+    }
+    hub.draft = composer.value = action.dataset.contextQuestion;
+    if ($("#chatDetails").matches(":modal")) $("#chatDetails").close();
+    composer.focus({preventScroll:true});
+  };
+  document.addEventListener("visibilitychange", () => { if (document.hidden) clear(); }, {signal});
+  window.addEventListener("capy-shield-protection", clear, {signal});
+  bridge?.addEventListener("message", handoff);
+  return {choose, clear, selected: () => selected?.source || null};
+}
+
 const chatDetailsState = new WeakMap();
 function inspectedAnswer(picker) {
   const answer = picker.value === "latest" ? hub.chat.at(-1) : hub.chat[Number(picker.value)];
@@ -1343,7 +1436,16 @@ function route(q, priorWeb) {
   return "chat";
 }
 
-async function handle(q, mode, voice = false, image = null) {
+async function handle(q, mode, voice = false, image = null, windowSource = null) {
+  if (windowSource) {
+    hub.chat.push({role:"user", content:q, question:q, privateContext:true});
+    const msg = {role:"assistant", content:"", html:thinking(), via:"Current window", pending:true,
+      privateContext:true, request:new AbortController(),
+      generation:{question:q, image:null, windowSource, web:false, deep:false}};
+    hub.chat.push(msg);
+    renderConv();
+    return finishAnswer(msg, () => doChat(msg), q, "chat", null, false);
+  }
   if (hub.temporary) {
     const question = q || "Describe this image.";
     hub.chat.push({role:"user", content:question, image, privateContext:true});
@@ -1424,6 +1526,7 @@ async function doChat(msg, scoresOnly = false) {
   const r = await fetch("/api/webchat", { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" }, signal,
     body: JSON.stringify({ messages: history, deep, web, scores_only:scoresOnly, previous_turn: previousTurn,
       ...(msg.generation?.temporary ? {temporary:true} : {}),
+      ...(msg.generation?.windowSource ? {window_source:msg.generation.windowSource} : {}),
       fresh: turn === 1 }) });  // a bare "this" = your screen only at the start
   if (signal?.aborted) return;
   if (!r.ok) throw new Error(r.status === 423 ? "Unlock Capy and try again." : `Capy couldn’t load the answer (HTTP ${r.status}).`);
@@ -2048,7 +2151,9 @@ function renderMorePrefs(p, shortcuts) {
       ${tog("briefing_auto", "Brief me the first time I open Capy each morning", "Weather, your teams, headlines on your topics, what you worked on yesterday and your reminders. Or just say “good morning” anytime")}
       <div class="pref"><div class="pref-copy"><label for="pref-briefing_time"><b>Briefing ready at</b></label><span class="muted" style="flex:1">A gentle toast at this time when you're at the PC (leave empty for none)</span></div>
         <input id="pref-briefing_time" data-pk="briefing_time" class="hkrec" style="width:120px" placeholder="07:30" value="${esc(p.briefing_time ?? "07:30")}"></div>
-      ${tog("nudges", "Nudges", "A toast when your team's game is about to start or ends, and when rain is coming at home. Quiet during Do not disturb, presentations and full screen")}
+      ${mac ? tog("activity_images", "Image ready notifications", "Show a private macOS notification when an image job finishes.")
+          + tog("activity_quiet_hours", "Quiet hours", "Mute image and followed-game notifications between 10 p.m. and 7 a.m. local time.")
+        : tog("nudges", "Nudges", "A toast when your team's game is about to start or ends, and when rain is coming at home. Quiet during Do not disturb, presentations and full screen")}
     </div>
     <div class="prefs">
       ${tog("dnd", "Do not disturb", "No Capy Space pop-ups or notifications (also on automatically while you present, play a full-screen game or during Windows quiet hours). Also in the tray menu")}
@@ -2088,7 +2193,7 @@ function renderMorePrefs(p, shortcuts) {
       ${windows || mac ? tog("clipboard_images", "Save copied images", "Save copied images in Clipboard history. Images may contain private details.") : ""}
       ${windows ? tog("clipboard_media", "Save formatting and file lists", "Keep supported text formatting and the paths of copied files in Clipboard history.")
         : mac ? tog("clipboard_media", "Save text formatting", "Keep supported formatting for copied text in Clipboard history.") : ""}
-      <div class="pref" style="align-items:flex-start"><label for="pref-files_roots"><b>Folders to index<br><span class="muted" style="font-weight:400">one per line; empty = Documents, Desktop, Downloads, Pictures, OneDrive</span></b></label>
+      <div class="pref" style="align-items:flex-start"><label for="pref-files_roots"><b>Folders to index<br><span class="muted" style="font-weight:400">${mac ? "One full folder path per line. An empty list indexes no folders." : "One per line. Leave empty to use the default folders."}</span></b></label>
         <textarea id="pref-files_roots" data-pk="files_roots" data-list="1" rows="4" class="hkrec" style="width:340px" placeholder="${esc((p.files_roots_effective || []).join("\n"))}">${lines(p.files_roots)}</textarea></div>
     </div>
     <h3>Battery</h3><div class="prefs">

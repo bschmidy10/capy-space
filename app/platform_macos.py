@@ -225,6 +225,28 @@ def _front_window(pid, windows, name, exe, bundle=""):
     }
 
 
+def context_window_matches(expected):
+    """Confirm the selected window is still the top normal window of the same app."""
+    import Quartz
+
+    if not _login_session()[1]:
+        return False
+    windows = Quartz.CGWindowListCopyWindowInfo(
+        Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements,
+        Quartz.kCGNullWindowID) or []
+    pid = expected.get("pid")
+    front = _front_pid(windows)
+    if front != pid:
+        import AppKit
+        app = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(front) if front else None
+        if app is None or app.bundleIdentifier() != "io.github.bschmidy10.capyspace":
+            return False
+    win = next((w for w in windows if w.get("kCGWindowOwnerPID") == pid
+                and w.get("kCGWindowLayer", 0) == 0), None)
+    return bool(win and win.get("kCGWindowNumber") == expected.get("hwnd")
+                and win.get("kCGWindowName") == expected.get("title"))
+
+
 # --------------------------------------------------------------------------- window text (Accessibility API)
 
 _AX_TEXT_ROLES = {"AXStaticText", "AXTextArea", "AXTextField", "AXHeading", "AXLink", "AXCell"}

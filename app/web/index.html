@@ -753,6 +753,7 @@
 <link rel="stylesheet" href="/plugins-workspace.css">
 <link rel="stylesheet" href="/settings-workspace.css">
 <link rel="stylesheet" href="/clipboard-workspace.css">
+<link rel="stylesheet" href="/workspace.css">
 <script defer src="/devicechecks.js"></script>
 </head>
 <body>
@@ -763,10 +764,12 @@
     <button class="collapse" id="sideCollapse" aria-label="Collapse navigation" title="Collapse navigation">«</button>
     <button type="button" class="btn" id="closeNav" aria-label="Close navigation">×</button></div>
   <nav class="nav" aria-label="Main navigation">
+    <span class="nav-group-label" aria-hidden="true">Workspace</span>
     <button data-nav="home" id="homeBtn" data-icon="home" class="on" aria-current="page"><span class="lbl">Home</span></button>
     <button data-nav="timeline" data-icon="timeline"><span class="lbl">History</span></button>
     <button data-nav="files" data-icon="files"><span class="lbl">Files</span></button>
     <button type="button" data-nav="clipboard" data-icon="clipboard"><span class="lbl">Clipboard</span></button>
+    <span class="nav-group-label" aria-hidden="true">Tools & settings</span>
     <button type="button" data-nav="tools" data-icon="tools"><span class="lbl">Tools</span></button>
     <button data-nav="capyplugins" data-icon="capyplugins" title="Plugins"><span class="lbl">Plugins</span></button>
     <button data-nav="prefs" data-icon="prefs"><span class="lbl">Settings</span></button>
@@ -778,6 +781,7 @@
   <div class="bar">
     <button type="button" class="btn nav-trigger" aria-haspopup="dialog" aria-controls="navDrawer" aria-label="Open navigation" title="Navigation">
       <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+    <span id="workspaceTitle" class="workspace-location" aria-hidden="true">Home</span>
     <form class="search" id="form" role="search">
       <svg class="ico" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.5-4.5"/></svg>
       <input id="q" aria-label="Search screen history" placeholder="Search your screen history… (Ctrl+K)" autocomplete="off">
@@ -788,11 +792,15 @@
       </div>
       <select id="searchMode" aria-label="Search mode"></select>
     </form>
+    <button type="button" class="btn command-trigger" id="commandTrigger" aria-controls="toolPicker" aria-haspopup="dialog" aria-label="Find a page or tool" title="Find a page or tool">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><span>Go to</span><kbd>⇧⌘K</kbd>
+    </button>
     <button type="button" class="shield-indicator" id="shieldIndicator" aria-label="Capy Shield status" title="Check Capy Shield">
       <span data-shield-icon aria-hidden="true">…</span><span data-shield-label>Checking Shield</span></button>
     <button type="button" class="pill" id="status" popovertarget="sessionControls" aria-label="Screen history controls" title="Screen history controls"><span class="dot"></span><span>…</span></button>
     <div popover="auto" id="sessionControls" role="group" aria-label="Screen history controls">
     <button id="toggle" title="Pause or resume screen history"><span class="tgl"></span><span class="lbl" id="toggleLbl">Pause history</span></button>
+    <p id="historyControlFeedback" role="status"></p>
     <div class="menu" id="menu">
       <button id="menuBtn" aria-expanded="false" aria-controls="deleteRecentChoices" data-icon="trash"><span class="lbl">Delete recent…</span></button>
       <div class="items" id="deleteRecentChoices">
@@ -826,6 +834,13 @@
     <button type="button" data-launch="files" class="shortcut-find"><span class="shortcut-symbol" data-icon="files" aria-hidden="true"></span>Find files</button>
     <button type="button" data-launch="create" class="shortcut-create"><span class="shortcut-symbol" data-icon="create" aria-hidden="true"></span>Create image</button>
     <button type="button" data-launch="meetings" class="shortcut-meet"><span class="shortcut-symbol" data-icon="meetings" aria-hidden="true"></span>Meetings</button>
+  </div>
+  <div id="workspaceDestinations" class="nav workspace-destinations" aria-label="Pages" role="group">
+    <button type="button" data-launch="home" data-keywords="ask capy conversation chat">Home</button>
+    <button type="button" data-launch="timeline" data-keywords="screen recall past history">History</button>
+    <button type="button" data-launch="clipboard" data-keywords="paste copied clips">Clipboard</button>
+    <button type="button" data-launch="prefs" data-keywords="preferences privacy settings">Settings</button>
+    <button type="button" data-launch="capyshield" data-keywords="shield permissions privacy protection">Capy Shield</button>
   </div>
   <div id="toolGroups"><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="files"></span>Files and history</summary><div class="nav">
 <button data-description="Search local filenames or ask about matching files." data-keywords="capy find search filename folders meaning semantic" data-nav="files" data-icon="files" title="Files"><span class="lbl">Files</span></button>

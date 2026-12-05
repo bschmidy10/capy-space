@@ -50,8 +50,9 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
 ## Where it looks for Capy
 
 `~/Library/Application Support/MyRecall` (the Mac counterpart of `%LOCALAPPDATA%\MyRecall`), or `$CAPY_ROOT`:
-`config.json` for `web_port` (default 18200) and `mac_hotkey`, and `data/token.txt` for the launcher token. Until the
-hub answers there, the menu shows "Waiting for the Capy Space service…" and the app retries in the background.
+`config.json` for `web_port` (default 18200) and `mac_hotkey`. The app learns the native service token from its own
+child process after a successful bind. The web view starts with a short-lived, single-use code. A development clone
+can explicitly attach to an existing CLI service with `CAPY_ATTACH_EXTERNAL=1`.
 
 Two ways to install:
 
@@ -90,12 +91,11 @@ swift test                # origin rules, config, capy: links, shortcut parsing
 
 Set `CODESIGN_IDENTITY` to a Developer ID to sign for distribution. CI builds the app on every change under `macos/`
 (`.github/workflows/macos.yml`) and uploads it as an artifact. It signs with the certificate in the
-`MACOS_SIGNING_P12` secret when there is one (`tools/mac-signing-cert.sh` makes it once), so every build keeps the
-same identity and macOS keeps its permissions across updates; without it, ad hoc. The disk image goes on a release
-for a pushed `v*` tag, or a commit on main with `[release-dmg]`, with its `.sha256` beside it.
-For distribution, configure `MACOS_SIGNING_P12` with a Developer ID Application certificate. Set
+`macos-release` environment on builds triggered by a pushed `v*` tag. Development artifacts use ad hoc signing.
+For distribution, limit the `macos-release` environment to protected version tags and apply a required reviewer where
+available. Add `MACOS_SIGNING_P12` and `MACOS_SIGNING_P12_PASSWORD` for the Developer ID Application certificate. Set
 `MACOS_NOTARY_P8` to the base64-encoded App Store Connect team key and configure its `MACOS_NOTARY_KEY_ID`
-and `MACOS_NOTARY_ISSUER_ID`. Set the repository variable `MACOS_TEAM_ID` to your Apple Developer team ID.
+and `MACOS_NOTARY_ISSUER_ID`. Set `MACOS_TEAM_ID` in that environment to your Apple Developer team ID.
 The release workflow timestamps, notarizes and staples the disk image, then checks the image and bundled app
 against that team before publishing. To verify a downloaded disk image, run:
 

@@ -21,8 +21,10 @@ import logging
 import os
 import re
 import sqlite3
+import capydb
 import sys
 import time
+import threading
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -70,10 +72,15 @@ def default_roots() -> list[str]:
     return [str(p) for p in roots if _accessible(p) and p.exists()]
 
 
+def configured_roots(cfg):
+    roots = cfg.get("files_roots")
+    if roots == [] and sys.platform == "darwin":
+        return []
+    return roots or default_roots()
+
+
 def files_db() -> sqlite3.Connection:
-    c = sqlite3.connect(FILES_DB, timeout=30, check_same_thread=False)
-    c.row_factory = sqlite3.Row
-    return c
+    return capydb.connect(FILES_DB, rows=True, timeout=30, check_same_thread=False)
 
 
 def init_files_db():
@@ -356,9 +363,9 @@ def refresh_image_vectors(c, cfg, vision, batch: int = 8) -> int:
                          "(SELECT 1 FROM chunks ch WHERE ch.file_id=f.id AND ch.space='image') LIMIT ?", (batch,)).fetchall()
         if not rows:
             return done
-        wait_for_power(cfg, done=done, total=done + len(rows), current="", roots=cfg.get("files_roots") or default_roots())
+        wait_for_power(cfg, done=done, total=done + len(rows), current="", roots=configured_roots(cfg))
         write_status(state="re-indexing photos", done=done, total=done + len(rows), current=rows[0]["name"],
-                     roots=cfg.get("files_roots") or default_roots())
+                     roots=configured_roots(cfg))
         imgs, keep = [], []
         for r in rows:
             try:
@@ -374,7 +381,7 @@ def refresh_image_vectors(c, cfg, vision, batch: int = 8) -> int:
                           (r["id"], -1, "image", r["name"], v.astype(np.float32).tobytes()))
         c.commit()
         done += len(rows)
-        write_status(state="idle", done=done, total=done, current="", roots=cfg.get("files_roots") or default_roots())
+        write_status(state="idle", done=done, total=done, current="", roots=configured_roots(cfg))
 
 
 CAPTION_PROMPT = ("Describe this image in one or two sentences for a search index: the main subject, people or "
@@ -392,9 +399,9 @@ def caption_images(c, cfg, limit: int = 500) -> int:
         return 0
     done = 0
     for n, r in enumerate(rows[:limit], 1):
-        wait_for_power(cfg, done=n - 1, total=len(rows), current="", roots=cfg.get("files_roots") or default_roots())
+        wait_for_power(cfg, done=n - 1, total=len(rows), current="", roots=configured_roots(cfg))
         write_status(state="describing images", done=n - 1, total=len(rows), current=r["name"],
-                     roots=cfg.get("files_roots") or default_roots())
+                     roots=configured_roots(cfg))
         text = ""
         try:
             shieldpolicy.require_local_path(r["path"])
@@ -422,7 +429,7 @@ def caption_images(c, cfg, limit: int = 500) -> int:
         else:  # remember the attempt so a broken image isn't retried forever
             c.execute("INSERT INTO chunks(file_id, idx, space, text, emb) VALUES (?,?,?,?,NULL)", (r["id"], -2, "none", ""))
         c.commit()
-    write_status(state="idle", done=len(rows), total=len(rows), current="", roots=cfg.get("files_roots") or default_roots())
+    write_status(state="idle", done=len(rows), total=len(rows), current="", roots=configured_roots(cfg))
     return done
 
 
@@ -453,7 +460,7 @@ def wait_for_power(cfg, **progress):
 
 
 def run_once(c, cfg, vision):
-    roots = cfg.get("files_roots") or default_roots()
+    roots = configured_roots(cfg)
     known = {r["path"]: (r["id"], r["size"], r["mtime"]) for r in c.execute("SELECT id, path, size, mtime FROM files")}
     seen, todo = set(), []
     for path, size, mtime in scan(roots, cfg.get("files_max_mb", 200)):
@@ -480,6 +487,8 @@ def run_once(c, cfg, vision):
 
 
 def main():
+    if sys.platform == "darwin":
+        raise SystemExit("The Mac service runs the file indexer with access to its protected database.")
     shieldpolicy.install()
     mr.DATA.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(filename=mr.DATA / "fileindex.log", level=logging.INFO,
@@ -494,9 +503,24 @@ def main():
         lock.bind(("127.0.0.1", 18203))  # single instance
     except OSError:
         return
-    cfg = mr.load_config()
+    run(mr.load_config(), threading.Event(), once="--once" in sys.argv)
+
+
+def run(cfg, stop, *, once=False, start_model=None):
+    while not stop.is_set() and not cfg.get("fileindex", True):
+        if once or stop.wait(2):
+            return
+    if stop.is_set():
+        return
     init_files_db()
     c = files_db()
+    try:
+        _scan_loop(c, cfg, stop, once, start_model)
+    finally:
+        c.close()
+
+
+def _scan_loop(c, cfg, stop, once, start_model):
     import imagesearch
     vision = imagesearch.vision()  # EmbeddingGemma 2: photos and typed words share one space
     if vision is None:
@@ -504,16 +528,33 @@ def main():
             vision = VisionEmbedder()
         except Exception:
             log.exception("vision model unavailable; images indexed by name and text only")
-    once = "--once" in sys.argv
-    while True:
-        for _ in range(60):  # wait for Capy Space's embedding server
+    while not stop.is_set():
+        if not cfg.get("fileindex", True):
+            if once or stop.wait(2):
+                return
+            continue
+        if start_model and configured_roots(cfg):
+            wait_for_power(cfg, current="", roots=configured_roots(cfg))
+            if stop.is_set() or not cfg.get("fileindex", True):
+                continue
+            try:
+                start_model()
+            except (OSError, ValueError):
+                log.info("File indexing is waiting for the embedding model.")
+                if once or stop.wait(30):
+                    return
+                continue
+        for _ in range(60 if configured_roots(cfg) else 0):  # wait for Capy Space's embedding server
             if mr._port_open(cfg["embed_port"]):
                 break
-            time.sleep(2)
+            if stop.wait(2) or not cfg.get("fileindex", True):
+                break
+        if stop.is_set() or not cfg.get("fileindex", True):
+            continue
         try:
             st = json.loads(STATUS.read_text()) if STATUS.exists() else {}
             wait_for_power(cfg, done=st.get("done", 0), total=st.get("total", 0), current="",
-                           roots=cfg.get("files_roots") or default_roots())  # scans resume the moment you plug in
+                           roots=configured_roots(cfg))  # scans resume the moment you plug in
             if vision is not None:
                 refresh_image_vectors(c, cfg, vision)  # a new photo model re-embeds every photo once
             t = time.time()
@@ -529,7 +570,11 @@ def main():
             log.exception("scan")
         if once:
             break
-        time.sleep(cfg.get("files_rescan_minutes", 10) * 60)
+        due = time.monotonic() + cfg.get("files_rescan_minutes", 10) * 60
+        roots = cfg.get("files_roots")
+        while time.monotonic() < due and cfg.get("fileindex", True):
+            if stop.wait(2) or cfg.get("files_roots") != roots:
+                break
 
 
 if __name__ == "__main__":

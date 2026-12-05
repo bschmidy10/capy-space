@@ -252,7 +252,7 @@ def _start(job):
             (_run_fast if job["engine"] == "fast" else _run_best)(job)
             with _jobs_lock:
                 if not job.get("cancelled"):
-                    job["status"] = "done"
+                    job.update(status="done", finished_at=time.time())
         except Exception as exc:
             with _jobs_lock:
                 if not job.get("cancelled"):
@@ -352,3 +352,9 @@ def recent(limit=24) -> list[dict]:
         out.append({"name": p.name, "prompt": meta.get("prompt", ""), "model": meta.get("model", ""),
                     "seconds": meta.get("seconds"), "seed": meta.get("seed")})
     return out
+
+
+def completed_jobs():
+    with _jobs_lock:
+        return [{"id": job["id"], "finished_at": job["finished_at"]}
+                for job in JOBS.values() if job["status"] == "done" and "finished_at" in job]

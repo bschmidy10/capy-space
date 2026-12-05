@@ -10,7 +10,7 @@ import os
 from pathlib import Path, PureWindowsPath
 import re
 import secrets
-import sqlite3
+import capydb
 import stat
 import threading
 
@@ -268,9 +268,7 @@ def _readonly(path):
     shieldpolicy.require_local_storage_path(path)
     if not path.is_file():
         raise missing()
-    con = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=2)
-    con.row_factory = sqlite3.Row
-    return con
+    return capydb.connect(path, rows=True, readonly=True, timeout=2)
 
 
 def _clip(c, ref, decrypt, grant, question):

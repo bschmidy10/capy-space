@@ -240,8 +240,8 @@ class Conversation:
                 self._say(sc.get("none") or "That window is one you keep private from me, so I didn't look at it.")
                 return
             import screenctx
-            parts = [{"type": "text", "text": text}] + ([{"type": "image_url", "image_url": {"url": sc["image"]}}] if sc.get("image") else [])
-            self._speak_stream(VOICE_STYLE + screenctx.system_prompt(sc) + (c["memory_block"](text) if c.get("memory_block") else ""),
+            parts = [{"type": "text", "text": screenctx.evidence(text, sc)}] + ([{"type": "image_url", "image_url": {"url": sc["image"]}}] if sc.get("image") else [])
+            self._speak_stream(VOICE_STYLE + " " + screenctx.SYSTEM_GUIDANCE,
                                [{"role": "user", "content": parts}], False)
             return
         import briefing

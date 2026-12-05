@@ -53,6 +53,13 @@ rm -rf "$RES/python"
 tar -xzf "$work/python.tar.gz" -C "$work"
 mv "$work/python" "$RES/python"
 PY="$RES/python/bin/python3"
+# The bundled CPython uses the verified macOS 3.13 SQLCipher wheel selected by pip.
+cat > "$work/sqlcipher.txt" <<'EOF'
+sqlcipher3==0.6.2 \
+  --hash=sha256:8e1ff6079603dfd955d57c26dad5eab14f6baacdc643d8753dd651913ba789cf \
+  --hash=sha256:8093773cd59b2a205d2cdb21383a93f7725126497032c269983ed89a89993631
+EOF
+"$PY" -m pip install -q --only-binary=:all: --no-deps --require-hashes -r "$work/sqlcipher.txt"
 "$PY" -m pip install -q --no-cache-dir --disable-pip-version-check -r "$REPO/requirements.txt" -r "$REPO/requirements-macos.txt"
 
 # --- Capy Space's code

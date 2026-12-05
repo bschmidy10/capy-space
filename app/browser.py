@@ -101,7 +101,7 @@ def _mac_inspect(app: str, want_url: bool, want_private: bool) -> dict:
     return out
 
 
-def inspect(hwnd: int, exe_name: str, title: str, need_url: bool, need_private: bool) -> dict:
+def inspect(hwnd: int, exe_name: str, title: str, need_url: bool, need_private: bool, *, fresh=False) -> dict:
     """{"browser": bool, "private": bool, "url": str|None, "host": str|None}"""
     exe_name = exe_name.lower()
     if sys.platform == "darwin":
@@ -112,9 +112,9 @@ def inspect(hwnd: int, exe_name: str, title: str, need_url: bool, need_private: 
     private = bool(PRIVATE_TITLE.search(title or ""))
     if private or not (need_url or need_private):
         return {"browser": True, "private": private, "url": None, "host": None}
-    key = (hwnd, title)
+    key = (hwnd, title, need_url, need_private)
     hit = _cache.get(key)
-    if hit and time.time() - hit["t"] < 60:
+    if not fresh and hit and time.time() - hit["t"] < 60:
         return hit["v"]
     if sys.platform == "darwin":
         r = _mac_inspect(exe_name, need_url, need_private)
@@ -124,7 +124,7 @@ def inspect(hwnd: int, exe_name: str, title: str, need_url: bool, need_private: 
         try:
             r = reply.get(timeout=2)
         except queue.Empty:
-            r = {"url": None, "private": False}
+            r = {"url": None, "private": False, "private_unknown": need_private, "url_unknown": need_url}
     url = r["url"]
     host = None
     if url:
@@ -134,7 +134,7 @@ def inspect(hwnd: int, exe_name: str, title: str, need_url: bool, need_private: 
         except ValueError:
             host = None
     v = {"browser": True, "private": r["private"], "url": url, "host": host,
-         "private_unknown": r.get("private_unknown", False), "url_unknown": r.get("url_unknown", False)}
+         "private_unknown": r.get("private_unknown", False), "url_unknown": r.get("url_unknown", need_url and not url)}
     if len(_cache) > 200:
         _cache.clear()
     _cache[key] = {"t": time.time(), "v": v}

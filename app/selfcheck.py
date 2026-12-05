@@ -16,7 +16,7 @@ import json
 import os
 import shutil
 import sys
-import sqlite3
+import capydb
 import threading
 import time
 import urllib.parse
@@ -163,7 +163,7 @@ class SelfCheck:
 
     @staticmethod
     def _history(ctx):
-        c = sqlite3.connect(ctx["DB_PATH"], timeout=30)
+        c = capydb.connect(ctx["DB_PATH"], timeout=30)
         try:
             qc = c.execute("PRAGMA quick_check").fetchone()[0]
             row = c.execute("SELECT path FROM frames ORDER BY ts DESC LIMIT 1").fetchone()
@@ -181,7 +181,7 @@ class SelfCheck:
         p = ctx["DATA"] / "files.db"
         if not p.exists():
             return "warn", "not indexed yet"
-        c = sqlite3.connect(p, timeout=30)
+        c = capydb.connect(p, timeout=30)
         try:
             qc = c.execute("PRAGMA quick_check").fetchone()[0]
             n = c.execute("SELECT count(*) FROM files").fetchone()[0]

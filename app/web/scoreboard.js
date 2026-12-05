@@ -51,12 +51,35 @@ async function showScoreboard() {
   const feed = find("[data-feed]"), boxes = [...fields.querySelectorAll("input")];
   const request = (action, body = {}) => capyToolRequest("plugins", "sports-" + action, body);
   let status = null, feedRevision = 0, disposed = false;
+  let follows = null;
   let pollTimer = null, reading = false, lastMarkup = null;
   const offMessage = "Subscriptions are off. Choose a league and apply to start receiving scores.";
   const mounted = () => !disposed && navigation === navRevision && root.isConnected && main.contains(root);
   const active = () => mounted() && !document.querySelector(".lockov");
   const selected = () => boxes.filter(box => box.checked).map(box => box.value);
   const events = new AbortController();
+  if (window.chrome?.webview?.platform === "macos") {
+    api("/api/activity/follow").then(result => {
+      if (active() && result.available && Array.isArray(result.games)) follows = new Set(result.games);
+    }).catch(() => {});
+  }
+  feed.addEventListener("click", async event => {
+    const button = event.target.closest("[data-follow-game]");
+    if (!button || !active() || !follows) return;
+    const key = button.dataset.followGame;
+    button.disabled = true;
+    try {
+      const result = await api("/api/activity/follow", {game:key, follow:!follows.has(key)});
+      if (!active() || !Array.isArray(result.games)) return;
+      follows = new Set(result.games);
+      const following = follows.has(key);
+      button.setAttribute("aria-pressed", String(following));
+      button.textContent = following ? "Following game" : "Follow game";
+      notice.textContent = following ? "Capy will notify you when this game has a confirmed final." : "Game unfollowed.";
+    } catch {
+      if (active()) notice.textContent = "Couldn’t update this game. Try again.";
+    } finally { button.disabled = false; }
+  }, {signal:events.signal});
   function dispose() {
     if (disposed) return;
     disposed = true;
@@ -135,9 +158,13 @@ async function showScoreboard() {
     const showScore = !conflict && (game.state === "in" || game.state === "post");
     const teams = [game.away, game.home].map(team =>
       `<dt>${esc(team?.name || "Team pending")}</dt><dd>${showScore ? esc(team?.score ?? "—") : ""}</dd>`).join("");
+    const key = game.league + ":" + game.id;
+    const following = follows?.has(key);
+    const follow = follows && /^(nfl|nba|nhl|mlb|wnba|mls):\d{1,20}$/.test(key) && (following || game.state === "pre" || game.state === "in")
+      ? `<button type="button" class="btn sm" data-follow-game="${esc(key)}" aria-pressed="${!!following}">${following ? "Following game" : "Follow game"}</button>` : "";
     return `<li><div class="sports-meta"><strong class="${game.state === "in" ? "sports-live" : ""}">${esc(state)}</strong>
       ${!conflict && game.detail && game.detail !== state ? `<span>${esc(game.detail)}</span>` : ""}
-      <span class="muted">${time(game.date)}</span></div><dl class="sports-teams">${teams}</dl></li>`;
+      <span class="muted">${time(game.date)}</span></div><dl class="sports-teams">${teams}</dl>${follow}</li>`;
   }
   function renderFeed(games, readFailed) {
     const markup = leagues.filter(id => status.leagues.includes(id)).map(id => {

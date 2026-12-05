@@ -5,6 +5,7 @@ from pathlib import Path
 import secrets
 import sqlite3
 from tempfile import TemporaryDirectory
+import sys
 
 from sqlcipher3 import dbapi2 as cipher
 
@@ -80,6 +81,36 @@ def seed_files(db):
     db.execute("INSERT INTO chunks_fts(rowid, text, name) VALUES (1, ?, 'fixture.txt')", (MARKER,))
 
 
+def qualify_service_migration(folder):
+    sys.path.insert(0, str(APP))
+    import capydb
+
+    fixtures = (("myrecall.db", "myrecall.py", seed_history, "frames", "frames_fts"),
+                ("files.db", "fileindex.py", seed_files, "chunks", "chunks_fts"))
+    for name, module, seed, _, _ in fixtures:
+        with closing(sqlite3.connect(folder / name)) as db, db:
+            db.executescript(schema(module))
+            seed(db)
+            db.execute("PRAGMA user_version=3")
+    capydb.configure(folder, secrets.token_bytes(32))
+    for name, _, _, table, index in fixtures:
+        path = folder / name
+        assert not path.read_bytes().startswith(b"SQLite format 3\0")
+        assert MARKER.encode() not in path.read_bytes()
+        with closing(capydb.connect(path, rows=True, readonly=True)) as db:
+            assert db.execute("PRAGMA user_version").fetchone()[0] == 3
+            assert db.execute(f"SELECT text FROM {table}").fetchone()["text"] == MARKER
+            assert db.execute(f"SELECT rowid FROM {index} WHERE {index} MATCH ?", (MARKER,)).fetchone()[0] == 1
+        with closing(capydb.connect(path)) as writer, closing(capydb.connect(path)) as reader:
+            writer.execute("PRAGMA journal_mode=WAL")
+            reader.execute("BEGIN")
+            reader.execute(f"SELECT count(*) FROM {table}").fetchone()
+            writer.execute(f"UPDATE {table} SET text = 'CapyEncryptedWalFixture'")
+            writer.commit()
+            wal = path.with_name(path.name + "-wal")
+            assert wal.stat().st_size > 0 and b"CapyEncryptedWalFixture" not in wal.read_bytes()
+
+
 def main():
     with TemporaryDirectory(prefix="capy-cipher-fixture-") as tmp:
         folder = Path(tmp)
@@ -87,7 +118,8 @@ def main():
                     "DELETE FROM frames WHERE id=1")
         verify_copy(folder, "fileindex.py", seed_files, "SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH ?",
                     "DELETE FROM chunks WHERE id=1", "DELETE FROM chunks_fts WHERE rowid=1")
-    print("Encrypted history and file-index fixtures preserved search and deletion.")
+        qualify_service_migration(folder)
+    print("Encrypted history and file-index fixtures preserved search, deletion, and WAL encryption.")
 
 
 if __name__ == "__main__":
