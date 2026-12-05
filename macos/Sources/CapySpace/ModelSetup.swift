@@ -7,11 +7,11 @@ import CapyCore
 @MainActor
 final class ModelSetup {
     enum Target: Sendable {
-        case core, image, light, photo
+        case core, image, light, photo, edit
 
         var option: String {
             switch self { case .core: "--models-only"; case .image: "--image-models-only"
-            case .light: "--light-image-models-only"; case .photo: "--photo-models-only" }
+            case .light: "--light-image-models-only"; case .photo: "--photo-models-only"; case .edit: "--edit-models-only" }
         }
         var menuTitle: String { self == .core ? "Download AI models…" : "Media setup…" }
     }
@@ -58,7 +58,19 @@ final class ModelSetup {
                              ("z-image/Qwen3-4B-Instruct-2507-Q2_K.gguf", 1_670_000_000), decoder]
         case .photo: return [("embeddinggemma-2-Q8_0.gguf", 338_000_000),
                              ("mmproj-embeddinggemma-2-Q8_0.gguf", 487_000_000)]
+        case .edit: return []
         }
+    }
+
+    private let editingModels = [
+        (folder: "edit/U2Net-Segmentation", name: "u2net_segmentation", bytes: Int64(68_157_973)),
+        (folder: "real_esrgan_general_x4v3", name: "real_esrgan_general_x4v3", bytes: Int64(1_691_453))
+    ]
+
+    private func editInstalled(at index: Int) -> Bool {
+        let model = editingModels[index]
+        let stem = "\(model.folder)/\(model.name)-onnx-w8a8/\(model.name)_onnx/\(model.name)"
+        return modelBytes(stem + ".onnx") > 0 && modelBytes(stem + ".data") > 0
     }
 
     private func modelBytes(_ name: String) -> Int64 {
@@ -67,11 +79,20 @@ final class ModelSetup {
     }
 
     private func missing(_ target: Target) -> Bool {
-        target == .core ? modelsMissing : mediaFiles(target).contains { modelBytes($0.0) == 0 }
+        switch target {
+        case .core: return modelsMissing
+        case .edit: return editingModels.indices.contains { !editInstalled(at: $0) }
+        default: return mediaFiles(target).contains { modelBytes($0.0) == 0 }
+        }
     }
 
     private func remaining(_ target: Target) -> String {
-        let bytes = mediaFiles(target).reduce(Int64(0)) { result, file in
+        let files = target == .edit ? editingModels.indices.compactMap { index -> (String, Int64)? in
+            guard !editInstalled(at: index) else { return nil }
+            let model = editingModels[index]
+            return (".downloads/\(model.name)-onnx-w8a8.zip", model.bytes)
+        } : mediaFiles(target)
+        let bytes = files.reduce(Int64(0)) { result, file in
             modelBytes(file.0) > 0 ? result : result + max(0, file.1 - modelBytes(file.0 + ".part"))
         }
         return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
@@ -83,13 +104,6 @@ final class ModelSetup {
         let available = (try? paths.root.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity) ?? 0
         let size = ByteCountFormatter.string(fromByteCount: Int64(available), countStyle: .file)
         let installed: (Target) -> String = { self.missing($0) ? "About \(self.remaining($0)) left" : "Installed" }
-        let background = directory.appendingPathComponent("edit/U2Net-Segmentation")
-        let models = FileManager.default.enumerator(atPath: background.path)
-        let maskReady = models?.contains(where: { ($0 as? String)?.hasSuffix(".onnx") == true }) ?? false
-        let upscaling = ["real_esrgan_x4plus", "real_esrgan_general_x4v3"].contains { name in
-            let path = directory.appendingPathComponent("\(name)/\(name)-onnx-w8a8/\(name)_onnx/\(name).onnx")
-            return FileManager.default.fileExists(atPath: path.path)
-        }
         let alert = NSAlert()
         alert.messageText = "Media setup"
         alert.informativeText = """
@@ -98,16 +112,17 @@ final class ModelSetup {
         Image creation: \(canInstallImageModels ? installed(.image) : "Renderer unavailable")
         Image creation (Light): \(canInstallImageModels ? installed(.light) : "Renderer unavailable")
         Photo search: \(installed(.photo))
-        Background removal: \(maskReady ? "Model installed" : "U2Net model required")
-        AI upscaling: \(upscaling ? "Model installed" : "Real-ESRGAN model required")
+        Background removal: \(editInstalled(at: 0) ? "Installed" : "Setup required")
+        Fast AI upscaling: \(editInstalled(at: 1) ? "Installed" : "Setup required")
         """
         var choices: [() -> Void] = []
         if isRunning {
             alert.addButton(withTitle: "Pause download")
             choices.append { self.cancel() }
         } else {
-            for (target, label) in [(Target.photo, "Download photo search"), (.light, "Download Light"), (.image, "Download full image models")] {
-                if missing(target), target == .photo || canInstallImageModels {
+            for (target, label) in [(Target.photo, "Download photo search"), (.edit, "Download photo editing"),
+                                    (.light, "Download Light"), (.image, "Download full image models")] {
+                if missing(target), target == .photo || target == .edit || canInstallImageModels {
                     alert.addButton(withTitle: label)
                     choices.append { self.offer(target) }
                 }
@@ -127,9 +142,14 @@ final class ModelSetup {
         let small = ProcessInfo.processInfo.physicalMemory <= 8 << 30
         let alert = NSAlert()
         if target != .core {
-            guard canInstall, missing(target), target == .photo || canInstallImageModels else { return }
-            alert.messageText = target == .photo ? "Download models for photo search?" : "Download models for Image Creator?"
-            alert.informativeText = "Capy Space will download about \(remaining(target)) from Hugging Face. Downloads resume where they stop. Capy verifies each complete file before use. Processing stays on this Mac."
+            guard canInstall, missing(target), target == .photo || target == .edit || canInstallImageModels else { return }
+            switch target {
+            case .photo: alert.messageText = "Download models for photo search?"
+            case .edit: alert.messageText = "Download models for background removal and upscaling?"
+            default: alert.messageText = "Download models for Image Creator?"
+            }
+            let source = target == .edit ? "Qualcomm AI Hub" : "Hugging Face"
+            alert.informativeText = "Capy Space will download about \(remaining(target)) from \(source). Downloads resume where they stop. Capy verifies each complete file before use. Processing stays on this Mac."
         } else {
             guard canInstall, modelsMissing else { return }
             alert.messageText = "Download Capy Space's AI models?"

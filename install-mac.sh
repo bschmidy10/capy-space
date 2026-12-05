@@ -16,6 +16,7 @@
 #   --image-models-only  download optional Z-Image weights for the bundled Metal renderer
 #   --light-image-models-only  download the smaller Z-Image variant
 #   --photo-models-only  download the optional photo search models
+#   --edit-models-only  download background removal and Fast upscaling
 # Nothing is downloaded without asking first, and your data and settings are never touched.
 set -euo pipefail
 
@@ -54,23 +55,28 @@ ZIMAGE_LIGHT_URL="https://huggingface.co/leejet/Z-Image-Turbo-GGUF/resolve/c330b
 ZIMAGE_LIGHT_SHA="a9cf1b0368e24c2f9d542d2951c01f6f7fc85ed8c9ed39b5b37b15375508d58a"
 ZIMAGE_LIGHT_ENCODER_URL="https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/6ea010e28d9e9465c833c628ea6980ab173a1f12/Qwen3-4B-Instruct-2507-Q2_K.gguf"
 ZIMAGE_LIGHT_ENCODER_SHA="f7ed2f57713ad29e1a4ec093be0cdf3d7fd31e137e8fd4fc3edcfd04a5267862"
+QUALCOMM_MODELS="https://qaihub-public-assets.s3.us-west-2.amazonaws.com/qai-hub-models/models"
+QUALCOMM_VERSION="v0.68.0"
+U2NET_SHA="79cce1339502482f172e061e47e483552cb29a445151a6f1711bc6c76bcff4a0"
+REALESRGAN_FAST_SHA="f7d27addf8c41bf511cf89c4fcbc898becdb22c7cf945a02a01db729fe4251f8"
 
 BIN="$ROOT/bin"
 MODELS="$ROOT/models"
 CHAT_DIR="$HOME/.cache/geniex/models/local/capy-chat-vl"   # same layout as Windows: llmbackend finds it there
-CHECK=0; CLEAN=0; YES=0; MODELS_ONLY=0; IMAGE_MODELS_ONLY=0; LIGHT=0; PHOTO_ONLY=0
+CHECK=0; CLEAN=0; YES=0; MODELS_ONLY=0; IMAGE_MODELS_ONLY=0; LIGHT=0; PHOTO_ONLY=0; EDIT_ONLY=0
 for a in "$@"; do
   case "$a" in
     --check) CHECK=1 ;; --clean) CLEAN=1 ;; --yes|-y) YES=1 ;; --models-only) MODELS_ONLY=1 ;;
     --image-models-only) IMAGE_MODELS_ONLY=1 ;;
     --light-image-models-only) IMAGE_MODELS_ONLY=1; LIGHT=1 ;;
     --photo-models-only) PHOTO_ONLY=1 ;;
+    --edit-models-only) EDIT_ONLY=1 ;;
     *) echo "unknown option: $a"; exit 2 ;;
   esac
 done
 
 if [ "$(uname -s)" != "Darwin" ]; then echo "This installer is for macOS. On Windows use install.ps1."; exit 1; fi
-if [ "$MODELS_ONLY" = 0 ] && [ "$IMAGE_MODELS_ONLY" = 0 ] && [ "$PHOTO_ONLY" = 0 ] && [ "$HERE" != "$ROOT" ]; then
+if [ "$MODELS_ONLY" = 0 ] && [ "$IMAGE_MODELS_ONLY" = 0 ] && [ "$PHOTO_ONLY" = 0 ] && [ "$EDIT_ONLY" = 0 ] && [ "$HERE" != "$ROOT" ]; then
   echo "Capy Space lives in: $ROOT"
   echo "This copy is in:     $HERE"
   echo "Clone (or move) the repository there first:  git clone <repo> \"$ROOT\""
@@ -113,6 +119,47 @@ get_file() {  # url dest label sha256
 }
 RAM_GB=$(( $(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1073741824 ))
 status() { printf "%-26s %s\n" "$1" "$2"; }
+
+install_onnx() {
+  local label="$1" stem="$2" folder="$3" digest="$4" extract_bytes="$5"
+  local pack="${stem}-onnx-w8a8" filename="${stem}_onnx/$stem"
+  local target="$folder/$pack" archive="$MODELS/.downloads/$pack.zip"
+  if [ -s "$target/$filename.onnx" ] && [ -s "$target/$filename.data" ]; then
+    status "$label" installed
+    return 0
+  fi
+  if [ "$CHECK" = 1 ]; then status "$label" missing; return 0; fi
+  if [ -e "$target" ]; then
+    echo "An incomplete model folder already exists at $target. Move it before retrying."
+    return 1
+  fi
+  mkdir -p "$folder" "$ROOT/data" "$(dirname "$archive")"
+  PROGRESS="$ROOT/data/setup-progress.tsv"
+  if [ -f "$archive" ] && [ "$(file_sha "$archive")" != "$digest" ]; then
+    echo "REFUSED $label: the local archive does not match its pinned checksum."
+    return 1
+  fi
+  [ -f "$archive" ] || get_file "$QUALCOMM_MODELS/$stem/releases/$QUALCOMM_VERSION/$pack.zip" "$archive" "$label" "$digest"
+  local free stage
+  free="$(df -Pk "$folder" | awk 'NR==2 {printf "%.0f", $4 * 1024}')"
+  if [ "$extract_bytes" -gt "${free:-0}" ]; then echo "Not enough disk space to unpack $label."; return 1; fi
+  stage="$(mktemp -d "$folder/.unpack.XXXXXX")"
+  if ! unzip -q "$archive" "$pack/$filename.onnx" "$pack/$filename.data" -d "$stage" ||
+     ! mv -n "$stage/$pack" "$folder/"; then
+    rm -rf "$stage"
+    return 1
+  fi
+  rm -rf "$stage"
+  if [ ! -s "$target/$filename.onnx" ] || [ ! -s "$target/$filename.data" ]; then return 1; fi
+  rm -f "$archive"
+  status "$label" installed
+}
+
+if [ "$EDIT_ONLY" = 1 ]; then
+  install_onnx "Background removal" u2net_segmentation "$MODELS/edit/U2Net-Segmentation" "$U2NET_SHA" 177000000
+  install_onnx "Fast upscaling" real_esrgan_general_x4v3 "$MODELS/real_esrgan_general_x4v3" "$REALESRGAN_FAST_SHA" 5000000
+  exit 0
+fi
 
 if [ "$IMAGE_MODELS_ONLY" = 1 ]; then
   [ "$ARCH" = arm64 ] || { echo "This image renderer requires Apple silicon."; exit 1; }

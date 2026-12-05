@@ -630,6 +630,10 @@ async function loadEditor(blob, name, upscale = false) {
     return;
   }
   if (!loading.isConnected) return;
+  const upscaleModes = j.upscale_modes ?? ["quality", "fast"];
+  const upscaleOptions = [["quality", "Best quality"], ["fast", "Fast"]]
+    .filter(([value]) => upscaleModes.includes(value))
+    .map(([value, label]) => `<option value="${value}">${label}</option>`).join("");
   Object.assign(ed, { id: j.id, w: j.w, h: j.h, name, v: j.version ?? 1, canUndo: false, busy: false, history:j.history || ["Original"] });
   $("#eddrop").style.display = "none";
   $("#edwork").innerHTML = `
@@ -662,8 +666,9 @@ async function loadEditor(blob, name, upscale = false) {
       <summary>Upscale</summary>
       <div class="edbar">
         <label>Size <select class="btn" id="edscale"><option value="2">2×</option><option value="4" selected>4×</option></select></label>
-        <label>Model <select class="btn" id="edmodel"><option value="quality">Best quality</option><option value="fast">Fast</option></select></label>
-        <button class="btn" id="edupscale">Upscale photo</button>
+        <label>Model <select class="btn" id="edmodel"${upscaleOptions ? "" : " disabled"}>${upscaleOptions || '<option>Setup required</option>'}</select></label>
+        <button class="btn" id="edupscale"${upscaleOptions ? "" : " disabled"}>Upscale photo</button>
+        ${upscaleOptions ? "" : '<button type="button" id="edsetup" class="btn">Media setup</button>'}
       </div>
     </details>
     <div class="upinfo" id="edinfo" role="status">Click an object to select it, or switch to the brush and paint over it. Then press Erase selection.</div>
@@ -729,6 +734,7 @@ function wireEditor() {
   $("#edrmbg").addEventListener("click", () => editOp("removebg", null, "Finding the subject…", "Background removed (transparent PNG)"));
   $("#edblur").addEventListener("click", () => editOp(`blur?amount=${ed.amount}`, null, "Estimating depth and blurring…", "Background blurred"));
   $("#edupscale").addEventListener("click", upscaleEditor);
+  $("#edsetup")?.addEventListener("click", () => window.chrome?.webview?.postMessage("media-setup"));
   $("#edrestyle").addEventListener("click", restyle);
   $("#edundo").addEventListener("click", () => editOp("undo", null, "Undoing…", "Undone"));
   $("#edreset").addEventListener("click", async () => {
@@ -759,8 +765,12 @@ function setBusy(b, msg) {
   const stage = $("#edstage");
   stage.classList.toggle("busy", b);
   stage.setAttribute("aria-busy", String(b));
+  const upscaleUnavailable = Boolean($("#edsetup"));
   for (const el of $("#edwork").querySelectorAll(".edbar button, .edbar input, .edbar select")) {
-    if (el.id !== "edcancel" && el.id !== "ednew") el.disabled = b || (el.id === "edundo" && !ed.canUndo);
+    if (el.id !== "edcancel" && el.id !== "ednew") {
+      el.disabled = b || (el.id === "edundo" && !ed.canUndo) ||
+        (upscaleUnavailable && ["edmodel", "edupscale"].includes(el.id));
+    }
   }
   const download = $("#eddl");
   if (b) download.removeAttribute("href");
@@ -797,7 +807,7 @@ async function maskBlob(canvas) {
 }
 
 async function upscaleEditor() {
-  if (ed.busy) return;
+  if (ed.busy || !$("#edupscale") || $("#edupscale").disabled) return;
   const stage = $("#edstage"), id = ed.id, version = ed.v;
   const scale = Number($("#edscale").value), mode = $("#edmodel").value;
   const target = `${ed.w * scale} × ${ed.h * scale}`;

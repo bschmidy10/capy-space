@@ -63,8 +63,9 @@ Two ways to install:
   missing projector for the installed model.
 - **Image Creator**: builds with the bundled Metal renderer support Z-Image Turbo on Apple silicon.
   Open **Media setup…** in the Capy Space menu to install Light (about 4.6 GB) or the full models (about 6.5 GB).
-  Check free disk space, resume a download, or install photo search from the same screen. Background removal and
-  upscaling require separate ONNX models. Image Creator offers a 512-pixel Preview and can hold jobs for AC power.
+  Check free disk space, resume a download, or install photo search from the same screen. **Download photo editing**
+  adds background removal and Fast upscaling in one download of about 70 MB. Image Creator offers a 512-pixel Preview
+  and can hold jobs for AC power.
   The same renderer handles generation from Ask Capy and photo restyling.
 - Choose **Switch between overlay and window** from the Capy Space menu to open the resizable chat. The details
   panel docks when the window is wide enough.

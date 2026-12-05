@@ -4043,7 +4043,11 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                                 else:
                                     raise ValueError("All photo editors are busy. Try again when an edit finishes.")
                             EDITS[sid] = sess
-                        return self._json({"id": sid, **sess.state()})
+                        result = {"id": sid, **sess.state()}
+                        if osenv.IS_MAC:
+                            import upscale
+                            result["upscale_modes"] = upscale.available_modes()
+                        return self._json(result)
                     m = re.fullmatch(r"/api/edit/([0-9a-f]{16})/(select|erase|removebg|blur|undo|reset|restore|restyle|adopt|upscale)", u.path)
                     if m:
                         return self._json(edit_action(m.group(1), m.group(2), raw, qs))

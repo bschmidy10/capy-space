@@ -31,6 +31,9 @@ MAX_OUT_PIXELS = 120_000_000  # ~11k x 11k output
 _lock = threading.Lock()
 _sessions: dict[str, object] = {}
 
+def available_modes():
+    return [mode for mode, path in MODELS.items() if path.is_file()]
+
 
 def _session(mode: str):
     import npudevice
