@@ -14,7 +14,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs"), path = require("node:path");
 const {chromium} = require("playwright");
 const [executablePath, web, scenario, proof] = process.argv.slice(2);
-const overlay = scenario === "overlay";
+const overlay = scenario === "overlay" || scenario === "mac-workspace";
 // Chromium's computed tree includes native focus, modal isolation and live-region state.
 async function checkAccessibility(page, proof) {
   const cdp = await page.context().newCDPSession(page);
@@ -211,7 +211,8 @@ async function checkHistoryStatus(page, proof) {
       window.fixture = {writes:[], pending:[], host:[]};
       if (overlay) {
         window.chrome ??= {};
-        window.chrome.webview = {postMessage:value => fixture.host.push(value),addEventListener:()=>{}};
+        window.chrome.webview = {platform:scenario === "mac-workspace" ? "macos" : "windows",
+          postMessage:value => fixture.host.push(value),addEventListener:()=>{}};
       }
       localStorage.mrBriefed = new Date().toLocaleDateString();
       const shield = {healthy:true,enabled:true};
@@ -490,6 +491,9 @@ async function checkHistoryStatus(page, proof) {
       assert.equal(await el(".lockov:modal").count(),1);
       await page.evaluate(()=>fixture.pending.shift()({unlocked:true}));
       assert.equal(await page.evaluate(()=>second),true);assert.equal(await el(".lockov").count(),0);
+    } else if (scenario === "mac-workspace") {
+      await page.getByRole("button",{name:"Switch between overlay and native window"}).press("Enter");
+      assert.deepEqual(await page.evaluate(()=>fixture.host),["toggle-workspace"]);
     } else {
       await el("#q").focus();
       await page.evaluate(()=>{
@@ -547,6 +551,9 @@ class WebShellTests(unittest.TestCase):
 
     def test_overlay_image_preview_keyboard(self):
         self.exercise("overlay")
+
+    def test_mac_overlay_switches_to_native_window(self):
+        self.exercise("mac-workspace")
 
 
 if __name__ == "__main__":

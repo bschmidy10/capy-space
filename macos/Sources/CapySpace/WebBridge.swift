@@ -13,6 +13,7 @@ enum WebBridge {
       const target = new EventTarget();
       const handler = window.webkit.messageHandlers.\(handlerName);
       const bridge = Object.freeze({
+        platform: "macos",
         postMessage: (message) => handler.postMessage(typeof message === "string" ? message : JSON.stringify(message)),
         addEventListener: (type, listener, options) => target.addEventListener(type, listener, options),
         removeEventListener: (type, listener, options) => target.removeEventListener(type, listener, options),

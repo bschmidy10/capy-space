@@ -421,12 +421,17 @@ if (OVERLAY) {
   document.body.insertAdjacentHTML("afterbegin", '<div id="ovbg" aria-hidden="true"></div>');
   document.getElementById("dockBtn")?.remove();
   const hideOverlay = () => window.chrome.webview.postMessage("hide");
+  const hasNativeWindow = window.chrome.webview.platform === "macos";
   const bar = document.querySelector("header .bar");
   bar.insertAdjacentHTML("beforeend", `<span class="ovctl">
-    <button type="button" id="ovpop" title="Open as a normal window (for long jobs beside your apps)">${icon("upscale")}</button>
+    <button type="button" id="ovpop" title="${hasNativeWindow ? "Switch between overlay and native window" : "Open as a normal window (for long jobs beside your apps)"}">${icon("upscale")}</button>
     <button type="button" id="ovclose" title="Close (Esc)">✕</button></span>`);
   document.getElementById("ovclose").addEventListener("click", hideOverlay);
   document.getElementById("ovpop").addEventListener("click", () => {
+    if (hasNativeWindow) {
+      window.chrome.webview.postMessage("toggle-workspace");
+      return;
+    }
     const on = document.querySelector(".nav [data-nav].on")?.dataset.nav;
     fetch("/api/hub/popout", { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" },
       body: JSON.stringify({ view: ["tools", "prefs", "meetings", "files", "capysend", "capyfind", "capyshield", "capyplugins"].includes(on) ? on : "home" }) });

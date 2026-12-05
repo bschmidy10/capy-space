@@ -2161,7 +2161,8 @@ function renderMorePrefs(p, shortcuts) {
     ["prefs-selfcheck", "scbox", renderSelfcheck], ["prefs-sim", "simbox", renderSim]
   ];
   for (const [id, contentId, render] of loaders) {
-    const panel = document.getElementById(id);
+    const panel = box.querySelector("#" + id);
+    if (!panel) continue; // Some sections, such as Windows power modes, are platform-specific.
     let loaded = false;
     panel.addEventListener("toggle", async () => {
       if (!panel.open || !panel.isConnected || loaded) return;

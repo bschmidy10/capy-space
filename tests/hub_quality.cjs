@@ -406,6 +406,15 @@ async function chatLayout(page) {
   assert.equal(await question.inputValue(), "Draft inside compact chat");
 }
 
+async function macSettings(page) {
+  await page.evaluate(() => showPrefs());
+  const search = get(page, "prefSearch");
+  assert.equal(await search.isEnabled(), true);
+  assert.equal(await get(page, "prefs-power").count(), 0);
+  await search.fill("test microphone");
+  assert.ok(await get(page, "prefResults").getByText("Device checks", {exact:true}).isVisible());
+}
+
 async function settings(page) {
   await page.evaluate(() => showPrefs());
   const select = id => page.locator('[data-section="prefs-' + id + '"]').press("Enter");
@@ -546,7 +555,7 @@ async function jobs(page) {
     });
     await page.goto(url);
     await page.addStyleTag({content:cfg.css + fs.readFileSync(path.join(cfg.web,"liquid.css"),"utf8")});
-    await page.evaluate(() => {
+    await page.evaluate(platform => {
       window.$ = s => document.querySelector(s);
       window.main = $("main"); window.navRevision = 0;
       window.setNav = () => ++navRevision;
@@ -564,7 +573,7 @@ async function jobs(page) {
         reads.push(p);
         switch (p) {
           case "/api/hub/prefs": return {briefing_auto:false, hub_hotkey:"copilot"};
-          case "/api/prefs/all": return {interval_seconds:5,idle_pause_seconds:60,retention_days:14,lock_minutes:0};
+          case "/api/prefs/all": return {platform,interval_seconds:5,idle_pause_seconds:60,retention_days:14,lock_minutes:0};
           case "/api/status": return {lock:{locked:false}};
           case "/api/lock/status": return {locked:false};
           case "/api/vision/screen": throw Error("synthetic capture failure");
@@ -575,10 +584,10 @@ async function jobs(page) {
         }
       };
       window._fetch = window.fetch = async p => { throw Error("Unexpected fixture fetch " + p); };
-    });
-    if (cfg.case === "settings") await page.addStyleTag({path:path.join(cfg.web,"settings-workspace.css")});
+    }, cfg.case === "macSettings" ? "macos" : "windows");
+    if (["settings","macSettings"].includes(cfg.case)) await page.addStyleTag({path:path.join(cfg.web,"settings-workspace.css")});
     await page.addScriptTag({path:path.join(cfg.web,"hub.js")});
-    await ({home,temporaryAndBranches,conversation,chatLifecycle,chatLayout,settings,tools,jobs})[cfg.case](page);
+    await ({home,temporaryAndBranches,conversation,chatLifecycle,chatLayout,settings,macSettings,tools,jobs})[cfg.case](page);
     assert.deepEqual(errors, []);
     assert.deepEqual(unexpected, []);
   } finally { await browser.close(); }

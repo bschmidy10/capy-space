@@ -39,6 +39,9 @@ class HubQualityTests(unittest.TestCase):
     def test_preference_save_races_and_responsive_power(self):
         self.exercise("settings")
 
+    def test_macos_settings_load_without_windows_power_modes(self):
+        self.exercise("macSettings")
+
     def test_navigation_and_tool_retry(self):
         self.exercise("tools")
 

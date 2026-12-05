@@ -272,6 +272,7 @@ final class OverlayController: NSObject {
         switch text {
         case "hide": hide(restoreFocus: true)
         case "media-setup": onMediaSetup?()
+        case "toggle-workspace": toggleWorkspace()
         case "ready", "prepped": reveal(text)
         default: break
         }

@@ -23,8 +23,8 @@ async function showMeetings(q = "") {
   clearInterval(MT.timer);
   setNav("meetings");
   main.innerHTML = `<div class="hub"><h1 style="font-size:24px;margin:10px 0 4px">Meeting notes</h1>
-    <p class="muted">Transcribes your microphone (<b class="who You">You</b>) and what this PC plays (<b class="who Others">Others</b>) on the NPU, then writes a summary,
-      decisions and action items. No audio is kept; transcripts are encrypted on this PC. Let people know they're being transcribed.</p>
+    <p class="muted">Capy transcribes your microphone (<b class="who You">You</b>) and system audio (<b class="who Others">Others</b>) on this device, then writes a summary,
+      decisions and action items. Capy encrypts transcripts and discards the audio. Let people know you are transcribing the meeting.</p>
     <div class="mrec" id="mrec"></div>
     <div class="row" style="display:flex;gap:10px;align-items:center;margin-top:18px">
       <h2 style="margin:0;flex:1">Past meetings</h2>
