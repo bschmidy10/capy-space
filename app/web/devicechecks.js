@@ -25,8 +25,11 @@
 
   function request(action, body, options = {}) {
     // The shell's general fetch wrapper can replay a request after unlocking.
+    // Override the page's no-referrer policy so the server gets a same-origin
+    // Origin header on these POSTs. Send only the local origin as the referrer.
     return _fetch("/api/device-checks/" + action, {
       method: "POST", credentials: "same-origin", mode: "same-origin", redirect: "error", cache: "no-store",
+      referrerPolicy: "origin",
       headers: {"Content-Type": "application/json", "X-MyRecall": "1"},
       body: JSON.stringify(body), ...options
     });
@@ -53,9 +56,11 @@
       <h3>${mac ? "Touch ID or Mac password" : "Windows Hello"}</h3>
       <button type="button" class="btn" data-check="hello">Verify with ${mac ? "Touch ID or Mac password" : "Windows Hello"}</button>
       <p role="status" aria-live="polite" aria-atomic="true"></p>
+      <button type="button" class="btn" data-unlock hidden>Unlock Capy</button>
       <button type="button" class="btn" data-cancel hidden>Cancel check</button>`;
     const buttons = [...box.querySelectorAll("[data-check]")];
     const cancel = box.querySelector("[data-cancel]");
+    const unlock = box.querySelector("[data-unlock]");
     const status = box.querySelector("[role=status]");
     const input = box.querySelector("[data-input]");
     const meter = input.querySelector("meter");
@@ -69,6 +74,7 @@
       return box.isConnected && !box.closest("[hidden], details:not([open])") && !document.querySelector(".lockov");
     }
     function present(message) {
+      unlock.hidden = message !== descriptions.locked;
       if (mac) message = message.replace(/(?:the )?Windows Hello prompt/g, "the macOS prompt").replace(/Windows Hello/g, "Device authentication");
       if (status.textContent !== message) status.textContent = message;
     }
@@ -146,6 +152,21 @@
       cancel.focus();
       present(descriptions.starting);
       read(active, "start");
+    }, {signal: events.signal});
+    unlock.addEventListener("click", async () => {
+      unlock.disabled = true;
+      let unlocked = false;
+      try {
+        await requireUnlock();
+        unlocked = true;
+      } catch {
+        // Closing the prompt leaves the check locked.
+      } finally {
+        unlock.disabled = false;
+      }
+      if (!visible()) return;
+      release(unlocked ? "Capy is unlocked. Start a check when you’re ready." : descriptions.locked, false);
+      (unlocked ? buttons[0] : unlock).focus();
     }, {signal: events.signal});
     cancel.addEventListener("click", () => release(descriptions.cancelled, true, true), {signal: events.signal});
     const observer = new MutationObserver(changes => {
