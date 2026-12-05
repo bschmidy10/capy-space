@@ -17,7 +17,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps
 
-ROOT = Path(os.environ["LOCALAPPDATA"]) / "MyRecall"
+import osenv
+
+ROOT = osenv.data_root(Path(os.environ["LOCALAPPDATA"]) / "MyRecall")
 MODELS = {
     "quality": ROOT / "models" / "real_esrgan_x4plus" / "real_esrgan_x4plus-onnx-w8a8" / "real_esrgan_x4plus_onnx" / "real_esrgan_x4plus.onnx",
     "fast": ROOT / "models" / "real_esrgan_general_x4v3" / "real_esrgan_general_x4v3-onnx-w8a8" / "real_esrgan_general_x4v3_onnx" / "real_esrgan_general_x4v3.onnx",
@@ -38,6 +40,8 @@ def _session(mode: str):
         if mode in _sessions:
             return _sessions[mode]
         src = MODELS[mode]
+        if not src.is_file():
+            raise ValueError("That upscaling model is missing. Open Media setup to check the required models.")
         npu = npudevice.devices(ort)
         if npu:
             CACHE.mkdir(parents=True, exist_ok=True)

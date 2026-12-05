@@ -168,6 +168,18 @@ def mac_audio_readiness():
     return readiness
 
 
+def input_devices():
+    try:
+        import sounddevice as sd
+    except (ImportError, OSError):
+        return []
+    try:
+        return [{"id": index, "name": device["name"]} for index, device in enumerate(sd.query_devices())
+                if device["max_input_channels"] > 0]
+    except (sd.PortAudioError, OSError, RuntimeError):
+        return []
+
+
 class Track:
     def __init__(self, rec: "Recorder", source: str, who: str):
         self.rec, self.source, self.who = rec, source, who
@@ -177,6 +189,7 @@ class Track:
         self.fed = 0.0  # seconds of audio given to the speech model: the clock for timestamps
         self.owner = rec.current
         self.revision = rec.revision
+        self.microphone = getattr(rec, "microphone", None) if source == "mic" else None
         self.closed = threading.Event()
         self.capture_done = threading.Event()
         self.q: queue.Queue = queue.Queue(maxsize=600)  # Up to one minute while ASR starts.
@@ -199,7 +212,8 @@ class Track:
         try:
             for attempt in range(2):
                 try:
-                    run_caption_capture(self.source, permitted=permitted, on_chunk=enqueue, revision=self.revision)
+                    options = {"microphone": self.microphone} if self.microphone is not None else {}
+                    run_caption_capture(self.source, permitted=permitted, on_chunk=enqueue, revision=self.revision, **options)
                     break
                 except OSError as exc:
                     if isinstance(exc, PermissionError) or attempt or not permitted():
@@ -330,7 +344,7 @@ class Recorder:
         self.t_start = 0.0
         self.processing: dict[str, str] = {}  # id -> phase
 
-    def start(self, sources: str = "both", title: str = "", auto_app: str | None = None) -> dict:
+    def start(self, sources: str = "both", title: str = "", auto_app: str | None = None, *, microphone=None) -> dict:
         with self.lock:
             if self.current:
                 return self.status()
@@ -339,6 +353,11 @@ class Recorder:
             blocked = next((message for source, message in readiness.items() if sources in (source, "both")), None)
             if blocked:
                 raise ValueError(blocked)
+            self.microphone = None
+            if microphone is not None and sources in ("both", "mic"):
+                if microphone not in input_devices():
+                    raise ValueError("Choose a microphone from the current device list.")
+                self.microphone = (microphone["id"], microphone["name"])
             mid = secrets.token_hex(6)
             self.t_start = time.time()
             self.current = {"id": mid, "started": self.t_start, "title": title.strip()[:120], "sources": sources,
@@ -409,11 +428,21 @@ class Recorder:
             self.current, self.tracks = None, []
         log.info("meeting %s stopped: %d segments, %d s", m["id"], len(m["segments"]), m["duration"])
         if summarize:
-            threading.Thread(target=self.process, args=(m["id"],), daemon=True, name="meeting-notes").start()
+            self.queue_notes(m["id"])
         return {"recording": False, "id": m["id"]}
 
-    def process(self, mid: str):
+    def queue_notes(self, mid, field="all"):
+        with self.lock:
+            if mid in self.processing or (self.current and self.current["id"] == mid) or not _path(mid).is_file():
+                return False
+            self.processing[mid] = "queued"
+        args = (mid,) if field == "all" else (mid, field)
+        threading.Thread(target=self.process, args=args, daemon=True, name="meeting-notes").start()
+        return True
+
+    def process(self, mid: str, field="all"):
         self.processing[mid] = "writing notes"
+        m = None
         try:
             m = load(mid)
             m["status"] = "processing"
@@ -421,18 +450,33 @@ class Recorder:
                 m["notes"] = {"title": m.get("title") or "Empty recording", "summary": "No speech was heard.",
                               "key_points": [], "decisions": [], "action_items": [], "open_questions": []}
             else:
-                m["notes"] = write_notes(m, lambda p: self.processing.__setitem__(mid, p))
+                progress = lambda p: self.processing.__setitem__(mid, p)
+                if field == "all":
+                    m["notes"] = write_notes(m, progress)
+                else:
+                    rewritten = write_notes(m, progress, field=field)
+                    notes = m.get("notes") or {}
+                    if field == "action_items":
+                        completed = {(a.get("task"), a.get("owner"), a.get("due"))
+                                     for a in notes.get(field, []) if a.get("done")}
+                        for item in rewritten[field]:
+                            item["done"] = (item.get("task"), item.get("owner"), item.get("due")) in completed
+                    m["notes"] = {**notes, field: rewritten[field]}
             if not m.get("title"):
                 m["title"] = m["notes"].get("title") or f"Meeting {datetime.fromtimestamp(m['started']):%b %d %H:%M}"
             m["status"] = "done"
             m.pop("error", None)
         except Exception as e:
             log.exception("meeting notes %s", mid)
-            m["status"], m["error"] = "error", str(e)
+            if m is not None:
+                m["status"], m["error"] = "error", str(e)
         finally:
-            self.processing.pop(mid, None)
-        if _path(mid).exists():  # deleted while the notes were being written: don't bring it back
-            save(m)
+            with self.lock:
+                try:
+                    if m is not None and _path(mid).is_file():
+                        save(m)
+                finally:
+                    self.processing.pop(mid, None)
 
     def status(self) -> dict:
         m = self.current
@@ -637,17 +681,19 @@ def _chunks(m: dict, words: int) -> list[str]:
     return parts
 
 
-def write_notes(m: dict, progress=lambda p: None) -> dict:
+def write_notes(m: dict, progress=lambda p: None, *, field="all") -> dict:
     err = _ensure_llm(_cfg)
     if err:
         raise RuntimeError(err)
     when = datetime.fromtimestamp(m["started"])
     ctx = f"Meeting recorded {when:%A %B %d, %Y at %H:%M}, {round(m.get('duration', 0) / 60)} minutes."
     text = transcript_text(m)
+    spec = {"summary": 'Return only a JSON object with "summary" (2–4 sentences).',
+            "action_items": 'Return only a JSON object with "action_items", a list of {"task", "owner", "due"} objects. Use empty strings for unstated owners or dates.'}.get(field, JSON_SPEC)
     if len(text.split()) <= SINGLE_PASS_WORDS:
         progress("writing notes")
         reply = _llm([{"role": "system", "content": SYSTEM},
-                      {"role": "user", "content": f"{ctx}\n\nTranscript:\n{text}\n\n{JSON_SPEC}"}], 1100)
+                      {"role": "user", "content": f"{ctx}\n\nTranscript:\n{text}\n\n{spec}"}], 1100)
     else:
         parts = _chunks(m, CHUNK_WORDS)
         partial = []
@@ -662,13 +708,13 @@ def write_notes(m: dict, progress=lambda p: None) -> dict:
         joined = "\n\n".join(f"Notes for part {i}:\n{p}" for i, p in enumerate(partial, 1))
         reply = _llm([{"role": "system", "content": SYSTEM},
                       {"role": "user", "content": f"{ctx}\n\nThese are notes from each part of one meeting, in order:\n\n"
-                       f"{joined}\n\nCombine them into notes for the whole meeting. {JSON_SPEC}"}], 1100)
+                       f"{joined}\n\nCombine them into notes for the whole meeting. {spec}"}], 1100)
     try:
         return _parse(reply)
     except Exception:
         log.warning("notes were not JSON, retrying: %s", reply[:200])
         reply = _llm([{"role": "system", "content": SYSTEM},
-                      {"role": "user", "content": f"Turn these notes into the required format.\n\n{reply}\n\n{JSON_SPEC}"}], 1100)
+                      {"role": "user", "content": f"Turn these notes into the required format.\n\n{reply}\n\n{spec}"}], 1100)
         return _parse(reply)
 
 

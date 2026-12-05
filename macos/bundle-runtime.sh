@@ -78,7 +78,17 @@ cp -R "$(dirname "$server")"/. "$RES/capy/bin"/
 echo "$LLAMA_TAG" > "$RES/capy/bin/LLAMA_VERSION"
 
 # Keep diffusion in its own directory so its ggml runtime cannot collide with llama.cpp.
-bash build-image-engine.sh "$RES/capy/bin/diffusion"
+if [[ -n "${CAPY_IMAGE_ENGINE_CACHE:-}" ]]; then
+  cache="$CAPY_IMAGE_ENGINE_CACHE"
+  if [[ ! -x "$cache/sd-cli" ]] || ! (cd "$cache" && shasum -a 256 -c SHA256SUMS); then
+    bash build-image-engine.sh "$cache"
+    (cd "$cache" && shasum -a 256 sd-cli LICENSE REVISION > SHA256SUMS)
+  fi
+  mkdir -p "$RES/capy/bin/diffusion"
+  cp "$cache/sd-cli" "$cache/LICENSE" "$cache/REVISION" "$RES/capy/bin/diffusion/"
+else
+  bash build-image-engine.sh "$RES/capy/bin/diffusion"
+fi
 
 # --- byte-compile Python's own files now; at run time the app sends new caches to the data folder
 # (PYTHONPYCACHEPREFIX), so the signed bundle never changes

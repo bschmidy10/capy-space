@@ -15,7 +15,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
 
-ROOT = Path(os.environ["LOCALAPPDATA"]) / "MyRecall"
+import osenv
+
+ROOT = osenv.data_root(Path(os.environ["LOCALAPPDATA"]) / "MyRecall")
 EDIT = ROOT / "models" / "edit"
 CACHE = ROOT / "models" / "npu-cache"
 MODELS = {

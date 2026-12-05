@@ -43,6 +43,7 @@ async function home(page) {
   await pick("second.png");
   const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+XslkAAAAASUVORK5CYII=";
   await page.evaluate(pixel => images["second.png"].resolve(pixel), pixel);
+  await page.getByRole("dialog", {name:"Preview attachment"}).getByRole("button", {name:"Attach image"}).press("Enter");
   await textIs(page, "#attachmentStatus", "Image attached");
   await page.evaluate(() => images["first.png"].reject(Error("old decode")));
   assert.equal(await get(page,"hubimg").locator("img").getAttribute("src"), pixel);
@@ -53,6 +54,7 @@ async function home(page) {
   await textIs(page, "#attachmentStatus", "Couldn’t read");
   await pick("broken.png");
   await page.evaluate(pixel => images["broken.png"].resolve(pixel), pixel);
+  await page.getByRole("dialog", {name:"Preview attachment"}).getByRole("button", {name:"Attach image"}).press("Enter");
   await textIs(page, "#attachmentStatus", "Image attached");
   await get(page, "hubimg").getByRole("button").press("Space");
   await page.getByRole("button", {name:"Answer options"}).press("Enter");
@@ -82,6 +84,34 @@ async function home(page) {
   assert.equal(await page.evaluate(() => window.opened), "8");
   await meeting.locator(".name").evaluate(el => el.textContent = "SyntheticLongTitle".repeat(12));
   await checkLayout(page,".home-hub,#hubform,.recent button.doc");
+}
+
+async function temporaryAndBranches(page) {
+  await page.setViewportSize({width:1280,height:800});
+  await page.evaluate(() => showHome());
+  await page.evaluate(() => {
+    const original = fetch;
+    fetch = async (path, options) => {
+      if (path !== "/api/webchat") return original(path, options);
+      window.requestProbe = JSON.parse(options.body);
+      return new Response('{"t":"Verified reply"}\n');
+    };
+  });
+  await get(page, "chatTemporary").press("Enter");
+  assert.equal(await get(page, "chatArchiveOpen").isDisabled(), true);
+  await page.evaluate(() => handle("remember that this is disposable", "create"));
+  assert.equal(await page.evaluate(() => requestProbe.temporary), true);
+  assert.equal(await page.evaluate(() => requestProbe.web), false);
+  await textIs(page, "#chatAnnouncement", "reply is ready");
+  await get(page, "chatTemporary").press("Enter");
+  assert.equal(await page.locator(".msg.me").count(), 0);
+  await page.evaluate(async () => { await handle("first", "chat"); await handle("second", "chat"); });
+  await get(page, "chatDetailsTurn").selectOption("1");
+  await get(page, "chatDetailsBranch").press("Enter");
+  assert.equal(await page.locator(".msg.me").count(), 1);
+  await page.evaluate(() => handle("new branch", "chat"));
+  await get(page, "chatBranches").selectOption("0");
+  assert.equal(await page.locator(".msg.me").last().textContent(), "second");
 }
 
 async function conversation(page) {
@@ -524,6 +554,7 @@ async function jobs(page) {
       window.icon = window.capy = () => "";
       window.esc = s => String(s ?? "").replace(/[&<>"']/g,c => "&#"+c.charCodeAt(0)+";");
       window.thinking = () => '<span class="spinner"></span>';
+      window.showShellDialog = dialog => dialog.showModal();
       window.showMeeting = window.showCapyFind = window.requireUnlock = window.genCard = window.showShieldSettings = () => {};
       window.writes = []; window.reads = [];
       window.api = async (p,b) => {
@@ -547,7 +578,7 @@ async function jobs(page) {
     });
     if (cfg.case === "settings") await page.addStyleTag({path:path.join(cfg.web,"settings-workspace.css")});
     await page.addScriptTag({path:path.join(cfg.web,"hub.js")});
-    await ({home,conversation,chatLifecycle,chatLayout,settings,tools,jobs})[cfg.case](page);
+    await ({home,temporaryAndBranches,conversation,chatLifecycle,chatLayout,settings,tools,jobs})[cfg.case](page);
     assert.deepEqual(errors, []);
     assert.deepEqual(unexpected, []);
   } finally { await browser.close(); }

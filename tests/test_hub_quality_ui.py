@@ -27,6 +27,9 @@ class HubQualityTests(unittest.TestCase):
     def test_streaming_and_conversation_setting_receipts(self):
         self.exercise("conversation")
 
+    def test_temporary_chat_and_conversation_branches(self):
+        self.exercise("temporaryAndBranches")
+
     def test_lock_discards_private_chat_and_late_replies(self):
         self.exercise("chatLifecycle")
 

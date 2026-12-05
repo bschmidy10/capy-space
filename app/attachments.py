@@ -468,8 +468,10 @@ def _file(con, ref, data, grant, question, budget):
         return text[:LIMIT + 1], None, current, path.name, False
 
 
-def ask(body, *, data, frames, history, decrypt, grant, chat):
+def ask(body, *, data, frames, history, decrypt, grant, chat, compare=False):
     question, refs, plural = _validate(body)
+    if compare and (len(refs) != 2 or refs[0]["kind"] != "file"):
+        raise Rejected(400, "Select two files to compare.")
     grant()
     checks, materials, images = [], [], []
     budget = LIMIT // len(refs)
@@ -510,6 +512,17 @@ def ask(body, *, data, frames, history, decrypt, grant, chat):
             for check in checks:
                 check()
             return grant()
+
+        if compare:
+            import difflib
+            current()
+            if images:
+                raise Rejected(415, "Compare two documents with readable text.")
+            first, second = materials
+            diff = "\n".join(difflib.unified_diff(first["text"].splitlines(), second["text"].splitlines(),
+                                                  fromfile=first["name"], tofile=second["name"], lineterm=""))
+            return {"answer": diff[:16000] or "The available text matches.", "excerpt": any(m["excerpt"] for m in materials),
+                    "truncated": len(diff) > 16000}
 
         material = {"attachments": materials} if plural else materials[0]
         prompt = json.dumps({"question": question, **material}, ensure_ascii=False)

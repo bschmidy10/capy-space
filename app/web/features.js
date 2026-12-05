@@ -25,7 +25,7 @@ async function doLifeInline(q, msg) {
     if (el) el.innerHTML = cite(text) + list() + `<div class="via">${esc(msg.via)}</div>`;
   });
   const used = new Set([...text.matchAll(/\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]/g)].flatMap((m) => m[1].split(/\s*,\s*/).map(Number)));
-  msg.evidence = src.filter((_, i) => used.has(i + 1)).map(({type, id, page, ts, label}) => ({type, id, page, ts, label}));
+  msg.evidence = src.filter((_, i) => used.has(i + 1));
   msg.content = text; msg.spoken = text.replace(/\[\d+\]/g, "");
   msg.html = cite(text.trim()) + (used.size ? `<div class="muted" style="margin-top:10px;font-size:12.5px">Sources</div>` + list(used) : "");
   renderConv();
@@ -37,10 +37,29 @@ document.addEventListener("click", (e) => {  // open a cited source: snapshot, f
   e.stopPropagation();
   openLifeSource(s);
 }, true);
-function openLifeSource(s) {
+async function openLifeSource(s) {
   if (s.type === "screen") return openViewer(s.id, s.ts);
-  if (s.type === "file") return api("/api/files/open", {id:s.id, page:s.page || 0});
-  if (s.type === "meeting") return showMeeting(s.id);
+  if (s.type === "file" && !s.text) return api("/api/files/open", {id:s.id, page:s.page || 0});
+  if (s.type === "file") {
+    const revision = navRevision;
+    if ((await api("/api/lock/status")).locked !== false || revision !== navRevision || $("#capySourcePassage")) return;
+    const dialog = document.createElement("dialog");
+    dialog.id = "capySourcePassage";
+    dialog.setAttribute("aria-label", "Cited file passage");
+    dialog.innerHTML = `<h2>${esc(s.label || "Cited passage")}</h2>
+      <p class="muted">${s.page ? `Page ${s.page} · ` : ""}${s.ts ? `Indexed file modified ${esc(fmtFull(s.ts))}` : "Indexed passage"}</p>
+      <blockquote style="white-space:pre-wrap;overflow-wrap:anywhere;max-width:65ch">${esc(s.text)}</blockquote>
+      <p role="status"></p><button class="btn" data-open-passage>Open file</button> <button class="btn" data-close-passage>Close</button>`;
+    dialog.querySelector("[data-close-passage]").onclick = () => dialog.close();
+    dialog.querySelector("[data-open-passage]").onclick = async () => {
+      try { await api("/api/files/open", {id:s.id, page:s.page || 0, ...(s.ts ? {mtime:s.ts} : {})}); }
+      catch { if (dialog.isConnected) dialog.querySelector("[role=status]").textContent = "This file may have changed since the passage was indexed."; }
+    };
+    dialog.addEventListener("close", () => dialog.remove(), {once:true});
+    document.body.append(dialog); showShellDialog(dialog);
+    return;
+  }
+  if (s.type === "meeting") return showMeeting(s.id, s.offset ?? null);
   if (s.type === "clip") return showClipboard("", s.id);
 }
 document.addEventListener("keydown", e => {

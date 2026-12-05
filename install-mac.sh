@@ -14,6 +14,8 @@
 #   --yes          answer yes to the download questions
 #   --models-only  only download the models (the app does this; the folder comes from MYRECALL_ROOT)
 #   --image-models-only  download optional Z-Image weights for the bundled Metal renderer
+#   --light-image-models-only  download the smaller Z-Image variant
+#   --photo-models-only  download the optional photo search models
 # Nothing is downloaded without asking first, and your data and settings are never touched.
 set -euo pipefail
 
@@ -48,21 +50,27 @@ ZIMAGE_ENCODER_URL="https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/r
 ZIMAGE_ENCODER_SHA="3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"
 ZIMAGE_VAE_URL="https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/93fae7d/split_files/vae/ae.safetensors"
 ZIMAGE_VAE_SHA="afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38"
+ZIMAGE_LIGHT_URL="https://huggingface.co/leejet/Z-Image-Turbo-GGUF/resolve/c330b76a0dac018fe13e2800855ad66de432c03c/z_image_turbo-Q2_K.gguf"
+ZIMAGE_LIGHT_SHA="a9cf1b0368e24c2f9d542d2951c01f6f7fc85ed8c9ed39b5b37b15375508d58a"
+ZIMAGE_LIGHT_ENCODER_URL="https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/6ea010e28d9e9465c833c628ea6980ab173a1f12/Qwen3-4B-Instruct-2507-Q2_K.gguf"
+ZIMAGE_LIGHT_ENCODER_SHA="f7ed2f57713ad29e1a4ec093be0cdf3d7fd31e137e8fd4fc3edcfd04a5267862"
 
 BIN="$ROOT/bin"
 MODELS="$ROOT/models"
 CHAT_DIR="$HOME/.cache/geniex/models/local/capy-chat-vl"   # same layout as Windows: llmbackend finds it there
-CHECK=0; CLEAN=0; YES=0; MODELS_ONLY=0; IMAGE_MODELS_ONLY=0
+CHECK=0; CLEAN=0; YES=0; MODELS_ONLY=0; IMAGE_MODELS_ONLY=0; LIGHT=0; PHOTO_ONLY=0
 for a in "$@"; do
   case "$a" in
     --check) CHECK=1 ;; --clean) CLEAN=1 ;; --yes|-y) YES=1 ;; --models-only) MODELS_ONLY=1 ;;
     --image-models-only) IMAGE_MODELS_ONLY=1 ;;
+    --light-image-models-only) IMAGE_MODELS_ONLY=1; LIGHT=1 ;;
+    --photo-models-only) PHOTO_ONLY=1 ;;
     *) echo "unknown option: $a"; exit 2 ;;
   esac
 done
 
 if [ "$(uname -s)" != "Darwin" ]; then echo "This installer is for macOS. On Windows use install.ps1."; exit 1; fi
-if [ "$MODELS_ONLY" = 0 ] && [ "$IMAGE_MODELS_ONLY" = 0 ] && [ "$HERE" != "$ROOT" ]; then
+if [ "$MODELS_ONLY" = 0 ] && [ "$IMAGE_MODELS_ONLY" = 0 ] && [ "$PHOTO_ONLY" = 0 ] && [ "$HERE" != "$ROOT" ]; then
   echo "Capy Space lives in: $ROOT"
   echo "This copy is in:     $HERE"
   echo "Clone (or move) the repository there first:  git clone <repo> \"$ROOT\""
@@ -72,7 +80,7 @@ ARCH="$(uname -m)"
 [ "$ARCH" = "arm64" ] || echo "Note: this is an Intel Mac. Capy runs, but llama.cpp uses the CPU (no Metal offload)."
 
 ask() { [ "$YES" = 1 ] && return 0; read -r -p "$1 [y/N] " r; [[ "$r" =~ ^([yY]|[yY][eE][sS])$ ]]; }
-size_bytes() { curl -sIL "$1" | awk 'tolower($1)=="content-length:"{n=$2} END{printf "%d", n}' | tr -d '\r'; }
+size_bytes() { curl -sIL --connect-timeout 8 --max-time 20 "$1" | awk 'tolower($1)=="content-length:"{n=$2+0} END{printf "%.0f", n}' || true; }
 file_sha() { shasum -a 256 "$1" | awk '{print $1}'; }
 # Downloads resume where they stopped (curl -C -) and retry on network errors. curl runs in the background so a
 # TERM (the app's Quit or Cancel) stops it too, instead of leaving it writing the .part file.
@@ -80,11 +88,15 @@ CURL_PID=""
 trap '[ -n "$CURL_PID" ] && kill "$CURL_PID" 2>/dev/null; exit 143' TERM INT HUP
 PROGRESS=""   # --models-only: "label<TAB>bytes<TAB>file.part" for the menu-bar app's progress
 get_file() {  # url dest label sha256
-  local bytes got rc=0; bytes="$(size_bytes "$1")"; bytes="${bytes:-0}"
-  if ! ask "Download $3 ($(( bytes / 1048576 )) MB) from $1 ?"; then echo "  skipped $3"; return 1; fi
+  local bytes got partial=0 free remaining rc=0; bytes="$(size_bytes "$1")"; bytes="${bytes:-0}"
+  [ ! -f "$2.part" ] || partial="$(stat -f %z "$2.part")"
+  remaining=$(( bytes > partial ? bytes - partial : 0 ))
+  free="$(df -Pk "$(dirname "$2")" | awk 'NR==2 {printf "%.0f", $4 * 1024}')"
+  if [ "$remaining" -gt "${free:-0}" ]; then echo "Not enough disk space for $3."; return 1; fi
+  if ! ask "Download $3 ($(( remaining / 1048576 )) MB remaining, $(( ${free:-0} / 1048576 )) MB free) from $1 ?"; then echo "  skipped $3"; return 1; fi
   [ -n "$PROGRESS" ] && printf '%s\t%s\t%s\n' "$3" "$bytes" "$2.part" > "$PROGRESS"
   [ -f "$2.part" ] && echo "  resuming $3"
-  curl -L --fail -sS -A capy-installer -C - --retry 5 --retry-delay 5 --retry-all-errors -o "$2.part" "$1" &
+  curl -L --fail -sS --connect-timeout 15 --speed-limit 1024 --speed-time 90 -A capy-installer -C - --retry 5 --retry-delay 5 --retry-all-errors -o "$2.part" "$1" &
   CURL_PID=$!
   wait "$CURL_PID" || rc=$?
   CURL_PID=""
@@ -105,18 +117,39 @@ status() { printf "%-26s %s\n" "$1" "$2"; }
 if [ "$IMAGE_MODELS_ONLY" = 1 ]; then
   [ "$ARCH" = arm64 ] || { echo "This image renderer requires Apple silicon."; exit 1; }
   model_dir="$MODELS/z-image"
+  weight=z_image_turbo-Q4_0.gguf; encoder=Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+  weight_url="$ZIMAGE_URL"; weight_sha="$ZIMAGE_SHA"; encoder_url="$ZIMAGE_ENCODER_URL"; encoder_sha="$ZIMAGE_ENCODER_SHA"
+  if [ "$LIGHT" = 1 ]; then
+    weight=z_image_turbo-Q2_K.gguf; encoder=Qwen3-4B-Instruct-2507-Q2_K.gguf
+    weight_url="$ZIMAGE_LIGHT_URL"; weight_sha="$ZIMAGE_LIGHT_SHA"
+    encoder_url="$ZIMAGE_LIGHT_ENCODER_URL"; encoder_sha="$ZIMAGE_LIGHT_ENCODER_SHA"
+  fi
   if [ "$CHECK" = 1 ]; then
-    for name in z_image_turbo-Q4_0.gguf Qwen3-4B-Instruct-2507-Q4_K_M.gguf ae.safetensors; do
+    for name in "$weight" "$encoder" ae.safetensors; do
       status "$name" "$([ -s "$model_dir/$name" ] && echo installed || echo missing)"
     done
     exit 0
   fi
   mkdir -p "$model_dir" "$ROOT/data"
   PROGRESS="$ROOT/data/setup-progress.tsv"
-  [ -s "$model_dir/z_image_turbo-Q4_0.gguf" ] || get_file "$ZIMAGE_URL" "$model_dir/z_image_turbo-Q4_0.gguf" "Z-Image Turbo weights" "$ZIMAGE_SHA"
-  [ -s "$model_dir/Qwen3-4B-Instruct-2507-Q4_K_M.gguf" ] || get_file "$ZIMAGE_ENCODER_URL" "$model_dir/Qwen3-4B-Instruct-2507-Q4_K_M.gguf" "Z-Image text encoder" "$ZIMAGE_ENCODER_SHA"
+  [ -s "$model_dir/$weight" ] || get_file "$weight_url" "$model_dir/$weight" "Z-Image Turbo weights" "$weight_sha"
+  [ -s "$model_dir/$encoder" ] || get_file "$encoder_url" "$model_dir/$encoder" "Z-Image text encoder" "$encoder_sha"
   [ -s "$model_dir/ae.safetensors" ] || get_file "$ZIMAGE_VAE_URL" "$model_dir/ae.safetensors" "Z-Image decoder" "$ZIMAGE_VAE_SHA"
   echo "Image models ready."
+  exit 0
+fi
+
+if [ "$PHOTO_ONLY" = 1 ]; then
+  photo="$MODELS/embeddinggemma-2-Q8_0.gguf"
+  projector="$MODELS/mmproj-embeddinggemma-2-Q8_0.gguf"
+  if [ "$CHECK" = 1 ]; then
+    status "photo search" "$([ -s "$photo" ] && [ -s "$projector" ] && echo installed || echo missing)"
+    exit 0
+  fi
+  mkdir -p "$ROOT/data" "$MODELS"
+  PROGRESS="$ROOT/data/setup-progress.tsv"
+  [ -s "$photo" ] || get_file "$PHOTO_URL" "$photo" "photo search model" "$PHOTO_SHA"
+  [ -s "$projector" ] || get_file "$PHOTO_PROJ_URL" "$projector" "photo search projector" "$PHOTO_PROJ_SHA"
   exit 0
 fi
 

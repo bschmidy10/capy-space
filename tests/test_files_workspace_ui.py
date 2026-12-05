@@ -55,11 +55,15 @@ const cfg = JSON.parse(fs.readFileSync(0,"utf8"));
       if (cfg.emptyRoots && p==="/api/unlock") {locked=false;return json({unlocked:true});}
       if (cfg.emptyRoots && p==="/api/files/passages") {
         assert.equal(locked,false);
-        return json({passages:[{file_id:19,page:2,kind:"pdf",name:"Sample.pdf",folder:"Fixture",text:"Indigo."}]});
+        return json({receipt:"fixture-receipt",passages:[{file_id:19,page:2,kind:"pdf",name:"Sample.pdf",folder:"Fixture",mtime:1730000000,text:"Indigo."}]});
       }
       if (cfg.emptyRoots && p==="/api/files/answer") {
-        assert.equal(locked,false);assert.equal(req.headers()["x-myrecall"],"1");
+        assert.equal(locked,false);assert.equal(req.headers()["x-myrecall"],"1");assert.equal(body.receipt,"fixture-receipt");
         return route.fulfill({contentType:"text/plain",body:"Indigo [1]."});
+      }
+      if (cfg.emptyRoots && p==="/api/files/open") {
+        assert.deepEqual(body,{id:19,page:2,mtime:1730000000});
+        return json({opened:true});
       }
       if (p==="/api/utilities/find/resume" || p==="/api/utilities/find/status")
         return json({roots:cfg.emptyRoots?[]:["C:\\Fixture"],count:cfg.emptyRoots?0:5,phase:"idle",scanned:0,live:false});
@@ -104,14 +108,18 @@ const cfg = JSON.parse(fs.readFileSync(0,"utf8"));
       await get("#conv").getByText("Sources",{exact:true}).waitFor();
       assert.deepEqual(contentCalls().map(c=>[c.p,c.q??c.body.q]),[
         ["/api/files/passages",question],["/api/files/answer",question]]);
-      assert.equal(await get('#conv a[data-open="19"][data-page="2"]').textContent(),"[1]");
+      await get("#conv").getByRole("button",{name:"[1]",exact:true}).press("Enter");
+      const passage=page.getByRole("dialog",{name:"Cited file passage"});
+      await passage.getByText("Indigo.",{exact:true}).waitFor();
+      await passage.getByRole("button",{name:"Open file"}).click();
+      await passage.getByRole("button",{name:"Close"}).click();
       const before=log.length;
       await page.goto(host+"?view=askfiles&q="+encodeURIComponent("Legacy <draft>"));
       await page.getByRole("heading",{name:"Ask your files"}).waitFor();
       assert.equal(await get("#hubq").inputValue(),"Legacy <draft>");
       assert.equal(await get("#findQuery").count(),0);
       assert.ok(!log.slice(before).some(c=>c.p.startsWith("/api/utilities/find/")));
-      assert.equal(contentCalls().length,2);
+      assert.equal(contentCalls().length,3);
       assert.ok(log.filter(c=>c.p.startsWith("/api/utilities/find/")).every(c=>
         c.p.endsWith("/resume") || (c.p.endsWith("/search") && c.body.mode==="name")));
       assert.deepEqual(asks,[]);assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);

@@ -1,4 +1,5 @@
 """Media jobs and tiles tested without loading models in the shared runner."""
+import io
 from pathlib import Path
 import sys
 import tempfile
@@ -8,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
-from PIL import Image
+from PIL import Image, PngImagePlugin
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 import imagegen
@@ -55,7 +56,7 @@ class MediaQuality(unittest.TestCase):
                 self.assertEqual(job["engine"], "best")
                 live = imagegen.JOBS[job["id"]]
                 deadline = time.monotonic() + 4
-                while live["status"] == "running" and time.monotonic() < deadline:
+                while live["status"] in ("queued", "running") and time.monotonic() < deadline:
                     time.sleep(.02)
                 self.assertEqual(live["status"], "done", live.get("error"))
                 result, = live["images"]
@@ -81,6 +82,39 @@ class MediaQuality(unittest.TestCase):
         with patch.object(upscale,"_session") as session, self.assertRaises(ValueError):
             upscale.upscale(Image.new("RGB",(32,32)),64,"fast")
         session.assert_not_called()
+
+    def test_preview_waits_on_battery_and_can_be_cancelled(self):
+        waiting = threading.Event()
+
+        def battery():
+            waiting.set()
+            return {"ac": False}
+
+        with patch.object(imagegen, "JOBS", {}), \
+                patch.object(imagegen, "engines", return_value={"fast": True, "best": False}), \
+                patch.object(imagegen, "_run_fast") as render, patch.object(imagegen.power, "status", side_effect=battery):
+            start = imagegen.start_job("Fixture", on_ac=True, preview=True)
+            self.assertTrue(waiting.wait(2))
+            deadline = time.monotonic() + 3
+            while imagegen.active_jobs()[0]["phase"] != "waiting for power" and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertEqual(imagegen.active_jobs(), [
+                {"id": start["id"], "status": "queued", "phase": "waiting for power", "progress": 0.0}])
+            self.assertEqual((start["size"], start["steps"], start["count"]), (512, 4, 1))
+            self.assertEqual(imagegen.cancel(start["id"])["status"], "cancelled")
+            self.assertEqual(imagegen.active_jobs(), [])
+            render.assert_not_called()
+
+    def test_clean_png_preserves_pixels_and_omits_creation_metadata(self):
+        source = io.BytesIO()
+        info = PngImagePlugin.PngInfo()
+        info.add_text("Description", "Private prompt")
+        pixels = Image.new("RGBA", (3, 2), (32, 50, 120, 150))
+        pixels.save(source, format="PNG", pnginfo=info)
+        source.seek(0)
+        with Image.open(io.BytesIO(imagegen.clean_png(source))) as saved:
+            self.assertEqual(saved.tobytes(), pixels.tobytes())
+            self.assertEqual(saved.info, {})
 
     def test_cancel_before_publication_and_repeated_cancel(self):
         reached, release = threading.Event(), threading.Event()

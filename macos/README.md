@@ -62,8 +62,12 @@ Two ways to install:
   If the chat model downloads and the vision projector is interrupted, **Download AI models…** resumes the
   missing projector for the installed model.
 - **Image Creator**: builds with the bundled Metal renderer support Z-Image Turbo on Apple silicon.
-  Use **Download image models…** in the Capy Space menu for the optional 6.5 GB download, then reopen Image Creator.
-  The same engine handles generation from Ask Capy and photo restyling.
+  Open **Media setup…** in the Capy Space menu to install Light (about 4.6 GB) or the full models (about 6.5 GB).
+  Check free disk space, resume a download, or install photo search from the same screen. Background removal and
+  upscaling require separate ONNX models. Image Creator offers a 512-pixel Preview and can hold jobs for AC power.
+  The same renderer handles generation from Ask Capy and photo restyling.
+- Choose **Switch between overlay and window** from the Capy Space menu to open the resizable chat. The details
+  panel docks when the window is wide enough.
 - **A clone** in that folder: `install-mac.sh` puts `venv/` and `app/` there and builds this app, which then runs the
   clone's code.
 
@@ -72,7 +76,8 @@ Two ways to install:
 The app needs Xcode 15 or later or a compatible Command Line Tools installation to build. Running `swift test`
 also requires XCTest from Xcode. The app runs on macOS 14 (Sonoma) or later.
 Bundling the Metal image renderer also requires CMake. A source install can build it into its Capy `bin/diffusion`
-directory with `bash macos/build-image-engine.sh bin/diffusion`, then run `bash install-mac.sh --image-models-only`.
+directory with `bash macos/build-image-engine.sh bin/diffusion`, then run `bash install-mac.sh --light-image-models-only`
+or `bash install-mac.sh --image-models-only`.
 
 ```bash
 cd macos

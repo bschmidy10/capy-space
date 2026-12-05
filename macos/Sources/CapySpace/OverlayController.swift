@@ -30,6 +30,9 @@ final class OverlayController: NSObject {
     private var retryTimer: Timer?
     private var revealTimer: Timer?
     private var lastLoadError: String?
+    private var workspace = false
+    private var workspaceFrame: NSRect?
+    var onMediaSetup: (() -> Void)?
 
     /// Reload the hub now (the server restarted), instead of waiting for the next retry.
     func reload() {
@@ -61,6 +64,7 @@ final class OverlayController: NSObject {
         content.add(WeakScriptHandler(self), name: WebBridge.handlerName)
         webView.navigationDelegate = self
         webView.uiDelegate = self
+        panel.delegate = self
 
         panel.title = "Capy Space"
         panel.isFloatingPanel = true
@@ -141,6 +145,31 @@ final class OverlayController: NSObject {
         isShown ? hide(restoreFocus: true) : show(view: view)
     }
 
+    func toggleWorkspace() {
+        if workspace { workspaceFrame = panel.frame }
+        workspace.toggle()
+        panel.styleMask = workspace ? [.titled, .closable, .resizable] : [.borderless]
+        panel.level = workspace ? .normal : .statusBar
+        panel.isFloatingPanel = !workspace
+        panel.hasShadow = workspace
+        panel.collectionBehavior = workspace ? [.managed, .fullScreenPrimary] : [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+        panel.sharingType = .none
+        fitPanel()
+        if isShown { focus() } else { show() }
+    }
+
+    private func fitPanel() {
+        if workspace {
+            let bounds = currentScreen().visibleFrame
+            var frame = workspaceFrame ?? bounds.insetBy(dx: bounds.width * 0.14, dy: bounds.height * 0.12)
+            frame.size.width = min(frame.width, bounds.width)
+            frame.size.height = min(frame.height, bounds.height)
+            frame.origin.x = max(bounds.minX, min(frame.minX, bounds.maxX - frame.width))
+            frame.origin.y = max(bounds.minY, min(frame.minY, bounds.maxY - frame.height))
+            panel.setFrame(frame, display: false)
+        } else { panel.setFrame(currentScreen().frame, display: false) }
+    }
+
     func show(view: String = "home") {
         guard isReady, hub.isHubPage(webView.url?.absoluteString) else {
             pending = (view, Date())
@@ -156,7 +185,7 @@ final class OverlayController: NSObject {
         }
         let front = NSWorkspace.shared.frontmostApplication
         if front?.processIdentifier != ProcessInfo.processInfo.processIdentifier { previousApp = front }
-        panel.setFrame(currentScreen().frame, display: false)
+        fitPanel()
         isShown = true
         awaitingReveal = true
         // "bg": "native" tells the page the window blurs the desktop itself (NSVisualEffectView), so it only adds a
@@ -178,6 +207,7 @@ final class OverlayController: NSObject {
         isShown = false
         awaitingReveal = false
         revealTimer?.invalidate()
+        if workspace { workspaceFrame = panel.frame }
         panel.orderOut(nil)
         post(["type": "hide"])
         if restoreFocus, NSApp.isActive {  // never leave the keyboard with an invisible window
@@ -231,7 +261,7 @@ final class OverlayController: NSObject {
     // Clicking into another app hides Capy, like Spotlight. Its own sheets and panels (file pickers, alerts) keep
     // the app active, so they don't count.
     @objc private func appDidResignActive() {
-        if isShown && !awaitingReveal { hide(restoreFocus: false) }
+        if !workspace && isShown && !awaitingReveal { hide(restoreFocus: false) }
     }
 
     fileprivate func received(_ message: WKScriptMessage) {
@@ -241,6 +271,7 @@ final class OverlayController: NSObject {
               let text = message.body as? String else { return }
         switch text {
         case "hide": hide(restoreFocus: true)
+        case "media-setup": onMediaSetup?()
         case "ready", "prepped": reveal(text)
         default: break
         }
@@ -264,7 +295,16 @@ final class OverlayController: NSObject {
 extension OverlayController: WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        decisionHandler(hub.contains(navigationAction.request.url?.absoluteString) ? .allow : .cancel)
+        let url = navigationAction.request.url?.absoluteString
+        if navigationAction.shouldPerformDownload, navigationAction.sourceFrame.isMainFrame,
+           hub.isHubPage(navigationAction.sourceFrame.request.url?.absoluteString),
+           hub.contains(url) || (url?.hasPrefix("blob:http://127.0.0.1:\(hub.port)/") == true) {
+            decisionHandler(.download)
+        } else { decisionHandler(hub.contains(url) ? .allow : .cancel) }
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = self
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
@@ -316,6 +356,21 @@ extension OverlayController: WKNavigationDelegate {
         if isShown { hide(restoreFocus: true) }
         isReady = false
         load()
+    }
+}
+
+extension OverlayController: NSWindowDelegate, WKDownloadDelegate {
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        hide(restoreFocus: true)
+        return false
+    }
+
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String,
+                  completionHandler: @escaping (URL?) -> Void) {
+        guard isShown else { completionHandler(nil); return }
+        let save = NSSavePanel()
+        save.nameFieldStringValue = (suggestedFilename as NSString).lastPathComponent
+        save.beginSheetModal(for: panel) { result in completionHandler(result == .OK ? save.url : nil) }
     }
 }
 

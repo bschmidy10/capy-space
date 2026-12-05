@@ -30,9 +30,10 @@ def _read(path, decrypt):
     return json.loads(decrypt(blob))
 
 
-def list_chats(data, decrypt, check):
+def list_chats(data, decrypt, check, query=""):
     folder = data / "saved-chats"
     rows = []
+    terms = query[:200].casefold().split()
     for path in folder.glob("*.chat"):
         check()
         if not _ID.fullmatch(path.stem):
@@ -41,6 +42,10 @@ def list_chats(data, decrypt, check):
             entry = _read(path, decrypt)
         except FileNotFoundError:
             continue
+        if terms:
+            text = "\n".join([entry["title"], *(m["content"] for m in entry["messages"])]).casefold()
+            if not all(term in text for term in terms):
+                continue
         rows.append({"id": path.stem, "title": entry["title"], "saved_at": entry["saved_at"]})
     check()
     return sorted(rows, key=lambda entry: entry["saved_at"], reverse=True)

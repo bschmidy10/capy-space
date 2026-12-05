@@ -35,6 +35,10 @@ async function showCapyFind(initialQuery = "") {
         <option value="asc">Ascending</option><option value="desc">Descending</option></select>
       <button id="findRefresh" class="btn" disabled>Refresh index</button>
     </div>
+    <details id="findSavedFilters"><summary>Saved filters</summary><div class="row">
+      <select data-saved-options class="hkrec" aria-label="Saved Files filters"></select>
+      <button class="btn" type="button" data-filter-save>Save filter</button><button class="btn" type="button" data-filter-remove>Remove saved filter</button></div>
+      <p data-filter-status role="status"></p></details>
     <p id="findStatus" class="muted" role="status"></p>
     <button id="findRetry" class="btn" hidden>Retry index status</button>
     </section>
@@ -47,6 +51,7 @@ async function showCapyFind(initialQuery = "") {
         <label for="findQuestion">Question about selected files</label>
         <input id="findQuestion" type="text" maxlength="1800" class="hkrec glass-inset" autocomplete="off" required>
         <button id="findAskSubmit" class="btn go" type="submit" disabled>Ask</button>
+        <button id="findCompare" class="btn" type="button" disabled>Compare two files</button>
       </form>
       <p id="findAskStatus" role="status"></p><div id="findAnswer"></div>
     </details>
@@ -113,6 +118,7 @@ async function showCapyFind(initialQuery = "") {
   }
   function askControls() {
     el("AskSubmit").disabled = !!asking || !selected.size || !question.value.trim();
+    el("Compare").disabled = !!asking || selected.size !== 2;
     el("Selection").textContent = `Files to include (${selected.size} selected, up to ${maxFiles})`;
     for (const input of el("Choices").querySelectorAll("input")) {
       input.disabled = !input.checked && selected.size >= maxFiles;
@@ -169,20 +175,22 @@ async function showCapyFind(initialQuery = "") {
   });
   navigation.observe(main, {childList:true});
   question.oninput = () => { resetAnswer(); askControls(); };
-  el("AskForm").onsubmit = async event => {
+  async function fileQuestion(event, compare = false) {
     event.preventDefault();
-    const text = question.value.trim(), scope = [...selected].map(id => files.get(id));
+    const text = compare ? "Show the textual differences between these documents." : question.value.trim();
+    const scope = [...selected].map(id => files.get(id));
+    if (compare && scope.length !== 2) return;
     if (!canHandoff() || asking || !text || !scope.length || scope.length > maxFiles || scope.some(file => !file)) return;
     const controller = asking = new AbortController();
     const current = () => asking === controller && canHandoff();
     askControls();
     el("Answer").textContent = "";
-    el("AskStatus").textContent = "Reading selected files…";
+    el("AskStatus").textContent = compare ? "Comparing selected documents…" : "Reading selected files…";
     try {
       const attachments = scope.map(file => ({kind:"file", id:file.id}));
       const payload = attachments.length === 1 ? {question:text, attachment:attachments[0]} : {question:text, attachments};
       const options = {credentials:"same-origin", mode:"same-origin", redirect:"error", cache:"no-store", signal:controller.signal};
-      const response = await _fetch("/api/attachments/ask", {...options, method:"POST",
+      const response = await _fetch(compare ? "/api/attachments/compare" : "/api/attachments/ask", {...options, method:"POST",
         headers:{"Content-Type":"application/json", "X-MyRecall":"1"}, body:JSON.stringify(payload)});
       if (!current()) return;
       if (response.status === 423) return utilityLockScreen("files");
@@ -196,13 +204,20 @@ async function showCapyFind(initialQuery = "") {
       if (!current()) return;
       if (!unlocked) return utilityLockScreen("files");
       el("Answer").textContent = reply.answer;
-      el("AskStatus").textContent = "Asked about " + scope.map(file => file.label).join(", ") + ".";
+      el("AskStatus").textContent = (compare ? "Compared " : "Asked about ") + scope.map(file => file.label).join(", ") + "." +
+        (reply.excerpt ? " Comparison covers the available excerpts." : "") + (reply.truncated ? " Some differences were omitted." : "");
     } catch (error) {
       if (current()) el("AskStatus").textContent = error.message || "Couldn’t answer from these files.";
     } finally {
       if (current()) { asking = null; askControls(); }
     }
-  };
+  }
+  el("AskForm").onsubmit = event => fileQuestion(event);
+  el("Compare").onclick = event => fileQuestion(event, true);
+  mountWorkspaceFilters(el("SavedFilters"), "files", () => ({query:query.value, mode:mode.value, sort:el("Sort").value, order:el("Order").value}), filter => {
+    query.value = filter.query; mode.value = filter.mode; el("Sort").value = filter.sort; el("Order").value = filter.order;
+    search();
+  });
   function clearResults() {
     resetAnswer();
     files.clear(); selected.clear();

@@ -49,6 +49,64 @@ function card(f, extra = "") {
 }
 
 // ---------------------------------------------------------------- timeline
+let historyFilter = {app:"", days:0};
+window.clearCapyWorkspaceFilters = () => {
+  historyFilter = {app:"", days:0};
+  main.querySelectorAll("details:has([data-saved-options])").forEach(panel => panel.dispatchEvent(new Event("capy-clear-filters")));
+};
+function mountWorkspaceFilters(details, kind, read, apply) {
+  const select = details.querySelector("[data-saved-options]"), status = details.querySelector("[data-filter-status]");
+  let entries = {}, revision = 0;
+  const bookmarks = details.querySelector("[data-bookmarks]");
+  const bookmarkQuery = details.querySelector("[data-bookmark-query]");
+  const filterBookmarks = () => {
+    const query = bookmarkQuery.value.trim().toLocaleLowerCase();
+    for (const row of bookmarks.children) row.hidden = !row.firstElementChild.textContent.toLocaleLowerCase().includes(query);
+  };
+  bookmarkQuery?.addEventListener("input", filterBookmarks);
+  const run = async (label, body) => {
+    const version = ++revision;
+    try {
+      const state = await api("/api/workspaces", body);
+      if (!details.isConnected || !details.open || version !== revision) return;
+      entries = state[kind] || {};
+      select.replaceChildren(new Option("Choose a saved filter", ""), ...Object.keys(entries).sort().map(name => new Option(name, name)));
+      status.textContent = label;
+      if (!bookmarks) return;
+      bookmarks.replaceChildren();
+      for (const [name, snapshot] of Object.entries(state.bookmarks || {})) {
+        const row = document.createElement("li");
+        const open = document.createElement("button"), remove = document.createElement("button");
+        open.className = remove.className = "btn sm"; open.type = remove.type = "button";
+        open.textContent = name; remove.textContent = "Remove";
+        open.onclick = () => openViewer(snapshot.id, snapshot.ts);
+        remove.setAttribute("aria-label", `Remove bookmark ${name}`);
+        remove.onclick = () => run("Bookmark removed.", {kind:"bookmarks", action:"remove", name});
+        row.append(open, remove); bookmarks.append(row);
+      }
+      filterBookmarks();
+    } catch { if (details.isConnected) status.textContent = "Unlock Capy or try loading the saved filters again."; }
+  };
+  details.addEventListener("capy-clear-filters", () => {
+    revision++; entries = {}; select.replaceChildren(); status.textContent = "";
+    bookmarks?.replaceChildren();
+    if (bookmarkQuery) bookmarkQuery.value = "";
+    const historyForm = details.querySelector("#historyFilterForm");
+    if (historyForm) { historyForm.elements.app.value = ""; historyForm.elements.days.value = "0"; }
+    details.open = false;
+  });
+  details.addEventListener("toggle", () => { if (details.open) run(""); });
+  details.addEventListener("capy-refresh-filters", () => { if (details.open) run(""); });
+  select.onchange = () => { if (Object.hasOwn(entries, select.value)) apply(entries[select.value]); };
+  details.querySelector("[data-filter-save]").onclick = () => {
+    const name = prompt("Name this filter");
+    if (name?.trim()) run("Filter saved.", {kind, action:"save", name, value:read()});
+  };
+  details.querySelector("[data-filter-remove]").onclick = () => {
+    if (select.value) run("Saved filter removed.", {kind, action:"remove", name:select.value});
+  };
+}
+
 function appendHistoryCards(list, rows) {
   let grid = list.lastElementChild;
   for (const frame of rows) {
@@ -70,8 +128,20 @@ function appendHistoryCards(list, rows) {
 async function timeline(append = false, selectedId = null) {
   if (!append) {
     setNav("timeline");
-    main.innerHTML = `<section class="history-page" aria-label="Screen history"><div class="history-list"></div>
+    main.innerHTML = `<section class="history-page" aria-label="Screen history"><details id="historyFilters"><summary>Filters and bookmarks</summary>
+      <form id="historyFilterForm" class="row"><label>App name <input name="app" class="hkrec" maxlength="120" value="${esc(historyFilter.app)}"></label>
+      <label>Period <select name="days" class="hkrec">${[[0,"Any time"],[1,"Last day"],[7,"Last week"],[30,"Last month"]].map(([value,label]) => `<option value="${value}" ${historyFilter.days === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+      <button class="btn">Apply filter</button></form>
+      <div class="row"><select class="hkrec" data-saved-options aria-label="Saved History filters"></select><button class="btn" data-filter-save>Save filter</button><button class="btn" data-filter-remove>Remove saved filter</button></div>
+      <label>Find a bookmark <input type="search" class="hkrec" maxlength="80" data-bookmark-query></label>
+      <ul data-bookmarks class="chat-detail-sources" aria-label="Snapshot bookmarks"></ul><p role="status" data-filter-status></p></details><div class="history-list"></div>
       <section class="rewind-dock" aria-label="Rewind history" hidden></section></section>`;
+    const form = $("#historyFilterForm");
+    const read = () => ({app:form.elements.app.value.trim(), days:Number(form.elements.days.value)});
+    const apply = filter => { historyFilter = filter; timeline(); };
+    form.onsubmit = event => { event.preventDefault(); apply(read()); };
+    mountWorkspaceFilters($("#historyFilters"), "history", read, apply);
+    if (historyFilter.app || historyFilter.days) $("#historyFilters").open = true;
   }
   const list = main.querySelector(".history-list");
   if (!list || list.dataset.loading) return;
@@ -80,15 +150,16 @@ async function timeline(append = false, selectedId = null) {
   list.dataset.loading = "1";
   try {
     const before = append && list.dataset.oldest;
-    const rows = await api(`/api/timeline?limit=96${before ? `&before=${before}` : ""}`);
+    const filter = (historyFilter.app || historyFilter.days) ? `&app=${encodeURIComponent(historyFilter.app)}&days=${historyFilter.days}` : "";
+    const rows = await api(`/api/timeline?limit=96${before ? `&before=${before}` : ""}${filter}`);
     if (!list.isConnected) return;
     more?.remove();
     if (!rows.length && !append) {
-      list.innerHTML = '<div class="empty">No snapshots yet. Capy Space saves one whenever your screen changes.</div>';
+      list.innerHTML = `<div class="empty">${filter ? "No snapshots match this filter." : "No snapshots yet. Capy Space saves one whenever your screen changes."}</div>`;
       return;
     }
     appendHistoryCards(list, rows);
-    if (!append) mountRewind(list.nextElementSibling, selectedId);
+    if (!append && !filter) mountRewind(list.nextElementSibling, selectedId);
   } catch {
     if (!list.isConnected) return;
     if (!append) {
@@ -384,7 +455,8 @@ function genCard(im) {
     <div class="meta"><div class="t"><span>${esc(im.model || "")}${im.seconds ? ` · ${im.seconds}s` : ""}</span><span>seed ${esc(im.seed ?? "")}</span></div>
     <div class="title" title="${esc(im.prompt || "")}">${esc(im.prompt || "")}</div>
     <div class="acts"><button class="btn" data-genedit="${esc(im.name)}">Edit</button><button class="btn" data-genup="${esc(im.name)}">Upscale</button><button class="btn" data-genreveal="${esc(im.name)}">Show in folder</button>
-    <button class="btn" data-genseed="${esc(im.seed ?? -1)}">Reuse seed</button></div></div></div>`;
+    <button class="btn" data-genseed="${esc(im.seed ?? -1)}">Reuse seed</button>
+    <a class="btn" href="/api/create/img/${encodeURIComponent(im.name)}?clean=1" download="capy-image.png">Download without metadata</a></div></div></div>`;
 }
 
 async function showCreate() {
@@ -401,7 +473,8 @@ async function showCreate() {
   }
   if (!loading.isConnected) return;
   const eng = info.engines;
-  if (!eng[cr.engine]) cr.engine = eng.fast ? "fast" : "best";
+  if (!eng[cr.engine]) cr.engine = eng.fast ? "fast" : eng.best ? "best" : eng.light ? "light" : "best";
+  const ready = !!eng[cr.engine];
   const seg = (key, opts) => `<span class="seg">${opts.map(([v, l]) =>
     `<button data-c${key}="${v}" class="${String(cr[key]) === String(v) ? "on" : ""}">${l}</button>`).join("")}</span>`;
   main.innerHTML = `<div class="create"><h2>Image Creator</h2>
@@ -410,16 +483,20 @@ async function showCreate() {
     <div class="eng">
       ${info.fast_supported !== false ? `<button data-ceng="fast" class="${cr.engine === "fast" ? "on" : ""}" ${eng.fast ? "" : "disabled"}><b>Fast · Stable Diffusion 1.5</b><span>Snapdragon NPU · 512×512</span></button>` : ""}
       <button data-ceng="best" class="${cr.engine === "best" ? "on" : ""}" ${eng.best ? "" : "disabled"}><b>Z-Image Turbo</b><span>${esc(info.best_device || "Local renderer")}${eng.best ? "" : " · setup required"}</span></button>
+      ${info.fast_supported === false ? `<button data-ceng="light" class="${cr.engine === "light" ? "on" : ""}" ${eng.light ? "" : "disabled"}><b>Z-Image Turbo Light</b><span>Smaller models${eng.light ? "" : " · setup required"}</span></button>` : ""}
     </div>
     <div class="row"><label for="cstyle">Style</label><select id="cstyle" class="btn">
       ${Object.entries(STYLE_LABELS).map(([value,label]) =>
         `<option value="${value}" ${cr.style === value ? "selected" : ""}>${label}</option>`).join("")}</select></div>
     <div class="row">Images ${seg("count", cr.engine === "fast" ? [[1, "1"], [2, "2"], [4, "4"]] : [[1, "1"], [2, "2"]])}
-      ${cr.engine === "best" ? `Size ${seg("size", [[512, "512"], [768, "768"], [1024, "1024"]])}` : ""}
+      ${cr.engine !== "fast" ? `Size ${seg("size", [[512, "512"], [768, "768"], [1024, "1024"]])}` : ""}
       Seed <input type="number" id="cseed" value="${cr.seed}" style="width:120px" title="-1 = random">
-      <button class="btn go" id="cgo" ${eng.fast || eng.best ? "" : "disabled"}>Create</button></div>
+      <button class="btn" id="cpreview" ${ready ? "" : "disabled"}>Quick preview</button>
+      <button class="btn go" id="cgo" ${ready ? "" : "disabled"}>Create</button>
+      <label><input type="checkbox" id="conac" ${cr.onAC ? "checked" : ""}> Wait for power</label>
+      ${info.fast_supported === false ? '<button class="btn" id="csetup">Media setup</button>' : ""}</div>
     ${cr.engine === "fast" ? `<div class="row">Avoid <input type="text" id="cneg" placeholder="(optional) things to leave out, e.g. text, watermark" style="flex:1"></div>` : ""}
-    <div id="cstatus" role="status">${eng.fast || eng.best ? "" : esc(info.setup || "No image engine is available.")}</div><div class="grid gen" id="cres"></div>
+    <div id="cstatus" role="status">${ready ? "" : esc(info.setup || "No image engine is available.")}</div><div class="grid gen" id="cres"></div>
     <h2>Recent creations</h2><div class="grid gen" id="crecent"></div></div>`;
   const prompt = $("#cprompt");
   $("#cprompt").addEventListener("input", (e) => (cr.prompt = e.target.value));
@@ -441,8 +518,11 @@ async function showCreate() {
       prompt.value = cr.prompt = r.prompt; feedback.textContent = "Done - edit it if you like.";
     } catch { feedback.textContent = "Couldn’t enhance the prompt. Try again."; }
   });
-  $("#cgo").addEventListener("click", startCreate);
-  if (cr.starting || cr.job) $("#cgo").disabled = true;
+  $("#cgo").onclick = () => startCreate(false);
+  $("#cpreview").onclick = () => startCreate(true);
+  $("#conac").onchange = e => { cr.onAC = e.target.checked; };
+  $("#csetup")?.addEventListener("click", () => window.chrome?.webview?.postMessage("media-setup"));
+  if (cr.starting || cr.job) $("#cgo").disabled = $("#cpreview").disabled = true;
   if (cr.job) pollCreate(cr.job, $("#cstatus"));
   loadRecentCreations($("#crecent"));
 }
@@ -454,20 +534,20 @@ async function loadRecentCreations(gallery) {
   } catch { if (gallery.isConnected) gallery.textContent = "Recent creations are unavailable."; }
 }
 
-async function startCreate() {
+async function startCreate(preview = false) {
   if (cr.starting || cr.job) return;
   cr.prompt = $("#cprompt").value.trim(); cr.seed = +($("#cseed").value || -1);
   if (!cr.prompt) return $("#cprompt").focus();
   cr.starting = true;
-  $("#cgo").disabled = true;
+  $("#cgo").disabled = $("#cpreview").disabled = true;
   try {
     const job = await api("/api/create", { prompt: cr.prompt, engine: cr.engine, style: cr.style, count: cr.count,
-      size: cr.size, seed: cr.seed, negative: $("#cneg") ? $("#cneg").value : "" });
+      size: cr.size, seed: cr.seed, negative: $("#cneg") ? $("#cneg").value : "", preview, on_ac:!!cr.onAC });
     cr.job = job.id;
     if ($("#cstatus")) pollCreate(job.id, $("#cstatus"));
   } catch {
     const status = $("#cstatus");
-    if (status) { status.textContent = "Couldn’t start creation. Try again."; $("#cgo").disabled = false; }
+    if (status) { status.textContent = "Couldn’t start creation. Try again."; $("#cgo").disabled = $("#cpreview").disabled = false; }
   } finally { cr.starting = false; }
 }
 
@@ -504,16 +584,15 @@ async function pollCreate(id, status) {
       status.innerHTML = '<div class="row"><span class="spinner"></span><span data-progress></span><button class="btn" id="ccancel">Cancel</button></div><div class="prog"><div></div></div>';
       bindImageCancel(status.querySelector("#ccancel"), id);
     }
-    const device = j.engine === "fast" ? "NPU" : "GPU";
-    status.querySelector("[data-progress]").textContent = j.status === "queued" ? "Queued" :
-      `Generating on the ${device} · ${j.phase || ""} · ${pct}% · ${secs}s`;
+    status.querySelector("[data-progress]").textContent = j.status === "queued" ? (j.phase === "waiting for power" ? "Waiting for power" : "Queued") :
+      `Generating · ${j.phase || ""} · ${pct}% · ${secs}s`;
     status.querySelector(".prog div").style.width = pct + "%";
     $("#cres").innerHTML = (j.images || []).map((im) => genCard({ ...im, prompt: j.prompt })).join("");
     cr.poll = setTimeout(() => pollCreate(id, status), j.engine === "fast" ? 400 : 1500);
     return;
   }
   cr.job = null;
-  $("#cgo").disabled = false;
+  $("#cgo").disabled = $("#cpreview").disabled = false;
   $("#cstatus").innerHTML = j.status === "done"
     ? `<div class="row">Done in ${j.seconds}s · saved to Pictures\\MyRecall Creations</div>`
     : j.status === "cancelled" ? "Creation cancelled. Choose Create to try again."
@@ -551,7 +630,7 @@ async function loadEditor(blob, name, upscale = false) {
     return;
   }
   if (!loading.isConnected) return;
-  Object.assign(ed, { id: j.id, w: j.w, h: j.h, name, v: j.version ?? 1, canUndo: false, busy: false });
+  Object.assign(ed, { id: j.id, w: j.w, h: j.h, name, v: j.version ?? 1, canUndo: false, busy: false, history:j.history || ["Original"] });
   $("#eddrop").style.display = "none";
   $("#edwork").innerHTML = `
     <div class="edbar">
@@ -574,6 +653,8 @@ async function loadEditor(blob, name, upscale = false) {
       <span class="sep"></span>
       <button class="btn" id="edundo" disabled>Undo</button><button class="btn" id="edreset">Reset</button>
       <button class="btn" id="edcmp" title="Hold to see the original">Hold to compare</button>
+      <button class="btn" id="edpair" aria-pressed="false">Side-by-side</button>
+      <label>Edit history <select class="btn" id="edhistory"></select></label><button class="btn" id="edrestore">Restore edit</button>
       <a class="btn" id="eddl" style="text-decoration:none">Download PNG</a>
       <button class="btn" id="ednew">Open another</button>
     </div>
@@ -586,7 +667,10 @@ async function loadEditor(blob, name, upscale = false) {
       </div>
     </details>
     <div class="upinfo" id="edinfo" role="status">Click an object to select it, or switch to the brush and paint over it. Then press Erase selection.</div>
-    <div class="stage" id="edstage"><img id="edimg" alt="Current photo"><canvas id="edmask" width="${ed.w}" height="${ed.h}"></canvas></div>`;
+    <div class="stage" id="edstage"><img id="edimg" alt="Current photo"><canvas id="edmask" width="${ed.w}" height="${ed.h}"></canvas></div>
+    <div id="edcomparison" hidden style="display:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+      <figure style="margin:0"><img alt="Original" style="width:100%"><figcaption>Original</figcaption></figure>
+      <figure style="margin:0"><img alt="Current edit" style="width:100%"><figcaption>Current edit</figcaption></figure></div>`;
   refreshEditImage();
   wireEditor();
   return true;
@@ -594,6 +678,9 @@ async function loadEditor(blob, name, upscale = false) {
 
 function refreshEditImage() {
   $("#edimg").src = `/api/edit/${ed.id}/image.png?version=${ed.v}`;
+  if (!$("#edcomparison").hidden) $("#edcomparison figure:last-child img").src = $("#edimg").src;
+  $("#edhistory").replaceChildren(...ed.history.map((label, index) => new Option(`${index + 1}. ${label}`, index)));
+  $("#edhistory").selectedIndex = ed.history.length - 1;
   const base = ed.name.replace(/\.[^.]+$/, "");
   $("#eddl").href = $("#edimg").src; $("#eddl").download = `${base}_edited.png`;
 }
@@ -648,6 +735,16 @@ function wireEditor() {
     if (await editOp("reset", null, "Resetting…", "Back to the original")) ctx.clearRect(0, 0, cv.width, cv.height);
   });
   $("#ednew").addEventListener("click", () => showEditor(false, true));
+  $("#edpair").onclick = event => {
+    const pair = $("#edcomparison"), show = pair.hidden;
+    pair.hidden = !show; pair.style.display = show ? "grid" : "none";
+    event.currentTarget.setAttribute("aria-pressed", String(show));
+    if (show) {
+      pair.querySelector("img").src = `/api/edit/${ed.id}/original.png`;
+      pair.querySelector("figure:last-child img").src = `/api/edit/${ed.id}/image.png?version=${ed.v}`;
+    }
+  };
+  $("#edrestore").onclick = () => editOp("restore", JSON.stringify({index:Number($("#edhistory").value)}), "Restoring edit…", "Edit restored");
   const cmp = $("#edcmp");
   const show = (orig) => ($("#edimg").src = orig ? `/api/edit/${ed.id}/original.png` : `/api/edit/${ed.id}/image.png?version=${ed.v}`);
   cmp.addEventListener("pointerdown", () => show(true));
@@ -729,7 +826,7 @@ async function upscaleEditor() {
 }
 
 function applyEditState(state) {
-  Object.assign(ed, {v:state.version, canUndo:state.can_undo, w:state.w ?? ed.w, h:state.h ?? ed.h});
+  Object.assign(ed, {v:state.version, canUndo:state.can_undo, w:state.w ?? ed.w, h:state.h ?? ed.h, history:state.history || ed.history});
   refreshEditImage();
 }
 
@@ -792,7 +889,7 @@ async function restyle() {
       adopting = true;
       const a = await api(`/api/edit/${id}/adopt?version=${version}`, {name:j.images[0].name});
       if (!stage.isConnected) return;
-      ed.v = a.version; ed.canUndo = true; refreshEditImage();
+      applyEditState({...a, can_undo:true});
       return setBusy(false, `Restyled as ${style} in ${j.seconds}s. Undo to go back; a copy is in Pictures\\MyRecall Creations.`);
     }
   } catch (e) {
@@ -987,6 +1084,8 @@ function showViewerFrame(f) {
   if (opening) viewerOpener = document.activeElement;
   viewerRevision = navRevision;
   viewing = f;
+  const bookmarkStatus = $("#vbookmarkStatus");
+  if (bookmarkStatus) bookmarkStatus.textContent = "";
   $("#vimg").src = snapshotImageUrl(f.id, f.ts);
   $("#vwhen").textContent = fmtFull(f.ts);
   $("#vapp").textContent = `${appName(f.app)} — ${f.title}`;
@@ -1296,6 +1395,17 @@ document.querySelectorAll("#menu .items button").forEach((b) => b.addEventListen
 $("#vclose").addEventListener("click", closeViewer);
 $("#vprev").addEventListener("click", () => viewing?.prev && openViewer(viewing.prev));
 $("#vnext").addEventListener("click", () => viewing?.next && openViewer(viewing.next));
+$("#vbookmark")?.addEventListener("click", async () => {
+  const snapshot = viewing;
+  const status = $("#vbookmarkStatus");
+  if (!snapshot || !status) return;
+  const name = prompt("Bookmark label", snapshot.title?.slice(0, 80) || "Snapshot");
+  if (!name?.trim() || snapshot !== viewing) return;
+  try { await api("/api/workspaces", {kind:"bookmarks", action:"save", name, id:snapshot.id, ts:snapshot.ts}); }
+  catch { if (snapshot === viewing) status.textContent = "Couldn’t save the bookmark."; return; }
+  if (snapshot === viewing) status.textContent = "Bookmark saved.";
+  $("#historyFilters")?.dispatchEvent(new Event("capy-refresh-filters"));
+});
 $("#vcopy").addEventListener("click", () => navigator.clipboard.writeText($("#vtext").textContent));
 $("#vdel").addEventListener("click", async () => {
   if (!viewing || !confirm("Permanently delete this snapshot?")) return;

@@ -50,6 +50,7 @@ import moment
 import history as historydb
 import foreground
 import meetings
+import workspaces
 import trustedlocal
 import shieldlocal
 import shieldpolicy
@@ -113,6 +114,7 @@ DEFAULT_CONFIG = {
     "min_text_change": 0.08,           # fraction of words that must differ from the last frame
     "idle_pause_seconds": 300,         # stop capturing after this long without keyboard/mouse input
     "retention_days": 30,
+    "app_history_rules": [],
     "image_max_width": 1920,
     "image_quality": 60,
     "web_port": 18200,
@@ -703,12 +705,15 @@ def capture_loop(cfg, state: State, stop: threading.Event):
     last_window = None
     last_grab = 0.0
     unchanged = 0
+    app_grabs = {}
     mac = sys.platform == "darwin"
     with capyplatform.current().capture.open() as grabber:
         while not stop.is_set():
             pm = power.mode(cfg)
             # battery-aware: half as many checks on battery (each one is a screenshot + compare, sometimes OCR)
-            interval = cfg["interval_seconds"] * (2 if pm != "full" else 1)
+            rules = app_history_rules(cfg)
+            power_factor = 2 if pm != "full" else 1
+            interval = min([cfg["interval_seconds"], *(rule[0] for rule in rules.values())]) * power_factor
             if stop.wait(interval):
                 break
             try:
@@ -736,10 +741,19 @@ def capture_loop(cfg, state: State, stop: threading.Event):
                 # On battery, avoid every other screenshot of a stable Mac window
                 # during brief inactivity. A window change or new input resumes normal cadence.
                 now = time.monotonic()
-                if mac and pm != "full" and idle >= interval and unchanged >= 3 and now - last_grab < 2 * interval:
+                app = fg["app"].lower()
+                app_interval = rules.get(app, (cfg["interval_seconds"], 0))[0] * power_factor
+                if rules and now - app_grabs.get(app, float("-inf")) < app_interval * 0.95:
+                    state.last_skip_reason = "app capture interval"
+                    continue
+                if mac and pm != "full" and idle >= app_interval and unchanged >= 3 and now - last_grab < 2 * app_interval:
                     state.last_skip_reason = "no visual change"
                     continue
                 img = grabber.grab_display_at(fg["cx"], fg["cy"])
+                if rules:
+                    if len(app_grabs) >= 200 and app not in app_grabs:
+                        app_grabs.pop(next(iter(app_grabs)))
+                    app_grabs[app] = now
                 last_window, last_grab = window, time.monotonic()
                 small = np.asarray(img.convert("L").resize((64, 40)), dtype=np.float32)
                 if (last_small is not None and fg["title"] == last_title
@@ -793,11 +807,28 @@ def save_frame(c, cfg, img: Image.Image, fg: dict, text: str):
     c.commit()
 
 
+def app_history_rules(cfg):
+    rules = {}
+    for entry in cfg.get("app_history_rules") or []:
+        match = re.fullmatch(r"([^|\r\n]{1,120})\|\s*([0-9]{1,2})\s*\|\s*([0-9]{1,4})", entry) if isinstance(entry, str) else None
+        if match and match[1].strip() and 1 <= int(match[2]) <= 60 and 1 <= int(match[3]) <= 3650:
+            rules[match[1].strip().lower()] = (int(match[2]), int(match[3]))
+    return rules
+
+
 def retention_loop(cfg, stop: threading.Event):
     with closing(db()) as c:
         while not stop.is_set():
             try:
-                n = delete_frames(c, "ts < ?", (time.time() - cfg["retention_days"] * 86400,))
+                now = time.time()
+                default = now - cfg["retention_days"] * 86400
+                rules = app_history_rules(cfg)
+                if rules:
+                    switches = "WHEN ? THEN ? " * len(rules)
+                    args = tuple(value for app, (_, days) in rules.items() for value in (app, now - days * 86400))
+                    n = delete_frames(c, f"ts < CASE lower(app) {switches} ELSE ? END", (*args, default))
+                else:
+                    n = delete_frames(c, "ts < ?", (default,))
                 if n:
                     log.info("retention: deleted %d frames", n)
                 clipstore.expire(c, time.time() - cfg["retention_days"] * 86400)
@@ -1254,10 +1285,10 @@ def quiet(cfg) -> str | None:
 
 LOCK = HelloLock()
 # also behind the lock: anything that erases or rewrites your data, and the live meeting transcript
-LOCKED_EXTRA = re.compile(r"^/api/(history/delete_all|delete|clips/clear|clips/\d+/delete|meetings/[0-9a-f]{12}/delete|"
+LOCKED_EXTRA = re.compile(r"^/api/(history/delete_all|delete|clips/clear|clips/\d+/delete|meetings/[0-9a-f]{12}/(delete|rename|renotes|segment|action)|"
                           r"memory/(add|delete)|sim/(approve|reject|revert|feedback|feedback/remove|run)|meetings/live)$")
 # preferences that weaken privacy: changing them needs Capy Space unlocked (and turning the lock off needs Hello again)
-SENSITIVE_PREFS = ("lock_with_hello", "lock_minutes", "exclude_processes", "exclude_title_keywords", "exclude_sites",
+SENSITIVE_PREFS = ("lock_with_hello", "lock_minutes", "exclude_processes", "exclude_title_keywords", "exclude_sites", "app_history_rules",
                    "exclude_private", "redact_secrets", "retention_days", "web_brave_key", "screen_aware", "clipboard_history", "clipboard_media", "clipboard_images", "hub_style")
 MASK = "••••••••"
 LOCKED_PATHS = re.compile(r"^/(api/(timeline|search|frame/\d+(?:/question)?|ask|files|files/passages|files/answer|files/thumb/\d+|files/raw/\d+|"
@@ -1938,7 +1969,8 @@ def agent_ctx(cfg, embedder, careful: bool = False) -> dict:
             "memory": lambda task: memory_block(cfg, task)}
 
 
-_PASSAGES: dict[str, list] = {}  # question -> passages shown, so the answer's [n] match what the user sees
+_PASSAGES = {}
+_passage_lock = threading.Lock()
 QUESTION_WORDS = set("""what when where which who whom whose why how does do did can could should would will has have had
 say says said tell according please there any much many long need needs my our your their is are was were""".split())
 PAGE_MARK = re.compile(r"\[p\. (\d+)\]")
@@ -2275,6 +2307,7 @@ class EditSession:
             img.thumbnail((self.MAX_SIDE, self.MAX_SIDE), Image.LANCZOS)
         self.original = img
         self.history = [img]
+        self.history_labels = ["Original"]
         self.version = 1
         self.upscale_progress = None
         self.lock = threading.Lock()
@@ -2285,13 +2318,14 @@ class EditSession:
     def current(self) -> Image.Image:
         return self.history[-1]
 
-    def push(self, img: Image.Image):
+    def push(self, img: Image.Image, label="Edit"):
         self.history = (self.history + [img])[-12:]
+        self.history_labels = (self.history_labels + [label])[-12:]
         self.version += 1
 
     def state(self):
         return {"version": self.version, "can_undo": len(self.history) > 1,
-                "w": self.current.width, "h": self.current.height}
+                "w": self.current.width, "h": self.current.height, "history": list(self.history_labels)}
 
 
 EDITS: dict[str, EditSession] = {}
@@ -2337,7 +2371,7 @@ def edit_action(sid: str, action: str, body: bytes, qs: dict) -> dict:
         return {"job": job["id"], "description": desc}
     # History changes use this session's lock alone, even while another photo is running inference.
     from contextlib import nullcontext
-    model_lock = nullcontext() if action in ("undo", "reset") else _edit_lock
+    model_lock = nullcontext() if action in ("undo", "reset", "restore") else _edit_lock
     with s.lock, model_lock:
         check_version()
         cur = s.current
@@ -2360,7 +2394,7 @@ def edit_action(sid: str, action: str, body: bytes, qs: dict) -> dict:
                 progress(0)
                 try:
                     out, info = upscale.upscale(cur, scale=scale, mode=mode, progress=progress)
-                    s.push(out)
+                    s.push(out, "Upscale")
                 finally:
                     s.upscale_progress = None
         elif action == "adopt":
@@ -2370,30 +2404,37 @@ def edit_action(sid: str, action: str, body: bytes, qs: dict) -> dict:
             if not path.is_file():
                 raise ValueError("result not found")
             with Image.open(path) as im:
-                s.push(im.convert("RGB").resize(cur.size, Image.LANCZOS))
+                s.push(im.convert("RGB").resize(cur.size, Image.LANCZOS), "Restyle")
         elif action == "erase":
             mask = Image.open(io.BytesIO(body)).convert("L")
             out = pe.erase(cur.convert("RGB"), mask)
             if cur.mode == "RGBA":
                 out.putalpha(cur.getchannel("A"))
-            s.push(out)
+            s.push(out, "Erase selection")
         elif action == "removebg":
             out = pe.remove_background(cur.convert("RGB"))
             if cur.mode == "RGBA":
                 out.putalpha(ImageChops.multiply(out.getchannel("A"), cur.getchannel("A")))
-            s.push(out)
+            s.push(out, "Remove background")
         elif action == "blur":
             amount = float(qs.get("amount", ["0.6"])[0])
             out = pe.blur_background(cur.convert("RGB"), max(0.0, min(1.0, amount)))
             if cur.mode == "RGBA":
                 out.putalpha(cur.getchannel("A"))
-            s.push(out)
+            s.push(out, "Blur background")
         elif action == "undo":
             if len(s.history) > 1:
                 s.history.pop()
+                s.history_labels.pop()
                 s.version += 1
+        elif action == "restore":
+            index = json.loads(body or b"{}").get("index")
+            if type(index) is not int or not 0 <= index < len(s.history):
+                raise ValueError("Choose an available edit.")
+            s.push(s.history[index], "Restore " + s.history_labels[index][:48])
         elif action == "reset":
             s.history = [s.original]
+            s.history_labels = ["Original"]
             s.version += 1
         else:
             raise ValueError("unknown action")
@@ -2479,7 +2520,7 @@ def watchdog(cfg: dict, embedder, stop: threading.Event):
 PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "interval_seconds": (int, 1, 60), "idle_pause_seconds": (int, 30, 7200), "retention_days": (int, 1, 3650),
     "llm_context_tokens": (int, 4096, 32768), "llm_threads": (int, 0, 128),
-    "exclude_processes": (list, None, None), "exclude_title_keywords": (list, None, None),
+    "exclude_processes": (list, None, None), "exclude_title_keywords": (list, None, None), "app_history_rules": (list, None, None),
     "clicktodo": (bool, None, None), "livecaptions": (bool, None, None), "fileindex": (bool, None, None),
     "files_roots": (list, None, None), "captions_translate_to": (str, None, None), "captions_source": (str, None, None),
     "meetings_detect": (str, None, None), "meetings_detect_ignore": (list, None, None), "meetings_autostop": (bool, None, None),
@@ -2556,6 +2597,8 @@ def _apply_prefs(cfg, body):
             v = bool(v)
         elif typ is list:
             v = [str(x).strip()[:200] for x in (v or []) if str(x).strip()][:200]
+            if k == "app_history_rules" and len(app_history_rules({k: v})) != len(v):
+                raise ValueError("Enter each app once as App name | seconds between checks | days to keep.")
             if k == "files_roots":
                 v = [p for p in v if Path(p).is_dir()] or None
         elif typ is str:
@@ -3278,7 +3321,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
         def do_POST(self):
             if self.path.startswith("/shield/v1/"):
                 return self._local_client("POST")
-            if (self.path.partition("?")[0] in ("/api/attachments/ask", "/api/ask")
+            if (self.path.partition("?")[0] in ("/api/attachments/ask", "/api/attachments/compare", "/api/ask")
                     or self.path.startswith(("/api/utilities/", "/api/active-overlay/", "/api/device-checks/", "/api/clips/", "/api/edit/"))
                     or re.fullmatch(r"/api/frame/[0-9]{1,19}/question", self.path.partition("?")[0])):
                 return self._post(None)
@@ -3350,7 +3393,9 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 return self._json(device_checks.status())
             if u.path == "/api/chat-archive":
                 with foreground.http_request("GET", u.path):
-                    return self._archive(qs.get("id", [None])[0], None)
+                    return self._archive(qs.get("id", [None])[0], None, qs.get("q", [""])[0])
+            if u.path == "/api/workspaces":
+                return self._workspaces(c)
             if (LOCKED_PATHS.match(u.path) or LOCKED_EXTRA.match(u.path)) and LOCK.locked(cfg):
                 return self._json({"locked": True, "error": "Capy Space is locked"}, 423)
             with foreground.http_request("GET", u.path):
@@ -3364,12 +3409,24 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                         return self._json({"locked": True}, 423)
                 return self._get_route(c, u, qs)
 
-        def _archive(self, chat_id, action):
+        def _workspaces(self, c, body=None):
+            try:
+                with historydb.grant(utilities["grant_id"]):
+                    def frame(fid, ts):
+                        found = historydb.identity(c, fid)
+                        return found is not None and found[0] == ts
+                    return self._json(workspaces.update(DATA, decrypt, encrypt, historydb.check, body, frame=frame))
+            except historydb.Locked:
+                return self._json({"error": "Unlock Capy Space."}, 423)
+            except (OSError, ValueError, TypeError, KeyError):
+                return self._json({"error": "The workspace entry could not be read or saved."}, 400)
+
+        def _archive(self, chat_id, action, query=""):
             try:
                 with historydb.grant(utilities["grant_id"]):
                     if action is None:
                         result = (chatarchive.get_chat(DATA, chat_id, decrypt, historydb.check) if chat_id is not None
-                                  else chatarchive.list_chats(DATA, decrypt, historydb.check))
+                                  else chatarchive.list_chats(DATA, decrypt, historydb.check, query))
                     elif action.get("action") == "save":
                         result = chatarchive.save_chat(DATA, action.get("title"), action.get("messages"),
                                                        encrypt, historydb.check)
@@ -3609,6 +3666,15 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                             raise ValueError
                     except (ValueError, OverflowError):
                         return self._json({"error": "Invalid timeline cursor."}, 400)
+                    app = qs.get("app", [""])[0][:120]
+                    days = qs.get("days", ["0"])[0]
+                    if days not in ("0", "1", "7", "30"):
+                        return self._json({"error": "Choose a valid history period."}, 400)
+                    if app or days != "0":
+                        args = [before, time.time() - int(days) * 86400 if days != "0" else 0, app, app, limit]
+                        return self._json([dict(row) for row in c.execute(
+                            "SELECT id,ts,app,title FROM frames WHERE ts < ? AND ts >= ? AND (?='' OR app=? COLLATE NOCASE) "
+                            "ORDER BY ts DESC,id DESC LIMIT ?", args)])
                     return self._json(historydb.timeline(c, before, limit, before_id))
                 if u.path == "/api/search":
                     q = qs.get("q", [""])[0].strip()
@@ -3646,11 +3712,18 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     return self._json(files_search(embedder, q) if q else {"files": [], "images": []})
                 if u.path == "/api/files/passages":  # Ask my files, step 1: the sources (shown while the answer streams)
                     q = qs.get("q", [""])[0].strip()[:500]
+                    grant = utilities["grant_id"]()
+                    if grant is None:
+                        return self._json({"locked": True}, 423)
                     ps = files_passages(embedder, q) if q else []
-                    _PASSAGES[q] = ps
-                    while len(_PASSAGES) > 20:
-                        _PASSAGES.pop(next(iter(_PASSAGES)))
-                    return self._json({"passages": ps})
+                    if utilities["grant_id"]() != grant:
+                        return self._json({"locked": True}, 423)
+                    receipt = secrets.token_urlsafe(18)
+                    with _passage_lock:
+                        _PASSAGES[receipt] = (q, grant, ps)
+                        while len(_PASSAGES) > 20:
+                            _PASSAGES.pop(next(iter(_PASSAGES)))
+                    return self._json({"passages": ps, "receipt": receipt})
                 if u.path == "/api/life/sources":  # Ask my life, step 1: numbered sources from everything
                     q = qs.get("q", [""])[0].strip()[:500]
                     grant = utilities["grant_id"]()
@@ -3717,6 +3790,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                         return self._json(rows)
                     if u.path == "/api/meetings/status":
                         return self._json(R.status())
+                    if u.path == "/api/meetings/inputs":
+                        return self._json(meetings.input_devices())
                     if u.path == "/api/meetings/live":
                         return self._json(R.live(int(qs.get("since", [0])[0])))
                     m = re.fullmatch(r"/api/meetings/([0-9a-f]{12})(\.md)?", u.path)
@@ -3736,13 +3811,19 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                         return self._json(imagegen.capabilities())
                     if u.path == "/api/create/recent":
                         return self._json(imagegen.recent())
+                    if u.path == "/api/create/queue":
+                        return self._json(imagegen.active_jobs())
                     m = re.fullmatch(r"/api/create/job/([0-9a-f]{12})", u.path)
                     if m:
                         j = imagegen.JOBS.get(m.group(1))
                         return self._json(imagegen.public(j) if j else {"error": "unknown job"}, 200 if j else 404)
                     m = re.fullmatch(r"/api/create/img/([\w.\-]+\.png)", u.path)
                     if m and (imagegen.OUT_DIR / m.group(1)).is_file():
-                        return self._send(200, (imagegen.OUT_DIR / m.group(1)).read_bytes(), "image/png")
+                        path = imagegen.OUT_DIR / m.group(1)
+                        if qs.get("clean") == ["1"]:
+                            return self._send(200, imagegen.clean_png(path), "image/png",
+                                              {"Content-Disposition": 'attachment; filename="capy-image.png"'})
+                        return self._send(200, path.read_bytes(), "image/png")
                     return self._send(404, b"not found", "text/plain")
                 m = re.fullmatch(r"/api/edit/([0-9a-f]{16})/state", u.path)
                 if m:
@@ -3875,8 +3956,16 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 except (UnicodeError, ValueError, RecursionError):
                     return self._json({"error": "Invalid saved chat request."}, 400)
                 return self._archive(None, action)
-            if u.path == "/api/attachments/ask":
-                return attachments.handle_post(self, n, grant_id=utilities["grant_id"], data=DATA, frames=FRAMES,
+            if u.path == "/api/workspaces":
+                if not 0 < n <= 4096 or self.headers.get_content_type() != "application/json":
+                    return self._deny_post(400, b'{"error":"Invalid workspace request."}', "application/json")
+                try:
+                    body = json.loads(self.rfile.read(n))
+                except (ValueError, UnicodeError, RecursionError):
+                    body = None
+                return self._workspaces(c, body) if isinstance(body, dict) else self._json({"error": "Invalid workspace request."}, 400)
+            if u.path in ("/api/attachments/ask", "/api/attachments/compare"):
+                return attachments.handle_post(self, n, grant_id=utilities["grant_id"], data=DATA, frames=FRAMES, compare=u.path.endswith("/compare"),
                     history=db, decrypt=decrypt, chat=lambda messages, current: trustedlocal.chat(
                         cfg, ROOT, ensure_llm, lambda: _llm_proc, current, messages, max_tokens=600))
             frame_question = re.fullmatch(r"/api/frame/([0-9]{1,19})/question", u.path)
@@ -3954,8 +4043,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                                 else:
                                     raise ValueError("All photo editors are busy. Try again when an edit finishes.")
                             EDITS[sid] = sess
-                        return self._json({"id": sid, "version": sess.version, "w": sess.current.width, "h": sess.current.height})
-                    m = re.fullmatch(r"/api/edit/([0-9a-f]{16})/(select|erase|removebg|blur|undo|reset|restyle|adopt|upscale)", u.path)
+                        return self._json({"id": sid, **sess.state()})
+                    m = re.fullmatch(r"/api/edit/([0-9a-f]{16})/(select|erase|removebg|blur|undo|reset|restore|restyle|adopt|upscale)", u.path)
                     if m:
                         return self._json(edit_action(m.group(1), m.group(2), raw, qs))
                     return self._send(404, b"not found", "text/plain")
@@ -4245,7 +4334,21 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     return
                 if u.path == "/api/files/answer":  # Ask my files, step 2: streamed answer citing [n] = passage n
                     q = str(body.get("q", "")).strip()[:500]
-                    result = indexed_answer(cfg, embedder, q, bool(body.get("deep")), _PASSAGES.get(q))
+                    grant = utilities["grant_id"]()
+                    receipt = body.get("receipt")
+                    if grant is None:
+                        return self._json({"locked": True}, 423)
+                    passages = None
+                    if receipt is not None:
+                        with _passage_lock:
+                            saved = _PASSAGES.get(receipt) if isinstance(receipt, str) else None
+                            if saved is not None and saved[:2] == (q, grant):
+                                passages = _PASSAGES.pop(receipt)[2]
+                        if passages is None:
+                            return self._json({"error": "The cited passages expired."}, 409)
+                    result = indexed_answer(cfg, embedder, q, bool(body.get("deep")), passages)
+                    if utilities["grant_id"]() != grant:
+                        return self._json({"locked": True}, 423)
                     self.send_response(200)
                     self.send_header("X-Grounding", json.dumps({k: result[k] for k in ("outcome", "work")}))
                     self.send_header("Content-Type", "text/plain; charset=utf-8")
@@ -4279,6 +4382,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     q = (" ".join(p.get("text", "") for p in last if p.get("type") == "text") if isinstance(last, list) else str(last)).strip()[:1000]
                     force, deep = bool(body.get("web")), bool(body.get("deep"))
                     scores_only = body.get("scores_only") is True
+                    temporary = body.get("temporary") is True
                     self.send_response(200)
                     self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
                     self.send_header("Cache-Control", "no-store")
@@ -4298,6 +4402,11 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     info = None
                     mc = None
                     try:
+                        if temporary:
+                            work = stream_chat(cfg, msgs, write, deep=deep, ordinary_chat=True)
+                            if work:
+                                emit({"model_work": work})
+                            return
                         if scores_only:
                             import scoreanswers
                             scores = scoreanswers.live_answer(q, body.get("previous_turn")) if not has_image else None
@@ -4380,7 +4489,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                         except OSError:
                             pass
                     finally:
-                        if q and not info and not mc and not has_image and cfg.get("capy_memory", True) and cfg.get("capy_learn", True):
+                        if q and not temporary and not info and not mc and not has_image and cfg.get("capy_memory", True) and cfg.get("capy_learn", True):
                             try:  # anything durable you said about yourself -> a visible, undoable note (Gemma, NPU)
                                 import capymem
                                 learned = capymem.learn(q, lambda p: llm_once(cfg, p))
@@ -4390,7 +4499,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                                 pass
                             except Exception:
                                 log.exception("memory learn")
-                        if q:  # the encrypted question log SIM learns from (and what 👍 / 👎 refer to)
+                        if q and not temporary:  # the encrypted question log SIM learns from (and what 👍 / 👎 refer to)
                             try:
                                 import sim
                                 tid = sim.trace(q, (info or {}).get("kind") or "chat", (info or {}).get("intent"),
@@ -4520,7 +4629,11 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                         src = str(body.get("sources", "both"))
                         if src not in ("both", "mic", "system"):
                             return self._json({"error": "sources must be both, mic or system"}, 400)
-                        return self._json(R.start(src, str(body.get("title", ""))))
+                        microphone = body.get("microphone")
+                        try:
+                            return self._json(R.start(src, str(body.get("title", "")), **({"microphone": microphone} if microphone is not None else {})))
+                        except ValueError as exc:
+                            return self._json({"error": str(exc)}, 400)
                     if u.path == "/api/meetings/stop":
                         return self._json(R.stop())
                     if u.path == "/api/meetings/call":  # answer to "Take meeting notes?" (take / later / never)
@@ -4532,19 +4645,38 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                             ign = list(cfg.get("meetings_detect_ignore") or [])
                             set_prefs(cfg, {"meetings_detect_ignore": ign + [app] if app not in ign else ign})
                         return self._json(r)
-                    m = re.fullmatch(r"/api/meetings/([0-9a-f]{12})/(delete|rename|renotes|action|ask)", u.path)
+                    m = re.fullmatch(r"/api/meetings/([0-9a-f]{12})/(delete|rename|renotes|action|segment|ask)", u.path)
                     if not m:
                         return self._send(404, b"not found", "text/plain")
                     mid, act = m.groups()
                     if act == "delete":
-                        return self._json({"deleted": meetings.delete(mid)})
+                        with R.lock:
+                            return self._json({"deleted": meetings.delete(mid)})
                     if act == "renotes":
-                        if mid in R.processing or (R.current and R.current["id"] == mid):
+                        field = body.get("field", "all")
+                        if field not in ("all", "summary", "action_items"):
+                            return self._json({"error": "Choose which notes to regenerate."}, 400)
+                        if not R.queue_notes(mid, field):
                             return self._json({"error": "busy"}, 409)
-                        threading.Thread(target=R.process, args=(mid,), daemon=True).start()
                         return self._json({"ok": True})
                     with R.lock:  # small edits: read-modify-write under the recorder lock
                         mt = meetings.load(mid)
+                        if act != "ask" and (mid in R.processing or (R.current and R.current["id"] == mid)):
+                            return self._json({"error": "Wait until the recording and notes are finished."}, 409)
+                        if act == "segment":
+                            index, timestamp, speaker = body.get("i"), body.get("seconds"), body.get("speaker")
+                            revision = mt.get("transcript_revision", 0)
+                            if body.get("revision") != revision:
+                                return self._json({"error": "The transcript changed. Reopen it before editing."}, 409)
+                            if (type(index) is not int or not 0 <= index < len(mt["segments"])
+                                    or type(timestamp) not in (int, float) or not 0 <= timestamp <= mt.get("duration", 0) + 1
+                                    or not isinstance(speaker, str) or not 0 < len(speaker.strip()) <= 60):
+                                return self._json({"error": "Enter a valid speaker and time within the meeting."}, 400)
+                            mt["segments"][index].update(who=speaker.strip(), t=round(timestamp, 1))
+                            mt["segments"].sort(key=lambda segment: segment["t"])
+                            mt["transcript_revision"] = revision + 1
+                            meetings.save(mt)
+                            return self._json({"ok": True})
                         if act == "rename":
                             mt["title"] = str(body.get("title", "")).strip()[:120] or mt.get("title")
                             meetings.save(mt)
@@ -4624,7 +4756,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                         return self._json(imagegen.start_job(
                             str(body.get("prompt", "")), str(body.get("engine", "auto")), str(body.get("style", "none")),
                             str(body.get("negative", "")), body.get("steps"), float(body.get("guidance", 7.5)),
-                            int(body.get("seed", -1)), int(body.get("count", 1)), int(body.get("size", 1024))))
+                            int(body.get("seed", -1)), int(body.get("count", 1)), int(body.get("size", 1024)),
+                            preview=body.get("preview") is True, on_ac=body.get("on_ac") is True))
                     except ValueError as e:
                         return self._json({"error": str(e)}, 400)
                 if u.path == "/api/create/cancel":
@@ -4644,9 +4777,17 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 if u.path == "/api/files/open":
                     fc = files_db()
                     try:
-                        r = fc.execute("SELECT path FROM files WHERE id=?", (int(body.get("id", 0)),)).fetchone()
+                        r = fc.execute("SELECT path,mtime FROM files WHERE id=?", (int(body.get("id", 0)),)).fetchone()
                     finally:
                         fc.close()
+                    if r and "mtime" in body:
+                        try:
+                            file = Path(r["path"])
+                            shieldpolicy.require_local_storage_path(file)
+                            if file.stat().st_mtime != r["mtime"] or body["mtime"] != r["mtime"]:
+                                raise ValueError
+                        except (OSError, ValueError):
+                            return self._json({"error": "This file has changed since the passage was indexed."}, 409)
                     if r and shieldpolicy.enabled():
                         if not body.get("reveal"):
                             return self._json({"error": "Shield keeps the file inside Capy. Use Show in folder to locate a local file."}, 403)

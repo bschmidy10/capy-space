@@ -88,8 +88,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.refreshModelsItem()
         }
         models.onFinished = { [weak supervisor] target, ok in
-            if target == .core && ok { supervisor?.restart() }
+            if (target == .core || target == .photo) && ok { supervisor?.restart() }
         }
+        overlay.onMediaSetup = { [weak models] in models?.offerMedia() }
         self.models = models
         buildStatusItem()
         supervisor.start()
@@ -223,7 +224,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let download = add(menu, "Download AI models…", #selector(downloadModels))
         download.isHidden = !(models?.canInstall ?? false) || !(models?.modelsMissing ?? false)
         modelsItem = download
-        imageModelsItem = add(menu, "Download image models…", #selector(downloadImageModels))
+        imageModelsItem = add(menu, "Media setup…", #selector(downloadImageModels))
+        add(menu, "Switch between overlay and window", #selector(toggleWorkspace))
         refreshModelsItem()
         add(menu, "Screen Recording & Accessibility settings…", #selector(openPrivacySettings))
         add(menu, "Show logs in Finder", #selector(showLogs))
@@ -286,7 +288,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func refreshModelsItem() {
         modelsItem?.isHidden = models.map { !$0.canInstall || !$0.modelsMissing || $0.isRunning } ?? true
-        imageModelsItem?.isHidden = models.map { !$0.canInstallImageModels || !$0.imageModelsMissing || $0.isRunning } ?? true
+        imageModelsItem?.isHidden = !(models?.canInstall ?? false)
     }
 
     func menuWillOpen(_ menu: NSMenu) {
@@ -366,7 +368,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func restartService() { supervisor?.restart() }
 
     @objc private func downloadModels() { models?.offer() }
-    @objc private func downloadImageModels() { models?.offer(.image) }
+    @objc private func downloadImageModels() { models?.offerMedia() }
+    @objc private func toggleWorkspace() { overlay?.toggleWorkspace() }
 
     @objc private func openPrivacySettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {

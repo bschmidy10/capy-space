@@ -1,6 +1,6 @@
 "use strict";
 // Capy Space hub: one home for every local AI feature, opened by the Copilot key.
-const hub = { mode: "auto", chat: [], prefs: null };
+const hub = { mode: "auto", chat: [], branches: [], temporary: false, prefs: null };
 const HOTKEY_LABEL = (k) => !k ? "" : k === "copilot" ? "Copilot key" : k.split("+").map((p) => p.length === 1 ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1)).join("+");
 
 const MODES = [["auto", "Auto"], ["chat", "Chat"], ["files", "Files"], ["recall", "My life"], ["create", "Create image"], ["settings", "Settings"]];
@@ -176,6 +176,8 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
         <div class="chat-toolbar">
           <button class="btn sm" id="chatArchiveOpen" type="button">Saved chats</button>
           <button class="btn sm" id="chatNew" type="button">New chat</button>
+          <button class="btn sm" id="chatTemporary" type="button" aria-pressed="${hub.temporary}">Temporary chat</button>
+          <select class="hkrec" id="chatBranches" aria-label="Switch conversation branch" hidden></select>
           <button class="btn sm" id="chatStop" type="button" hidden>Stop reply</button>
           <button class="btn sm" id="chatDetailsToggle" type="button" aria-controls="chatDetails" aria-expanded="false">Show details</button>
         </div>
@@ -203,7 +205,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     </form>
     <div id="attachmentStatus" class="muted" role="status"></div></div>
     ${localItem ? "" : `<dialog id="chatDetails" aria-labelledby="chatDetailsTitle">
-      <div class="chat-details-heading"><h2 id="chatDetailsTitle">Conversation details</h2>
+      <div class="chat-details-heading"><h2 id="chatDetailsTitle" tabindex="-1">Conversation details</h2>
         <button type="button" class="btn sm" id="chatDetailsClose" aria-label="Close conversation details">×</button></div>
       <section><label for="chatDetailsTurn"><b>Answer to inspect</b></label>
         <input type="search" id="chatDetailsSearch" class="hkrec" aria-label="Search conversation questions" placeholder="Search questions…">
@@ -212,6 +214,8 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
         <div class="chat-detail-actions">
           <button type="button" class="btn sm" id="chatDetailsJump">Jump to answer</button>
           <button type="button" class="btn sm" id="chatDetailsCopy">Copy text</button>
+          <button type="button" class="btn sm" id="chatDetailsExport">Export Markdown</button>
+          <button type="button" class="btn sm" id="chatDetailsBranch">Branch here</button>
           <button type="button" class="btn sm" id="chatDetailsRegenerate" hidden>Regenerate</button>
           <button type="button" class="btn sm" id="chatDetailsPin" aria-pressed="false">Pin answer</button>
         </div>
@@ -223,8 +227,9 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
         <select id="chatDetailsMode" class="hkrec">${MODES.map(([v, label]) => `<option value="${v}" ${hub.mode === v ? "selected" : ""}>${label}</option>`).join("")}</select></section>
       <section><h3>Draft attachment</h3><p class="muted" id="chatDetailsAttachment"></p>
         <button type="button" class="btn sm" id="chatDetailsAttach">Attach image</button></section>
+      <section id="chatImageQueue" hidden><h3>Image jobs</h3><ul class="chat-detail-sources"></ul></section>
     </dialog>`}
-    ${localItem ? "" : '<details id="homeRecent" class="home-recent home-start"><summary>Recent activity</summary><div id="recentbox"></div></details>'}</div>`;
+    ${localItem ? "" : '<details id="homeRecent" class="home-recent home-start"><summary>Recent activity</summary><div id="recentbox"></div></details>'}<p id="chatAnnouncement" class="sr-only" role="status" aria-atomic="true"></p></div>`;
   const q = $("#hubq");
   q.value = draft ?? (localItem ? "" : hub.draft || "");
   let attachmentVersion = 0, attaching = false;
@@ -240,7 +245,31 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   q.focus();
   $("#chatArchiveOpen").onclick = showChatArchive;
   $("#chatNew").onclick = () => {
+    if (hub.branches.length && !confirm("Start a new chat and close the current branches?")) return;
+    hub.branches.forEach(branch => branch.forEach(message => clearInterval(message.liveTimer)));
+    hub.branches = [];
     discardChatFrom(0);
+    q.focus({preventScroll:true});
+  };
+  $("#chatTemporary").onclick = () => {
+    if (hub.chat.length && !hub.temporary) {
+      attachmentStatus.textContent = "Start a new chat before turning on Temporary chat.";
+      return;
+    }
+    if (hub.temporary) { discardChatFrom(0); setImage(null); hub.draft = q.value = ""; }
+    hub.temporary = !hub.temporary;
+    $("#chatTemporary").setAttribute("aria-pressed", String(hub.temporary));
+    attachmentStatus.textContent = hub.temporary ? "Temporary chat uses the local model without saved chats, web lookups, or learning." : "Temporary chat ended.";
+    renderConv();
+    q.focus({preventScroll:true});
+  };
+  $("#chatBranches").onchange = event => {
+    const select = event.currentTarget;
+    const branch = hub.branches[Number(select.value)];
+    if (!branch || select.value === "" || hub.chat.some(message => message.pending)) return;
+    hub.branches.splice(Number(select.value), 1, hub.chat);
+    hub.chat = branch;
+    renderConv();
     q.focus({preventScroll:true});
   };
   $("#chatStop").onclick = () => {
@@ -277,6 +306,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     try {
       const image = await load();
       if (!current()) return;
+      if (image === null) { attachmentStatus.textContent = "Attachment cancelled."; return; }
       if (!/^data:image\/(?:png|jpeg|webp);base64,/i.test(image || "")) throw Error();
       setImage(image);
       attachmentStatus.textContent = "Image attached.";
@@ -286,11 +316,25 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
       if (current()) attaching = send.disabled = false;
     }
   }
-  const attachFile = file => attach(() => shrinkImage(file), "Reading image…", "Couldn’t read that image. Choose or paste an image to try again.");
+  const attachFile = (file, preview = false) => attach(async () => {
+    const image = await shrinkImage(file);
+    if (!preview) return image;
+    return previewChatAttachment(image, file.name);
+  }, "Reading image…", "Couldn’t read or attach that image.");
   $("#hubfile").addEventListener("change", e => {
     const file = e.target.files[0];
     e.target.value = "";
-    if (file) attachFile(file);
+    if (file) attachFile(file, true);
+  });
+  $(".chat-composer").addEventListener("dragover", event => {
+    if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+  });
+  $(".chat-composer").addEventListener("drop", event => {
+    if (!event.dataTransfer.files.length) return;
+    event.preventDefault();
+    const [file] = event.dataTransfer.files;
+    if (file.type.startsWith("image/")) attachFile(file, true);
+    else attachmentStatus.textContent = "Use Files to ask about documents. This attachment accepts images.";
   });
   q.addEventListener("paste", e => {
     const file = [...(e.clipboardData?.files || [])].find(x => x.type.startsWith("image/"));
@@ -421,6 +465,22 @@ function setImage(dataUrl) {
   });
 }
 
+function previewChatAttachment(image, name) {
+  return new Promise(resolve => {
+    const dialog = document.createElement("dialog");
+    dialog.id = "chatAttachmentPreview";
+    dialog.setAttribute("aria-label", "Preview attachment");
+    dialog.innerHTML = `<form method="dialog"><h2>Preview attachment</h2><p>${esc(name)}</p>
+      <img alt="Selected attachment" style="max-width:min(75vw,600px);max-height:60vh">
+      <div class="chat-detail-actions"><button class="btn" value="cancel">Cancel</button>
+      <button class="btn primary" value="attach">Attach image</button></div></form>`;
+    dialog.querySelector("img").src = image;
+    dialog.addEventListener("close", () => { dialog.remove(); resolve(dialog.returnValue === "attach" ? image : null); }, {once:true});
+    document.body.append(dialog);
+    showShellDialog(dialog);
+  });
+}
+
 function failedReply(msg, error, question, mode, image = null) {
   const message = error.message || "The request failed.";
   msg.spoken = message;
@@ -444,9 +504,14 @@ window.syncCapyChatAccess = (unlocked, force = false) => {
   chatUnlocked = unlocked;
   if (!revoke) return;
   $("#chatArchiveDialog")?.close();
+  $("#chatAttachmentPreview")?.close();
+  $("#capySourcePassage")?.close();
+  window.clearCapyWorkspaceFilters?.();
+  hub.branches.forEach(branch => branch.forEach(message => clearInterval(message.liveTimer)));
+  hub.branches = [];
   if (hub.image) setImage(null);
   const first = hub.chat.findIndex(message => message.privateContext || message.pending);
-  if (first < 0) return;
+  if (first < 0) { renderConv(); return; }
   ++_voice.gen;
   _voice.audio?.pause();
   window.speechSynthesis?.cancel();
@@ -463,27 +528,34 @@ async function showChatArchive() {
     <button class="btn sm" type="button" data-close>Close</button></div>
     <form><label>Title <input class="hkrec" name="title" maxlength="100" required></label>
       <button class="btn" type="submit">Save current chat</button></form>
+    <label>Search saved chats <input type="search" class="hkrec" maxlength="200"></label>
     <p class="muted" role="status"></p><ul class="chat-detail-sources"></ul>`;
   const form = dialog.querySelector("form"), list = dialog.querySelector("ul");
   const status = dialog.querySelector("[role=status]");
-  form.hidden = !hub.chat.some(message => message.role === "assistant" && message.content);
+  form.hidden = hub.temporary || !hub.chat.some(message => message.role === "assistant" && message.content);
   dialog.querySelector("[data-close]").onclick = () => dialog.close();
   dialog.addEventListener("close", () => dialog.remove(), {once:true});
   document.body.append(dialog);
   dialog.showModal();
   const active = () => dialog.isConnected && dialog.open;
+  const search = dialog.querySelector('input[type="search"]');
+  let loadVersion = 0;
   async function loadList() {
-    const chats = await api("/api/chat-archive");
-    if (!active()) return;
+    const version = ++loadVersion;
+    const query = search.value.trim();
+    const chats = await api("/api/chat-archive" + (query ? "?q=" + encodeURIComponent(query) : ""));
+    if (!active() || version !== loadVersion || query !== search.value.trim()) return;
     list.innerHTML = chats.map(chat => `<li><b>${esc(chat.title)}</b>
       <div class="chat-detail-actions">
       <button type="button" class="btn sm" data-action="open" data-id="${esc(chat.id)}">Open</button>
       <button type="button" class="btn sm" data-action="copy" data-id="${esc(chat.id)}">Copy transcript</button>
       <button type="button" class="btn sm" data-action="delete" data-id="${esc(chat.id)}">Delete</button></div></li>`).join("");
-    if (!chats.length) list.innerHTML = "<li>No saved conversations.</li>";
+    if (!chats.length) list.innerHTML = query ? "<li>No matching saved conversations.</li>" : "<li>No saved conversations.</li>";
   }
+  search.addEventListener("input", debounce(() => loadList().catch(() => { if (active()) status.textContent = "Couldn’t search saved chats."; }), 220));
   form.addEventListener("submit", async event => {
     event.preventDefault();
+    if (hub.temporary) return;
     if (hub.chat.some(message => message.pending)) {
       status.textContent = "Wait for the current reply before saving.";
       return;
@@ -503,8 +575,8 @@ async function showChatArchive() {
     const button = event.target.closest("[data-action]");
     if (!button || !active()) return;
     const {action, id} = button.dataset;
-    if (action === "open" && hub.chat.length) {
-      status.textContent = "Start a new chat before opening a saved conversation.";
+    if (action === "open" && (hub.chat.length || hub.temporary)) {
+      status.textContent = "Start a regular new chat before opening a saved conversation.";
       return;
     }
     if (action === "delete" && !confirm("Permanently delete this saved conversation?")) return;
@@ -556,6 +628,7 @@ async function finishAnswer(msg, run, q, mode, image, readAloud) {
     msg.request = null;
     if (hub.chat.includes(msg)) {
       renderConv(msg);
+      if ($("#chatAnnouncement")) $("#chatAnnouncement").textContent = stopped ? "Reply stopped." : "Capy’s reply is ready.";
       if (!stopped && readAloud) speak(msg.spoken || msg.content);
     }
   }
@@ -779,7 +852,7 @@ function mountChatDetails() {
     if (desktop.matches) {
       localStorage.removeItem("capy.chatDetails.closed");
       panel.open = true;
-    } else panel.showModal();
+    } else { showShellDialog(panel); $("#chatDetailsTitle").focus({preventScroll:true}); }
     reflect();
   });
   panel.addEventListener("close", reflect);
@@ -836,13 +909,71 @@ function mountChatDetails() {
     if (!answer?.generation || answer.pending || answer !== hub.chat.at(-1)) return;
     restartChatAnswer(answer);
   });
+  $("#chatDetailsBranch").onclick = () => {
+    const answer = inspectedAnswer(picker);
+    if (!answer?.content || hub.temporary || hub.chat.some(message => message.pending)) return;
+    if (hub.branches.length >= 6) { status.textContent = "Save or start a new conversation before making another branch."; return; }
+    hub.branches.push(hub.chat);
+    hub.chat = hub.chat.slice(0, hub.chat.indexOf(answer) + 1).map(message => ({...message, liveTimer:null}));
+    picker.value = "latest";
+    renderConv();
+    status.textContent = "Branch started. Use the conversation selector to return to the original.";
+  };
+  $("#chatDetailsExport").onclick = async () => {
+    const answer = inspectedAnswer(picker);
+    if (!answer?.content || answer.pending || hub.temporary) return;
+    const prior = hub.chat[hub.chat.indexOf(answer) - 1];
+    const web = (answer.web?.sources || []).filter(source => /^https?:\/\/[^\s<>]+$/i.test(source.url));
+    const local = (answer.evidence || []).map(source => `${source.label || source.type}${source.page ? ` · page ${source.page}` : ""}`);
+    const refs = web.map(source => `${source.title || source.site || "Web source"} <${source.url}>`).concat(local);
+    const markdown = [`## You\n\n${prior?.content || ""}`, `## Capy\n\n${answer.content}`,
+      ...(refs.length ? ["### Sources\n\n" + refs.map(ref => "- " + ref.replace(/[\r\n]/g, " ")).join("\n")] : [])].join("\n\n");
+    const url = URL.createObjectURL(new Blob([markdown], {type:"text/markdown"}));
+    const link = document.createElement("a");
+    link.href = url; link.download = "capy-conversation.md";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    status.textContent = "Markdown export requested.";
+  };
   $("#chatDetailsAttach").addEventListener("click", () => {
     if (panel.matches(":modal")) close();
     $("#hubatt").click();
   });
+  const queue = $("#chatImageQueue");
+  let queueRequest = false;
+  const poll = async () => {
+    if (!panel.open || !queue.isConnected || queueRequest) return;
+    queueRequest = true;
+    try {
+      const jobs = await api("/api/create/queue");
+      if (!queue.isConnected || !Array.isArray(jobs)) return;
+      const list = queue.querySelector("ul");
+      const byId = new Map([...list.children].map(row => [row.dataset.id, row]));
+      for (const job of jobs) {
+        if (!/^[a-f0-9]{12}$/.test(job.id)) continue;
+        let row = byId.get(job.id);
+        byId.delete(job.id);
+        if (!row) {
+          row = document.createElement("li"); row.dataset.id = job.id;
+          row.innerHTML = '<span></span> <button class="btn sm" type="button">Cancel</button>';
+          bindImageCancel(row.querySelector("button"), job.id);
+          list.append(row);
+        }
+        const label = `${job.phase || job.status} · ${Math.round((job.progress || 0) * 100)}%`;
+        if (row.firstChild.textContent !== label) row.firstChild.textContent = label;
+      }
+      for (const row of byId.values()) {
+        if (row.contains(document.activeElement)) toggle.focus({preventScroll:true});
+        row.remove();
+      }
+      queue.hidden = !list.childElementCount;
+    } catch { /* Keep the last observed queue if a poll failed. */ }
+    finally { queueRequest = false; }
+  };
+  const queueTimer = setInterval(poll, 2500);
   desktop.addEventListener("change", layout);
   layout();
-  return () => desktop.removeEventListener("change", layout);
+  return () => { clearInterval(queueTimer); desktop.removeEventListener("change", layout); };
 }
 
 function updateChatDetails() {
@@ -879,6 +1010,8 @@ function updateChatDetails() {
   if (attachment.textContent !== image) attachment.textContent = image;
   $("#chatDetailsJump").disabled = !answer;
   $("#chatDetailsCopy").disabled = !answer?.content?.trim();
+  $("#chatDetailsBranch").disabled = !answer?.content || hub.temporary || hub.chat.some(message => message.pending);
+  $("#chatDetailsExport").disabled = !answer?.content || answer?.pending || hub.temporary;
   $("#chatDetailsRegenerate").hidden = !answer?.generation || answer.pending || answer !== hub.chat.at(-1);
   const pin = $("#chatDetailsPin");
   pin.disabled = !answer;
@@ -960,6 +1093,16 @@ function renderConv(changed = null) {
   c.closest(".hub")?.classList.toggle("in-chat", hub.chat.length > 0);
   const stop = $("#chatStop");
   if (stop) stop.hidden = !hub.chat.some(message => message.request && !message.request.signal.aborted);
+  const branches = $("#chatBranches");
+  if (branches) {
+    branches.hidden = hub.temporary || !hub.branches.length;
+    branches.disabled = hub.chat.some(message => message.pending);
+    if (branches.options.length !== hub.branches.length + 1) {
+      branches.replaceChildren(new Option("Current conversation", ""), ...hub.branches.map((_, i) => new Option(`Branch ${i + 1}`, i)));
+    }
+    branches.value = "";
+  }
+  if ($("#chatArchiveOpen")) $("#chatArchiveOpen").disabled = hub.temporary;
   if (changed) {
     const entry = conversationRows.get(changed);
     if (entry?.row.parentElement === c) renderReply(changed, entry);
@@ -1201,6 +1344,15 @@ function route(q, priorWeb) {
 }
 
 async function handle(q, mode, voice = false, image = null) {
+  if (hub.temporary) {
+    const question = q || "Describe this image.";
+    hub.chat.push({role:"user", content:question, image, privateContext:true});
+    const msg = {role:"assistant", content:"", html:thinking(), pending:true, privateContext:true,
+      request:new AbortController(), generation:{question, image, temporary:true, web:false, deep:!!hub.deep}};
+    hub.chat.push(msg);
+    renderConv();
+    return finishAnswer(msg, () => doChat(msg), question, "chat", image, false);
+  }
   const shield = /^(?:open\s+)?capy\s+shield\s*(?::\s*([\s\S]*))?$/i.exec(q.trim());
   if (shield) return openCapyUtility("capyshield", shield[1] || "", image);
   if (image) return handleVision(q || "Describe this image.", image);
@@ -1264,13 +1416,14 @@ async function doChat(msg, scoresOnly = false) {
   const lastQ = String(last?.question || last?.content || "");
   const web = msg.generation?.web ?? !!hub.web;
   const deep = !!((msg.generation?.deep ?? hub.deep) || /\b(think (hard|carefully|deeply|it through)|deep think|step by step|take your time|prove|derive)\b/i.test(lastQ));
-  const research = /^\s*(deep research|research|investigate|dig into|do (some )?research on)\b/i.test(lastQ) || (deep && web);
+  const research = !msg.generation?.temporary && (/^\s*(deep research|research|investigate|dig into|do (some )?research on)\b/i.test(lastQ) || (deep && web));
   if (deep && !research) { msg.via = "Deep think"; msg.html = `<span class="spinner"></span>Preparing Deep Think…`; renderConv(); }
   if (research) { msg.html = `<span class="spinner"></span>Researching: searching the web and reading pages…`; renderConv(); }
   const previousReply = hub.chat[hub.chat.indexOf(msg) - 2];
   const previousTurn = previousReply?.role === "assistant" ? previousReply.web?.turn : null;
   const r = await fetch("/api/webchat", { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" }, signal,
     body: JSON.stringify({ messages: history, deep, web, scores_only:scoresOnly, previous_turn: previousTurn,
+      ...(msg.generation?.temporary ? {temporary:true} : {}),
       fresh: turn === 1 }) });  // a bare "this" = your screen only at the start
   if (signal?.aborted) return;
   if (!r.ok) throw new Error(r.status === 423 ? "Unlock Capy and try again." : `Capy couldn’t load the answer (HTTP ${r.status}).`);
@@ -1455,24 +1608,27 @@ function sourceList(ps, only) {
   const snip = (t) => { t = t.replace(/\(page \d+\)/g, " ").replace(/\s+/g, " ").trim(); return esc(t.slice(0, 240)) + (t.length > 240 ? "…" : ""); };
   return `<div class="docs srcs">${ps.map((p, i) => (only && !only.has(i + 1)) ? "" : `<div class="doc">` +
     `<div class="icon ${p.kind}">${KIND[p.kind] || "FILE"}</div><div class="body">` +
-    `<div class="name" data-open="${p.file_id}" data-page="${p.page || ""}">[${i + 1}] ${esc(p.name)}${p.page ? ` · page ${p.page}` : ""}</div>` +
-    `<div class="where">${esc(p.folder)}</div><div class="snip">${snip(p.text)}</div></div>` +
-    `<div class="acts"><button class="btn" data-open="${p.file_id}" data-page="${p.page || ""}">Open${p.page ? ` p.${p.page}` : ""}</button>` +
+    `<div class="name">[${i + 1}] ${esc(p.name)}${p.page ? ` · page ${p.page}` : ""}</div>` +
+    `<div class="where">${esc(p.folder)}${p.mtime ? ` · Indexed file modified ${esc(fmtFull(p.mtime))}` : ""}</div><div class="snip">${snip(p.text)}</div></div>` +
+    `<div class="acts"><button class="btn" data-file-citation="${i}">View passage</button>` +
     `<button class="btn" data-reveal="${p.file_id}">Show in folder</button></div></div>`).join("")}</div>`;
 }
 
 async function doAskFilesInline(q, msg) {
-  const { passages: ps } = await api(`/api/files/passages?q=${encodeURIComponent(q)}`);
+  const {passages: ps, receipt} = await api(`/api/files/passages?q=${encodeURIComponent(q)}`);
   if (!ps.length) {
     msg.content = "I couldn't find anything about that in your indexed files.";
     msg.html = esc(msg.content) + ` <span class="muted">Indexed folders are set in Preferences & privacy.</span>`;
     return renderConv();
   }
   const nFiles = new Set(ps.map((p) => p.file_id)).size;
+  msg.fileCitations = ps.map(p => ({type:"file", id:p.file_id, page:p.page, label:p.name, ts:p.mtime, text:p.text}));
   msg.html = `<span class="spinner"></span>Reading ${ps.length} passages from ${nFiles} file${nFiles > 1 ? "s" : ""}…` + sourceList(ps);
   renderConv();
-  const r = await fetch("/api/files/answer", { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" }, body: JSON.stringify({ q, deep: !!hub.deep }) });
+  const r = await fetch("/api/files/answer", { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" },
+    body: JSON.stringify({q, receipt, deep:!!hub.deep}), signal:msg.request?.signal });
   if (r.status === 423) { msg.html = msg.content = "Your files are locked. Unlock Capy to ask about them."; return renderConv(); }
+  if (r.status === 409) throw new Error("The cited passages expired. Ask again to refresh them.");
   if (!r.ok) throw new Error("File answer failed (" + r.status + ")");
   const work = JSON.parse(r.headers?.get("X-Grounding") || "{}").work?.at(-1);
   if (workLabel(work)) msg.via += " · " + workLabel(work);
@@ -1480,7 +1636,7 @@ async function doAskFilesInline(q, msg) {
   let text = "";
   const cite = (s) => mdLite(s).replace(/\[(\d{1,2})\]/g, (m, n) => {
     const p = ps[+n - 1];
-    return p ? `<a data-open="${p.file_id}" data-page="${p.page || ""}" title="${esc(p.name)}${p.page ? " · page " + p.page : ""}">[${n}]</a>` : m;
+    return p ? `<button class="btn sm" type="button" data-file-citation="${+n - 1}" title="${esc(p.name)}${p.page ? " · page " + p.page : ""}">[${n}]</button>` : m;
   });
   for (;;) {
     const { value, done } = await reader.read(); if (done) break;
@@ -1490,13 +1646,20 @@ async function doAskFilesInline(q, msg) {
     if (el) el.innerHTML = msg.html + `<div class="via">${esc(msg.via)}</div>`;
   }
   const used = new Set([...text.matchAll(/\[(\d{1,2})\]/g)].map((m) => +m[1]));
-  msg.evidence = ps.filter((_, i) => used.has(i + 1)).map(p => ({type:"file", id:p.file_id, page:p.page, label:p.name}));
+  msg.evidence = msg.fileCitations.filter((_, i) => used.has(i + 1));
   msg.content = text;
   msg.spoken = text.replace(/\[\d+\]/g, "");
   msg.html = cite(text.trim()) + (used.size ? `<div class="muted" style="margin-top:10px;font-size:12.5px">Sources</div>` + sourceList(ps, used)
     : `<details style="margin-top:8px"><summary class="muted">Closest passages</summary>${sourceList(ps)}</details>`);
   renderConv();
 }
+
+document.addEventListener("click", event => {
+  const citation = event.target.closest("[data-file-citation]");
+  const bubble = citation?.closest(".msg.ai");
+  const source = bubble && hub.chat[Number(bubble.id.slice(1))]?.fileCitations?.[Number(citation.dataset.fileCitation)];
+  if (source) openLifeSource(source).catch(() => {});
+});
 
 async function doRecallInline(q, msg) {
   const r = await api("/api/ask", { q });
@@ -1817,6 +1980,8 @@ function renderMorePrefs(p, shortcuts) {
     </div>
     <h3>Screen history</h3><div class="prefs">
       <div class="pref"><label for="pref-retention_days"><b>Keep screen history for</b></label><span class="pref-measure"><input type="number" id="pref-retention_days" data-pk="retention_days" min="1" max="3650" value="${p.retention_days}" class="hkrec" style="width:80px"> days</span></div>
+      <div class="pref"><label for="pref-app-history"><b>Per-app capture and retention</b><br><span class="muted">One rule per line. App name | seconds between checks | days to keep.</span></label>
+        <textarea id="pref-app-history" data-pk="app_history_rules" data-list="1" class="hkrec" rows="4" placeholder="Finder | 10 | 7">${lines(p.app_history_rules)}</textarea></div>
       <div class="pref"><label for="pref-interval_seconds"><b>Check the screen every</b></label><span class="pref-measure"><input type="number" id="pref-interval_seconds" data-pk="interval_seconds" min="1" max="60" value="${p.interval_seconds}" class="hkrec" style="width:80px"> seconds</span></div>
       <div class="pref"><label for="pref-idle_pause_seconds"><b>Pause after no activity for</b></label><span class="pref-measure"><input type="number" id="pref-idle_pause_seconds" data-pk="idle_pause_seconds" min="30" max="7200" value="${p.idle_pause_seconds}" class="hkrec" style="width:90px"> seconds</span></div>
       ${tog("exclude_private", "Skip private browsing", "Never record InPrivate (Edge), Incognito (Chrome, Brave…) or Private Browsing (Firefox) windows")}
