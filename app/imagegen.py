@@ -122,6 +122,33 @@ def _run_fast(job):
         _publish(job, img, info)
 
 
+def _render_image(command, job, index):
+    with _jobs_lock:
+        _check_cancelled(job)
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                   encoding="utf-8", errors="replace", creationflags=0x08000000 | 0x00004000)
+        job["proc"] = process
+    tail = []
+    try:
+        for line in process.stdout:
+            tail = (tail + [line.strip()])[-15:]
+            match = re.search(r"\|\s*(\d+)/(\d+)\s*-", line)
+            if match and int(match.group(2)) == job["steps"]:
+                done, total = int(match.group(1)), int(match.group(2))
+                job["phase"] = f"step {done} of {total}"
+                job["progress"] = (index + 0.92 * done / total) / job["count"]
+            elif "sampling completed" in line:
+                job["phase"] = "decoding the image"
+        return process.wait(), tail
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.wait()
+        process.stdout.close()
+        with _jobs_lock:
+            job.pop("proc", None)
+
+
 def _run_best(job):
     cli, device = _renderer()
     models = ZFILES_LIGHT if job["engine"] == "light" else ZFILES
@@ -137,38 +164,33 @@ def _run_best(job):
                    "-o", str(tmp), "--threads", str(job.get("threads", 10))]
             if job.get("init"):  # restyle: start from the user's photo instead of noise
                 cmd += ["-i", str(job["init"]), "--strength", f"{job['strength']:.2f}"]
+            options = []
             if device == "Adreno GPU":
-                cmd += ["--backend", "vae=cpu"]  # diffusion on the Adreno GPU; the VAE decodes faster on the CPU
-            if device == "Metal":
-                cmd += ["--vae-tiling"]
+                options = ["--backend", "vae=cpu"]
+            elif device == "CPU (fallback)":
+                options = ["--backend", "cpu", "--vae-tiling"]
+            elif device == "Metal":
+                options = ["--vae-tiling"]
                 if job["engine"] == "light":
-                    cmd += ["--params-backend", "*=disk"]
+                    options += ["--params-backend", "disk"]
             t0 = time.time()
-            with _jobs_lock:
-                _check_cancelled(job)
-                p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                     encoding="utf-8", errors="ignore", creationflags=0x08000000 | 0x00004000)
-                job["proc"] = p
             try:
-                tail = []
-                job["phase"] = "loading model"
-                for line in p.stdout:  # text mode splits on \r too, so each progress-bar redraw is its own line
-                    tail = (tail + [line.strip()])[-15:]
-                    m = re.search(r"\|\s*(\d+)/(\d+)\s*-", line)  # sampling progress bar "| 3/8 - 14.6s/it"
-                    if m and int(m.group(2)) == job["steps"]:  # sampling bar (loading bars count tensors instead)
-                        done, total = int(m.group(1)), int(m.group(2))
-                        job["phase"] = f"step {done} of {total}"
-                        job["progress"] = (k + 0.92 * done / total) / job["count"]  # last ~8% is decoding
-                    elif m:
-                        job["phase"] = "loading model"
-                    elif "sampling completed" in line:
-                        job["phase"] = "decoding the image"
-                p.wait()
-                if job.get("cancelled"):
-                    raise RuntimeError("cancelled")
-                if p.returncode != 0 or not tmp.exists():
+                job["phase"] = "retrying on CPU" if device == "CPU (fallback)" else "loading model"
+                exit_code, tail = _render_image(cmd + options, job, k)
+                _check_cancelled(job)
+                first_failure = ""
+                if device == "Metal" and exit_code in (-11, -6, -9):
+                    first_failure = f"Metal renderer stopped (status {exit_code}). "
+                    device = "CPU (fallback)"
+                    options = ["--backend", "cpu", "--vae-tiling"]
+                    tmp.unlink(missing_ok=True)
+                    job.update(phase="retrying on CPU", progress=k / job["count"])
+                    exit_code, tail = _render_image(cmd + options, job, k)
+                    _check_cancelled(job)
+                if exit_code != 0 or not tmp.exists():
                     detail = next((line for line in reversed(tail) if re.search(r"\berror\b|\bfailed\b", line, re.I)), "")
-                    raise RuntimeError(f"Image renderer exited with status {p.returncode}." + (f" {detail[:240]}" if detail else ""))
+                    raise RuntimeError(f"{first_failure}{device} renderer exited with status {exit_code}."
+                                       + (f" {detail[:240]}" if detail else ""))
                 with Image.open(tmp) as saved:
                     img = saved.copy()
                 info = {"seed": seed, "steps": job["steps"], "guidance": 1.0, "seconds": round(time.time() - t0, 1),
@@ -176,13 +198,7 @@ def _run_best(job):
                         "device": device, "size": [w, h]}
                 _publish(job, img, info)
             finally:
-                if p.poll() is None:
-                    p.kill()
-                p.wait()
-                p.stdout.close()
                 tmp.unlink(missing_ok=True)
-                with _jobs_lock:
-                    job.pop("proc", None)
 
 
 def start_job(prompt: str, engine: str = "auto", style: str = "none", negative: str = "", steps: int | None = None,

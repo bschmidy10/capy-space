@@ -66,6 +66,40 @@ class MediaQuality(unittest.TestCase):
                     self.assertEqual(saved.info["Description"], "Indigo square")
                     self.assertEqual(saved.getpixel((0, 0)), (75, 0, 130))
 
+    @unittest.skipUnless(sys.platform == "darwin", "requires macOS process options")
+    def test_metal_crash_retries_on_cpu_and_keeps_cpu_for_the_batch(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "data").mkdir()
+            source = root / "fixture.png"
+            Image.new("RGB", (12, 12), "plum").save(source)
+            cli = root / "sd-cli"
+            cli.write_text(
+                '#!/bin/sh\n'
+                'out=; cpu=0\n'
+                'while [ "$#" -gt 0 ]; do\n'
+                '  case "$1" in --backend) cpu=1; shift ;; -o) out="$2"; shift ;; esac\n'
+                '  shift\n'
+                'done\n'
+                '[ "$cpu" = 1 ] || kill -SEGV $$\n'
+                'cp fixture.png "$out"\n')
+            cli.chmod(0o700)
+            weights = {kind: root / kind for kind in ("diffusion", "llm", "vae")}
+            for weight in weights.values():
+                weight.write_bytes(b"synthetic weights")
+            spawn = imagegen.subprocess.Popen
+            with patch.multiple(imagegen, ROOT=root, OUT_DIR=root / "creations", SD_CLI_METAL=cli, ZFILES=weights, JOBS={}), \
+                    patch.object(imagegen.subprocess, "Popen", side_effect=lambda *a, **kw: spawn(*a, cwd=root, **kw)) as popen:
+                job = imagegen.start_job("Fixture", size=512, seed=41, count=2)
+                live = imagegen.JOBS[job["id"]]
+                deadline = time.monotonic() + 4
+                while live["status"] in ("queued", "running") and time.monotonic() < deadline:
+                    time.sleep(.02)
+                self.assertEqual(live["status"], "done", live.get("error"))
+                self.assertEqual([r["device"] for r in live["images"]], ["CPU (fallback)"] * 2)
+                self.assertEqual([r["seed"] for r in live["images"]], [41, 42])
+                self.assertEqual(["--backend" in c.args[0] for c in popen.call_args_list], [False, True, True])
+
     def test_tile_edges_and_transparency_survive(self):
         rng = np.random.default_rng(812)
         with patch.object(upscale,"_session",return_value=(TileModel(),"fixture")):
