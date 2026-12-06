@@ -49,7 +49,8 @@ class MediaQuality(unittest.TestCase):
                 available = imagegen.capabilities()
                 self.assertFalse(available["engines"]["fast"])
                 self.assertFalse(available["engines"]["best"])
-                self.assertIn("Download image models", available["setup"])
+                self.assertIn("Media setup", available["setup"])
+                self.assertIn("download an image model", available["setup"])
                 for weight in weights.values():
                     weight.write_bytes(b"synthetic weights")
                 job = imagegen.start_job("Indigo square", size=512, seed=17)
