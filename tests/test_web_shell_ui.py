@@ -14,8 +14,17 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs"), path = require("node:path");
 const {chromium} = require("playwright");
 const [executablePath, web, scenario, proof] = process.argv.slice(2);
-const overlay = scenario === "overlay" || scenario === "mac-workspace" || scenario === "axe-overlay";
+const overlay = ["overlay", "mac-workspace", "axe-overlay", "overlay-conversation"].includes(scenario);
 const audit = scenario === "axe-window" || scenario === "axe-overlay";
+const axePath = () => process.env.CAPY_AXE_SOURCE || require.resolve("axe-core/axe.min.js");
+const scanAxe = page => page.evaluate(async () => {
+  const {violations} = await axe.run({
+    runOnly: {type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]},
+  });
+  return violations.map(({id, nodes}) => ({
+    id, nodes: nodes.map(({target, failureSummary}) => ({target, failureSummary})),
+  }));
+});
 
 async function checkMotionAndFeedback(page) {
   const el = selector => page.locator(selector);
@@ -79,17 +88,10 @@ async function checkMotionAndFeedback(page) {
 }
 
 async function checkDesignAccessibility(page, proof) {
-  await page.addScriptTag({path: process.env.CAPY_AXE_SOURCE || require.resolve("axe-core/axe.min.js")});
+  await page.addScriptTag({path: axePath()});
   const findings = [];
   async function scan(label) {
-    const result = await page.evaluate(async () => {
-      const {violations} = await axe.run({
-        runOnly: {type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]},
-      });
-      return violations.map(({id, nodes}) => ({
-        id, nodes: nodes.map(({target, failureSummary}) => ({target, failureSummary})),
-      }));
-    });
+    const result = await scanAxe(page);
     for (const violation of result) findings.push({label, ...violation});
     if (proof && label.startsWith("Home")) {
       const theme = label.split(" · ").at(-1);
@@ -142,7 +144,7 @@ async function checkDesignAccessibility(page, proof) {
       await dismiss("#navDrawer");
       await el("#hubscr").press("Enter");
       await scan("Window context · dark");
-      await dismiss("#chatDetails");
+      await dismiss("#windowContextReview");
     }
     await el("#hubform [popovertarget=answerOptions]").press("Enter");
     await el("#answerOptions:popover-open").waitFor();
@@ -168,6 +170,91 @@ async function checkDesignAccessibility(page, proof) {
   if (proof) fs.writeFileSync(path.join(proof,`${scenario}.json`),JSON.stringify(findings,null,2)+"\n");
   assert.deepEqual(findings, [], JSON.stringify(findings,null,2));
 }
+
+async function checkOverlayConversation(page, shot) {
+  const el = selector => page.locator(selector);
+  const focus = () => page.evaluate(() => document.activeElement.id);
+  const framing = () => el("#hubform").boundingBox();
+  const home = () => page.evaluate(() => fixture.receive({type:"show", view:"home", bg:"native"}));
+  await page.emulateMedia({colorScheme:"light", reducedMotion:"reduce"});
+  await page.setViewportSize({width:1512,height:940});
+  await home();
+  await el("#hubq").waitFor();
+  await page.addScriptTag({path: axePath()});
+  assert.equal(await focus(), "hubq");
+  assert.equal(await el("#workspaceTitle").isVisible(), false);
+  assert.equal(await el("body.side-collapsed").count(), 1);
+  assert.equal(await el(".home-shortcuts").count(), 0);
+  assert.equal(await el("#chatDetails").isVisible(), false);
+  assert.equal(await el("#chatDetailsToggle").isVisible(), false);
+  const initial = await framing();
+  await shot("overlay-composer-light");
+
+  await el("#hubscr").press("Enter");
+  await el("#confirmWindowContext").waitFor();
+  assert.equal(await focus(), "confirmWindowContext");
+  assert.equal(await el("#windowContextStatus").textContent(), "Preview · Release checklist.pdf");
+  assert.equal(await el("#windowContextChip").isVisible(), false);
+  assert.deepEqual(await scanAxe(page), [], "Window confirmation has accessibility violations");
+  await page.keyboard.press("Escape");
+  assert.equal(await focus(), "hubscr");
+  assert.equal(await el("body.overlay-hidden").count(), 0);
+  await el("#hubscr").press("Enter");
+  await el("#confirmWindowContext").waitFor();
+  await el("#confirmWindowContext").press("Enter");
+  await el("#windowContextChip").getByText("Included for the next message").waitFor();
+  assert.equal(await focus(), "hubq");
+  await el("#hubq").fill("Summarize this window.");
+  await el("#hubq").press("Enter");
+  await el("#conv .msg.ai").getByText("A fixture reply.").waitFor();
+  assert.equal(await page.evaluate(() => fixture.request.window_source), "window-fixture");
+  assert.equal(await el("#windowContextChip").isVisible(), false);
+  assert.equal(await focus(), "hubq");
+  const afterReply = await framing();
+  assert.equal(afterReply.x, initial.x);
+  assert.equal(afterReply.width, initial.width);
+  assert.ok(afterReply.y - initial.y < 200, "A short first reply should keep the composer near the starting position");
+  await shot("overlay-first-reply-light");
+
+  await el("#chatDetailsToggle").press("Enter");
+  await el("#chatDetailsDock").press("Space");
+  const sideBySide = () => el("#chatDetails").evaluate(panel => panel.open && !panel.matches(":modal") &&
+    panel.getBoundingClientRect().left > document.getElementById("hubform").getBoundingClientRect().right);
+  assert.equal(await sideBySide(), true);
+  assert.equal((await framing()).x, initial.x);
+  assert.equal((await framing()).width, initial.width);
+  await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});
+  await page.evaluate(() => applyTheme("dark"));
+  assert.deepEqual(await scanAxe(page), [], "Docked answer details have accessibility violations");
+  await shot("overlay-docked-dark");
+  await page.setViewportSize({width:1120,height:740});
+  await el("#chatDetails:modal").waitFor();
+  assert.equal(await focus(), "chatDetailsDock");
+  const panel = el("#chatDetails");
+  await page.keyboard.press("Escape");
+  await panel.waitFor({state:"hidden"});
+  assert.equal(await focus(), "chatDetailsToggle");
+  assert.equal((await framing()).width, initial.width);
+  await page.setViewportSize({width:1512,height:940});
+  await page.waitForFunction(() => {
+    const panel = document.getElementById("chatDetails");
+    return panel.open && !panel.matches(":modal");
+  });
+  assert.equal(await sideBySide(), true);
+  assert.equal(await focus(), "chatDetailsToggle");
+  await page.setViewportSize({width:320,height:460});
+  await panel.waitFor({state:"hidden"});
+  await page.getByRole("button", {name:"Actions for answer 1"}).click();
+  const actions = el("#answerActions1:popover-open");
+  const menu = await actions.boundingBox();
+  assert.ok(menu.x >= 0 && menu.x + menu.width <= 320 && menu.y >= 0 && menu.y + menu.height <= 460,
+    "Answer actions must fit at 320px");
+  assert.deepEqual(await scanAxe(page), [], "Compact answer actions have accessibility violations");
+  await page.keyboard.press("Escape");
+  await actions.waitFor({state:"hidden"});
+  assert.equal(await el("body.overlay-hidden").count(), 0);
+}
+
 // Chromium's computed tree includes native focus, modal isolation and live-region state.
 async function checkAccessibility(page, proof) {
   const cdp = await page.context().newCDPSession(page);
@@ -365,7 +452,7 @@ async function checkHistoryStatus(page, proof) {
       if (overlay) {
         window.chrome ??= {};
         const bridge = Object.assign(new EventTarget(), {
-          platform:["mac-workspace","axe-overlay"].includes(scenario) ? "macos" : "windows",
+          platform:["mac-workspace","axe-overlay","overlay-conversation"].includes(scenario) ? "macos" : "windows",
           postMessage:value => fixture.host.push(value),
         });
         window.chrome.webview = bridge;
@@ -377,6 +464,10 @@ async function checkHistoryStatus(page, proof) {
         const pathname = new URL(input,location.href).pathname;
         if ((init.method || "GET") !== "GET") {
           fixture.writes.push(pathname);
+          if (scenario === "overlay-conversation" && pathname === "/api/webchat") {
+            fixture.request = JSON.parse(init.body);
+            return new Response('{"t":"A fixture reply."}\n');
+          }
           if (scenario === "motion" && pathname === "/api/webchat") {
             return new Promise(resolve => {
               fixture.reply = () => resolve(new Response('{"t":"A fixture reply."}\n'));
@@ -413,11 +504,14 @@ async function checkHistoryStatus(page, proof) {
         const replies = {
           "/api/shield/status":shield,"/api/rewind":{frames:[]},"/api/hub/inbox":[],
           "/api/hub/prefs":{briefing_auto:false},
+          "/api/context/window":scenario === "overlay-conversation"
+            ? {source:"window-fixture",app:"Preview",title:"Release checklist.pdf"} : {},
           "/api/meetings":[],"/api/create/recent":[],"/api/create/info":{engines:{best:true},fast_supported:false},"/api/clips":[]};
         return Response.json(replies[pathname] || {});
       };
     }, {overlay,scenario,audit});
-    const view = audit || scenario === "motion" ? "home" : ["tools-workspace","quick-access","workspace-restore"].includes(scenario) ? "tools" : "shell-fixture";
+    const view = audit || ["motion","overlay-conversation"].includes(scenario) ? "home" :
+      ["tools-workspace","quick-access","workspace-restore"].includes(scenario) ? "tools" : "shell-fixture";
     await page.goto("https://shell.invalid/?view=" + view + (overlay ? "&overlay=1":""));
     const el = s=>page.locator(s), focus = ()=>page.evaluate(()=>document.activeElement.id || document.activeElement.className);
     const shot = async name=>{ if(proof) await page.screenshot({path:path.join(proof,name+".png")}); };
@@ -425,6 +519,8 @@ async function checkHistoryStatus(page, proof) {
     const fits = ()=>page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth);
     if (audit) {
       await checkDesignAccessibility(page, proof);
+    } else if (scenario === "overlay-conversation") {
+      await checkOverlayConversation(page, shot);
     } else if (scenario === "motion") {
       await checkMotionAndFeedback(page);
     } else if (scenario === "workspace-restore") {
@@ -755,6 +851,7 @@ async function checkHistoryStatus(page, proof) {
       unlock:Array(3).fill("/api/unlock"), accessibility:["/api/unlock"],
       "tools-workspace":["/api/utilities/plugins/status"], motion:Array(2).fill("/api/webchat"),
       "workspace-restore":["/api/pause"],
+      "overlay-conversation":["/api/webchat"],
     };
     assert.deepEqual(await page.evaluate(()=>fixture.writes), expectedWrites[scenario] || []);
     assert.deepEqual(errors,[]); assert.deepEqual(blocked,[]);
@@ -803,6 +900,9 @@ class WebShellTests(unittest.TestCase):
 
     def test_motion_and_immediate_interaction_feedback(self):
         self.exercise("motion")
+
+    def test_overlay_first_prompt_window_review_and_docking(self):
+        self.exercise("overlay-conversation")
 
     def test_unlock_focus_and_late_completion(self):
         self.exercise("unlock")

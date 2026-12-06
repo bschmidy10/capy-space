@@ -78,9 +78,9 @@ async function home(page) {
   assert.equal(await get(page, "windowContextChip").isVisible(), false);
   await get(page, "confirmWindowContext").press("Enter");
   await textIs(page, "#draftSourcePolicy", "Selected window included");
-  assert.ok(await get(page,"chatDetails").getByRole("button", {name:"Find a quote"}).isVisible());
-  assert.equal(await get(page,"chatDetails").getByRole("button", {name:"Draft a reply"}).isVisible(), false);
-  await get(page, "chatDetailsClose").press("Enter");
+  assert.ok(await get(page,"windowContextActions").getByRole("button", {name:"Find a quote"}).isVisible());
+  assert.equal(await get(page,"windowContextActions").getByRole("button", {name:"Draft a reply"}).isVisible(), false);
+  assert.ok(await q.evaluate(el => el === document.activeElement));
   await get(page, "windowContextChip").getByRole("button", {name:"Remove window context"}).press("Enter");
   assert.equal(await q.inputValue(), "Fixture draft");
 
@@ -128,8 +128,8 @@ async function temporaryAndBranches(page) {
   await get(page, "chatTemporary").press("Enter");
   assert.equal(await page.locator(".msg.me").count(), 0);
   await page.evaluate(async () => { await handle("first", "chat"); await handle("second", "chat"); });
-  await get(page, "chatDetailsTurn").selectOption("1");
-  await get(page, "chatDetailsBranch").press("Enter");
+  await page.getByRole("button", {name:"Actions for answer 1"}).click();
+  await get(page, "answerActions1").getByRole("button", {name:"Branch here"}).press("Enter");
   assert.equal(await page.locator(".msg.me").count(), 1);
   await page.evaluate(() => handle("new branch", "chat"));
   await get(page, "chatBranches").selectOption("0");
@@ -249,11 +249,10 @@ async function chatLifecycle(page) {
   await textIs(page, ".msg.ai", "Some text");
   await get(page,"chatStop").click();
   await textIs(page, ".msg.ai", "Reply stopped.");
-  if (!(await get(page,"chatDetails").isVisible())) await get(page,"chatDetailsToggle").click();
-  await get(page,"chatDetailsRegenerate").click();
+  await page.getByRole("button", {name:"Actions for answer 2"}).click();
+  await get(page,"answerActions3").getByRole("button", {name:"Regenerate"}).click();
   await page.waitForFunction(() => requests.filter(q => q === "Stop fixture").length === 2);
   assert.equal(await page.locator(".msg.me").count(), 2);
-  if (await get(page,"chatDetails").evaluate(el => el.matches(":modal"))) await page.keyboard.press("Escape");
   await q.fill("Keep this draft");
   await page.evaluate(() => showHome(null, true));
   assert.equal(await q.inputValue(), "Keep this draft");
@@ -263,7 +262,7 @@ async function chatLifecycle(page) {
 }
 
 async function chatLayout(page) {
-  await page.setViewportSize({width:1200,height:640});
+  await page.setViewportSize({width:1512,height:640});
   await page.evaluate(() => showHome());
   const composer = get(page,"hubform"), question = get(page,"hubq");
   const transcript = get(page,"chatTranscript"), latest = get(page,"chatLatest");
@@ -323,23 +322,29 @@ async function chatLayout(page) {
   };
 
   assert.equal(await transcript.isVisible(), false);
+  const details = get(page,"chatDetails"), detailsButton = get(page,"chatDetailsToggle");
+  const picker = details.getByLabel("Answer to inspect");
+  assert.equal(await details.isVisible(), false);
   for (let turn = 1; turn <= 6; turn++) {
     await ask("Fixture reply " + turn);
     await textIs(page, ".msg.ai", "Fixture reply " + turn + " 34");
     await followsTail();
     await checkVisible();
+    if (turn === 1) {
+      await detailsButton.click();
+      await details.getByRole("button", {name:"Dock"}).click();
+      await question.focus();
+    }
     assert.equal(await get(page,"chatDetails").getByRole("link", {name:"Fixture source"}).count(), turn === 1 ? 1 : 0);
   }
   assert.equal(await question.evaluate(el => document.activeElement === el), true);
-  const details = get(page,"chatDetails"), detailsButton = get(page,"chatDetailsToggle");
-  const picker = details.getByLabel("Answer to inspect");
   assert.equal(await detailsButton.getAttribute("aria-expanded"), "true");
   const sideBySide = await details.evaluate(panel => panel.getBoundingClientRect().left >
     document.getElementById("chatTranscript").getBoundingClientRect().right);
   assert.ok(sideBySide, "Conversation details should sit beside the transcript");
-  await details.getByRole("button", {name:"Close conversation details"}).click();
+  await details.getByRole("button", {name:"Close answer details"}).click();
   assert.equal(await details.isVisible(), false);
-  assert.equal(await detailsButton.textContent(), "Context & sources");
+  assert.equal(await detailsButton.textContent(), "Answer details");
   assert.equal(await detailsButton.evaluate(el => document.activeElement === el &&
     el.getBoundingClientRect().bottom <= document.getElementById("chatTranscript").getBoundingClientRect().top), true);
   await detailsButton.click();
@@ -352,8 +357,11 @@ async function chatLayout(page) {
       writeText: async text => { window.copiedAnswer = text; }
     }});
   });
-  await details.getByRole("button", {name:"Copy text"}).click();
-  await textIs(page, "#chatDetailsCopyStatus", "Answer text copied.");
+  await details.getByRole("button", {name:"Dock"}).click();
+  await details.getByRole("button", {name:"Jump to answer"}).click();
+  await page.getByRole("button", {name:"Actions for answer 1"}).click();
+  await get(page, "answerActions1").getByRole("button", {name:"Copy text"}).click();
+  await textIs(page, "#answerActionStatus1", "Answer text copied.");
   assert.match(await page.evaluate(() => window.copiedAnswer), /^Fixture reply 1 1\n[\s\S]*Fixture reply 1 34$/);
   await question.fill("Keep this draft while inspecting");
   await details.getByRole("button", {name:"Jump to answer"}).click();
@@ -363,8 +371,10 @@ async function chatLayout(page) {
   assert.equal(await question.inputValue(), "Keep this draft while inspecting");
   await detailsButton.click();
   await detailsButton.click();
+  await details.getByRole("button", {name:"Dock"}).click();
   assert.equal(await picker.inputValue(), "1");
-  await details.getByLabel("Answer mode").selectOption("chat");
+  assert.equal(await details.getByLabel("Answer mode").count(), 0);
+  await get(page,"compactMode").selectOption("chat");
   assert.equal(await get(page,"compactMode").inputValue(), "chat");
   await ask("Streaming fixture");
   await page.waitForFunction(() => !!window.addChatLines);
@@ -390,6 +400,7 @@ async function chatLayout(page) {
   assert.equal(await transcript.evaluate(el => document.activeElement === el), true);
 
   await question.fill("");
+  if (await details.isVisible()) await detailsButton.click();
   for (const [width,height,overlay] of [
     [1080,660,true], [760,520,true], [640,420,false], [320,360,true]
   ]) {

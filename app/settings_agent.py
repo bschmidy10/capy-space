@@ -21,7 +21,7 @@ import subprocess
 import threading
 import sys
 import time
-from pathlib import Path
+from osenv import profile_root
 
 if sys.platform == "win32":
     import ctypes.wintypes as wt
@@ -29,7 +29,7 @@ if sys.platform == "win32":
 
 import numpy as np
 
-ROOT = Path(os.environ["LOCALAPPDATA"]) / "MyRecall"
+ROOT = profile_root()
 
 # id, title, uri, description (how people describe the problem), action (optional)
 CATALOG = [

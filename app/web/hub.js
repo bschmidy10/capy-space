@@ -9,7 +9,7 @@ const PLACEHOLDER = {
   recall: "Ask about something you saw or saved…",
   settings: "What would you like to change?",
 };
-const DEFAULT_PLACEHOLDER = "Ask Capy…";
+const DEFAULT_PLACEHOLDER = "Type a question…";
 
 function mdLite(s) {
   return esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>").replace(/^#{1,4}\s+(.*)$/gm, "<b>$1</b>")
@@ -163,7 +163,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   const preferences = localItem ? null : api("/api/hub/prefs").catch(() => null);
   const hr = new Date().getHours();
   const homeTitle = mode => ({files:"Ask your files",recall:"Ask about your history",settings:"Change a device setting"}[mode] || "Ask Capy");
-  main.innerHTML = `<div class="hub home-hub">
+  main.innerHTML = `<div class="hub home-hub${localItem ? "" : " conversation-home"}">
     <style>
       #recentbox button.doc {min-width:0;text-align:left;color:inherit;font:inherit}
       #recentbox .doc :is(.name,.where) {display:block;white-space:normal;overflow-wrap:anywhere}
@@ -189,7 +189,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
           <button class="btn sm" id="chatTemporary" type="button" aria-pressed="${hub.temporary}">Temporary chat</button>
           <select class="hkrec" id="chatBranches" aria-label="Switch conversation branch" hidden></select>
           <button class="btn sm" id="chatStop" type="button" hidden>Stop reply</button>
-          <button class="btn sm chat-details-toggle" id="chatDetailsToggle" type="button" aria-controls="chatDetails" aria-expanded="false">Context &amp; sources</button>
+          <button class="btn sm chat-details-toggle" id="chatDetailsToggle" type="button" aria-controls="chatDetails" aria-expanded="false">Answer details</button>
         </div></div>
         <div id="chatTranscript" class="chat-transcript" role="region" aria-label="Conversation" tabindex="0"><div id="conv"></div></div>
         <button type="button" class="btn chat-latest" id="chatLatest" hidden>↓ Jump to latest</button>
@@ -197,12 +197,21 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     <div class="chat-composer"><form class="ask" id="hubform">
       ${localItem ? "" : `<div class="composer-drop-hint" aria-hidden="true">${icon("attach")}Drop an image here</div>`}
       ${localItem ? '<div id="localItemChip"><span id="localItemLabel" data-item-label>Local attachment</span><button class="btn sm" type="button" aria-label="Remove attachment">Remove</button></div>' : ""}
-      ${localItem ? "" : '<div id="windowContextChip" hidden><span></span><button type="button" class="btn sm" aria-label="Remove window context">Remove</button></div>'}
+      ${localItem ? "" : `<div id="windowContextChip" hidden>
+        <div class="window-context-label"><b id="windowContextLabel"></b><span>Included for the next message</span></div>
+        <button type="button" class="btn sm" aria-label="Remove window context">Remove</button>
+      </div>
+      <div id="windowContextActions" class="chat-detail-actions" hidden>
+        <button type="button" class="btn sm" data-context-question="Summarize this window.">Summarize</button>
+        <button type="button" class="btn sm" data-context-question="What are the main points I should know from this window?">Find key points</button>
+        <button type="button" class="btn sm" data-context-kind="pdf" data-context-question="Find one short, relevant quote from this document.">Find a quote</button>
+        <button type="button" class="btn sm" data-context-kind="message" data-context-question="Draft a reply based on this window.">Draft a reply</button>
+      </div>`}
       <textarea id="hubq" aria-label="Ask Capy" aria-describedby="${localItem ? "localItemLabel draftSourcePolicy" : "draftSourcePolicy"}" rows="2" placeholder="${esc(PLACEHOLDER[hub.mode] || DEFAULT_PLACEHOLDER)}"></textarea>
       <div class="askbar">
         ${localItem ? "" : `<div class="composer-source-controls">
           <label class="mode-picker">${icon("chat")}<select class="compact-mode" id="compactMode" aria-label="Answer mode">${modes.map(([v, label]) => `<option value="${v}" ${hub.mode === v ? "selected" : ""}>${label}</option>`).join("")}</select></label>
-          <button class="btn composer-context" type="button" id="hubscr" aria-controls="chatDetails">${icon("screen")}<span>Window</span></button>
+          <button class="btn composer-context" type="button" id="hubscr" aria-haspopup="dialog" aria-controls="windowContextReview">${icon("screen")}<span>Add current window</span></button>
         </div>`}
         <div class="row">${localItem ? "" : `<span id="hubimg"></span>
         <button class="btn ib" type="button" id="hubatt" aria-label="Attach an image" title="Attach an image (or paste one into the box)">${icon("attach")}</button>
@@ -219,53 +228,42 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
       <div id="attachmentStatus" class="muted" role="status"></div>
       <p class="draft-source-policy" id="draftSourcePolicy">${localItem ? "On-device answer from the attached item" : "Checking answer sources…"}</p>
     </form>
-    ${localItem ? "" : `<nav class="home-shortcuts" aria-label="Quick access">
+    ${localItem || document.body.classList.contains("overlay") ? "" : `<nav class="home-shortcuts" aria-label="Quick access">
       <button type="button" data-home-destination="files">${icon("files")}Find files</button>
       <button type="button" data-home-destination="meetings">${icon("meetings")}Meeting notes</button>
       <button type="button" data-home-destination="create">${icon("create")}Create image</button>
     </nav>`}</div>
-    ${localItem ? "" : `<dialog id="chatDetails" aria-labelledby="chatDetailsTitle">
-      <div class="chat-details-heading"><h2 id="chatDetailsTitle" tabindex="-1">Context & sources</h2>
-        <button type="button" class="btn sm" id="chatDetailsClose" aria-label="Close conversation details">×</button></div>
-      <section class="window-context" aria-labelledby="windowContextTitle">
-        <div class="context-card-title">${icon("screen")}<h3 id="windowContextTitle">Current window</h3></div>
+    ${localItem ? "" : `<dialog id="windowContextReview" aria-labelledby="windowContextTitle">
+        <h2 id="windowContextTitle">Add current window</h2>
         <p id="windowContextStatus" role="status">Choose which window to include in your next question.</p>
+        <p id="windowContextConsent" class="muted" hidden>Use this window for your next message?</p>
         <div class="chat-detail-actions">
-          <button type="button" class="btn sm" id="chooseWindowContext">Check current window</button>
           <button type="button" class="btn sm go" id="confirmWindowContext" hidden>Use window</button>
-          <button type="button" class="btn sm" id="clearWindowContext" hidden>Remove</button>
+          <button type="button" class="btn sm" id="chooseWindowContext" hidden>Try again</button>
           <button type="button" class="btn sm" id="windowContextPermission" hidden>Open Mac privacy settings</button>
+          <button type="button" class="btn sm" id="clearWindowContext" autofocus>Cancel</button>
         </div>
-        <div id="windowContextActions" class="chat-detail-actions" hidden>
-          <button type="button" class="btn sm" data-context-question="Summarize this window.">Summarize</button>
-          <button type="button" class="btn sm" data-context-question="What are the main points I should know from this window?">Find key points</button>
-          <button type="button" class="btn sm" data-context-kind="pdf" data-context-question="Find one short, relevant quote from this document.">Find a quote</button>
-          <button type="button" class="btn sm" data-context-kind="message" data-context-question="Draft a reply based on this window.">Draft a reply</button>
-        </div>
-      </section>
+    </dialog>
+    <dialog id="chatDetails" aria-labelledby="chatDetailsTitle">
+      <div class="chat-details-heading"><h2 id="chatDetailsTitle" tabindex="-1">Answer details</h2>
+        <div class="chat-detail-actions">
+          <button type="button" class="btn sm" id="chatDetailsDock" aria-pressed="false">Dock</button>
+          <button type="button" class="btn sm" id="chatDetailsClose" aria-label="Close answer details">×</button>
+        </div></div>
       <section><label for="chatDetailsTurn"><b>Answer to inspect</b></label>
         <input type="search" id="chatDetailsSearch" class="hkrec" aria-label="Search conversation questions" placeholder="Search questions…">
         <select id="chatDetailsTurn" class="hkrec"><option value="latest">Latest answer</option></select>
         <p class="muted" id="chatDetailsAnswer"></p>
-        <div class="chat-detail-actions">
-          <button type="button" class="btn sm" id="chatDetailsJump">Jump to answer</button>
-          <button type="button" class="btn sm" id="chatDetailsCopy">Copy text</button>
-          <button type="button" class="btn sm" id="chatDetailsExport">Export Markdown</button>
-          <button type="button" class="btn sm" id="chatDetailsBranch">Branch here</button>
-          <button type="button" class="btn sm" id="chatDetailsRegenerate" hidden>Regenerate</button>
-          <button type="button" class="btn sm" id="chatDetailsPin" aria-pressed="false">Pin answer</button>
-        </div>
-        <p class="muted" id="chatDetailsCopyStatus" role="status"></p></section>
+        <button type="button" class="btn sm" id="chatDetailsJump">Jump to answer</button>
+        <p class="muted" id="chatDetailsSourceStatus" role="status"></p></section>
       <section><h3>Sources</h3>
-        <p class="muted" id="chatDetailsNoSources">No sources for this answer.</p>
+        <p id="chatDetailsWindow" hidden></p>
+        <p class="muted" id="chatDetailsNoSources">No linked sources for this answer.</p>
         <ul id="chatDetailSources" class="chat-detail-sources" hidden></ul></section>
-      <section><label for="chatDetailsMode"><b>Answer mode</b></label>
-        <select id="chatDetailsMode" class="hkrec">${modes.map(([v, label]) => `<option value="${v}" ${hub.mode === v ? "selected" : ""}>${label}</option>`).join("")}</select></section>
-      <section><h3>Draft attachment</h3><p class="muted" id="chatDetailsAttachment"></p>
-        <button type="button" class="btn sm" id="chatDetailsAttach">Attach image</button></section>
-      <section id="chatImageQueue" hidden><h3>Image jobs</h3><ul class="chat-detail-sources"></ul></section>
     </dialog>`}
-    ${localItem ? "" : '<details id="homeRecent" class="home-recent home-start"><summary>Recent activity</summary><div id="recentbox"></div></details>'}<p id="chatAnnouncement" class="sr-only" role="status" aria-atomic="true"></p></div>`;
+    ${localItem ? "" : `<details id="homeRecent" class="home-recent home-start"><summary>Recent activity</summary><div id="recentbox"></div>
+      <section id="chatImageQueue" hidden><h3>Image jobs</h3><ul class="chat-detail-sources"></ul></section>
+    </details>`}<p id="chatAnnouncement" class="sr-only" role="status" aria-atomic="true"></p></div>`;
   const q = $("#hubq");
   q.value = draft ?? (localItem ? "" : hub.draft || "");
   let attachmentVersion = 0, attaching = false;
@@ -280,13 +278,10 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   }
   q.addEventListener("input", () => { hub.draft = q.value; });
   const recent = document.getElementById("homeRecent");
-  recent.ontoggle = () => { if (recent.open) renderRecent(); };
+  const disposeImageQueue = mountRecentImageJobs(recent);
   const details = mountChatDetails();
-  const followConversation = watchConversationScroll(details.dispose);
-  q.openWindowContext = options => {
-    details.open();
-    windowContext.choose(options);
-  };
+  const followConversation = watchConversationScroll(() => { details.dispose(); disposeImageQueue(); });
+  q.openWindowContext = windowContext.choose;
   renderConv();
   q.focus();
   $("#chatArchiveOpen").onclick = showChatArchive;
@@ -332,12 +327,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     e.preventDefault(); const t = q.value.trim();
     if (revision !== navRevision || !q.isConnected) return;
     if (attaching || (!t && !hub.image)) return;
-    if (windowContext.awaitingConfirmation()) {
-      details.open();
-      const confirm = $("#confirmWindowContext");
-      (confirm.hidden ? $("#chatDetailsTitle") : confirm).focus({preventScroll:true});
-      return;
-    }
+    if (windowContext.awaitingConfirmation()) return;
     attachmentVersion++;
     attachmentStatus.textContent = "";
     const image = hub.image;
@@ -412,7 +402,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     const file = [...(e.clipboardData?.files || [])].find(x => x.type.startsWith("image/"));
     if (file) { e.preventDefault(); attachFile(file); }
   });
-  $("#hubscr").addEventListener("click", () => q.openWindowContext({focus:true}));
+  $("#hubscr").addEventListener("click", () => q.openWindowContext());
   if (hub.image) setImage(hub.image);
   $("#conv").addEventListener("click", e => {
     const button = e.target.closest("[data-reuse-turn]");
@@ -430,14 +420,13 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   });
   const selectMode = (value, focusComposer = true) => {
     hub.mode = value;
-    $("#compactMode").value = $("#chatDetailsMode").value = value;
+    $("#compactMode").value = value;
     $(".chat-title").textContent = homeTitle(value);
     q.placeholder = PLACEHOLDER[value] || DEFAULT_PLACEHOLDER;
     $("#answerOptions").hidePopover();
     if (focusComposer) q.focus();
   };
   $("#compactMode").onchange = e => selectMode(e.target.value);
-  $("#chatDetailsMode").onchange = e => selectMode(e.target.value, false);
   $("#hubmic").addEventListener("click", micToggle);
   $("#hubdeep").addEventListener("click", () => { hub.deep = !hub.deep; $("#hubdeep").setAttribute("aria-pressed", String(hub.deep)); });
   $("#hubweb").addEventListener("click", () => { hub.web = !hub.web; $("#hubweb").classList.toggle("on", hub.web); $("#hubweb").setAttribute("aria-pressed", String(hub.web)); updateDraftSourcePolicy(); $("#answerOptions").hidePopover(); q.focus(); });
@@ -540,7 +529,6 @@ function setImage(dataUrl) {
   if (typeof dataUrl === "string" && /^data:image\/(?:png|jpeg|webp);base64,/i.test(dataUrl)) {
     slot.querySelector("img").src = dataUrl;
   }
-  updateChatDetails();
   slot.querySelector("button")?.addEventListener("click", () => {
     setImage(null);
     $("#attachmentStatus").textContent = "Image removed.";
@@ -906,68 +894,69 @@ function openWindowContext() {
     hub.navFrom = null;
     showHome(null, true);
   }
-  $("#hubq")?.openWindowContext?.({focus:true});
+  $("#hubq")?.openWindowContext?.();
 }
 
 function mountWindowContext(composer) {
-  const chip = $("#windowContextChip"), status = $("#windowContextStatus");
-  const check = $("#chooseWindowContext"), confirm = $("#confirmWindowContext");
-  const remove = $("#clearWindowContext"), actions = $("#windowContextActions");
-  const initial = status.textContent;
+  const chip = $("#windowContextChip"), label = $("#windowContextLabel"), actions = $("#windowContextActions");
+  const review = $("#windowContextReview"), status = $("#windowContextStatus");
+  const retry = $("#chooseWindowContext"), confirm = $("#confirmWindowContext"), cancel = $("#clearWindowContext");
+  const permission = $("#windowContextPermission"), consent = $("#windowContextConsent");
+  const pick = $("#hubscr"), pickLabel = pick.querySelector("span");
   const events = new AbortController(), signal = events.signal;
   const bridge = window.chrome?.webview;
-  const permission = $("#windowContextPermission");
-  let candidate = null, selected = null, generation = 0;
+  let candidate = null, selected = null, generation = 0, checking = false;
 
-  function update(message = initial) {
+  function showSelection() {
     chip.hidden = actions.hidden = !selected;
-    confirm.hidden = !candidate || !!selected;
-    remove.hidden = !candidate && !selected;
-    permission.hidden = true;
-    const item = selected || candidate;
-    const label = item ? item.app + " · " + item.title : "";
-    chip.firstElementChild.textContent = label;
+    label.textContent = selected ? `${selected.app} · ${selected.title}` : "";
+    pickLabel.textContent = selected ? "Change window" : "Add current window";
+    actions.querySelector('[data-context-kind="pdf"]').hidden = !selected || !/preview|acrobat|\.pdf\b/i.test(label.textContent);
+    actions.querySelector('[data-context-kind="message"]').hidden = !selected || !/mail|message|slack|teams|outlook/i.test(label.textContent);
     updateDraftSourcePolicy();
-    status.textContent = item ? label + (selected ? " · Included for the next message" : "") : message;
-    check.textContent = item ? "Change window" : "Check current window";
-    actions.querySelector('[data-context-kind="pdf"]').hidden = !selected || !/preview|acrobat|\.pdf\b/i.test(label);
-    actions.querySelector('[data-context-kind="message"]').hidden = !selected || !/mail|message|slack|teams|outlook/i.test(label);
+  }
+  function closeReview() {
+    generation++;
+    checking = false;
+    candidate = null;
+    status.textContent = "";
+    if (review.open) review.close();
   }
   function clear() {
-    generation++;
-    candidate = selected = null;
-    check.disabled = false;
-    update();
+    closeReview();
+    selected = null;
+    showSelection();
   }
-  async function choose({focus = false} = {}) {
-    if (check.disabled || document.hidden || signal.aborted) return;
-    clear();
+  async function choose() {
+    if (checking || document.hidden || signal.aborted) return;
+    candidate = null;
+    confirm.hidden = consent.hidden = retry.hidden = permission.hidden = true;
     if (hub.temporary || hub.image) {
-      update(hub.temporary ? "End Temporary chat to use a window." : "Remove your image attachment to use a window.");
-      if (focus) check.focus({preventScroll:true});
+      status.textContent = hub.temporary ? "End Temporary chat to use a window." : "Remove your image attachment to use a window.";
+      if (!review.open) showShellDialog(review);
       return;
     }
     const request = ++generation;
-    check.disabled = true;
-    update("Checking the current window…");
-    const current = () => request === generation && !signal.aborted;
+    checking = true;
+    status.textContent = "Checking the current window…";
+    if (!review.open) showShellDialog(review);
+    const current = () => request === generation && !signal.aborted && review.open;
     try {
       let result = await api("/api/context/window");
       if (!current()) return;
       if (result.locked && await requireUnlock() && current()) result = await api("/api/context/window");
       if (!current()) return;
       candidate = result.source ? result : null;
-      update(result.reason || "Capy couldn’t identify a window.");
+      status.textContent = candidate ? `${candidate.app} · ${candidate.title}` : result.reason || "Capy couldn’t identify a window.";
       permission.hidden = !(result.permission === "screen" && bridge?.platform === "macos");
     } catch {
-      if (current()) update("Window context is unavailable. Try again.");
+      if (current()) status.textContent = "Window context is unavailable. Try again.";
     } finally {
       if (current()) {
-        check.disabled = false;
-        const panel = $("#chatDetails");
-        if (focus && panel.open && (panel.contains(document.activeElement) || document.activeElement === composer)) {
-          (candidate ? confirm : check).focus({preventScroll:true});
-        }
+        checking = false;
+        confirm.hidden = consent.hidden = !candidate;
+        retry.hidden = !!candidate;
+        if (review.contains(document.activeElement)) (candidate ? confirm : retry).focus({preventScroll:true});
       }
     }
   }
@@ -980,37 +969,35 @@ function mountWindowContext(composer) {
     bridge?.removeEventListener?.("message", handoff);
   });
   observer.observe(main, {childList:true});
-  check.onclick = () => choose({focus:true});
+  retry.onclick = choose;
   confirm.onclick = () => {
     if (!candidate) return;
     selected = candidate;
-    update();
-    actions.querySelector("button").focus({preventScroll:true});
+    closeReview();
+    showSelection();
+    composer.focus({preventScroll:true});
   };
+  const cancelReview = () => { closeReview(); pick.focus({preventScroll:true}); };
+  cancel.onclick = cancelReview;
+  review.addEventListener("cancel", event => { event.preventDefault(); cancelReview(); });
   permission.onclick = () => bridge?.postMessage("open-privacy");
-  remove.onclick = () => { clear(); check.focus(); };
-  chip.querySelector("button").onclick = () => { clear(); composer.focus(); };
+  chip.querySelector("button").onclick = () => { clear(); composer.focus({preventScroll:true}); };
   actions.onclick = event => {
     const action = event.target.closest("[data-context-question]");
     if (!action || !selected) return;
     if (composer.value.trim()) {
-      status.textContent = "Send or clear your draft before starting another question.";
+      $("#attachmentStatus").textContent = "Send or clear your draft before starting another question.";
       return;
     }
     hub.draft = composer.value = action.dataset.contextQuestion;
-    if ($("#chatDetails").matches(":modal")) $("#chatDetails").close();
     composer.focus({preventScroll:true});
   };
   document.addEventListener("visibilitychange", () => { if (document.hidden) clear(); }, {signal});
   window.addEventListener("capy-shield-protection", clear, {signal});
   window.addEventListener("capy-window-context-revoked", clear, {signal});
   bridge?.addEventListener("message", handoff);
-  return {
-    choose, clear,
-    active: () => check.disabled || !!candidate,
-    awaitingConfirmation: () => check.disabled || (!!candidate && !selected),
-    selected: () => selected?.source || null,
-  };
+  return {choose, clear, active: () => review.open || !!selected,
+    awaitingConfirmation: () => review.open, selected: () => selected?.source || null};
 }
 
 const chatDetailsState = new WeakMap();
@@ -1020,53 +1007,73 @@ function inspectedAnswer(picker) {
 }
 
 function mountChatDetails() {
-  const panel = $("#chatDetails"), toggle = $("#chatDetailsToggle"), windowButton = $("#hubscr");
-  const picker = $("#chatDetailsTurn"), status = $("#chatDetailsCopyStatus");
+  const panel = $("#chatDetails"), toggle = $("#chatDetailsToggle"), dock = $("#chatDetailsDock");
+  const picker = $("#chatDetailsTurn"), status = $("#chatDetailsSourceStatus");
   const home = panel.closest(".home-hub");
-  const desktop = matchMedia("(min-width:1120px)");
+  const preference = "capy.chatDetails.pinned";
   const state = {turnCount: -1, answer: null, webSources: null, localSources: null};
   chatDetailsState.set(panel, state);
+  let pinned = localStorage.getItem(preference) === "1";
+  let docked = false;
   const reflect = () => {
-    home.classList.toggle("details-docked", desktop.matches && panel.open);
     toggle.setAttribute("aria-expanded", String(panel.open));
-    windowButton.setAttribute("aria-expanded", String(panel.open));
-    toggle.textContent = panel.open ? "Hide context" : "Context & sources";
+    dock.setAttribute("aria-pressed", String(pinned));
+  };
+  const open = () => {
+    if (!panel.open) {
+      showShellDialog(panel);
+      $("#chatDetailsTitle").focus({preventScroll:true});
+    }
+    reflect();
+  };
+  const setPinned = value => {
+    pinned = value;
+    if (value) localStorage.setItem(preference, "1");
+    else localStorage.removeItem(preference);
   };
   const layout = () => {
-    if (panel.matches(":modal")) panel.close();
-    panel.open = desktop.matches && localStorage.getItem("capy.chatDetails.closed") !== "1";
+    const focused = panel.contains(document.activeElement) ? document.activeElement : null;
+    if (!hub.chat.length && panel.open) {
+      panel.close();
+      docked = false;
+      if (focused) $("#hubq").focus({preventScroll:true});
+      reflect();
+      return;
+    }
+    // Leave a full reading column and equal side gutters so docking doesn't move the draft.
+    const rootFont = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const style = getComputedStyle(home);
+    const rem = name => Number.parseFloat(style.getPropertyValue(name));
+    const dockWidth = rootFont * (rem("--reading-width") + 2 * (rem("--inspector-width") + rem("--inspector-gap")));
+    const shouldDock = hub.chat.length > 0 && pinned && home.clientWidth >= dockWidth;
+    if (shouldDock === docked) return;
+    if (panel.open) panel.close();
+    docked = shouldDock;
+    if (docked) panel.open = true;
+    else if (focused && hub.chat.length) open();
+    if (panel.open) focused?.focus({preventScroll:true});
+    else if (focused) $("#hubq").focus({preventScroll:true});
     reflect();
   };
   const close = () => {
-    if (desktop.matches) {
-      localStorage.setItem("capy.chatDetails.closed", "1");
-      panel.open = false;
-    } else panel.close();
+    if (docked) setPinned(false);
+    panel.close();
+    docked = false;
     reflect();
     toggle.focus({preventScroll:true});
-  };
-  const open = () => {
-    if (panel.open) return;
-    if (desktop.matches) {
-      localStorage.removeItem("capy.chatDetails.closed");
-      panel.open = true;
-    } else { showShellDialog(panel); $("#chatDetailsTitle").focus({preventScroll:true}); }
-    reflect();
   };
   toggle.addEventListener("click", () => panel.open ? close() : open());
   panel.addEventListener("close", reflect);
   panel.addEventListener("cancel", event => { event.preventDefault(); close(); });
   $("#chatDetailsClose").addEventListener("click", close);
+  dock.addEventListener("click", () => {
+    setPinned(!pinned);
+    layout();
+    reflect();
+  });
+  dock.title = "Keep answer details beside the conversation on wide displays";
   picker.addEventListener("change", updateChatDetails);
   $("#chatDetailsSearch").addEventListener("input", () => {
-    state.turnCount = -1;
-    updateChatDetails();
-  });
-  $("#chatDetailsPin").addEventListener("click", () => {
-    const answer = inspectedAnswer(picker);
-    if (!answer) return;
-    answer.pinned = !answer.pinned;
-    if (answer.pinned) picker.value = String(hub.chat.indexOf(answer));
     state.turnCount = -1;
     updateChatDetails();
   });
@@ -1090,58 +1097,83 @@ function mountChatDetails() {
     transcript.scrollTop += bubble.getBoundingClientRect().top - transcript.getBoundingClientRect().top - 8;
     bubble.focus({preventScroll:true});
   });
-  $("#chatDetailsCopy").addEventListener("click", async () => {
-    const answer = inspectedAnswer(picker);
-    const reply = answer?.content?.trim();
-    if (!reply) return;
-    let message;
-    try {
-      await navigator.clipboard.writeText(reply);
-      message = "Answer text copied.";
-    } catch {
-      message = "Couldn’t copy the answer text.";
+  $("#conv").addEventListener("click", async event => {
+    const button = event.target.closest("[data-answer-action]");
+    if (!button) return;
+    const row = button.closest(".airow");
+    const answer = hub.chat[Number(row.dataset.turn)];
+    if (!answer || conversationRows.get(answer)?.row !== row) return;
+    const action = button.dataset.answerAction;
+    const menu = button.closest("[popover]");
+    menu?.hidePopover();
+    const announcement = $("#chatAnnouncement");
+    const feedback = row.querySelector("output");
+    const report = message => {
+      feedback.textContent = message;
+      clearTimeout(feedback.clearMessage);
+      feedback.clearMessage = setTimeout(() => { feedback.textContent = ""; }, 3500);
+    };
+    if (action === "sources") {
+      picker.value = String(hub.chat.indexOf(answer));
+      updateChatDetails();
+      open();
+      $("#chatDetailsTitle").focus({preventScroll:true});
+    } else if (action === "copy" && answer.content?.trim()) {
+      let message = "Answer text copied.";
+      try { await navigator.clipboard.writeText(answer.content.trim()); }
+      catch { message = "Couldn’t copy the answer text."; }
+      if (row.isConnected) report(message);
+    } else if (action === "regenerate" && answer.generation && !answer.generation.windowSource && !answer.pending && answer === hub.chat.at(-1)) {
+      $("#hubq").focus({preventScroll:true});
+      restartChatAnswer(answer);
+    } else if (action === "branch" && answer.content && !hub.temporary && !hub.chat.some(message => message.pending)) {
+      if (hub.branches.length >= 6) {
+        report("Save or start a new conversation before making another branch.");
+        return;
+      }
+      hub.branches.push(hub.chat);
+      hub.chat = hub.chat.slice(0, hub.chat.indexOf(answer) + 1).map(message => ({...message, liveTimer:null}));
+      picker.value = "latest";
+      renderConv();
+      $("#hubq").focus({preventScroll:true});
+      announcement.textContent = "Branch started. Use the conversation selector to return to the original.";
+    } else if (action === "export" && answer.content && !answer.pending && !hub.temporary) {
+      exportChatAnswer(answer);
+      report("Markdown export requested.");
+    } else if (action === "pin") {
+      answer.pinned = !answer.pinned;
+      state.turnCount = -1;
+      if (answer.pinned) picker.value = String(hub.chat.indexOf(answer));
+      updateChatDetails();
+      syncAnswerActions(answer, row);
+      report(answer.pinned ? "Answer pinned." : "Answer unpinned.");
     }
-    if (panel.isConnected && inspectedAnswer(picker) === answer) status.textContent = message;
   });
-  $("#chatDetailsRegenerate").addEventListener("click", () => {
-    const answer = inspectedAnswer(picker);
-    if (!answer?.generation || !!answer.generation.windowSource || answer.pending || answer !== hub.chat.at(-1)) return;
-    restartChatAnswer(answer);
-  });
-  $("#chatDetailsBranch").onclick = () => {
-    const answer = inspectedAnswer(picker);
-    if (!answer?.content || hub.temporary || hub.chat.some(message => message.pending)) return;
-    if (hub.branches.length >= 6) { status.textContent = "Save or start a new conversation before making another branch."; return; }
-    hub.branches.push(hub.chat);
-    hub.chat = hub.chat.slice(0, hub.chat.indexOf(answer) + 1).map(message => ({...message, liveTimer:null}));
-    picker.value = "latest";
-    renderConv();
-    status.textContent = "Branch started. Use the conversation selector to return to the original.";
-  };
-  $("#chatDetailsExport").onclick = async () => {
-    const answer = inspectedAnswer(picker);
-    if (!answer?.content || answer.pending || hub.temporary) return;
-    const prior = hub.chat[hub.chat.indexOf(answer) - 1];
-    const web = (answer.web?.sources || []).filter(source => /^https?:\/\/[^\s<>]+$/i.test(source.url));
-    const local = (answer.evidence || []).map(source => `${source.label || source.type}${source.page ? ` · page ${source.page}` : ""}`);
-    const refs = web.map(source => `${source.title || source.site || "Web source"} <${source.url}>`).concat(local);
-    const markdown = [`## You\n\n${prior?.content || ""}`, `## Capy\n\n${answer.content}`,
-      ...(refs.length ? ["### Sources\n\n" + refs.map(ref => "- " + ref.replace(/[\r\n]/g, " ")).join("\n")] : [])].join("\n\n");
-    const url = URL.createObjectURL(new Blob([markdown], {type:"text/markdown"}));
-    const link = document.createElement("a");
-    link.href = url; link.download = "capy-conversation.md";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
-    status.textContent = "Markdown export requested.";
-  };
-  $("#chatDetailsAttach").addEventListener("click", () => {
-    if (panel.matches(":modal")) close();
-    $("#hubatt").click();
-  });
+  const observer = new ResizeObserver(layout);
+  observer.observe(home);
+  state.layout = layout;
+  return {dispose: () => observer.disconnect()};
+}
+
+function exportChatAnswer(answer) {
+  const prior = hub.chat[hub.chat.indexOf(answer) - 1];
+  const web = (answer.web?.sources || []).filter(source => /^https?:\/\/[^\s<>]+$/i.test(source.url));
+  const local = (answer.evidence || []).map(source => `${source.label || source.type}${source.page ? ` · page ${source.page}` : ""}`);
+  const refs = web.map(source => `${source.title || source.site || "Web source"} <${source.url}>`).concat(local);
+  const markdown = [`## You\n\n${prior?.content || ""}`, `## Capy\n\n${answer.content}`,
+    ...(refs.length ? ["### Sources\n\n" + refs.map(ref => "- " + ref.replace(/[\r\n]/g, " ")).join("\n")] : [])].join("\n\n");
+  const url = URL.createObjectURL(new Blob([markdown], {type:"text/markdown"}));
+  const link = document.createElement("a");
+  link.href = url; link.download = "capy-conversation.md";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+function mountRecentImageJobs(recent) {
   const queue = $("#chatImageQueue");
   let queueRequest = false;
   const poll = async () => {
-    if (!panel.open || !queue.isConnected || queueRequest || document.hidden || document.body.classList.contains("overlay-hidden")) return;
+    if (!recent.open || !recent.offsetParent || queueRequest || document.hidden || document.body.classList.contains("overlay-hidden")) return;
     queueRequest = true;
     try {
       const jobs = await api("/api/create/queue");
@@ -1162,17 +1194,16 @@ function mountChatDetails() {
         if (row.firstChild.textContent !== label) row.firstChild.textContent = label;
       }
       for (const row of byId.values()) {
-        if (row.contains(document.activeElement)) toggle.focus({preventScroll:true});
+        if (row.contains(document.activeElement)) recent.querySelector("summary").focus({preventScroll:true});
         row.remove();
       }
       queue.hidden = !list.childElementCount;
     } catch { /* Keep the last observed queue if a poll failed. */ }
     finally { queueRequest = false; }
   };
-  const queueTimer = setInterval(poll, 5000);
-  desktop.addEventListener("change", layout);
-  layout();
-  return {open, dispose: () => { clearInterval(queueTimer); desktop.removeEventListener("change", layout); }};
+  const timer = setInterval(poll, 5000);
+  recent.ontoggle = () => { if (recent.open) { renderRecent(); poll(); } };
+  return () => clearInterval(timer);
 }
 
 function updateChatDetails() {
@@ -1199,34 +1230,27 @@ function updateChatDetails() {
   }
   const answer = inspectedAnswer(picker);
   if (state.answer !== answer) {
-    $("#chatDetailsCopyStatus").textContent = "";
+    $("#chatDetailsSourceStatus").textContent = "";
     state.answer = answer;
   }
-  const provider = $("#chatDetailsAnswer"), attachment = $("#chatDetailsAttachment");
+  const provider = $("#chatDetailsAnswer");
   const via = [answer?.via, answer?.workLabel].filter(Boolean).join(" · ") || (answer?.pending ? "Answer in progress…" : "");
-  const image = hub.image ? "Image attached to your draft." : "No image attached.";
   if (provider.textContent !== via) provider.textContent = via;
-  if (attachment.textContent !== image) attachment.textContent = image;
   $("#chatDetailsJump").disabled = !answer;
-  $("#chatDetailsCopy").disabled = !answer?.content?.trim();
-  $("#chatDetailsBranch").disabled = !answer?.content || hub.temporary || hub.chat.some(message => message.pending);
-  $("#chatDetailsExport").disabled = !answer?.content || answer?.pending || hub.temporary;
-  $("#chatDetailsRegenerate").hidden = !answer?.generation || !!answer.generation.windowSource || answer.pending || answer !== hub.chat.at(-1);
-  const pin = $("#chatDetailsPin");
-  pin.disabled = !answer;
-  const pressed = String(!!answer?.pinned);
-  if (pin.getAttribute("aria-pressed") !== pressed) {
-    pin.setAttribute("aria-pressed", pressed);
-    pin.textContent = answer?.pinned ? "Unpin answer" : "Pin answer";
-  }
+  const screen = $("#chatDetailsWindow");
+  const windowLabel = [answer?.screen?.app, answer?.screen?.title].filter(Boolean).join(" · ");
+  if (screen.textContent !== windowLabel) screen.textContent = windowLabel;
+  screen.hidden = !windowLabel;
+  const list = $("#chatDetailSources");
+  const empty = $("#chatDetailsNoSources");
+  empty.hidden = !list.hidden || !!windowLabel;
   const sources = answer?.web?.sources || null, local = answer?.evidence || null;
   if (state.webSources === sources && state.localSources === local) return;
   state.webSources = sources;
   state.localSources = local;
-  const list = $("#chatDetailSources");
   const links = (sources || []).filter(s => /^https?:\/\//i.test(s.url || "")).slice(0, 8);
   list.hidden = !(links.length || local?.length);
-  $("#chatDetailsNoSources").hidden = !list.hidden;
+  empty.hidden = !list.hidden || !!windowLabel;
   list.innerHTML = links.map(s => `<li><a ${sourceLink(s.url)}>${esc(s.title || s.site || "Source")}</a></li>`).join("") +
     (local || []).map((s,i) => `<li><button class="btn sm" type="button" data-chat-evidence="${i}">${esc(s.label)}${s.page ? ` · page ${esc(s.page)}` : ""}</button></li>`).join("");
 }
@@ -1278,8 +1302,26 @@ function watchConversationScroll(disposeDetails) {
 
 // A turn owns its row. Keep focus, staged setting choices and Undo handlers across paints.
 const conversationRows = new WeakMap();
+function syncAnswerActions(message, row) {
+  const action = name => row.querySelector(`[data-answer-action="${name}"]`);
+  const sourceCount = (message.web?.sources || []).filter(source => /^https?:\/\//i.test(source.url || "")).length +
+    (message.evidence?.length || 0);
+  const sourceButton = row.querySelector(".answer-sources");
+  const label = sourceCount === 1 ? "1 source" : `${sourceCount} sources`;
+  sourceButton.hidden = !sourceCount;
+  if (sourceButton.textContent !== label) sourceButton.textContent = label;
+  action("copy").disabled = !message.content?.trim();
+  action("export").disabled = !message.content || message.pending || hub.temporary;
+  action("regenerate").hidden = !message.generation || !!message.generation.windowSource ||
+    message.pending || message !== hub.chat.at(-1);
+  const pin = action("pin");
+  const pinLabel = message.pinned ? "Unpin answer" : "Pin answer";
+  if (pin.textContent !== pinLabel) pin.textContent = pinLabel;
+}
+
 function renderReply(message, entry) {
   const content = aiBody(message);
+  syncAnswerActions(message, entry.row);
   if (content === entry.content) return;
   const bubble = entry.row.querySelector(".msg.ai");
   bubble.innerHTML = content;
@@ -1295,7 +1337,12 @@ function appendChatTurn(question, answer) {
 function renderConv(changed = null, newQuestion = null) {
   const c = $("#conv"); if (!c) return;
   if (newQuestion) c.querySelector(".new-question")?.classList.remove("new-question");
-  c.closest(".hub")?.classList.toggle("in-chat", hub.chat.length > 0);
+  const home = c.closest(".home-hub");
+  const inChat = hub.chat.length > 0;
+  if (home.classList.contains("in-chat") !== inChat) {
+    home.classList.toggle("in-chat", inChat);
+    chatDetailsState.get($("#chatDetails"))?.layout();
+  }
   const stop = $("#chatStop");
   if (stop) stop.hidden = !hub.chat.some(message => message.request && !message.request.signal.aborted);
   const branches = $("#chatBranches");
@@ -1322,14 +1369,34 @@ function renderConv(changed = null, newQuestion = null) {
       row.className = m.role === "user" ? "msg me" : "airow";
       row.innerHTML = m.role === "user"
         ? (m.image ? `<img class="msgimg" src="${esc(m.image)}" alt="Attached image">` : "") + esc(m.content)
-        : `<span class="aiav">${capy(28, "still")}</span><div class="msg ai" id="m${i}" tabindex="-1"></div>`;
+        : `<div class="msg ai" id="m${i}" role="group" aria-label="Answer ${Math.ceil(i / 2)} from Capy" tabindex="-1"></div>
+          <div class="answer-tools">
+            <button type="button" class="btn sm answer-sources" data-answer-action="sources" hidden></button>
+            <output id="answerActionStatus${i}"></output>
+            <button type="button" class="btn sm" popovertarget="answerActions${i}" aria-label="Actions for answer ${Math.ceil(i / 2)}" title="Answer actions">•••</button>
+            <div class="answer-options answer-action-menu" id="answerActions${i}" popover="auto" role="group" aria-label="Answer actions">
+              <button type="button" data-answer-action="copy">Copy text</button>
+              <button type="button" data-answer-action="sources">Inspect answer</button>
+              <button type="button" data-answer-action="branch">Branch here</button>
+              <button type="button" data-answer-action="export">Export Markdown</button>
+              <button type="button" data-answer-action="regenerate" hidden>Regenerate</button>
+              <button type="button" data-answer-action="pin">Pin answer</button>
+            </div>
+          </div>`;
       if (m === newQuestion && matchMedia("(prefers-reduced-motion: no-preference)").matches) {
         row.classList.add("new-question");
         row.addEventListener("animationend", () => row.classList.remove("new-question"), {once:true});
       }
       entry = {row};
       conversationRows.set(m, entry);
+      const menu = row.querySelector(".answer-action-menu");
+      menu?.addEventListener("beforetoggle", event => {
+        if (event.newState !== "open") return;
+        menu.querySelector('[data-answer-action="branch"]').disabled =
+          !m.content || hub.temporary || hub.chat.some(item => item.pending);
+      });
     }
+    entry.row.dataset.turn = i;
     visible.add(entry.row);
     if (entry.row.parentElement !== c) c.appendChild(entry.row);
     if (m.role === "assistant") renderReply(m, entry);

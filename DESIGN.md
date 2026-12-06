@@ -5,15 +5,15 @@ Capy is a desktop workspace for asking questions, revisiting screen history, fin
 ## Layout and navigation
 
 - Keep Ask Capy, screen history, files, and clipboard within easy reach. On narrow windows, use a compact workspace bar and a full navigation drawer. Keep the command palette reachable in both layouts.
-- Keep context and sources beside the conversation when space allows. On narrow windows, open the same controls in a dialog and return focus to the control that opened it.
+- Keep answer sources and model details in an optional inspector. Dock it when the user chooses and there is enough room for the reading column. Use the same inspector as a dialog on narrower displays and return focus to its trigger when dismissed.
 - On macOS, group display and zoom controls under **View**, permission and key controls under **Shortcuts**, and diagnostics under **Troubleshooting**. Keep frequently used commands at the top level.
 - Use the existing shell and workspace layouts in `app/web/navigation.css` and `app/web/workspace.css`. Check tab order, dismissal, and focus after changing any responsive layout.
-- Put the composer near the top of Ask Capy. Keep its useful shortcuts in one row and use the Capy mark to identify the app and its replies.
+- Put the overlay composer near the top of Ask Capy, with a compact navigation rail and one page heading. Let the conversation grow in the same reading column. Keep draft attachments and window confirmation in the composer flow, and place answer actions next to the answer they affect.
 - Use labeled rows for the command palette and tool directory. Give each action one entry in the palette and use its search keywords for alternate wording.
 
 ## Materials, color, and type
 
-- Place translucent material on the sidebar, toolbar, composer, and floating menus. Use solid surfaces for reading and dense settings. Keep the live overlay legible over both a bright and a dark desktop, and use opaque surfaces with Reduce Transparency.
+- Place translucent material on the sidebar, toolbar, and floating menus. Use quiet, solid surfaces for the composer, replies, and dense settings. Keep the live overlay legible over both a bright and a dark desktop, and use opaque surfaces with Reduce Transparency.
 - Use the semantic palette in `app/web/navigation.css` and material tokens in `app/web/liquid.css`. Use the accent for focus, selection, and the primary action. Accompany color-coded status with a label or an accessible name.
 - Use the platform system font. Build hierarchy with size and weight, keep command and navigation labels legible in narrow windows, and keep long replies at a comfortable reading width. Use tabular numerals for status counts and measurements.
 - Share the page-title, section-heading, control-height, and surface-radius tokens across workspaces. Keep task-specific layout where it helps, such as the Clipboard list and preview, the screen history grid, and the docked chat context panel.

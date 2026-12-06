@@ -36,7 +36,7 @@ from datetime import datetime
 from pathlib import Path
 
 import osenv  # noqa: F401  (sets LOCALAPPDATA on macOS/Linux before the modules below read it)
-from osenv import EXE, IS_WINDOWS, bin_dir
+from osenv import EXE, IS_WINDOWS, bin_dir, profile_root
 import numpy as np
 from PIL import Image, ImageChops, ImageOps, UnidentifiedImageError
 
@@ -60,7 +60,7 @@ import capyplatform
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # sibling modules (upscale.py)
 
-ROOT = Path(os.environ.get("MYRECALL_ROOT", Path(os.environ["LOCALAPPDATA"]) / "MyRecall"))
+ROOT = profile_root()
 DATA = ROOT / "data"
 FRAMES = DATA / "frames"
 DB_PATH = DATA / "myrecall.db"

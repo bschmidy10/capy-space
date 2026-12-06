@@ -34,6 +34,11 @@ def data_root(code_root) -> Path:
     return Path(override) if override else Path(code_root)
 
 
+def profile_root() -> Path:
+    """The selected Capy profile, or the platform’s default app-data directory."""
+    return data_root(Path(os.environ["LOCALAPPDATA"]) / "MyRecall")
+
+
 def app_data() -> Path:
     if IS_WINDOWS:
         return Path(os.environ["LOCALAPPDATA"])

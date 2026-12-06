@@ -20,7 +20,6 @@ import html as htmllib
 import json
 import logging
 import math
-import os
 import re
 import secrets
 import sqlite3
@@ -30,14 +29,14 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
-from pathlib import Path
+from osenv import profile_root
 from urllib.parse import parse_qs, urlparse
 
 import requests
 import shieldpolicy
 
 log = logging.getLogger("web")
-ROOT = Path(os.environ["LOCALAPPDATA"]) / "MyRecall"
+ROOT = profile_root()
 DB_PATH = ROOT / "data" / "web.db"
 BROWSER = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; ARM64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36",
            "Accept-Language": "en-US,en;q=0.9"}

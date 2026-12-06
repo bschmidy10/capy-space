@@ -47,7 +47,9 @@ _local = _guard.local
 
 
 def _state_path():
-    return _guard.module._STATE_PATH or Path(os.environ["LOCALAPPDATA"]) / "MyRecall" / "data" / "shield-policy.json"
+    return _guard.module._STATE_PATH or Path(
+        os.environ.get("MYRECALL_ROOT") or Path(os.environ["LOCALAPPDATA"]) / "MyRecall"
+    ) / "data" / "shield-policy.json"
 
 
 def install():

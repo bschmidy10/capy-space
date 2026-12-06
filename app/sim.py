@@ -33,9 +33,10 @@ import threading
 import time
 from datetime import datetime
 from pathlib import Path
+from osenv import profile_root
 
 log = logging.getLogger("sim")
-ROOT = Path(os.environ["LOCALAPPDATA"]) / "MyRecall"
+ROOT = profile_root()
 DIR = ROOT / "data" / "sim"
 HARNESS = DIR / "harness.json"
 MEMORY = DIR / "memory.json"

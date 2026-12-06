@@ -355,13 +355,15 @@ syncDrawer();
 drawerMQ.addEventListener("change", syncDrawer);
 sidebar.addEventListener("click", e => { if (e.target.closest("[data-nav],.brand-home")) hideDrawer(); });
 const sideCollapse = document.getElementById("sideCollapse");
+const OVERLAY = new URLSearchParams(location.search).get("overlay") === "1" && !!window.chrome?.webview;
 function setCollapsed(collapsed) {
   document.body.classList.toggle("side-collapsed", collapsed);
   sideCollapse.title = collapsed ? "Expand navigation" : "Collapse navigation";
   sideCollapse.setAttribute("aria-label", sideCollapse.title);
   sideCollapse.setAttribute("aria-expanded", String(!collapsed));
 }
-setCollapsed(localStorage.mrSideCollapsed === "1");
+const savedSidebar = localStorage.getItem("mrSideCollapsed");
+setCollapsed(savedSidebar === null ? OVERLAY : savedSidebar === "1");
 sideCollapse.onclick = () => {
   const collapsed = !document.body.classList.contains("side-collapsed");
   setCollapsed(collapsed);
@@ -595,7 +597,6 @@ function applyWindowsTransparency(reduced) {
 reducedTransparency.addEventListener("change", syncTransparency);
 forcedColors.addEventListener("change", syncTransparency);
 syncTransparency();
-const OVERLAY = new URLSearchParams(location.search).get("overlay") === "1" && !!window.chrome?.webview;
 if (OVERLAY) {
   document.body.classList.add("overlay", "overlay-hidden");
   localStorage.mrOnboarded = "1";  // the overlay has its own WebView2 profile; the tour already ran in the window

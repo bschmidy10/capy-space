@@ -2,6 +2,7 @@
 browser checks and portable backups. Native calls are faked, so this runs on any OS."""
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -643,6 +644,31 @@ class BundledAppRuntime(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("MYRECALL_ROOT", None)
             self.assertEqual(osenv.data_root("/code"), Path("/code"))
+
+    def test_profile_paths_do_not_fall_back_to_another_profiles_data(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            env = dict(os.environ, LOCALAPPDATA=str(base / "default"),
+                       MYRECALL_ROOT=str(base / "preview"), PYTHONDONTWRITEBYTECODE="1")
+            probe = """
+from pathlib import Path
+import os
+import briefing
+import capymem
+import powermodes
+import settings_agent
+import sim
+import websearch
+
+root = Path(os.environ["MYRECALL_ROOT"])
+assert capymem.PATH == root / "data/capy_memory.dat"
+assert briefing.STATE == root / "data/nudges.json"
+assert powermodes.STATE == root / "data/power_modes.json"
+assert settings_agent.ROOT == sim.ROOT == websearch.ROOT == root
+"""
+            result = subprocess.run([sys.executable, "-B", "-c", probe], cwd=APP, env=env,
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_handed_key(self):
         import io

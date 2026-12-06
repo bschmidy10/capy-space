@@ -12,7 +12,7 @@
   --space-shadow: inset 0 1px 0 var(--space-highlight), inset 0 -1px 0 var(--space-afterglow),
     0 1px 2px var(--space-shade), 0 16px 44px -26px var(--space-shade);
   --space-blur: blur(18px) saturate(132%);
-  --native-overlay-tint: light-dark(rgb(245 249 255 / .89), rgb(16 24 37 / .86));
+  --native-overlay-tint: light-dark(rgb(245 249 255 / .78), rgb(16 24 37 / .82));
   --space-sky: radial-gradient(ellipse at 79% -10%,
     light-dark(#c6d8ed, #243a57), transparent 59%),
     radial-gradient(ellipse at -3% 42%, light-dark(#d9e5ee, #1e2d3a), transparent 65%),
@@ -87,11 +87,6 @@ body.overlay :is(#appNav,header,footer) {
   display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto;
   width:100%; min-height:0; gap:8px; padding-top:0;
 }
-@media(min-width:1120px) {
-  #main > .home-hub.in-chat.details-docked {
-    max-width:1080px; grid-template-columns:minmax(0,1fr) clamp(215px,22vw,270px); column-gap:16px;
-  }
-}
 body.overlay #main > .home-hub.in-chat {
   margin-block:0; padding:clamp(8px,1.5vw,16px);
 }
@@ -111,20 +106,20 @@ body.overlay #main > .home-hub.in-chat {
 #main .home-hub.in-chat .ask { margin:0; padding:10px clamp(10px,1.6vw,16px); }
 .home-hub.in-chat .ask textarea { display:block; min-height:0; font-size:16px; }
 .home-hub.in-chat .askbar { margin-top:4px; }
-.home-hub.in-chat .answer-options { position-area:top span-left; }
+.home-hub.in-chat #answerOptions { position-area:top span-left; }
 .home-hub.in-chat #attachmentStatus:not(:empty) { padding:4px 10px 0; }
 #conv .msgimg { max-width:min(100%,280px); }
 #conv .games { grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr)); }
-#chatDetails {
+#chatDetails, #windowContextReview {
   padding:14px; min-width:0; color:var(--text); background:var(--panel); border:1px solid var(--space-rim);
-  border-radius:16px; box-shadow:var(--space-shadow); overflow:auto; overscroll-behavior:contain;
+  border-radius:16px; box-shadow:var(--workspace-shadow); overflow:auto; overscroll-behavior:contain;
 }
 #chatDetails[open]:not(:modal) {
-  position:static; grid-column:2; grid-row:1/-1; margin:0; width:auto; max-width:none; max-height:none;
+  position:absolute; inset:0 auto auto calc(50% + var(--reading-width) / 2 + var(--inspector-gap));
+  margin:0; inline-size:var(--inspector-width); max-block-size:100%;
 }
-@media(max-width:1119px) { #chatDetails:not(:modal) { display:none; } }
-#chatDetails:modal { width:min(390px,calc(100% - 24px)); max-height:calc(100dvh - 24px); }
-#chatDetails::backdrop { background:color-mix(in srgb,var(--bgdeep) 60%,transparent); }
+:is(#chatDetails, #windowContextReview):modal { width:min(390px,calc(100% - 24px)); max-height:calc(100dvh - 24px); }
+:is(#chatDetails, #windowContextReview)::backdrop { background:color-mix(in srgb,var(--bgdeep) 60%,transparent); }
 #chatArchiveDialog {
   width:min(460px,calc(100% - 24px)); max-height:calc(100dvh - 24px); overflow:auto;
   padding:16px; color:var(--text); background:var(--panel); border:1px solid var(--space-rim); border-radius:16px;
@@ -138,9 +133,9 @@ body.overlay #main > .home-hub.in-chat {
 #chatDetails section:last-child { border-bottom:0; padding-bottom:0; }
 #chatDetails h3 { font-size:13px; margin:0 0 5px; }
 #chatDetails :is(select,input[type=search]) { display:block; width:100%; margin-top:5px; }
-#chatDetailsAnswer, #chatDetailsCopyStatus:not(:empty) { margin-top:6px; }
+#chatDetailsAnswer:not(:empty), #chatDetailsSourceStatus:not(:empty), #chatDetailsJump { margin-top:8px; }
 .chat-detail-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
-#chatDetailsAttach { margin-top:8px; }
+.chat-details-heading .chat-detail-actions { margin:0; flex-wrap:nowrap; }
 .chat-detail-sources { padding-inline-start:17px; margin:6px 0 0; overflow-wrap:anywhere; }
 .chat-detail-sources li { margin-top:5px; }
 .chat-detail-sources a { color:var(--accent); }
@@ -156,7 +151,7 @@ body.overlay #main > .home-hub.in-chat {
   box-shadow:inset 0 1px 4px var(--space-shade); border-color:var(--space-rim);
 }
 select option { background:var(--panel); color:var(--text); }
-:is(#toolPicker,#sessionControls,#answerOptions,#chatDetails,#chatArchiveDialog,.report-dialog,.lockcard,.tourcard,.glass-raised),
+:is(#toolPicker,#sessionControls,#answerOptions,#chatArchiveDialog,.report-dialog,.lockcard,.tourcard,.glass-raised),
 #main #preferences .pref-actions,#main .glass-raised {
   background-color:var(--space-glass-raised); background-image:var(--space-sheen);
   border:1px solid var(--space-rim); box-shadow:var(--space-shadow),0 18px 55px -16px var(--space-shade);

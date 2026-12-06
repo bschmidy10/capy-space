@@ -23,9 +23,10 @@ import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
+from osenv import profile_root
 
 log = logging.getLogger("briefing")
-STATE = Path(os.environ["LOCALAPPDATA"]) / "MyRecall" / "data" / "nudges.json"
+STATE = profile_root() / "data" / "nudges.json"
 NUDGES: collections.deque = collections.deque(maxlen=20)  # read by the tray through /api/status
 _nid = [int(time.time())]
 _cache: dict = {}
