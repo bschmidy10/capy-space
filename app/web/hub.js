@@ -216,9 +216,9 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
           <button type="button" id="hubtalk">${icon("talk")} Voice conversation</button>
         </div>`}
         <button class="btn go" type="submit">Send<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button></div></div>
+      <div id="attachmentStatus" class="muted" role="status"></div>
+      <p class="draft-source-policy" id="draftSourcePolicy">${localItem ? "On-device answer from the attached item" : "Checking answer sources…"}</p>
     </form>
-    <div id="attachmentStatus" class="muted" role="status"></div>
-    <p class="draft-source-policy" id="draftSourcePolicy">${localItem ? "On-device answer from the attached item" : "Checking answer sources…"}</p>
     ${localItem ? "" : `<nav class="home-shortcuts" aria-label="Quick access">
       <button type="button" data-home-destination="files">${icon("files")}Find files</button>
       <button type="button" data-home-destination="meetings">${icon("meetings")}Meeting notes</button>

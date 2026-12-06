@@ -283,6 +283,14 @@ button:disabled { cursor: default; }
 #chatDetails button.btn { min-height: 34px; }
 #attachmentStatus:not(:empty) { padding: 6px 2px 0; }
 #main .home-recent { align-self: start; width:100%; margin:0; text-align:start; border-top: 1px solid var(--line); padding: 6px 4px; }
+/* Native glass can pick up any desktop color. Keep supporting text on an opaque surface. */
+body.native-backdrop #main .home-hub .ask { background-color: var(--panel); }
+body.native-backdrop #main .home-hub :is(.home-shortcuts, #homeRecent) {
+  background-color: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--surface-radius);
+}
+body.native-backdrop #main .home-shortcuts { width: fit-content; padding: 3px 4px; }
 .history-page > h1 { color:var(--text); font-size:clamp(1.7rem, 3vw, 2.6rem); letter-spacing:-.045em; margin:8px 0 18px; }
 #main .home-recent summary { margin:0; cursor: pointer; font-weight: 650; }
 #main .home-recent[open] summary { margin-bottom: 10px; }
