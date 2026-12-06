@@ -41,34 +41,44 @@ jobs:
     steps:
       - name: Validate the build run and release tag
         run: |
-          [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          [[ "$BUILD_RUN" =~ ^[1-9][0-9]*$ ]]
-          [[ "$TESTED_DMG_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          set -euo pipefail
+          if ! [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ &&
+                  "$BUILD_RUN" =~ ^[1-9][0-9]*$ &&
+                  "$TESTED_DMG_SHA256" =~ ^[a-f0-9]{64}$ ]]; then
+            echo "::error::Enter a stable version tag, numeric build run ID, and lowercase SHA-256."
+            exit 1
+          fi
           workflow="$(gh api "repos/$GH_REPO/actions/workflows/macos.yml" --jq .id)"
           ref="$(gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG")"
-          commit="$(jq -er .object.sha <<< "$ref")"
+          tag_object="$(jq -er .object.sha <<< "$ref")"
+          commit="$tag_object"
           type="$(jq -er .object.type <<< "$ref")"
           if [[ "$type" == tag ]]; then
             ref="$(gh api "repos/$GH_REPO/git/tags/$commit")"
             commit="$(jq -er .object.sha <<< "$ref")"
             type="$(jq -er .object.type <<< "$ref")"
           fi
-          [[ "$type" == commit && "$commit" =~ ^[a-f0-9]{40}$ ]]
+          if ! [[ "$type" == commit && "$commit" =~ ^[a-f0-9]{40}$ && "$tag_object" =~ ^[a-f0-9]{40}$ ]]; then
+            echo "::error::The release tag must resolve to a commit."
+            exit 1
+          fi
           gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" |
             jq -e --arg commit "$commit" --arg repo "$GH_REPO" --argjson workflow "$workflow" '
               .workflow_id == $workflow and .head_sha == $commit and .head_repository.full_name == $repo
               and .event == "push" and .status == "completed" and .conclusion == "success"
             '
           echo "CANDIDATE_COMMIT=$commit" >> "$GITHUB_ENV"
+          echo "CANDIDATE_TAG_OBJECT=$tag_object" >> "$GITHUB_ENV"
       - name: Download and verify the tested candidate
         run: |
+          set -euo pipefail
           gh run download "$BUILD_RUN" --name Capy-Space-macOS-verified-release --dir candidate
           cd candidate
           jq -e --arg tag "$RELEASE_TAG" --arg commit "$CANDIDATE_COMMIT" --arg run "$BUILD_RUN" '
             .tag == $tag and .commit == $commit and .run == $run
           ' candidate.json
           sha256sum --strict --check SHA256SUMS
-          printf '%s  %s\n' "$TESTED_DMG_SHA256" Capy-Space-macOS.dmg | sha256sum --check
+          printf '%s  %s\n' "$TESTED_DMG_SHA256" Capy-Space-macOS.dmg | sha256sum --check -
           printf '%s  %s\n' "$TESTED_DMG_SHA256" Capy-Space-macOS.dmg > Capy-Space-macOS.dmg.sha256
           latest="$(gh release list --exclude-drafts --exclude-pre-releases --json tagName,isLatest \
             --jq '.[] | select(.isLatest) | .tagName')"
@@ -87,8 +97,14 @@ jobs:
       - name: Publish the tested disk image and signed feed
         working-directory: candidate
         run: |
+          set -euo pipefail
+          tag_object="$(gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" --jq .object.sha)"
+          if [[ "$tag_object" != "$CANDIDATE_TAG_OBJECT" ]]; then
+            echo "::error::The tested tag changed after validation."
+            exit 1
+          fi
           if release="$(gh release view "$RELEASE_TAG" --json isDraft,isPrerelease)"; then
-            jq -e '.isDraft and (.isPrerelease | not)' <<< "$release"
+            jq -e '.isDraft and (.isPrerelease | not)' <<< "$release" || exit 1
           else
             gh release create "$RELEASE_TAG" --verify-tag --generate-notes --draft
           fi
