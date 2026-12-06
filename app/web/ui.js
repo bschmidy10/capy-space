@@ -391,8 +391,12 @@ commandFeedback.setAttribute("role", "status");
 commandFeedback.className = "command-feedback";
 document.getElementById("commandTrigger").insertAdjacentElement("afterend", commandFeedback);
 window.capyRuntimePlatform = window.chrome?.webview?.platform || "";
+function isNativeMacApp() {
+  return window.chrome?.webview?.platform === "macos";
+}
 function supportsCapyTool(button) {
-  return !button.hasAttribute("data-windows-only") || !window.capyRuntimePlatform || window.capyRuntimePlatform === "windows";
+  return !button.hasAttribute("data-windows-only") ||
+    (window.capyRuntimePlatform ? window.capyRuntimePlatform === "windows" : !commandOnMac);
 }
 function preferredTool(buttons, query) {
   const name = query.trim().toLowerCase();
@@ -413,7 +417,7 @@ function filterTools() {
   const pages = Array.from(destinations.querySelectorAll("button"));
   const pageIds = new Set(pages.map(page => page.dataset.launch));
   for (const button of pages) {
-    button.hidden = !matchesTool(button, "pages navigation", words);
+    button.hidden = (!words.length && !button.hasAttribute("data-quick")) || !matchesTool(button, "pages navigation", words);
     if (!button.hidden) matches++;
   }
   destinations.hidden = matches === 0;
@@ -421,11 +425,12 @@ function filterTools() {
   for (const button of workspaceCommands.querySelectorAll("button")) {
     const available = {
       window: window.capyRuntimePlatform === "macos" && OVERLAY,
+      updates: isNativeMacApp(),
       back: !workspaceBack.disabled,
       forward: !workspaceForward.disabled,
       pause: !document.getElementById("toggle").disabled && !document.getElementById("toggle").dataset.paused,
     }[button.dataset.command];
-    button.hidden = !available || !matchesTool(button, "commands", words);
+    button.hidden = !words.length || !available || !matchesTool(button, "commands", words);
     if (!button.hidden) actionCount++;
   }
   workspaceCommands.hidden = !actionCount;
@@ -437,7 +442,7 @@ function filterTools() {
       b.hidden = pageIds.has(b.dataset.nav) || !matchesTool(b, category, words);
       if (!b.hidden) count++;
     }
-    group.hidden = !count;
+    group.hidden = !words.length || !count;
     group.open = words.length > 0 && count > 0;
     matches += count;
   }
@@ -496,6 +501,8 @@ picker.addEventListener("click", e => {
     commandFeedback.textContent = "";
     if (b.dataset.command === "window" && window.capyRuntimePlatform === "macos" && OVERLAY) {
       window.chrome.webview.postMessage("toggle-workspace");
+    } else if (b.dataset.command === "updates" && isNativeMacApp()) {
+      window.chrome.webview.postMessage("check-for-updates");
     } else if (["back", "forward"].includes(b.dataset.command)) {
       stepWorkspace(b.dataset.command === "back" ? -1 : 1);
     } else if (b.dataset.command === "pause") {

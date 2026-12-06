@@ -29,6 +29,8 @@ class SelfCheck:
         self.path = data / "selfcheck.json"
         self.models_path = data / "model_updates.json"
         self.last = json.loads(self.path.read_text()) if self.path.exists() else None
+        if sys.platform == "darwin" and self.last and self.last.get("platform") != sys.platform:
+            self.last = None
         self.models = json.loads(self.models_path.read_text()) if self.models_path.exists() else None
         self.running = False
         self._lock = threading.Lock()
@@ -49,25 +51,26 @@ class SelfCheck:
             results.append({"name": name, "status": status, "detail": detail, "ms": round((time.time() - t) * 1000)})
 
         try:
-            check("NPU chat model", lambda: self._chat(cfg, ctx))
+            check("Local chat", lambda: self._chat(cfg, ctx))
             check("Image understanding", lambda: self._vision(cfg, ctx))
             check("Search embeddings", lambda: self._embed(embedder))
             check("Screen text reading (OCR)", lambda: self._ocr(ctx))
             check("Speech model", self._speech)
             check("Image creation engines", self._imagegen)
-            check("Photo editing models", lambda: self._edit_models(ctx))
-            check("Keyboard shortcuts", lambda: self._hotkeys(cfg, ctx))
-            check("Background helpers", lambda: self._helpers(cfg, ctx))
+            check("Photo editing", self._edit_models)
+            if sys.platform == "win32":
+                check("Keyboard shortcuts", lambda: self._hotkeys(cfg, ctx))
+                check("Background helpers", lambda: self._helpers(cfg, ctx))
             check("Screen history data", lambda: self._history(ctx))
             check("File search index", lambda: self._files(ctx))
             check("Meeting notes data", lambda: self._meetings(ctx))
-            check("Disk space", self._disk)
-            check("Windows Hello lock", lambda: self._hello(cfg, ctx))
+            check("Disk space", lambda: self._disk(ctx["ROOT"]))
+            check("Device authentication", lambda: self._hello(cfg, ctx))
             check("Backups", lambda: self._backups(cfg))
             summary = {s: sum(1 for r in results if r["status"] == s) for s in ("ok", "warn", "fail")}
-            self.last = {"time": time.time(), "results": results, "summary": summary}
+            self.last = {"time": time.time(), "platform": sys.platform, "results": results, "summary": summary}
             self.path.write_text(json.dumps(self.last, indent=1))
-            if not shieldpolicy.enabled() and cfg.get("model_updates", True):
+            if sys.platform == "win32" and not shieldpolicy.enabled() and cfg.get("model_updates", True):
                 try:
                     self.check_models(ctx)
                 except Exception as e:
@@ -113,7 +116,7 @@ class SelfCheck:
     def _ocr(ctx):
         from PIL import Image, ImageDraw, ImageFont
         im = Image.new("RGB", (700, 80), (250, 250, 250))
-        ImageDraw.Draw(im).text((20, 18), "Capy Space self check 2468", fill=(10, 10, 10), font=ImageFont.truetype("segoeui.ttf", 34))
+        ImageDraw.Draw(im).text((20, 18), "Capy Space self check 2468", fill=(10, 10, 10), font=ImageFont.load_default(size=34))
         t = ctx["ocr"](im)
         return ("ok", "reads text correctly") if "2468" in t and "check" in t.lower() else ("fail", f"read “{t[:40]}”")
 
@@ -138,18 +141,14 @@ class SelfCheck:
     def _imagegen():
         import imagegen
         info = imagegen.capabilities()
-        e = info["engines"]
-        if not info["fast_supported"]:
-            return ("ok", "Z-Image Turbo · " + info["best_device"]) if e["best"] else (
-                "warn", info["setup"] or "Z-Image Turbo is unavailable.")
-        missing = [k for k, v in e.items() if not v]
-        return ("ok", "NPU fast + Z-Image best") if not missing else ("warn", "missing: " + ", ".join(missing))
+        if any(info["engines"].values()):
+            return "ok", "Ready to create images"
+        return "warn", info["setup"] or "An image model needs to be installed."
 
     @staticmethod
-    def _edit_models(ctx):
-        d = ctx["ROOT"] / "models" / "edit"
-        n = len(list(d.rglob("*.onnx"))) if d.exists() else 0
-        return ("ok", f"{n} models present") if n else ("warn", "photo editing models not found")
+    def _edit_models():
+        import photoedit
+        return ("ok", "Editing tools available") if photoedit.available_actions() else ("warn", "Photo editing needs media setup.")
 
     @staticmethod
     def _hotkeys(cfg, ctx):
@@ -204,8 +203,8 @@ class SelfCheck:
         return "ok", f"{len(files)} meeting(s), all readable"
 
     @staticmethod
-    def _disk():
-        free = shutil.disk_usage(os.environ.get("SystemDrive", "C:") + "\\").free / 1e9
+    def _disk(root):
+        free = shutil.disk_usage(root).free / 1e9
         return ("ok" if free > 10 else "warn" if free > 3 else "fail"), f"{free:.0f} GB free"
 
     @staticmethod
@@ -213,7 +212,7 @@ class SelfCheck:
         a = ctx["hello"]()
         if not cfg.get("lock_with_hello", True):
             return "warn", "turned off in Preferences"
-        return ("ok", "ready (face / fingerprint / PIN)") if a == "Available" else ("warn", f"not available: {a}")
+        return ("ok", "Ready") if a == "Available" else ("warn", f"Unavailable: {a}")
 
     @staticmethod
     def _backups(cfg):

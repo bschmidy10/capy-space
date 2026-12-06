@@ -26,12 +26,20 @@ async function exercise(page) {
   });
   await page.goto(url + (cfg.fragment || ""));
   await page.addStyleTag({content:cfg.css});
-  await page.evaluate(failRead => {
+  await page.evaluate(({failRead, mac}) => {
     window.$ = selector => document.querySelector(selector);
     window.main = document.querySelector("main");
     window.navRevision = 0;
     window.setNav = () => ++window.navRevision;
     window.showShieldSettings = () => { window.openedShield = true; };
+    window.isNativeMacApp = () => mac;
+    window.hostMessages = [];
+    if (mac) {
+      window.capyRuntimePlatform = "macos";
+      window.chrome ??= {};
+      window.chrome.webview = {platform:"macos", appBuild:{version:"0.1.5",build:"100065"},
+        postMessage: message => hostMessages.push(message)};
+    }
     window.icon = () => "";
     window.esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
     window.deviceRequests = [];
@@ -46,7 +54,9 @@ async function exercise(page) {
         case "/api/prefs/all":
           if (failRead) { failRead = false; throw Error("Synthetic read failure"); }
           return {interval_seconds:5, idle_pause_seconds:60, retention_days:14,
-            lock_minutes:0, lock_with_hello:true, exclude_processes:["fictionalneedle.exe"]};
+            lock_minutes:0, lock_with_hello:true, exclude_processes:["fictionalneedle.exe"],
+            ...(mac ? {platform:"macos", auth_method:"Touch ID", hub_styles:["overlay","window"],
+              voice_pack_available:false, review_model_available:false} : {})};
         case "/api/health": return {components:{fixture:"running"}, restarts:{},
           uptime:120, storage_mb:{fixture:2}, recent_problems:[]};
         case "/api/backup/status": return {folder:"fixture", backups:[]};
@@ -63,7 +73,7 @@ async function exercise(page) {
       reads.push(path);
       return new Response(null, {status:423});
     };
-  }, cfg.failRead);
+  }, {failRead:cfg.failRead, mac:cfg.case === "mac"});
   await page.addScriptTag({path:cfg.deviceScript});
   await page.evaluate(() => {
     window.mounts = 0;
@@ -76,6 +86,19 @@ async function exercise(page) {
   const select = id => page.locator('[data-section="prefs-' + id + '"]').press("Enter");
   const reads = () => page.evaluate(() => window.reads);
   await get("prefShield").waitFor();
+  if (cfg.case === "mac") {
+    assert.equal(await get("prefAppVersion").innerText(), "Version 0.1.5 · Build 100065");
+    await get("prefUpdates").press("Enter");
+    await select("appearance");
+    await page.getByRole("button", {name:"Check shortcuts…"}).press("Enter");
+    assert.deepEqual(await page.evaluate(() => hostMessages), ["check-for-updates", "check-shortcuts"]);
+    assert.equal((await reads()).includes("/api/hub/prefs"), false);
+    for (const id of ["prefs-power", "pref-voice_name", "pref-sim_proposer", "psave"])
+      assert.equal(await get(id).count(), 0, id);
+    assert.doesNotMatch(await get("preferences").textContent(), /Copilot key|Windows Hello|Click to Do|Kokoro|Gemma|Inkling/);
+    assert.deepEqual(errors, []);
+    return;
+  }
   if (cfg.case === "device") {
     await get("deviceChecks").getByRole("heading", {name:"Capy microphone check"}).waitFor();
     assert.ok(await get("prefs-advanced").isVisible());
@@ -94,7 +117,7 @@ async function exercise(page) {
       return rect.top >= 0 && rect.bottom <= innerHeight;
     }));
     assert.equal(await page.evaluate(() => mounts), 2);
-    assert.deepEqual(await reads(), ["/api/hub/prefs","/api/prefs/all","/api/hub/prefs","/api/prefs/all"]);
+    assert.deepEqual(await reads(), ["/api/prefs/all","/api/hub/prefs","/api/prefs/all","/api/hub/prefs"]);
   } else if (cfg.case === "shortcuts") {
     await select("appearance");
     const key = get("prefShortcutKey"), save = get("psave"), status = get("pmsg");
@@ -142,7 +165,8 @@ async function exercise(page) {
     assert.ok(await ex.evaluate(el => el === document.activeElement));
     await ex.fill("changed-fixture.exe");
     await get("pmsg2").getByText("1 unsaved change").waitFor();
-    await page.getByRole("button", {name:"Folders to index",exact:true}).press("Space");
+    await search.fill("folders to index");
+    await search.press("Enter");
     assert.ok(await get("pref-files_roots").evaluate(el => el === document.activeElement));
     await search.fill("screen history retention"); await search.press("Enter");
     const days = get("pref-retention_days");
@@ -153,7 +177,7 @@ async function exercise(page) {
     assert.equal(await days.inputValue(), "14");
     assert.equal(await ex.inputValue(), "fictionalneedle.exe");
     assert.ok(await get("psave2").isDisabled());
-    assert.deepEqual(await reads(), ["/api/hub/prefs","/api/prefs/all"]);
+    assert.deepEqual(await reads(), ["/api/prefs/all","/api/hub/prefs"]);
   } else if (cfg.case === "responsive") {
     for (const [width, zoom] of [[1280,1],[820,1],[390,1],[320,1],[640,2]]) {
       await page.setViewportSize({width,height:800});
@@ -176,7 +200,7 @@ async function exercise(page) {
         assert.ok(overflow <= 2, JSON.stringify({width,zoom,id,overflow}));
       }
     }
-    assert.deepEqual(await reads(), ["/api/hub/prefs","/api/prefs/all"]);
+    assert.deepEqual(await reads(), ["/api/prefs/all","/api/hub/prefs"]);
   } else if (cfg.failRead) {
     await get("prefsRetry").waitFor();
     await get("prefShield").press("Enter");
@@ -184,15 +208,15 @@ async function exercise(page) {
     await get("prefsRetry").press("Enter");
     await get("prefs-privacy").waitFor();
     assert.ok(await get("prefs-privacy").isVisible());
-    assert.deepEqual(await reads(), ["/api/hub/prefs","/api/prefs/all","/api/hub/prefs","/api/prefs/all"]);
+    assert.deepEqual(await reads(), ["/api/prefs/all","/api/prefs/all","/api/hub/prefs"]);
   } else if (cfg.fragment) {
     await get("prefsHealth").getByText("fixture", {exact:true}).waitFor();
-    assert.deepEqual(await reads(), ["/api/hub/prefs","/api/prefs/all","/api/health"]);
+    assert.deepEqual(await reads(), ["/api/prefs/all","/api/hub/prefs","/api/health"]);
     assert.ok(await get("prefs-advanced").isVisible());
     assert.equal(await page.locator("details[open]").count(), 1);
     await toggle("health"); await toggle("health");
     await toggle("selfcheck"); await get("scrun").waitFor();
-    assert.deepEqual(await reads(), ["/api/hub/prefs","/api/prefs/all","/api/health",
+    assert.deepEqual(await reads(), ["/api/prefs/all","/api/hub/prefs","/api/health",
       "/api/selfcheck","/api/prefs/all"]);
     await toggle("sim"); await get("simunlock").waitFor();
     await select("answers"); await toggle("memory"); await get("memunlock").waitFor();
@@ -233,7 +257,7 @@ async function exercise(page) {
     await toggle("exclusions");
     await page.setViewportSize({width:360, height:720});
     assert.ok(await get("preferences").evaluate(el => el.scrollWidth <= el.clientWidth + 1));
-    assert.deepEqual(await reads(), ["/api/hub/prefs","/api/prefs/all"]);
+    assert.deepEqual(await reads(), ["/api/prefs/all","/api/hub/prefs"]);
   }
   assert.deepEqual(await page.evaluate(() => writes), []);
   assert.deepEqual(await page.evaluate(() => deviceRequests), []);
@@ -289,3 +313,6 @@ class PreferencesBrowserTests(unittest.TestCase):
 
     def test_shortcut_save_feedback_and_later_draft(self):
         self.exercise(case="shortcuts")
+
+    def test_macos_settings_expose_updates_and_device_shortcuts(self):
+        self.exercise(case="mac")

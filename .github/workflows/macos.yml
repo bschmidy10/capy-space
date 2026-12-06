@@ -2,8 +2,7 @@ name: macOS app
 
 on:
   push:
-    # Both lists are needed: with only tags, GitHub ignores branch pushes. A version tag builds the disk image for
-    # that release (path filters don't apply to tags).
+    # Version tags build signed release candidates. Promotion is a separate manual workflow.
     branches: ["**"]
     tags: ["v*"]
     paths: ["macos/**", "app/**", "tests/**", "install-mac.sh", "requirements*.txt", "qualification/search_index_cipher.py", "tools/mac-download-hashes.sh", ".github/workflows/macos.yml"]
@@ -17,8 +16,6 @@ jobs:
   build:
     runs-on: macos-15
     environment: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && 'macos-release' || 'macos-build' }}
-    outputs:
-      verified: ${{ steps.verify.outputs.verified }}
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode 26
@@ -224,6 +221,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SPARKLE_PRIVATE_KEY: ${{ secrets.MACOS_SPARKLE_PRIVATE_KEY }}
+          QA_DOWNLOAD_PREFIX: ${{ vars.MACOS_QA_DOWNLOAD_PREFIX }}
         run: |
           if [[ -z "$SPARKLE_PRIVATE_KEY" ]]; then
             echo "::error::Set MACOS_SPARKLE_PRIVATE_KEY in the macos-release environment."
@@ -248,8 +246,27 @@ jobs:
           printf '%s\n' "$private_key" | "$tools/bin/generate_appcast" --ed-key-file - \
             --download-url-prefix "$prefix" --maximum-deltas 0 -o build/appcast.xml "$tools/update"
           printf '%s\n' "$private_key" | "$tools/bin/sign_update" --ed-key-file - --verify build/appcast.xml
+          if [[ -n "$QA_DOWNLOAD_PREFIX" ]]; then
+            if [[ ! "$QA_DOWNLOAD_PREFIX" =~ ^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~/-]*)?/$ ]]; then
+              echo "::error::MACOS_QA_DOWNLOAD_PREFIX must be an HTTPS directory URL ending in /."
+              exit 1
+            fi
+            printf '%s\n' "$private_key" | "$tools/bin/generate_appcast" --ed-key-file - \
+              --download-url-prefix "$QA_DOWNLOAD_PREFIX" --maximum-deltas 0 -o build/qa-appcast.xml "$tools/update"
+            printf '%s\n' "$private_key" | "$tools/bin/sign_update" --ed-key-file - --verify build/qa-appcast.xml
+            /tmp/venv/bin/python verify-appcast.py build/qa-appcast.xml build/Capy-Space-macOS.dmg "$QA_DOWNLOAD_PREFIX"
+          fi
           unset private_key
           /tmp/venv/bin/python verify-appcast.py build/appcast.xml build/Capy-Space-macOS.dmg "$prefix"
+          (
+            cd build
+            shasum -a 256 Capy-Space-macOS.dmg appcast.xml > SHA256SUMS
+            if [[ -f qa-appcast.xml ]]; then
+              shasum -a 256 qa-appcast.xml >> SHA256SUMS
+            fi
+            jq -n --arg tag "$GITHUB_REF_NAME" --arg commit "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" \
+              '{tag:$tag, commit:$commit, run:$run}' > candidate.json
+          )
           echo "verified=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
@@ -266,6 +283,9 @@ jobs:
           path: |
             macos/build/Capy-Space-macOS.dmg
             macos/build/appcast.xml
+            macos/build/qa-appcast.xml
+            macos/build/SHA256SUMS
+            macos/build/candidate.json
           if-no-files-found: error
       - name: Render a test image with the bundled engine and pinned models
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[mac-image-smoke]')
@@ -301,6 +321,33 @@ jobs:
           print(f"Generated and reopened a 512×512 PNG in {rendered['seconds']} seconds.")
           PY
 
+  windows-workspace-smoke:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test shortcuts, Clipboard and photo editing on Windows
+        shell: pwsh
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.58.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npx --no-install playwright install chromium
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:CAPY_TEST_BROWSER = (node -p "require('playwright').chromium.executablePath()").Trim()
+          if (!(Test-Path -LiteralPath $env:CAPY_TEST_BROWSER -PathType Leaf)) { throw "Chromium is missing." }
+          $env:PYTHONPATH = "tests"
+          $smoke = @(
+            "test_preferences_ui.PreferencesBrowserTests.test_shortcut_save_feedback_and_later_draft",
+            "test_secondary_tools_ui.SecondaryToolsUI.test_clipboard_transform_and_navigation",
+            "test_secondary_tools_ui.SecondaryToolsUI.test_keyboard_image_tools_and_retry"
+          )
+          python -m unittest -v @smoke
+
   search-index-qualification:
     runs-on: macos-15
     steps:
@@ -319,34 +366,3 @@ jobs:
           python -m pip install --only-binary=:all: --no-deps --require-hashes -r "$RUNNER_TEMP/cipher-requirements.txt"
           export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)"
           python qualification/search_index_cipher.py
-
-  # Only the verified artifact from a tagged release can be published.
-  release-dmg:
-    needs: [build, search-index-qualification]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.build.outputs.verified == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: Capy-Space-macOS-verified-release
-      - name: Publish the disk image and signed feed
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          tag="${GITHUB_REF#refs/tags/}"
-          sha256sum Capy-Space-macOS.dmg | tee Capy-Space-macOS.dmg.sha256
-          if kind="$(gh release view "$tag" --json isDraft,isPrerelease --jq 'if .isPrerelease then "prerelease" elif .isDraft then "draft" else "published" end')"; then
-            if [[ "$kind" == "prerelease" ]]; then
-              echo "::error::A prerelease cannot publish to the stable update feed."
-              exit 1
-            fi
-            gh release upload "$tag" Capy-Space-macOS.dmg Capy-Space-macOS.dmg.sha256
-            gh release upload "$tag" appcast.xml
-            gh release edit "$tag" --draft=false --latest
-          else
-            gh release create "$tag" Capy-Space-macOS.dmg Capy-Space-macOS.dmg.sha256 appcast.xml \
-              --verify-tag --generate-notes --latest
-          fi

@@ -17,6 +17,9 @@
   gap: 12px; margin: 0 0 16px;
 }
 #preferences #prefsTitle { margin: 0; }
+#preferences .prefs-heading-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#preferences .prefs-update { display: grid; gap: 4px; }
+#preferences .prefs-build { color: var(--text2); font-size: .78rem; font-variant-numeric: tabular-nums; }
 #preferences .pref-warning { color: var(--warn); }
 #preferences #prefShield {
   display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0;
@@ -45,7 +48,7 @@
 #preferences .settings-layout { display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; align-items: start; }
 #preferences .pref-directory, #preferences #prefGroups { min-width: 0; }
 #preferences .pref-directory { display: grid; gap: 14px; }
-#preferences #prefSections, #preferences .pref-jumps { display: none; }
+#preferences #prefSections { display: none; }
 #preferences .pref-mobile-section {
   display: flex; gap: 10px; align-items: center; color: var(--text2); font-size: .9rem;
 }
@@ -128,7 +131,7 @@
   #preferences .pref-directory { position: sticky; top: 12px; }
   #preferences .pref-mobile-section { display: none; }
   #preferences #prefSections { display: grid; gap: 3px; }
-  #preferences #prefSections button, #preferences .pref-jumps button {
+  #preferences #prefSections button {
     display: flex; align-items: center; gap: 9px; min-width: 0; width: 100%;
     padding: 10px 9px; border: 1px solid transparent; border-radius: 9px; background: transparent;
     color: var(--text2); text-align: left; font: inherit; font-size: .91rem; cursor: pointer;
@@ -137,10 +140,7 @@
     color: var(--text); background: var(--active-fill); border-color: var(--prefs-edge); font-weight: 600;
   }
   #preferences #prefSections button[aria-current="page"] .ico { color: var(--accent); }
-  #preferences :is(#prefSections, .pref-jumps) button:hover { background: var(--hover); color: var(--text); }
-  #preferences .pref-jumps { display: grid; border-top: 1px solid var(--line); padding-top: 14px; }
-  #preferences .pref-jumps h2 { font-size: .82rem; line-height: 1.3; margin: 0 9px 5px; color: var(--text2); }
-  #preferences .pref-jumps button { padding-block: 6px; }
+  #preferences #prefSections button:hover { background: var(--hover); color: var(--text); }
 }
 @container (max-width: 520px) {
   #preferences .pref:not(.pref-switch) > .pref-copy { flex-basis: 100%; }

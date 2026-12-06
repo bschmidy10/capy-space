@@ -20,6 +20,41 @@ import clipboard_mac  # noqa: E402
 import hubmac  # noqa: E402
 
 
+class ScreenHistoryStatus(unittest.TestCase):
+    def test_permission_failure_takes_precedence_over_paused(self):
+        import myrecall
+
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.object(myrecall.sys, "platform", "darwin"), \
+             patch.object(myrecall, "STATE_PATH", Path(folder) / "state.json"), \
+             patch.object(myrecall, "CAPTURE_OS", True), \
+             patch.object(myrecall, "capture_available", return_value=False):
+            state = myrecall.State()
+            self.assertEqual(myrecall.screen_history_status({}, state, 123.0), {
+                "paused": True, "capture_available": False, "capture_state": "permission", "last_saved": 123.0,
+            })
+
+    def test_relaunch_preserves_recording_and_most_recent_saved_time(self):
+        import myrecall
+
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.object(myrecall.sys, "platform", "darwin"), \
+             patch.object(myrecall, "STATE_PATH", Path(folder) / "state.json"), \
+             patch.object(myrecall, "CAPTURE_OS", True), \
+             patch.object(myrecall, "capture_available", return_value=True):
+            myrecall.State().set("paused", False)
+            state = myrecall.State()
+            status = myrecall.screen_history_status({}, state, 123.0)
+            self.assertEqual(status["capture_state"], "waiting")
+            self.assertEqual(status["last_saved"], 123.0)
+            self.assertFalse(status["paused"])
+
+            state.last_skip_reason = "idle"
+            self.assertEqual(myrecall.screen_history_status({}, state, 123.0)["capture_state"], "idle")
+            state.set("paused", True)
+            self.assertEqual(myrecall.screen_history_status({}, myrecall.State(), 123.0)["capture_state"], "paused")
+
+
 class WindowContextPrivacy(unittest.TestCase):
     def setUp(self):
         self.window = {"app": "Preview", "title": "Fixture.pdf", "hwnd": 17, "pid": 31}

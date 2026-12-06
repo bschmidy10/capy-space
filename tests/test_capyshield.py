@@ -434,7 +434,7 @@ class ShieldTests(unittest.TestCase):
             self.confirm(self.preview(provider))
             self.assertNotIn(b"Authorization:", bytes(self.sockets[-1].sent))
         self.ctx["local_llm"].side_effect = RuntimeError(PRIVATE)
-        with self.assertRaisesRegex(ValueError, "^Private Capy Gemma is unavailable") as err:
+        with self.assertRaisesRegex(ValueError, "^The on-device model is unavailable") as err:
             self.call("local", {"text": PRIVATE})
         self.assertNotIn(PRIVATE, str(err.exception))
         with patch.object(shield, "_connection", side_effect=OSError(PRIVATE)):

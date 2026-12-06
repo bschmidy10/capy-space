@@ -220,7 +220,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
         <button class="btn ib" type="button" popovertarget="answerOptions" aria-label="Answer options" title="Answer options">${icon("settings")}</button>
         <div class="answer-options" id="answerOptions" popover="auto" role="group" aria-label="Answer options">
           <button type="button" id="hubweb" class="${hub.web ? "on" : ""}" aria-pressed="${!!hub.web}" title="Request web sources when Shield permits">${icon("globe")} Use web sources</button>
-          <button type="button" id="hubdeep" aria-pressed="${!!hub.deep}">${icon("brain")} Deep think</button>
+          <button type="button" id="hubdeep" aria-pressed="${!!hub.deep}" ${window.capyReviewModelAvailable === false ? "hidden" : ""}>${icon("brain")} Deep think</button>
           <button type="button" id="hubspk" aria-pressed="${!!hub.speak}">${icon("speaker")} Read aloud</button>
           <button type="button" id="hubtalk">${icon("talk")} Voice conversation</button>
         </div>`}
@@ -880,7 +880,10 @@ function openTile(id) {
   if (id === "edit") return showEditor();
   if (id === "upscale") return showUpscale();
   if (id === "clicktodo") return api("/api/hub/trigger", { what: "clicktodo" });
-  if (id === "captions") return api("/api/hub/trigger", { what: "captions" });
+  if (id === "captions") {
+    if (isNativeMacApp()) return window.chrome.webview.postMessage("toggle-captions");
+    return api("/api/hub/trigger", { what: "captions" });
+  }
   if (id === "prefs") return showPrefs();
   if (id === "meetings") return showMeetings();
   if (id === "clipboard") return showClipboard();
@@ -1986,14 +1989,20 @@ async function doCreateInline(q, msg) {
 async function showPrefs() {
   setNav("prefs");
   const revision = navRevision;
+  const appBuild = window.chrome?.webview?.appBuild;
+  const versionLabel = [appBuild?.version && `Version ${appBuild.version}`, appBuild?.build && `Build ${appBuild.build}`].filter(Boolean).join(" · ");
   main.innerHTML = `<section id="preferences" class="hub" aria-labelledby="prefsTitle">
     <div class="prefs-heading">
       <h1 id="prefsTitle">Settings</h1>
+      <div class="prefs-heading-actions">
+      ${isNativeMacApp() ? `<div class="prefs-update"><button type="button" class="btn" id="prefUpdates">Check for Updates…</button>
+      ${versionLabel ? `<span class="prefs-build" id="prefAppVersion">${esc(versionLabel)}</span>` : ""}</div>` : ""}
       <button type="button" id="prefShield">
         <span class="shield-core" aria-hidden="true">${icon("capyshield")}</span>
         <span class="shield-copy"><b>Capy Shield</b><small id="prefShieldState">Checking protection…</small></span>
         <span aria-hidden="true">›</span>
       </button>
+      </div>
     </div>
     <div class="pref-searchbar">${icon("search")}<input type="search" id="prefSearch" disabled aria-label="Search settings"
       placeholder="Search settings" autocomplete="off" spellcheck="false">
@@ -2002,19 +2011,18 @@ async function showPrefs() {
       <aside class="pref-directory" hidden aria-label="Settings directory">
         <nav id="prefSections" aria-label="Settings sections"></nav>
         <label class="pref-mobile-section">Section<select id="prefSectionSelect"><option value="" disabled hidden>Search results</option></select></label>
-        <div class="pref-jumps"><h2>Quick access</h2>
-          <button type="button" data-pref-jump="prefShortcutKey">Keyboard shortcuts</button>
-          <button type="button" data-pref-jump="pref-files_roots">Folders to index</button>
-          <button type="button" data-pref-jump="helloDuration">Unlock duration</button>
-        </div>
       </aside>
       <div id="prefGroups"><span class="muted" role="status">Loading preferences…</span></div>
     </div></section>`;
   if (typeof updatePrefsShield === "function") updatePrefsShield();
   $("#prefShield").onclick = showShieldSettings;
+  $("#prefUpdates")?.addEventListener("click", () => window.chrome.webview.postMessage("check-for-updates"));
   let p, settings;
   try {
-    [p, settings] = await Promise.all([api("/api/hub/prefs"), api("/api/prefs/all")]);
+    settings = await api("/api/prefs/all");
+    if ((settings.platform || window.capyRuntimePlatform || "windows") === "windows") {
+      p = await api("/api/hub/prefs");
+    }
   } catch {
     if (revision !== navRevision) return;
     $("#prefGroups").innerHTML = `<p role="status">Preferences couldn’t be loaded.</p><button class="btn" id="prefsRetry">Try again</button>`;
@@ -2022,6 +2030,14 @@ async function showPrefs() {
     return;
   }
   if (revision !== navRevision) return;
+  if (!p) {
+    const shortcuts = isNativeMacApp() ? `<h3>Keyboard shortcuts</h3>
+      <div class="prefs"><div class="pref"><span>Check your global shortcut and double-tap Command.</span>
+      <button type="button" class="btn" id="prefShortcutKey">Check shortcuts…</button></div></div>` : "";
+    renderMorePrefs(settings, shortcuts);
+    $("#prefShortcutKey")?.addEventListener("click", () => window.chrome.webview.postMessage("check-shortcuts"));
+    return;
+  }
   const rows = [["hub_hotkey", "Open Capy Space (this window)", true], ["clicktodo_hotkey", "Click to Do", false],
     ["captions_hotkey", "Live captions", false], ["files_hotkey", "Files", false], ["clipboard_hotkey", "Clipboard picker", false], ["minibar_hotkey", "Mini ask bar (over any app)", false]];
   const shortcuts = `<h3>Keyboard shortcuts</h3>
@@ -2138,7 +2154,7 @@ function wirePreferenceNavigation(box) {
     picker.add(new Option(title, group.id));
     index(title, heading, group);
     for (const summary of group.querySelectorAll(".pref-sub > summary")) {
-      const terms = summary.parentElement.id === "prefs-devicechecks" ? "test microphone audio input speech windows hello verify" : "";
+      const terms = summary.parentElement.id === "prefs-devicechecks" ? "test microphone audio input speech verify authentication" : "";
       index(summary.textContent.trim(), summary, group, terms);
     }
     for (const row of group.querySelectorAll(".pref")) {
@@ -2218,9 +2234,6 @@ function wirePreferenceNavigation(box) {
     const button = event.target.closest("[data-match]");
     if (button) reveal(matches[Number(button.dataset.match)].target);
   };
-  for (const button of workspace.querySelectorAll("[data-pref-jump]")) {
-    button.onclick = () => reveal(document.getElementById(button.dataset.prefJump));
-  }
   // Existing links may name a category, disclosure or individual preference.
   const params = new URLSearchParams(location.search);
   const directDeviceCheck = params.get("view") === "prefs" && params.get("section") === "device-checks";
@@ -2271,7 +2284,7 @@ function renderMorePrefs(p, shortcuts) {
       ${tog("screen_aware", "Allow window context", "Include a verified window in a local answer. Recording exclusions apply.")}
     </div>
     <details class="pref-sub" id="prefs-exclusions"><summary>Recording exclusions</summary>
-    <div class="prefs"><div class="pref" style="align-items:flex-start"><label for="pref-exclude_processes"><b>Never record these apps<br><span class="muted" style="font-weight:400">one program per line, e.g. KeePass.exe</span></b></label>
+    <div class="prefs"><div class="pref" style="align-items:flex-start"><label for="pref-exclude_processes"><b>Never record these apps<br><span class="muted" style="font-weight:400">One app name per line</span></b></label>
         <textarea id="pref-exclude_processes" data-pk="exclude_processes" data-list="1" rows="5" class="hkrec" style="width:340px">${lines(p.exclude_processes)}</textarea></div>
       <div class="pref" style="align-items:flex-start"><label for="pref-exclude_title_keywords"><b>Never record windows whose title contains<br><span class="muted" style="font-weight:400">one per line, e.g. your bank's name</span></b></label>
         <textarea id="pref-exclude_title_keywords" data-pk="exclude_title_keywords" data-list="1" rows="5" class="hkrec" style="width:340px">${lines(p.exclude_title_keywords)}</textarea></div>
@@ -2292,7 +2305,7 @@ function renderMorePrefs(p, shortcuts) {
     <div class="prefs">
       <div class="pref"><div class="pref-copy"><label for="pref-theme"><b>Theme</b></label><span class="muted" style="flex:1">Automatic follows your system appearance</span></div>
         <select id="pref-theme" data-pk="theme" class="hkrec" style="width:200px">${[["auto", "Automatic"], ["dark", "Dark"], ["light", "Light"]].map(([v, l]) => `<option value="${v}" ${(p.theme || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-      <div class="pref"><div class="pref-copy"><label for="pref-hub_style"><b>Window mode</b></label><span class="muted" style="flex:1">${mac ? "Choose a full-screen overlay or a resizable window." : "Active Overlay follows your pointer. Hold the Copilot shortcut to switch this mode on or off."}</span></div>
+      <div class="pref"><div class="pref-copy"><label for="pref-hub_style"><b>Window mode</b></label><span class="muted" style="flex:1">${windows ? "Hold your Capy shortcut to switch Active Overlay on or off." : "Choose a full-screen overlay or a resizable window."}</span></div>
         <select id="pref-hub_style" data-pk="hub_style" data-applied="${esc(p.hub_style || "overlay")}" class="hkrec" style="width:200px">${[["overlay", "Full-screen glass"], ["active", "Active Overlay"], ["window", "Window"]].filter(([v]) => !p.hub_styles || p.hub_styles.includes(v)).map(([v, l]) => `<option value="${v}" ${(p.hub_style || "overlay") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
     </div>
     ${shortcuts}
@@ -2326,7 +2339,7 @@ function renderMorePrefs(p, shortcuts) {
     <details class="pref-sub" id="prefs-briefings"><summary>Briefings &amp; notifications</summary>
     <div class="prefs">
       ${tog("briefing_auto", "Brief me the first time I open Capy each morning", "Weather, your teams, headlines on your topics, what you worked on yesterday and your reminders. Or just say “good morning” anytime")}
-      <div class="pref"><div class="pref-copy"><label for="pref-briefing_time"><b>Briefing ready at</b></label><span class="muted" style="flex:1">A gentle toast at this time when you're at the PC (leave empty for none)</span></div>
+      <div class="pref"><div class="pref-copy"><label for="pref-briefing_time"><b>Briefing ready at</b></label><span class="muted" style="flex:1">A gentle toast at this time when you’re at your device. Leave blank to turn it off.</span></div>
         <input id="pref-briefing_time" data-pk="briefing_time" class="hkrec" style="width:120px" placeholder="07:30" value="${esc(p.briefing_time ?? "07:30")}"></div>
       ${mac ? tog("activity_images", "Image ready notifications", "Show a private macOS notification when an image job finishes.")
           + tog("activity_quiet_hours", "Quiet hours", "Mute image and followed-game notifications between 10 p.m. and 7 a.m. local time.")
@@ -2340,9 +2353,9 @@ function renderMorePrefs(p, shortcuts) {
     <section class="pref-group" id="prefs-voice" data-icon="mic" aria-labelledby="prefs-voice-title" hidden><h2 id="prefs-voice-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("mic")}</span>Voice &amp; meetings</h2>
     <div class="pref-body">
     <h3>Voice</h3><div class="prefs">
-      <div class="pref"><div class="pref-copy"><label for="pref-voice_name"><b>Spoken answers voice</b></label><span class="muted" style="flex:1">Local text-to-speech voice (Kokoro)</span></div>
+      ${p.voice_pack_available !== false ? `<div class="pref"><div class="pref-copy"><label for="pref-voice_name"><b>Spoken answers voice</b></label><span class="muted" style="flex:1">On-device voice for spoken answers</span></div>
         <select id="pref-voice_name" data-pk="voice_name" class="hkrec" style="width:220px">${[["af_heart", "Heart (US, warm)"], ["af_bella", "Bella (US)"], ["af_nicole", "Nicole (US, soft)"], ["am_michael", "Michael (US)"], ["am_fenrir", "Fenrir (US, deep)"], ["bf_emma", "Emma (UK)"], ["bm_george", "George (UK)"]].map(([v, l]) => `<option value="${v}" ${(p.voice_name || "af_heart") === v ? "selected" : ""}>${l}</option>`).join("")}</select>
-        <button class="btn" type="button" id="vtest">Test voice</button><span role="status" id="vtestStatus"></span></div>
+        <button class="btn" type="button" id="vtest">Test voice</button><span role="status" id="vtestStatus"></span></div>` : ""}
       ${tog("wake_word", "“Hey Capy” wake word", mac ? "Uses the Mac’s on-device speech recognizer while listening."
         : "Say “Hey Capy” (or “Hey Recall”) to start a voice conversation using the offline recognizer. Off in energy saver.")}
     </div>
@@ -2393,17 +2406,17 @@ function renderMorePrefs(p, shortcuts) {
     <div class="prefs" id="scbox"></div>
     </details>
     <details class="pref-sub"><summary>Local model tuning</summary><div class="prefs">
-      <div class="pref"><label for="pref-llm_context_tokens"><b>llama.cpp context size</b></label>
+      <div class="pref"><label for="pref-llm_context_tokens"><b>Conversation context</b></label>
         <span class="pref-measure"><input id="pref-llm_context_tokens" data-pk="llm_context_tokens" type="number" min="4096" max="32768" value="${p.llm_context_tokens ?? 8192}" class="hkrec"> tokens</span></div>
-      <div class="pref"><label for="pref-llm_threads"><b>llama.cpp CPU threads</b></label>
+      <div class="pref"><label for="pref-llm_threads"><b>CPU threads</b></label>
         <input id="pref-llm_threads" data-pk="llm_threads" type="number" min="0" max="128" value="${p.llm_threads ?? 0}" class="hkrec"></div>
       <p class="muted">Use 0 for automatic CPU threads. Changes take effect after the Capy service restarts.</p>
     </div></details>
     <details class="pref-sub" id="prefs-sim"><summary>Self-improvement (SIM)</summary>
     <div class="prefs">
       ${tog("sim_auto", "Improve answers by itself", "While plugged in and idle, Capy tests changes that could improve its answers.")}
-      <div class="pref"><div class="pref-copy"><label for="pref-sim_proposer"><b>Who proposes fixes</b></label><span class="muted" style="flex:1">In Hybrid mode, Gemma drafts changes and Inkling reviews them.</span></div>
-        <select id="pref-sim_proposer" data-pk="sim_proposer" class="hkrec" style="width:230px">${[["hybrid", "Hybrid (Gemma + Inkling)"], ["gemma", "Gemma only"], ["inkling", "Inkling only"]].map(([v, l]) => `<option value="${v}" ${(p.sim_proposer || "hybrid") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      ${p.review_model_available !== false ? `<div class="pref"><label for="pref-sim_proposer"><b>Review method</b></label>
+        <select id="pref-sim_proposer" data-pk="sim_proposer" class="hkrec" style="width:230px">${[["hybrid", "Draft and review"], ["gemma", "Chat model"], ["inkling", "Review model"]].map(([v, l]) => `<option value="${v}" ${(p.sim_proposer || "hybrid") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>` : ""}
       <div class="pref"><div class="pref-copy"><label for="pref-sim_mode"><b>Keeping fixes</b></label><span class="muted" style="flex:1">Automatic applies fixes that pass quality and privacy checks. Suggest only waits for your approval.</span></div>
         <select id="pref-sim_mode" data-pk="sim_mode" class="hkrec" style="width:230px">${[["auto", "Automatic"], ["suggest", "Suggest only (I approve)"]].map(([v, l]) => `<option value="${v}" ${(p.sim_mode || "suggest") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       <div class="pref" style="display:block" id="simbox"><span class="spinner"></span></div>
@@ -2468,7 +2481,7 @@ function renderMorePrefs(p, shortcuts) {
     finally { clearCache.disabled = false; }
   };
   const testVoice = box.querySelector("#vtest");
-  testVoice.onclick = async () => {
+  testVoice?.addEventListener("click", async () => {
     const status = box.querySelector("#vtestStatus");
     const voice = box.querySelector("#pref-voice_name").value;
     testVoice.disabled = true;
@@ -2489,7 +2502,7 @@ function renderMorePrefs(p, shortcuts) {
       if (url) URL.revokeObjectURL(url);
       status.textContent = "Couldn’t play the sample. Try again.";
     } finally { testVoice.disabled = false; if (!testVoice.checkVisibility()) status.textContent = ""; }
-  };
+  });
   const actions = box.querySelector(".pref-actions");
   const message = box.querySelector("#pmsg2");
   const discard = box.querySelector("#prefDiscard");
@@ -2753,6 +2766,7 @@ async function renderSelfcheck() {
   const [r, prefs] = await Promise.all([api("/api/selfcheck"), api("/api/prefs/all")]);
   if (!el.isConnected) return;
   const L = r.last, M = r.models;
+  const showModelCatalog = (prefs.platform || window.capyRuntimePlatform || "windows") === "windows";
   const dot = { ok: "var(--ok)", warn: "var(--warn)", fail: "var(--rec)" };
   el.innerHTML = `<div class="pref" style="display:block">
     <div class="row" style="justify-content:space-between"><span>${L ? `Last run ${ago(L.time)}: <b style="color:var(--ok)">${L.summary.ok} OK</b>${L.summary.warn ? ` · <b style="color:var(--warn)">${L.summary.warn} to look at</b>` : ""}${L.summary.fail ? ` · <b style="color:var(--rec)">${L.summary.fail} failed</b>` : ""}` : "Not run yet"}
@@ -2760,16 +2774,16 @@ async function renderSelfcheck() {
       <button class="btn" id="scrun" ${r.running ? "disabled" : ""}>${r.running ? `<span class="spinner"></span>Checking…` : "Run now"}</button></div>
     ${L ? `<div style="margin-top:10px;display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:4px 18px">${L.results.map((x) =>
       `<div class="row" style="gap:8px;flex-wrap:nowrap"><span style="width:8px;height:8px;border-radius:50%;background:${dot[x.status]};flex:none"></span><span style="flex:none">${esc(x.name)}</span><span class="muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(x.detail)}">${esc(x.detail)}</span></div>`).join("")}</div>` : ""}
-    <div style="margin-top:12px"><b>Newer models</b> <span class="muted">${M ? `checked ${ago(M.time)}` : "not checked yet"} · searches only, nothing is downloaded</span>
+    ${showModelCatalog ? `<div style="margin-top:12px"><b>Newer models</b> <span class="muted">${M ? `checked ${ago(M.time)}` : "not checked yet"} · searches only, nothing is downloaded</span>
       ${M && M.suggestions && M.suggestions.length ? `<ul style="margin:6px 0 0;padding-left:18px">${M.suggestions.map((s) =>
         `<li>${esc(s.name)} <span class="muted">· ${esc(s.why)} · ${esc(s.source)}</span></li>`).join("")}</ul>`
         : `<div class="muted" style="margin-top:4px">${M ? "You're up to date." : ""}</div>`}</div>
-    <label class="row" style="margin-top:8px;color:var(--muted)"><input type="checkbox" id="scmodels" ${prefs.model_updates !== false ? "checked" : ""}> Look for newer models during the weekly check</label></div>`;
+    <label class="row" style="margin-top:8px;color:var(--muted)"><input type="checkbox" id="scmodels" ${prefs.model_updates !== false ? "checked" : ""}> Look for newer models during the weekly check</label>` : ""}</div>`;
   $("#scrun").addEventListener("click", async () => {
     await api("/api/selfcheck/run", {}); renderSelfcheck();
     const t = setInterval(async () => { const s = await api("/api/selfcheck"); if (!s.running) { clearInterval(t); renderSelfcheck(); } }, 2000);
   });
-  $("#scmodels").addEventListener("change", (e) => api("/api/prefs/all", { model_updates: e.target.checked }));
+  $("#scmodels")?.addEventListener("change", (e) => api("/api/prefs/all", { model_updates: e.target.checked }));
 }
 
 // ---------------------------------------------------------------- encrypted backup & restore
@@ -2820,7 +2834,7 @@ async function renderBackup() {
   });
   const restore = async (path) => {
     const pw = prompt(`Passphrase for ${path.split("\\").pop()}:`); if (!pw) return;
-    const settings = confirm("Also restore the settings saved in this backup? (OK = yes, Cancel = keep this PC's settings)");
+    const settings = confirm("Also restore the settings saved in this backup? (OK = yes, Cancel = keep this device’s settings)");
     try { await api("/api/backup/restore", { path, passphrase: pw, settings }); poll(); } catch (e) { $("#bkmsg").textContent = e.message; }
   };
   el.querySelectorAll("[data-bkrestore]").forEach((b) => b.addEventListener("click", () => restore(b.dataset.bkrestore)));

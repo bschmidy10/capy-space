@@ -207,7 +207,8 @@ EDIT_ISOLATION = r"""
     const poll=deferred();
     await page.route('**/api/create/job/fixture',async r=>{poll.resolve();await finished.promise;
       return reply(r,{status:'done',images:[{name:'restyled-fixture'}],seconds:1});});
-    await tool('Edit photo');await get('#edfile').setInputFiles(fixtureImage);await get('#edrestyle').click();
+    await tool('Edit photo');await get('#edfile').setInputFiles(fixtureImage);
+    await page.getByText('Restyle photo',{exact:true}).click();await get('#edrestyle').click();
     await jobStarted.promise;await poll.promise;
     await tool('Edit photo');await get('#edfile').setInputFiles(fixtureImage);await get('#edrmbg').waitFor();
     const delivered=page.waitForResponse(r=>r.url().endsWith('/api/create/job/fixture'));
@@ -275,7 +276,10 @@ CANCEL = r"""
     });
     await tool('Create image');await get('#cprompt').fill('Synthetic cover');
     for (const target of ['fast','best']){
-      if(target==='best')await get('[data-ceng=best]').click();
+      if(target==='best'){
+        await page.getByText('Image options',{exact:true}).click();
+        await get('[data-ceng=best]').click();
+      }
       await get('#cgo').press('Enter');await get('#ccancel').waitFor();
       if(target==='fast'){await tool('Edit photo');await tool('Create image');await get('#cgo:disabled').waitFor();}
       await get('#ccancel').press('Enter');
@@ -293,6 +297,7 @@ CANCEL = r"""
       return r.fulfill({contentType:'image/png',body:fixtureImage.buffer});
     });
     await tool('Edit photo');await get('#edfile').setInputFiles(fixtureImage);
+    await page.getByText('Restyle photo',{exact:true}).click();
     await get('#edrestyle').press('Enter');await get('#edcancel').waitFor();await get('#edcancel').press('Enter');
     await get('#edinfo').getByText(/Restyle cancelled/).waitFor();assert.equal(await get('#edcancel').isVisible(),false);
     await get('#edrmbg').press('Enter');await get('#edundo:enabled').waitFor();

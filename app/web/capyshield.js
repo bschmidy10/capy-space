@@ -51,7 +51,7 @@ async function showCapyShield(initialText = "", initialImage = null) {
         <textarea class="glass-inset" id="shield-text" rows="5" maxlength="12000" autocomplete="off" spellcheck="false"></textarea>
         <div class="row">
           <label for="shield-custom-scan">Local scan</label>
-          <select class="glass-inset" id="shield-custom-scan"><option value="gemma">Rules + private Gemma</option><option value="rules">Quick rules only</option></select>
+          <select class="glass-inset" id="shield-custom-scan"><option value="gemma">Rules + on-device review</option><option value="rules">Quick rules only</option></select>
           <button class="btn" id="shield-custom-prepare">Prepare redacted copy</button>
         </div>
         <section id="shield-image" aria-label="Image masks"></section>
@@ -146,7 +146,7 @@ async function showCapyShield(initialText = "", initialImage = null) {
         </div>
         <section id="shield-result" hidden>
           <h3>Provider reply</h3><pre id="shield-public-answer"></pre>
-          <button class="btn" id="shield-combine">Use reply with my text in private Gemma</button>
+          <button class="btn" id="shield-combine">Combine privately</button>
         </section>
       </details>
       <section id="shield-client"></section>
@@ -300,7 +300,7 @@ async function showCapyShield(initialText = "", initialImage = null) {
     privateBody = {text: privateInput.value};
     if (withReference) privateBody.reference = reference;
     syncPrivateButtons(true);
-    note("private-status", action === "redact" ? "Checking locally…" : "Waiting for private Capy Gemma…");
+    note("private-status", action === "redact" ? "Checking locally…" : "Preparing an on-device reply…");
     note("private-answer", "");
     try {
       const result = await request(action, privateBody);
@@ -313,7 +313,7 @@ async function showCapyShield(initialText = "", initialImage = null) {
         note("private-answer", entry.request);
         el("choose").hidden = false;
       } else {
-        note("private-status", action === "redact" ? `Redacted regions: ${result.count}` : "Private Gemma reply");
+        note("private-status", action === "redact" ? `Redacted regions: ${result.count}` : "On-device reply");
         note("private-answer", result.text);
       }
     } catch (error) {
@@ -626,7 +626,7 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
     const id = prepRevision;
     preparing = true;
     const smart = scan.value === "gemma";
-    prepStatus.textContent = smart ? "Checking with rules and private Gemma on this device…" : "Checking local rules…";
+    prepStatus.textContent = smart ? "Checking with rules and on-device review…" : "Checking local rules…";
     sync();
     try {
       const result = await request("custom-redact", {text: source.value, smart});

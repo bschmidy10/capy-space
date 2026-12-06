@@ -112,9 +112,9 @@ bash macos/verify-release.sh /path/to/Capy-Space-macOS.dmg YOUR_TEAM_ID
 
 ### Built-in app updates
 
-Developer ID releases include Sparkle. Its **Check for Updates…** command is in the Capy Space menu bar
-menu. The app checks for stable releases automatically and asks before installing. The update feed and disk
-image both require signatures. Public GitHub release assets are used for delivery.
+Developer ID releases include Sparkle. The menu-bar popover and Settings show the installed version and
+build beside **Check for Updates…**. Capy checks the stable feed automatically and asks before installing.
+The update feed and disk image both require signatures.
 
 Set up a Capy Space update key with Sparkle 2.10.1's `bin/generate_keys --account io.github.bschmidy10.capyspace`.
 Add the printed public key as the `MACOS_SPARKLE_PUBLIC_KEY` variable in `macos-release`. Export the same
@@ -122,10 +122,21 @@ key's private part with `bin/generate_keys --account io.github.bschmidy10.capysp
 Store it as `MACOS_SPARKLE_PRIVATE_KEY` in the protected release environment and keep a secure backup of the
 key. Use the same key pair across releases. A mismatched key fails verification before publication.
 
-Push a stable `vMAJOR.MINOR.PATCH` tag to build and publish the release. The workflow uses the tag for the
-displayed version and an increasing workflow build number for update comparisons. It publishes the notarized
-disk image, checksum and signed `appcast.xml` together. Install the first Developer ID release once to move from an
-ad hoc preview onto the built-in update channel.
+1. Push a `vMAJOR.MINOR.PATCH` tag to build a signed candidate. The macOS workflow uploads the notarized
+   disk image, signed feed, checksums, and provenance in `Capy-Space-macOS-verified-release`. A tag leaves
+   the public release and stable update feed at their current version.
+2. Download the candidate from the successful run. Run `shasum -a 256 -c SHA256SUMS` and
+   `bash macos/verify-release.sh Capy-Space-macOS.dmg YOUR_TEAM_ID`. Test the signed installation over the
+   current release. Check the displayed version and build, Screen History with the vault locked, and
+   persistence of the recording and manual-pause settings across relaunches.
+3. For a Sparkle rehearsal, configure `MACOS_QA_DOWNLOAD_PREFIX` in `macos-release` before building.
+   Use a directory on a controlled HTTPS host, ending in `/`. Serve the candidate disk image and the
+   generated `qa-appcast.xml` there. Test from an isolated previous-version QA install configured to
+   read that feed, with the same signing identity, update key, and signature checks. Exercise an up-to-date
+   check, an interrupted download and a successful retry.
+4. After QA passes, run **Publish verified macOS release** from the default branch with the tag, successful
+   build run ID and tested disk image SHA-256. It publishes that disk image and the stable appcast together.
+   Keep the previous signed installer available for recovery.
 
 ## Measure overlay and idle performance
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import threading
+from importlib.util import find_spec
 from pathlib import Path
 
 import numpy as np
@@ -40,6 +41,21 @@ def _onnx_path(key: str) -> Path:
             raise ValueError("Choose Download photo editing in Media setup… from the Capy Space menu.")
         raise ValueError("Photo editing isn't installed on this computer (its models are missing).")
     return files[0]
+
+
+def available_actions() -> list[str]:
+    if find_spec("onnxruntime") is None:
+        return []
+    actions = []
+    for action, models in (("erase", ("lama",)), ("select", ("sam_enc", "sam_dec")),
+                           ("removebg", ("u2net",)), ("blur", ("depth",))):
+        try:
+            for model in models:
+                _onnx_path(model)
+        except (ValueError, OSError):
+            continue
+        actions.append(action)
+    return actions
 
 
 def _session(key: str):

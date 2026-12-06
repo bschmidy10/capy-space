@@ -281,10 +281,10 @@ def _private_inference(prompt, ctx):
         result = ctx["local_llm"](prompt)
     except Exception:
         require_unlocked(ctx)
-        raise ValueError("Private Capy Gemma is unavailable.") from None
+        raise ValueError("The on-device model is unavailable.") from None
     require_unlocked(ctx)
     if type(result) is not str or not result.strip():
-        raise ValueError("Private Capy Gemma returned no text.")
+        raise ValueError("The on-device model returned no text.")
     return result
 
 

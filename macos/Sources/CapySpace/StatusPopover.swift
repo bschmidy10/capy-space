@@ -3,6 +3,8 @@ import AppKit
 struct CapyStatus {
     let paused: Bool
     let captureAvailable: Bool
+    let captureState: String
+    let lastSaved: Date?
     let recording: Bool
     let meetingJobs: Int
     let imageJobs: Int
@@ -11,13 +13,48 @@ struct CapyStatus {
 
     init?(_ reply: [String: Any]?) {
         guard let reply, let paused = reply["paused"] as? Bool else { return nil }
+        let available = reply["capture_available"] as? Bool ?? false
         self.paused = paused
-        captureAvailable = reply["capture_available"] as? Bool ?? false
+        captureAvailable = available
+        captureState = reply["capture_state"] as? String ?? (available ? (paused ? "paused" : "on") : "permission")
+        if let timestamp = reply["last_saved"] as? Double, timestamp.isFinite, timestamp > 0 {
+            lastSaved = Date(timeIntervalSince1970: timestamp)
+        } else {
+            lastSaved = nil
+        }
         recording = reply["recording"] as? Bool ?? false
         meetingJobs = reply["meeting_jobs"] as? Int ?? 0
         imageJobs = reply["image_jobs"] as? Int ?? 0
         imageJob = reply["image_job"] as? String
         imageFailed = reply["image_failed"] as? Bool ?? false
+    }
+
+    var needsRecordingPermission: Bool { captureState == "permission" }
+
+    var historyTitle: String {
+        switch captureState {
+        case "permission": return "Screen Recording access needed"
+        case "viewer", "unavailable", "settings": return "Screen history unavailable"
+        case "paused": return "Screen history paused"
+        case "low_power": return "Paused for energy saver"
+        case "idle": return "Screen history idle"
+        case "retrying": return "Screen history waiting"
+        default: return "Screen history on"
+        }
+    }
+
+    var historyDetail: String {
+        switch captureState {
+        case "permission":
+            return "If Capy Space is already enabled, remove and re-add it from Applications, then reopen it."
+        case "settings": return "Restore your Capy Space settings before resuming recording."
+        case "idle": return "Recording will resume when you use your Mac."
+        case "unchanged": return "No screen changes to save."
+        case "waiting": return "Waiting for a capturable window."
+        case "retrying": return "A capture failed. Capy Space will retry."
+        case "skipped": return "Current window skipped by your privacy settings."
+        default: return ""
+        }
     }
 }
 
@@ -27,10 +64,14 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     private let popover = NSPopover()
     private let controller = NSViewController()
     private let history = NSTextField(labelWithString: "Checking screen history…")
+    private let historyDetail = NSTextField(wrappingLabelWithString: "")
+    private let lastSaved = NSTextField(labelWithString: "")
+    private var contentStack: NSStackView?
     private var meetings: NSButton!
     private var images: NSButton!
     private let notice = NSTextField(wrappingLabelWithString: "")
     private var pause: NSButton!
+    private var recordingSettings: NSButton!
     private var timer: Timer?
     private var refreshing = false
     private var status: CapyStatus?
@@ -41,7 +82,9 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     var open: ((String) -> Void)?
     var openImageJob: ((String) -> Void)?
     var showMenu: (() -> Void)?
-    var changeHistory: ((Bool, @escaping (Bool) -> Void) -> Void)?
+    var checkForUpdates: (() -> Void)?
+    var openRecordingSettings: (() -> Void)?
+    var changeHistory: ((Bool, @escaping (String?) -> Void) -> Void)?
 
     var isShown: Bool { popover.isShown }
 
@@ -49,14 +92,20 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         self.client = client
         super.init()
         pause = makeButton("Pause history", #selector(toggleHistory))
+        recordingSettings = makeButton("Open System Settings…", #selector(showRecordingSettings))
+        recordingSettings.setAccessibilityLabel("Open Screen Recording Settings")
         meetings = makeButton("Meeting notes", #selector(openMeetings))
         images = makeButton("Image Creator", #selector(openImages))
         popover.behavior = .transient
         popover.delegate = self
         popover.contentViewController = controller
-        history.font = .systemFont(ofSize: 13)
-        notice.font = .systemFont(ofSize: 12)
-        notice.textColor = .secondaryLabelColor
+        history.font = .systemFont(ofSize: 13, weight: .medium)
+        for label in [historyDetail, lastSaved, notice] {
+            label.font = .systemFont(ofSize: 12)
+            label.textColor = .secondaryLabelColor
+        }
+        historyDetail.preferredMaxLayoutWidth = 314
+        notice.preferredMaxLayoutWidth = 314
         render()
     }
 
@@ -64,6 +113,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         if isShown { close(); return }
         rebuildContent()
         notice.stringValue = ""
+        render()
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.sharingType = .none
@@ -103,6 +153,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     private func rebuildContent() {
         usesSolidBackground = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
         style(pause)
+        style(recordingSettings)
         style(meetings)
         style(images)
         let title = NSTextField(labelWithString: "Capy Space")
@@ -111,10 +162,15 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         more.setAccessibilityLabel("More Capy Space commands")
         let header = NSStackView(views: [title, NSView(), more])
         header.distribution = .fill
-        let historyRow = NSStackView(views: [history, NSView(), pause])
-        historyRow.distribution = .fill
-        let content = NSStackView(views: [header, historyRow, meetings, images, notice,
-                                         makeButton("Ask Capy", #selector(openCapy))])
+        let historyActions = NSStackView(views: [pause, recordingSettings])
+        let appActions = NSStackView(views: [makeButton("Open Capy Space", #selector(openCapy)),
+                                           makeButton("Check for Updates…", #selector(openUpdater))])
+        let build = NSTextField(labelWithString: AppBuild.installed.label)
+        build.font = .systemFont(ofSize: 11)
+        build.textColor = .secondaryLabelColor
+        build.isHidden = build.stringValue.isEmpty
+        let content = NSStackView(views: [header, history, historyDetail, lastSaved, historyActions, notice, meetings, images,
+                                         appActions, build])
         content.orientation = .vertical
         content.alignment = .leading
         content.spacing = 8
@@ -145,12 +201,20 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
             surface.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -4),
             surface.topAnchor.constraint(equalTo: container.topAnchor, constant: 4),
             surface.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -4),
+            content.widthAnchor.constraint(equalToConstant: 342),
             header.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -28),
-            historyRow.widthAnchor.constraint(equalTo: header.widthAnchor),
+            historyDetail.widthAnchor.constraint(equalTo: header.widthAnchor),
             notice.widthAnchor.constraint(equalTo: header.widthAnchor)
         ])
         controller.view = container
-        popover.contentSize = NSSize(width: 350, height: 212)
+        contentStack = content
+        resize()
+    }
+
+    private func resize() {
+        guard let contentStack else { return }
+        let size = NSSize(width: 350, height: ceil(contentStack.fittingSize.height) + 8)
+        if size != popover.contentSize { popover.contentSize = size }
     }
 
     private func refresh() {
@@ -168,12 +232,23 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
 
     private func render() {
         let value = status
-        history.stringValue = value.map {
-            if $0.paused { return "Screen history paused" }
-            return $0.captureAvailable ? "Screen history on" : "Screen recording unavailable"
-        } ?? (isShown ? "Waiting for the local service…" : "Checking screen history…")
+        history.stringValue = value?.historyTitle ?? (isShown ? "Waiting for the local service…" : "Checking screen history…")
+        historyDetail.stringValue = value?.historyDetail ?? ""
+        historyDetail.isHidden = historyDetail.stringValue.isEmpty
+        if let timestamp = value?.lastSaved {
+            lastSaved.stringValue = "Last saved \(timestamp.formatted(date: .abbreviated, time: .shortened))"
+        } else {
+            lastSaved.stringValue = "No captures saved yet"
+        }
+        lastSaved.isHidden = value == nil
+        let needsPermission = value?.needsRecordingPermission == true
+        recordingSettings.isHidden = !needsPermission
         pause.title = value?.paused == true ? "Resume history" : "Pause history"
-        pause.isEnabled = !changingCapture && (value?.captureAvailable == true || value?.paused == true)
+        pause.isHidden = needsPermission && value?.paused == true
+        pause.isEnabled = !changingCapture && (value?.paused == false || value?.captureAvailable == true)
+        notice.isHidden = notice.stringValue.isEmpty
+        meetings.isHidden = value?.recording != true && (value?.meetingJobs ?? 0) == 0
+        images.isHidden = value?.imageFailed != true && (value?.imageJobs ?? 0) == 0
         if value?.recording == true {
             meetings.title = "Open live meeting notes"
         } else if let count = value?.meetingJobs, count > 0 {
@@ -188,6 +263,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         } else {
             images.title = "Image Creator"
         }
+        resize()
     }
 
     @objc private func toggleHistory() {
@@ -195,12 +271,12 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         generation += 1
         refreshing = false
         changingCapture = true
-        render()
         notice.stringValue = ""
-        changeHistory(!status.paused) { [weak self] success in
+        render()
+        changeHistory(!status.paused) { [weak self] error in
             guard let self else { return }
             self.changingCapture = false
-            if !success { self.notice.stringValue = "Couldn’t change screen history." }
+            self.notice.stringValue = error ?? ""
             self.render()
             self.refresh()
         }
@@ -214,4 +290,6 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         if let job { openImageJob?(job) } else { open?("create") }
     }
     @objc private func openMenu() { close(); showMenu?() }
+    @objc private func openUpdater() { close(); checkForUpdates?() }
+    @objc private func showRecordingSettings() { close(); openRecordingSettings?() }
 }

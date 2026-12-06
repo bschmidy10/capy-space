@@ -718,6 +718,38 @@ def capture_available() -> bool:
         return False
 
 
+def screen_history_status(cfg, state: State, newest: float | None) -> dict:
+    available = capture_available()
+    paused = bool(state.get("paused"))
+    reason = state.last_skip_reason
+    if not CAPTURE_OS:
+        mode = "viewer"
+    elif sys.platform == "darwin" and (not available or reason == "needs Screen Recording permission"):
+        mode = "permission"
+    elif not available or reason == "needs macOS 14 or later":
+        mode = "unavailable"
+    elif cfg.get("config_recovery_required"):
+        mode = "settings"
+    elif paused:
+        mode = "paused"
+    elif reason == "energy saver":
+        mode = "low_power"
+    elif reason == "idle":
+        mode = "idle"
+    elif reason in ("no visual change", "no text change"):
+        mode = "unchanged"
+    elif reason in ("no foreground window", "window capture unavailable", "app capture interval",
+                    "source changed", "paused"):
+        mode = "waiting"
+    elif reason == "capture failed":
+        mode = "retrying"
+    elif reason:
+        mode = "skipped"
+    else:
+        mode = "on" if state.last_capture else "waiting"
+    return {"paused": paused, "capture_available": available, "capture_state": mode, "last_saved": newest}
+
+
 def _request_mac_permissions():
     """First run on a Mac: macOS shows its Screen Recording and Accessibility prompts once. Capy keeps running
     without them (no screen history / OCR instead of app text) and picks them up after a restart."""
@@ -831,6 +863,7 @@ def capture_loop(cfg, state: State, stop: threading.Event):
                 log.info("capture: %s", e)
                 stop.wait(30)
             except Exception:
+                state.last_skip_reason = "capture failed"
                 log.exception("capture")
                 stop.wait(5)
 
@@ -1804,6 +1837,13 @@ def deep_available() -> bool:
             and not (DEEP_DIR / "downloading").exists())
 
 
+def review_model_available() -> bool:
+    try:
+        return deep_available()
+    except (OSError, ValueError):
+        return False
+
+
 def ensure_deep() -> str | None:
     """Start the deep-think llama-server on first use (about 18 GB of RAM); it is stopped after 15 idle minutes."""
     with _deep["lock"]:
@@ -2602,6 +2642,7 @@ if not IS_WINDOWS:  # the Active Overlay companion is a Windows helper (pythonw.
 
 def get_prefs(cfg: dict) -> dict:
     import fileindex
+    import tts
     out = {k: cfg.get(k) for k in PREF_KEYS}
     if out.get("web_brave_key"):
         out["web_brave_key"] = MASK  # never handed back to the page
@@ -2610,6 +2651,8 @@ def get_prefs(cfg: dict) -> dict:
     out["hub_styles"] = list(PREF_CHOICES["hub_style"])  # what this OS offers (no Active Overlay off Windows)
     out["auth_method"] = LOCK._unlocker().name
     out["platform"] = capyplatform.current().name
+    out["voice_pack_available"] = tts.available()
+    out["review_model_available"] = review_model_available()
     return out
 
 
@@ -3458,7 +3501,9 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     with recorder.lock:
                         recording, notes = bool(recorder.current), len(recorder.processing)
                     jobs, image_job, image_failed = imagegen.menu_activity()
-                    return self._json({"paused": bool(state.get("paused")), "capture_available": capture_available(),
+                    with closing(db()) as history:
+                        newest = history.execute("SELECT max(ts) FROM frames").fetchone()[0]
+                    return self._json({**screen_history_status(cfg, state, newest),
                                        "recording": recording, "meeting_jobs": notes, "image_jobs": jobs,
                                        "image_job": image_job, "image_failed": image_failed})
                 try:
@@ -3758,7 +3803,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     size = frame_storage_bytes(FRAMES)
                     ui_version = int(max(f.stat().st_mtime for f in WEB_DIR.glob("*")))
                     _, _, transparency_enabled = windows_appearance()
-                    return self._json({"paused": state.get("paused"), "frames": n, "oldest": oldest, "newest": newest,
+                    return self._json({**screen_history_status(cfg, state, newest), "frames": n, "oldest": oldest, "newest": newest,
                                        "startup_fingerprint": STARTUP_FINGERPRINT, "native_files_at_startup": STARTUP_NATIVE_FILES,
                                        "policy_fingerprint": policy_fingerprint(cfg),
                                        "ui_version": ui_version, "platform": capyplatform.current().name, "meeting": meetings.REC.status(), "power": power.describe(cfg),
@@ -3767,9 +3812,10 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                                        "selfcheck": selfcheck_summary(), "nudges": list(__import__("briefing").NUDGES),
                                        "lock": LOCK.status(cfg), "shield": shieldpolicy.status(),
                                        "pending_embeddings": pending, "disk_mb": round(size / 1e6, 1),
+                                       "review_model_available": review_model_available(),
                                        "last_capture": state.last_capture, "skip_reason": state.last_skip_reason,
-                                       "retention_days": cfg["retention_days"], "llm_running": _port_open(urllib.parse.urlparse(cfg["llm_url"]).port or 80),
-                                       "capture_available": capture_available()})
+                                       "retention_days": cfg["retention_days"],
+                                       "llm_running": _port_open(urllib.parse.urlparse(cfg["llm_url"]).port or 80)})
                 if u.path == "/api/timeline":
                     try:
                         before = float(qs.get("before", [time.time() + 1])[0])
@@ -4184,9 +4230,14 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                                     raise ValueError("All photo editors are busy. Try again when an edit finishes.")
                             EDITS[sid] = sess
                         result = {"id": sid, **sess.state()}
-                        if osenv.IS_MAC:
-                            import upscale
-                            result["upscale_modes"] = upscale.available_modes()
+                        import imagegen
+                        import photoedit
+                        import upscale
+                        result["actions"] = photoedit.available_actions()
+                        engines = imagegen.engines()
+                        if engines["best"] or engines["light"]:
+                            result["actions"].append("restyle")
+                        result["upscale_modes"] = upscale.available_modes()
                         return self._json(result)
                     m = re.fullmatch(r"/api/edit/([0-9a-f]{16})/(select|erase|removebg|blur|undo|reset|restore|restyle|adopt|upscale)", u.path)
                     if m:

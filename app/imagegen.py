@@ -73,8 +73,8 @@ def capabilities() -> dict:
     available = engines()
     setup = ""
     if osenv.IS_MAC and not (available["best"] or available.get("light")):
-        setup = ("Choose Download image models in Media setup… from the Capy Space menu." if cli.is_file() and os.access(cli, os.X_OK)
-                 else "This build needs Capy Space’s Metal image renderer to create or restyle images.")
+        setup = ("Open Media setup to download an image model." if cli.is_file() and os.access(cli, os.X_OK)
+                 else "Image creation requires a Capy Space build with the Mac image renderer.")
     return {"engines": available, "styles": list(STYLES), "fast_supported": osenv.IS_WINDOWS,
             "best_device": device, "setup": setup}
 
@@ -289,7 +289,7 @@ def start_restyle(img: Image.Image, style: str, strength: float = 0.6, descripti
     info = capabilities()
     engine = "best" if info["engines"].get("best") else "light"
     if not info["engines"].get(engine):
-        raise ValueError(info["setup"] or "Restyle needs the Z-Image engine.")
+        raise ValueError(info["setup"] or "Set up image creation before restyling photos.")
     if style not in RESTYLES:
         raise ValueError("unknown style")
     longest = 512 if quick else 768

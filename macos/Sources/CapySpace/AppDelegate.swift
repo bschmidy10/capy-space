@@ -65,6 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var stateItem: NSMenuItem?
     private var pauseItem: NSMenuItem?
     private var paused = false
+    private var historyNeedsPermission = false
     private var hotkeyTaken = false
     /// Links that arrive before launch finished (the app was started by opening one).
     private var queuedLinks: [URL] = []
@@ -120,6 +121,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         overlay.onMediaSetup = { [weak models] in models?.offerMedia() }
         overlay.onPrivacySetup = { [weak self] in self?.openPrivacySettings() }
+        overlay.onCheckForUpdates = { [weak self] in self?.checkForUpdates(nil) }
+        overlay.onCheckShortcuts = { [weak self] in self?.checkShortcuts() }
+        overlay.onToggleCaptions = { [weak self] in self?.captions?.toggle() }
         self.models = models
         buildStatusItem()
         supervisor.start()
@@ -321,7 +325,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             }
             button.toolTip = "Capy Space"
             button.setAccessibilityLabel("Capy Space")
-            button.setAccessibilityHelp("Open status and controls. Secondary click opens all Capy Space commands.")
+            button.setAccessibilityHelp("Open status, updates, and controls. Secondary click opens the app menu.")
             button.target = self
             button.action = #selector(statusItemPressed)
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -337,37 +341,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             open.keyEquivalentModifierMask = modifierMask(hotkeySpec)
         }
         openItem = open
-        add(menu, "Ask about a window", #selector(openContext))
-        add(menu, "Screen history", #selector(openHistory))
-        add(menu, "Files", #selector(openFiles))
-        add(menu, "Clipboard", #selector(openClipboard))
-        menu.addItem(.separator())
-        let tools = addSubmenu(menu, "Tools")
-        add(tools, "All tools", #selector(openTools))
-        add(tools, "Meeting notes", #selector(openMeetings))
-        add(tools, "Live Captions", #selector(toggleCaptions))
-        add(tools, "Image Creator", #selector(openCreate))
-        add(tools, "Sports scores", #selector(openScoreboard))
+        windowModeItem = add(menu, "Open as Window", #selector(toggleWorkspace))
         add(menu, "Settings", #selector(openPrefs))
+        updatesItem = add(menu, "Check for Updates…", #selector(checkForUpdates))
         menu.addItem(.separator())
-        let view = addSubmenu(menu, "View")
-        windowModeItem = add(view, "Open as Window", #selector(toggleWorkspace))
-        view.addItem(.separator())
+        let advanced = addSubmenu(menu, "Advanced")
+        let view = addSubmenu(advanced, "Zoom")
         zoomInItem = add(view, "Zoom In", #selector(zoomIn), key: "+")
         zoomOutItem = add(view, "Zoom Out", #selector(zoomOut), key: "-")
         actualSizeItem = add(view, "Actual Size", #selector(resetZoom), key: "0")
-        let shortcuts = addSubmenu(menu, "Shortcuts")
+        let shortcuts = addSubmenu(advanced, "Keyboard shortcuts")
         commandTapItem = add(shortcuts, "Double-tap ⌘ for window context", #selector(toggleCommandTapShortcut))
         commandTapPermissionItem = add(shortcuts, "Allow Input Monitoring…",
                                        #selector(requestCommandTapPermission))
         add(shortcuts, "Check shortcuts…", #selector(checkShortcuts))
-        pauseItem = add(menu, "Pause screen history", #selector(togglePause))
-        menu.addItem(.separator())
+        pauseItem = add(advanced, "Pause screen history", #selector(togglePause))
+        advanced.addItem(.separator())
         let state = NSMenuItem(title: "Waiting for the Capy Space service…", action: nil, keyEquivalent: "")
         state.isEnabled = false
-        menu.addItem(state)
+        advanced.addItem(state)
         stateItem = state
-        let setup = addSubmenu(menu, "Setup")
+        let setup = addSubmenu(advanced, "Setup")
         let download = add(setup, "Download AI models…", #selector(downloadModels))
         download.isHidden = !(models?.canInstall ?? false) || !(models?.modelsMissing ?? false)
         modelsItem = download
@@ -375,10 +369,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         refreshModelsItem()
         add(setup, "Screen Recording & Accessibility settings…", #selector(openPrivacySettings))
         loginItem = add(setup, "Open at login", #selector(toggleLogin))
-        let support = addSubmenu(menu, "Troubleshooting")
+        let support = addSubmenu(advanced, "Troubleshooting")
         serviceItem = add(support, "Restart the Capy Space service", #selector(restartService))
         add(support, "Show logs in Finder", #selector(showLogs))
-        updatesItem = add(menu, "Check for Updates…", #selector(checkForUpdates))
         menu.addItem(.separator())
         add(menu, "Quit Capy Space", #selector(quit), key: "q")
 
@@ -389,8 +382,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             panel.open = { [weak self] view in self?.overlay?.show(view: view) }
             panel.openImageJob = { [weak self] job in self?.overlay?.show(view: "create", imageJob: job) }
             panel.showMenu = { [weak self] in self?.showStatusMenu() }
+            panel.checkForUpdates = { [weak self] in self?.checkForUpdates(nil) }
+            panel.openRecordingSettings = { [weak self] in self?.openPrivacySettings() }
             panel.changeHistory = { [weak self] pause, completion in
-                guard let self else { completion(false); return }
+                guard let self else { completion("The Capy Space service is unavailable."); return }
                 self.setHistoryPaused(pause, completion: completion)
             }
             statusPopover = panel
@@ -504,8 +499,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         pauseItem?.isEnabled = false
         client?.call("/api/native/status") { [weak self] reply in
             guard let self, let status = CapyStatus(reply) else { return }
+            self.historyNeedsPermission = status.needsRecordingPermission
             self.updatePauseState(status.paused)
-            self.pauseItem?.isEnabled = status.captureAvailable || status.paused
+            self.pauseItem?.isEnabled = status.captureAvailable || status.needsRecordingPermission || !status.paused
         }
     }
 
@@ -530,16 +526,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             NSWorkspace.shared.open(releases)
         }
     }
-    @objc private func openContext() { overlay?.show(view: "context") }
-    @objc private func openHistory() { overlay?.show(view: "timeline") }
-    @objc private func openFiles() { overlay?.show(view: "files") }
-    @objc private func openTools() { overlay?.show(view: "tools") }
-    @objc private func openCreate() { overlay?.show(view: "create") }
-    @objc private func openScoreboard() { overlay?.show(view: "scoreboard") }
-    @objc private func openClipboard() { overlay?.show(view: "clipboard") }
-    @objc private func openMeetings() { overlay?.show(view: "meetings") }
     @objc private func openPrefs() { overlay?.show(view: "prefs") }
-    @objc private func toggleCaptions() { captions?.toggle() }
 
     private var commandTapEnabled: Bool {
         UserDefaults.standard.object(forKey: Self.commandTapPreference) as? Bool ?? true
@@ -569,6 +556,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     @objc private func checkShortcuts() {
+        overlay?.hide(restoreFocus: false)
+        NSApp.activate(ignoringOtherApps: true)
         let command = refreshCommandTapShortcut()
         let primary = hotKey == nil ? "Unavailable" : "Ready"
         let alert = NSAlert()
@@ -592,21 +581,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     @objc private func togglePause() {
-        setHistoryPaused(!paused) { _ in }
+        if paused && historyNeedsPermission {
+            openPrivacySettings()
+            return
+        }
+        setHistoryPaused(!paused) { error in
+            guard let error else { return }
+            let alert = NSAlert()
+            alert.messageText = "Couldn’t change screen history"
+            alert.informativeText = error
+            alert.runModal()
+        }
     }
 
-    private func setHistoryPaused(_ pause: Bool, completion: @escaping (Bool) -> Void) {
-        guard let client else { completion(false); return }
-        client.call(pause ? "/api/pause" : "/api/resume", body: [:]) { [weak self] reply in
+    private func setHistoryPaused(_ pause: Bool, completion: @escaping (String?) -> Void) {
+        guard let client else { completion("The Capy Space service is unavailable."); return }
+        client.call(pause ? "/api/pause" : "/api/resume", body: [:], includeErrors: true) { [weak self] reply in
             let updated = reply?["paused"] as? Bool
             if let updated { self?.updatePauseState(updated) }
-            completion(updated == pause)
+            completion(updated == pause ? nil : (reply?["error"] as? String ?? "The service didn’t confirm the change."))
         }
     }
 
     private func updatePauseState(_ paused: Bool) {
         self.paused = paused
-        pauseItem?.title = paused ? "Resume screen history" : "Pause screen history"
+        if paused && historyNeedsPermission {
+            pauseItem?.title = "Screen Recording access needed…"
+        } else {
+            pauseItem?.title = paused ? "Resume screen history" : "Pause screen history"
+        }
     }
 
     @objc private func quit() { NSApp.terminate(nil) }

@@ -1,0 +1,96 @@
+name: Publish verified macOS release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version tag from signed QA
+        required: true
+        type: string
+      build_run:
+        description: Successful macOS build run ID
+        required: true
+        type: string
+      tested_dmg_sha256:
+        description: SHA-256 of the disk image tested on-device
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: macos-stable-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ inputs.tag }}
+      BUILD_RUN: ${{ inputs.build_run }}
+      TESTED_DMG_SHA256: ${{ inputs.tested_dmg_sha256 }}
+    steps:
+      - name: Validate the build run and release tag
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$BUILD_RUN" =~ ^[1-9][0-9]*$ ]]
+          [[ "$TESTED_DMG_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          workflow="$(gh api "repos/$GH_REPO/actions/workflows/macos.yml" --jq .id)"
+          ref="$(gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG")"
+          commit="$(jq -er .object.sha <<< "$ref")"
+          type="$(jq -er .object.type <<< "$ref")"
+          if [[ "$type" == tag ]]; then
+            ref="$(gh api "repos/$GH_REPO/git/tags/$commit")"
+            commit="$(jq -er .object.sha <<< "$ref")"
+            type="$(jq -er .object.type <<< "$ref")"
+          fi
+          [[ "$type" == commit && "$commit" =~ ^[a-f0-9]{40}$ ]]
+          gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" |
+            jq -e --arg commit "$commit" --arg repo "$GH_REPO" --argjson workflow "$workflow" '
+              .workflow_id == $workflow and .head_sha == $commit and .head_repository.full_name == $repo
+              and .event == "push" and .status == "completed" and .conclusion == "success"
+            '
+          echo "CANDIDATE_COMMIT=$commit" >> "$GITHUB_ENV"
+      - name: Download and verify the tested candidate
+        run: |
+          gh run download "$BUILD_RUN" --name Capy-Space-macOS-verified-release --dir candidate
+          cd candidate
+          jq -e --arg tag "$RELEASE_TAG" --arg commit "$CANDIDATE_COMMIT" --arg run "$BUILD_RUN" '
+            .tag == $tag and .commit == $commit and .run == $run
+          ' candidate.json
+          sha256sum --strict --check SHA256SUMS
+          printf '%s  %s\n' "$TESTED_DMG_SHA256" Capy-Space-macOS.dmg | sha256sum --check
+          printf '%s  %s\n' "$TESTED_DMG_SHA256" Capy-Space-macOS.dmg > Capy-Space-macOS.dmg.sha256
+          latest="$(gh release list --exclude-drafts --exclude-pre-releases --json tagName,isLatest \
+            --jq '.[] | select(.isLatest) | .tagName')"
+          if [[ -n "$latest" ]]; then
+            python3 - "$latest" "$RELEASE_TAG" <<'PY'
+          import re
+          import sys
+          def version(tag):
+              if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+                  raise SystemExit(f"Cannot compare stable version {tag!r}.")
+              return tuple(map(int, tag[1:].split(".")))
+          if version(sys.argv[2]) <= version(sys.argv[1]):
+              raise SystemExit("The candidate must be newer than the current stable release.")
+          PY
+          fi
+      - name: Publish the tested disk image and signed feed
+        working-directory: candidate
+        run: |
+          if release="$(gh release view "$RELEASE_TAG" --json isDraft,isPrerelease)"; then
+            jq -e '.isDraft and (.isPrerelease | not)' <<< "$release"
+          else
+            gh release create "$RELEASE_TAG" --verify-tag --generate-notes --draft
+          fi
+          gh release upload "$RELEASE_TAG" Capy-Space-macOS.dmg Capy-Space-macOS.dmg.sha256 appcast.xml --clobber
+          gh release edit "$RELEASE_TAG" --draft=false --latest

@@ -475,29 +475,35 @@ async function showCreate(openJob = null) {
   }
   if (!loading.isConnected) return;
   const eng = info.engines;
-  if (!eng[cr.engine]) cr.engine = eng.fast ? "fast" : eng.best ? "best" : eng.light ? "light" : "best";
+  const engines = [["fast", "Fast (512 × 512)"], ["best", "Standard"], ["light", "Lower memory"]]
+    .filter(([engine]) => eng[engine]);
+  if (!eng[cr.engine]) {
+    cr.engine = engines[0]?.[0] || "best";
+    cr.count = 1;
+  }
   const ready = !!eng[cr.engine];
   const seg = (key, opts) => `<span class="seg">${opts.map(([v, l]) =>
     `<button data-c${key}="${v}" class="${String(cr[key]) === String(v) ? "on" : ""}">${l}</button>`).join("")}</span>`;
   main.innerHTML = `<div class="create"><h1>Image Creator</h1>
     <label for="cprompt" class="sr-only">Image description</label><textarea id="cprompt" placeholder="Describe the image you want to create">${esc(cr.prompt)}</textarea>
-    <div class="row"><button class="btn" id="cenh">Suggest prompt details</button><span id="cenhst" role="status"></span></div>
-    <div class="eng">
-      ${info.fast_supported !== false ? `<button data-ceng="fast" class="${cr.engine === "fast" ? "on" : ""}" ${eng.fast ? "" : "disabled"}><b>Fast · Stable Diffusion 1.5</b><span>Snapdragon NPU · 512×512</span></button>` : ""}
-      <button data-ceng="best" class="${cr.engine === "best" ? "on" : ""}" ${eng.best ? "" : "disabled"}><b>Z-Image Turbo</b><span>${esc(info.best_device || "Local renderer")}${eng.best ? "" : " · setup required"}</span></button>
-      ${info.fast_supported === false ? `<button data-ceng="light" class="${cr.engine === "light" ? "on" : ""}" ${eng.light ? "" : "disabled"}><b>Z-Image Turbo Light</b><span>Smaller models${eng.light ? "" : " · setup required"}</span></button>` : ""}
-    </div>
     <div class="row"><label for="cstyle">Style</label><select id="cstyle" class="btn">
       ${Object.entries(STYLE_LABELS).map(([value,label]) =>
         `<option value="${value}" ${cr.style === value ? "selected" : ""}>${label}</option>`).join("")}</select></div>
+    <div class="row">
+      <button class="btn go" id="cgo" ${ready ? "" : "disabled"}>Create</button>
+      ${isNativeMacApp() ? '<button class="btn" id="csetup">Media setup</button>' : ""}
+    </div>
+    <details class="create-options" ${ready ? "" : "hidden"}><summary>Image options</summary>
+    <div class="row"><button class="btn" id="cenh">Suggest prompt details</button><span id="cenhst" role="status"></span></div>
+    ${engines.length > 1 ? `<div class="eng" aria-label="Rendering mode">${engines.map(([engine, label]) =>
+      `<button type="button" data-ceng="${engine}" class="${cr.engine === engine ? "on" : ""}" aria-pressed="${cr.engine === engine}">${label}</button>`).join("")}</div>` : ""}
     <div class="row">Images ${seg("count", cr.engine === "fast" ? [[1, "1"], [2, "2"], [4, "4"]] : [[1, "1"], [2, "2"]])}
       ${cr.engine !== "fast" ? `Size ${seg("size", [[512, "512"], [768, "768"], [1024, "1024"]])}` : ""}
       <label for="cseed">Seed</label> <input type="number" id="cseed" value="${cr.seed}" style="width:120px" title="-1 = random">
       <button class="btn" id="cpreview" ${ready ? "" : "disabled"}>Quick preview</button>
-      <button class="btn go" id="cgo" ${ready ? "" : "disabled"}>Create</button>
-      <label><input type="checkbox" id="conac" ${cr.onAC ? "checked" : ""}> Wait until plugged in</label>
-      ${info.fast_supported === false ? '<button class="btn" id="csetup">Media setup</button>' : ""}</div>
+      <label><input type="checkbox" id="conac" ${cr.onAC ? "checked" : ""}> Wait until plugged in</label></div>
     ${cr.engine === "fast" ? `<div class="row">Avoid <input type="text" id="cneg" placeholder="(optional) things to leave out, e.g. text, watermark" style="flex:1"></div>` : ""}
+    </details>
     <div id="cstatus" role="status" tabindex="-1">${ready ? "" : esc(info.setup || "No image engine is available.")}</div><div class="grid gen" id="cres"></div>
     <h2>Recent creations</h2><div class="grid gen" id="crecent"></div></div>`;
   const prompt = $("#cprompt");
@@ -506,14 +512,21 @@ async function showCreate(openJob = null) {
   $("#cstyle").onchange = e => { cr.style = e.target.value; };
   main.querySelectorAll("[data-ceng],[data-ccount],[data-csize]").forEach((b) => b.addEventListener("click", () => {
     const d = b.dataset;
-    if (d.ceng) { cr.engine = d.ceng; cr.count = 1; return showCreate(); }
+    if (d.ceng) {
+      cr.engine = d.ceng;
+      cr.count = 1;
+      return showCreate().then(() => {
+        const choice = main.querySelector(`[data-ceng="${d.ceng}"]`);
+        if (choice) { choice.closest("details").open = true; choice.focus(); }
+      });
+    }
     if (d.ccount) cr.count = +d.ccount; if (d.csize) cr.size = +d.csize;
     b.parentElement.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
   }));
   $("#cenh").addEventListener("click", async () => {
     const p = prompt.value.trim(), feedback = $("#cenhst");
     if (!p) return;
-    feedback.innerHTML = `<span class="spinner"></span>Gemma is writing a richer prompt…`;
+    feedback.innerHTML = `<span class="spinner"></span>Suggesting prompt details…`;
     try {
       const r = await api("/api/create/enhance", {prompt:p});
       if (!prompt.isConnected || prompt.value.trim() !== p) { feedback.textContent = ""; return; }
@@ -641,30 +654,35 @@ async function loadEditor(blob, name, upscale = false) {
   }
   if (!loading.isConnected) return;
   const upscaleModes = j.upscale_modes ?? ["quality", "fast"];
+  const actions = new Set(j.actions ?? ["erase", "select", "removebg", "blur", "restyle"]);
+  const canErase = actions.has("erase"), canSelect = canErase && actions.has("select");
+  const initialTool = canSelect ? ed.tool || "click" : canErase ? "brush" : null;
   const upscaleOptions = [["quality", "Best quality"], ["fast", "Fast"]]
     .filter(([value]) => upscaleModes.includes(value))
     .map(([value, label]) => `<option value="${value}">${label}</option>`).join("");
-  Object.assign(ed, { id: j.id, w: j.w, h: j.h, name, v: j.version ?? 1, canUndo: false, busy: false, history:j.history || ["Original"] });
+  Object.assign(ed, { id: j.id, w: j.w, h: j.h, name, v: j.version ?? 1, tool: initialTool, canUndo: false, busy: false, history:j.history || ["Original"] });
   $("#eddrop").style.display = "none";
   $("#edwork").innerHTML = `
     <div class="edbar">
-      <button class="btn ${ed.tool === "click" ? "on" : ""}" data-tool="click" title="Click an object to select it (each click adds)">👆 Click to select</button>
-      <button class="btn ${ed.tool === "brush" ? "on" : ""}" data-tool="brush" title="Paint over what you want to change">🖌 Brush</button>
-      <input type="range" id="edsize" min="5" max="150" value="${ed.size}" title="Brush size">
-      <button class="btn" id="edclear">Clear selection</button>
-      <span class="sep"></span>
-      <button class="btn primary" id="ederase">Erase selection</button>
-      <button class="btn" id="edrmbg">Remove background</button>
-      <button class="btn" id="edblur">Blur background</button>
-      <input type="range" id="edamt" min="0" max="100" value="${ed.amount * 100}" title="Blur strength">
-      <span class="sep"></span>
-      <select id="edstyle" class="btn" title="Restyle: repaint the whole photo in a new style (Z-Image on the GPU, a few minutes)">
+      <button class="btn ${ed.tool === "click" ? "on" : ""}" data-tool="click" ${canSelect ? "" : "hidden"} title="Click an object to select it">Click to select</button>
+      <button class="btn ${ed.tool === "brush" ? "on" : ""}" data-tool="brush" ${canErase ? "" : "hidden"} title="Paint over what you want to change">Brush</button>
+      <input type="range" id="edsize" min="5" max="150" value="${ed.size}" ${canErase ? "" : "hidden"} aria-label="Brush size">
+      <button class="btn" id="edclear" ${canErase ? "" : "hidden"}>Clear selection</button>
+      <button class="btn primary" id="ederase" ${canErase ? "" : "hidden"}>Erase selection</button>
+      <button class="btn" id="edrmbg" ${actions.has("removebg") ? "" : "hidden"}>Remove background</button>
+      <button class="btn" id="edblur" ${actions.has("blur") ? "" : "hidden"}>Blur background</button>
+      <input type="range" id="edamt" min="0" max="100" value="${ed.amount * 100}" ${actions.has("blur") ? "" : "hidden"} aria-label="Blur strength">
+    </div>
+    <details ${actions.has("restyle") ? "" : "hidden"}><summary>Restyle photo</summary>
+      <div class="edbar"><select id="edstyle" class="btn" aria-label="Photo style">
         ${["watercolor", "oil", "anime", "sketch", "comic", "cyberpunk", "clay", "pixel"].map((s) => `<option value="${s}">${{ oil: "Oil painting", sketch: "Pencil sketch", clay: "3D clay", pixel: "Pixel art" }[s] || s[0].toUpperCase() + s.slice(1)}</option>`).join("")}
       </select>
       <input type="range" id="edstr" min="30" max="90" value="60" title="How much to change: left keeps more of the photo">
       <label class="muted" title="512px instead of 768px: about twice as fast"><input type="checkbox" id="edquick"> quick</label>
       <button class="btn" id="edrestyle">Restyle</button><button class="btn" id="edcancel" hidden>Cancel</button>
-      <span class="sep"></span>
+      </div>
+    </details>
+    <div class="edbar">
       <button class="btn" id="edundo" disabled>Undo</button><button class="btn" id="edreset">Reset</button>
       <button class="btn" id="edcmp" title="Hold to see the original">Hold to compare</button>
       <button class="btn" id="edpair" aria-pressed="false">Side-by-side</button>
@@ -672,7 +690,7 @@ async function loadEditor(blob, name, upscale = false) {
       <a class="btn" id="eddl" style="text-decoration:none">Download PNG</a>
       <button class="btn" id="ednew">Open another</button>
     </div>
-    <details id="edupoptions"${upscale ? " open" : ""}>
+    <details id="edupoptions"${upscale ? " open" : ""} ${upscaleOptions || isNativeMacApp() ? "" : "hidden"}>
       <summary>Upscale</summary>
       <div class="edbar">
         <label>Size <select class="btn" id="edscale"><option value="2">2×</option><option value="4" selected>4×</option></select></label>
@@ -681,13 +699,15 @@ async function loadEditor(blob, name, upscale = false) {
         ${upscaleOptions ? "" : '<button type="button" id="edsetup" class="btn">Media setup</button>'}
       </div>
     </details>
-    <div class="upinfo" id="edinfo" role="status">Click an object to select it, or switch to the brush and paint over it. Then press Erase selection.</div>
-    <div class="stage" id="edstage"><img id="edimg" alt="Current photo"><canvas id="edmask" width="${ed.w}" height="${ed.h}"></canvas></div>
+    ${isNativeMacApp() && !canErase && !actions.has("removebg") ? '<button type="button" class="btn" id="edMediaSetup">Media setup</button>' : ""}
+    <div class="upinfo" id="edinfo" role="status">${canErase ? (canSelect ? "Click or brush over an object, then choose Erase selection." : "Brush over the area to remove, then choose Erase selection.") : ""}</div>
+    <div class="stage" id="edstage"><img id="edimg" alt="Current photo"><canvas id="edmask" width="${ed.w}" height="${ed.h}" ${canErase ? "" : "hidden"}></canvas></div>
     <div id="edcomparison" hidden style="display:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
       <figure style="margin:0"><img alt="Original" style="width:100%"><figcaption>Original</figcaption></figure>
       <figure style="margin:0"><img alt="Current edit" style="width:100%"><figcaption>Current edit</figcaption></figure></div>`;
   refreshEditImage();
   wireEditor();
+  $("#edMediaSetup")?.addEventListener("click", () => window.chrome.webview.postMessage("media-setup"));
   return true;
 }
 
@@ -712,10 +732,9 @@ function wireEditor() {
     ctx.beginPath(); ctx.arc(x, y, ed.size * k / 2, 0, Math.PI * 2); ctx.fill(); last = [x, y];
   };
   cv.addEventListener("pointerdown", async (e) => {
-    if (ed.busy) return;
+    if (ed.busy || !ed.tool) return;
     const [x, y, k] = toMask(e);
     if (ed.tool === "brush") { painting = true; last = null; cv.setPointerCapture(e.pointerId); dab(x, y, k); return; }
-    // click to select: SAM 2 on the NPU, result is added to the selection
     setBusy(true, "Finding the object…");
     try {
       const r = await api(`/api/edit/${ed.id}/select?version=${ed.v}`, { x: Math.min(ed.w - 1, Math.round(x * ed.w / cv.width)), y: Math.min(ed.h - 1, Math.round(y * ed.h / cv.height)) });
@@ -1241,9 +1260,28 @@ function showShieldSettings() {
 }
 shieldIndicator.onclick = showShieldSettings;
 
+const capturePresentation = {
+  permission: ["Access needed", "Screen Recording access needed. If Capy Space is already enabled, remove and re-add it from Applications, then reopen it."],
+  viewer: ["History viewer", "Screen recording is unavailable on this platform."],
+  unavailable: ["History unavailable", "Screen recording is unavailable on this device."],
+  settings: ["History unavailable", "Restore your Capy Space settings before resuming recording."],
+  paused: ["Paused", "", "dot paused"],
+  low_power: ["Paused for energy saver", "Recording will resume when energy saver ends."],
+  idle: ["History idle", "Recording will resume when you use your computer."],
+  unchanged: ["History on", "No screen changes to save."],
+  waiting: ["History on", "Waiting for a capturable window."],
+  retrying: ["History waiting", "A capture failed. Capy Space will retry."],
+  skipped: ["History on", "Current window skipped by your privacy settings."],
+  on: ["History on", "", "dot rec"],
+};
+const captureDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
 function displayHistoryStatus(status) {
-  let label = "Offline", detail = "", dotClass = "dot";
-  if (status?.capture_available === false) {
+  let label = "Offline", detail = "", dotClass = "dot", explanation = "";
+  const mode = status?.capture_state;
+  if (Object.hasOwn(capturePresentation, mode)) {
+    [label, explanation, dotClass = "dot"] = capturePresentation[mode];
+  } else if (status?.capture_available === false) {
     label = "History viewer";
   } else if (status?.paused) {
     label = "Paused";
@@ -1268,6 +1306,23 @@ function displayHistoryStatus(status) {
   if (caption.textContent !== label) caption.textContent = label;
   if (button.title !== name) button.title = name;
   if (button.getAttribute("aria-label") !== name) button.setAttribute("aria-label", name);
+
+  const timestamp = status?.last_saved ?? status?.newest;
+  const lastSaved = Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp * 1000) : null;
+  const summary = $("#captureDetail");
+  const saved = $("#lastSavedCapture");
+  if (summary.textContent !== explanation) summary.textContent = explanation;
+  summary.hidden = !explanation;
+  if (status) {
+    const message = lastSaved && !Number.isNaN(lastSaved.getTime())
+      ? `Last saved ${captureDateFormat.format(lastSaved)}` : "No captures saved yet";
+    if (saved.textContent !== message) saved.textContent = message;
+  }
+  saved.hidden = !status;
+  $("#historyPrivacySettings").hidden = mode !== "permission" || window.chrome?.webview?.platform !== "macos";
+  $("#toggle").hidden = mode === "permission" && status.paused;
+  $("#toggle").disabled = !status || ((status.capture_available === false || mode === "settings")
+    && (mode !== "permission" || status.paused));
 }
 
 let lastStatusResponse = 0;
@@ -1279,6 +1334,17 @@ async function refreshStatus() {
     if (momentCheck < lastStatusResponse) return;
     lastStatusResponse = momentCheck;
     if (s.platform) window.capyRuntimePlatform = s.platform;
+    if (typeof s.review_model_available === "boolean") {
+      window.capyReviewModelAvailable = s.review_model_available;
+      const deep = $("#hubdeep");
+      if (deep) {
+        deep.hidden = !s.review_model_available;
+        if (deep.hidden && typeof hub !== "undefined" && hub.deep) {
+          hub.deep = false;
+          deep.setAttribute("aria-pressed", "false");
+        }
+      }
+    }
     if (momentCheck === momentStatusVersion) {
       setMomentAccess(s.lock?.locked === false);
       if (s.lock?.locked != null) window.syncCapyChatAccess?.(s.lock.locked === false);
@@ -1293,7 +1359,6 @@ async function refreshStatus() {
     window._uiv = window._uiv || s.ui_version;
     if (s.ui_version !== window._uiv && !(typeof hub !== "undefined" && hub.chat.length) && !document.querySelector("#localItemChip, #edstage, #cstatus .spinner, #shield-custom, #capy-plugins, #shieldSettings") && !$("#hubq")?.value) location.reload();
     displayHistoryStatus(s);
-    $("#toggle").disabled = s.capture_available === false;
     $("#toggleLbl").textContent = s.paused ? "Resume history" : "Pause history";
     if ($("#toggle").dataset.paused !== (s.paused ? "1" : "") || !$("#toggle .tgl").innerHTML) $("#toggle .tgl").innerHTML = icon(s.paused ? "play" : "pause");
     $("#toggle").dataset.paused = s.paused ? "1" : "";
@@ -1379,7 +1444,16 @@ main.addEventListener("click", (e) => {
   const gu = e.target.closest("[data-genup]"), gr = e.target.closest("[data-genreveal]"), gs = e.target.closest("[data-genseed]");
   if (gu) return editFromUrl(`/api/create/img/${encodeURIComponent(gu.dataset.genup)}`, gu.dataset.genup, true);
   if (gr) return api("/api/create/reveal", { name: gr.dataset.genreveal });
-  if (gs) { cr.seed = +gs.dataset.genseed; if ($("#cseed")) $("#cseed").value = cr.seed; return; }
+  if (gs) {
+    cr.seed = +gs.dataset.genseed;
+    const seed = $("#cseed");
+    if (seed) {
+      seed.value = cr.seed;
+      seed.closest("details").open = true;
+      seed.focus();
+    }
+    return;
+  }
   const gc = e.target.closest("[data-gen]");
   if (gc) return window.open(`/api/create/img/${encodeURIComponent(gc.dataset.gen)}`, "_blank");
   if (e.target.closest(".create")) return;
@@ -1401,6 +1475,9 @@ async function setScreenHistoryPaused(paused) {
   await api(paused ? "/api/pause" : "/api/resume", {});
   await refreshStatus();
 }
+$("#historyPrivacySettings").addEventListener("click", () => {
+  window.chrome?.webview?.postMessage("open-privacy");
+});
 $("#toggle").addEventListener("click", async () => {
   const feedback = $("#historyControlFeedback");
   feedback.textContent = "";

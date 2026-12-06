@@ -334,7 +334,7 @@
   .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   /* photo editor */
   .edbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 10px 0; color: var(--muted); }
-  .edbar .sep { width: 1px; height: 24px; background: var(--line); margin: 0 4px; }
+  #edwork [hidden], .create [hidden] { display: none !important; }
   .edbar .btn.on { background: var(--accent2); border-color: var(--accent2); color: var(--effect-light); }
   .edbar input[type=range] { width: 110px; }
   .stage { position: relative; display: inline-block; max-width: 100%; border-radius: 10px; overflow: hidden;
@@ -778,19 +778,14 @@
     <button class="collapse" id="sideCollapse" aria-controls="appNav" aria-expanded="true" aria-label="Collapse navigation" title="Collapse navigation">«</button>
     <button type="button" class="btn" id="closeNav" aria-label="Close navigation">×</button></div>
   <nav class="nav" aria-label="Main navigation">
-    <span class="nav-group-label" aria-hidden="true">Workspace</span>
     <button type="button" data-nav="home" id="homeBtn" data-icon="home" class="on" aria-current="page"><span class="lbl">Ask Capy</span></button>
     <button type="button" data-nav="timeline" data-icon="timeline"><span class="lbl">Screen history</span></button>
     <button type="button" data-nav="files" data-icon="files"><span class="lbl">Files</span></button>
     <button type="button" data-nav="clipboard" data-icon="clipboard"><span class="lbl">Clipboard</span></button>
-    <span class="nav-group-label" aria-hidden="true">Tools</span>
-    <button type="button" data-nav="meetings" data-icon="meetings"><span class="lbl">Meeting notes</span></button>
-    <button type="button" data-nav="create" data-icon="create"><span class="lbl">Image Creator</span></button>
-    <button type="button" data-nav="tools" data-icon="tools"><span class="lbl">All tools</span></button>
+    <button type="button" data-nav="tools" data-icon="tools"><span class="lbl">Tools</span></button>
   </nav>
   <div class="sidefoot">
     <nav class="nav" aria-label="App settings">
-      <button type="button" data-nav="capyplugins" data-icon="capyplugins"><span class="lbl">Plugins</span></button>
       <button type="button" data-nav="prefs" data-icon="prefs"><span class="lbl">Settings</span></button>
     </nav>
     <button type="button" id="toolPickerBtn" data-icon="search" aria-haspopup="dialog" aria-controls="toolPicker"><span class="lbl">Go to page or tool</span></button>
@@ -825,6 +820,11 @@
       <span data-shield-icon aria-hidden="true">…</span><span data-shield-label>Checking Shield</span></button>
     <button type="button" class="pill" id="status" popovertarget="sessionControls" aria-label="Screen history controls" title="Screen history controls"><span class="dot"></span><span>…</span></button>
     <div popover="auto" id="sessionControls" role="group" aria-label="Screen history controls">
+    <div class="capture-summary">
+      <p id="captureDetail" hidden></p>
+      <p id="lastSavedCapture" hidden></p>
+    </div>
+    <button type="button" id="historyPrivacySettings" hidden>Open Screen Recording Settings</button>
     <button id="toggle" title="Pause or resume screen history"><span class="tgl"></span><span class="lbl" id="toggleLbl">Pause history</span></button>
     <p id="historyControlFeedback" role="status"></p>
     <div class="menu" id="menu">
@@ -866,16 +866,17 @@
     <button type="button" data-command="back" data-keywords="back navigation"><span class="command-name">Previous workspace</span><kbd></kbd></button>
     <button type="button" data-command="forward" data-keywords="forward navigation"><span class="command-name">Next workspace</span><kbd></kbd></button>
     <button type="button" data-command="window" data-keywords="switch window overlay full screen"><span class="command-name">Switch between overlay and window</span></button>
+    <button type="button" data-command="updates" data-keywords="version download install software update"><span class="command-name">Check for Updates…</span></button>
   </div>
   <div id="workspaceDestinations" class="nav workspace-destinations" aria-label="Pages" role="group">
-    <button type="button" data-launch="home" data-icon="home" data-keywords="ask capy conversation chat">Ask Capy</button>
+    <button type="button" data-launch="home" data-icon="home" data-quick data-keywords="ask capy conversation chat">Ask Capy</button>
     <button type="button" data-launch="context" data-icon="screen" data-keywords="ask screenshot window context summarize source">Ask about a window</button>
-    <button type="button" data-launch="timeline" data-icon="timeline" data-keywords="screen recall past history">Screen history</button>
-    <button type="button" data-launch="files" data-icon="files" data-keywords="capy find search filename folders meaning semantic local documents">Files</button>
+    <button type="button" data-launch="timeline" data-icon="timeline" data-quick data-keywords="screen recall past history">Screen history</button>
+    <button type="button" data-launch="files" data-icon="files" data-quick data-keywords="capy find search filename folders meaning semantic local documents">Files</button>
     <button type="button" data-launch="clipboard" data-icon="clipboard" data-keywords="paste copied clips history pins maccy reuse">Clipboard</button>
-    <button type="button" data-launch="tools" data-icon="tools" data-keywords="list browse all tools">All tools</button>
+    <button type="button" data-launch="tools" data-icon="tools" data-quick data-keywords="list browse all tools">Tools</button>
     <button type="button" data-launch="capyplugins" data-icon="capyplugins" data-keywords="extensions plugins">Plugins</button>
-    <button type="button" data-launch="prefs" data-icon="prefs" data-keywords="preferences privacy settings">Settings</button>
+    <button type="button" data-launch="prefs" data-icon="prefs" data-quick data-keywords="preferences privacy settings">Settings</button>
     <button type="button" data-launch="capyshield" data-icon="capyshield" data-keywords="shield permissions privacy protection settings">Capy Shield</button>
   </div>
   <div id="toolGroups"><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="files"></span>Files and history</summary><div class="nav">
@@ -890,13 +891,15 @@
 <button data-description="Open your reminders and morning briefing." data-tool-id="morning-briefing" data-prompt="Morning briefing" data-icon="timeline">Morning briefing</button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="create"></span>Photos and images</summary><div class="nav">
 <button data-description="Turn a text prompt into an image." data-nav="create" id="createBtn" data-icon="create"><span class="lbl">Create image</span></button>
 <button data-description="Remove a background, edit a photo or upscale it to a higher resolution." data-keywords="photo picture image erase background upscale enlarge resolution" data-nav="edit" id="editBtn" data-icon="edit"><span class="lbl">Edit photo</span></button>
-<button data-description="Open the Windows camera settings." data-nav="camera" data-icon="camera" data-windows-only><span class="lbl">Camera effects</span></button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="clicktodo"></span>Desktop actions</summary><div class="nav">
+<button data-description="Open the Windows camera settings." data-nav="camera" data-icon="camera" data-windows-only hidden><span class="lbl">Camera effects</span></button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="clicktodo"></span>Desktop actions</summary><div class="nav">
 <button data-description="Review and approve steps for a desktop task." data-keywords="automate control desktop" data-nav="agent" data-icon="agent"><span class="lbl">Do it for me</span></button>
-<button data-description="Choose something on screen to act on." data-nav="clicktodo" data-icon="clicktodo" data-windows-only><span class="lbl">Click to Do</span></button>
-<button data-description="Find a Windows setting by describing it." data-nav="settings" data-icon="settings" data-windows-only><span class="lbl">Change Windows settings</span></button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="chat"></span>Help and shortcuts</summary><div class="nav">
+<button data-description="Choose something on screen to act on." data-nav="clicktodo" data-icon="clicktodo" data-windows-only hidden><span class="lbl">Click to Do</span></button>
+<button data-description="Find a Windows setting by describing it." data-nav="settings" data-icon="settings" data-windows-only hidden><span class="lbl">Change Windows settings</span></button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="capyplugins"></span>Extensions</summary><div class="nav">
+<button data-description="Browse optional tasks and integrations." data-nav="capyplugins" data-icon="capyplugins">Plugins</button>
+<button data-description="Follow live scores for your leagues." data-nav="scoreboard" data-icon="scoreboard">Sports scores</button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="chat"></span>Help and shortcuts</summary><div class="nav">
 <button data-description="Read recent Capy Space changes." data-nav="whatsnew" id="wnBtn" data-icon="whatsnew"><span class="lbl">What's new</span></button>
 <button data-description="Save a report with recent logs." data-nav="report" id="rpBtn" data-icon="chat"><span class="lbl">Report a problem</span></button>
-<button data-description="Switch between the full window and side panel." id="dockBtn" data-tool-id="compact-panel" data-icon="screen">Compact side panel</button>
+<button data-description="Switch between the full window and side panel." id="dockBtn" data-tool-id="compact-panel" data-icon="screen" data-windows-only hidden>Compact side panel</button>
 <button data-description="Walk through the main features." data-tool-id="tour" data-guide data-icon="home">Take a tour</button></div></details></div><p id="noTools" class="muted" role="status" hidden>No matching tools.</p></div>
 </dialog>
 <div class="viewer" id="viewer">

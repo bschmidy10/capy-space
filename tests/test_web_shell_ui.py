@@ -309,7 +309,7 @@ async function checkAccessibility(page, proof) {
   await el("#sideCollapse").press("Enter");
   await sample("Collapsed desktop rail");
   const rail = children(check("complementary","App navigation"));
-  for (const name of ["Ask Capy","Screen history","Files","Clipboard","All tools","Plugins","Settings","Expand navigation"]) check("button",name,{},rail);
+  for (const name of ["Ask Capy","Screen history","Files","Clipboard","Tools","Settings","Expand navigation"]) check("button",name,{},rail);
   assert.equal(await el('#appNav [data-nav="files"] + button').getAttribute("data-nav"), "clipboard");
   await el('header [data-mode="ask"]').press("Enter");
   await sample("Ask mode");
@@ -327,7 +327,7 @@ async function checkAccessibility(page, proof) {
   assert.equal(check("combobox","Search mode").value.value,"Files");
   check("textbox","Search files",{focused:true});
   await el(".nav-trigger").press("Enter"); await sample("Navigation drawer");
-  modal("Navigation"); check("button","Ask Capy",{focused:true}); check("button","All tools"); check("button","Go to page or tool",{hasPopup:"dialog"});
+  modal("Navigation"); check("button","Ask Capy",{focused:true}); check("button","Tools"); check("button","Go to page or tool",{hasPopup:"dialog"});
   check("button","Close navigation");
   await el("#toolPickerBtn").press("Enter"); await el("#toolQuery").fill("nonexistentfixture");
   await sample("Tool search without matches"); modal("Go to page or tool");check("heading","Go to page or tool",{level:2});
@@ -423,6 +423,31 @@ async function checkHistoryStatus(page, proof) {
   await overlap({paused:true},null);
   await expectState("Late paused response after disconnect","Offline","dot");
   await poll({skip_reason:"no visual change"}); await expectState("Recovered recording","History on","dot rec");
+  await page.evaluate(() => {
+    window.chrome ??= {};
+    window.chrome.webview = {platform:"macos", postMessage:value => fixture.host.push(value)};
+  });
+  await poll({capture_state:"permission", capture_available:false, paused:true, last_saved:1775224800});
+  await expectState("macOS permission blocked while paused","Access needed","dot");
+  await button.press("Enter");
+  const settings = page.getByRole("button",{name:"Open Screen Recording Settings"});
+  const saved = page.locator("#lastSavedCapture");
+  assert.ok(await settings.isVisible());
+  assert.ok(await page.locator("#toggle").isHidden());
+  assert.match(await saved.innerText(),/^Last saved /);
+  assert.match(await page.locator("#captureDetail").innerText(),/re-add it from Applications/);
+  await settings.click();
+  assert.equal(await page.evaluate(() => fixture.host.at(-1)),"open-privacy");
+  await poll({capture_state:"permission", capture_available:false, paused:false, last_saved:1775224800});
+  assert.ok(await page.locator("#toggle").isEnabled(),"Can still pause while recording access is denied");
+  const lastSaved = await saved.innerText();
+  await poll({capture_state:"idle", capture_available:true, paused:false, last_saved:1775224800});
+  assert.ok(await settings.isHidden());
+  assert.equal(await button.innerText(),"History idle");
+  assert.equal(await saved.innerText(),lastSaved);
+  assert.match(await page.locator("#captureDetail").innerText(),/resume when you use/);
+  await poll({capture_state:"unchanged", capture_available:true, paused:false, last_saved:1775224800});
+  assert.equal(await page.locator("#captureDetail").innerText(),"No screen changes to save.");
   await cdp.detach();
   if (proof) fs.writeFileSync(path.join(proof,"shell-history-status-tree.json"),JSON.stringify(evidence,null,2)+"\n");
 }
@@ -495,7 +520,8 @@ async function checkHistoryStatus(page, proof) {
           }
           if (status === null) throw new TypeError("Synthetic disconnection");
           const method = scenario === "unlock" ? "Touch ID" : "Windows Hello";
-          return Response.json({ui_version:1,lock:{locked:false,method},shield,frames:0,power:{},...status});
+          const platform = window.chrome?.webview?.platform || "windows";
+          return Response.json({ui_version:1,platform,lock:{locked:false,method},shield,frames:0,power:{},...status});
         }
         if (scenario === "mac-workspace" && pathname === "/api/create/job/aabbccddeeff") {
           if (++fixture.jobReads === 1) return Response.json({status:"queued", phase:"waiting for power", engine:"fast"});
@@ -626,8 +652,8 @@ async function checkHistoryStatus(page, proof) {
       assert.equal(await rail.locator('[data-nav=tools]').getAttribute('aria-current'),'page');
       const total = await el("#toolGroups .tool-category button").count();
       assert.equal(await catalog.getByRole("button").count(),total);
-      assert.equal(await workspace.locator(".tools-group").count(),5);
-      assert.equal(await category.locator("option").count(),6);
+      assert.equal(await workspace.locator(".tools-group").count(),6);
+      assert.equal(await category.locator("option").count(),7);
       assert.equal(await el("header #form").isVisible(),false);
       await page.keyboard.press("Control+k");
       assert.equal(await focus(),"toolsSearch");
@@ -821,9 +847,15 @@ async function checkHistoryStatus(page, proof) {
         assert.equal(await catalog.getByRole("button",{name,exact:true}).count(),0);
       }
       await el("#commandTrigger").press("Enter");
+      assert.equal(await el("#workspaceDestinations button:visible").count(),5);
+      assert.equal(await el("#toolPicker .tool-category:visible").count(),0);
       await el("#toolQuery").fill("Windows settings");
       await el("#noTools").waitFor();
-      await page.keyboard.press("Escape");
+      await el("#toolQuery").fill("update");
+      await el("#toolQuery").press("Enter");
+      assert.deepEqual(await page.evaluate(()=>fixture.host),["toggle-workspace","check-for-updates"]);
+      await catalog.getByRole("button",{name:"Live captions",exact:true}).press("Enter");
+      assert.equal(await page.evaluate(()=>fixture.host.at(-1)),"toggle-captions");
       await page.evaluate(() => fixture.receive({type:"show", view:"create", job:"aabbccddeeff", bg:"native"}));
       await el("#cstatus").filter({hasText:"Waiting for power"}).waitFor();
       const retry = el("#cretryDraft");

@@ -49,6 +49,9 @@ final class OverlayController: NSObject {
     var canZoomOut: Bool { zoomPercent > (Self.zoomLevels.first ?? 100) }
     var onMediaSetup: (() -> Void)?
     var onPrivacySetup: (() -> Void)?
+    var onCheckForUpdates: (() -> Void)?
+    var onCheckShortcuts: (() -> Void)?
+    var onToggleCaptions: (() -> Void)?
 
     /// Reload the hub now (the server restarted), instead of waiting for the next retry.
     func reload() {
@@ -380,6 +383,9 @@ final class OverlayController: NSObject {
         case "hide": hide(restoreFocus: true)
         case "media-setup": onMediaSetup?()
         case "open-privacy": onPrivacySetup?()
+        case "check-for-updates": onCheckForUpdates?()
+        case "check-shortcuts": onCheckShortcuts?()
+        case "toggle-captions": onToggleCaptions?()
         case "toggle-workspace": toggleWorkspace()
         case "quick-look-close": closeQuickLook()
         case "ready", "prepped": reveal(text)

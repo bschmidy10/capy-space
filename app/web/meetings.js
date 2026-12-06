@@ -205,7 +205,7 @@ async function showMeeting(id, focusAt = null) {
       <button class="btn danger" id="mdel">Delete</button></div>
     <h1 id="mttl" title="Click to rename">${esc(m.title || n.title || "Untitled meeting")}</h1>
     <div class="muted">${esc(fmtMeet(m.started))} · ${Math.max(1, Math.round(m.duration / 60))} min · ${m.segments.length} lines ·
-      ${m.sources === "both" ? "mic + PC sound" : m.sources === "mic" ? "mic only" : "PC sound only"}</div>
+      ${m.sources === "both" ? "microphone + system audio" : m.sources === "mic" ? "microphone only" : "system audio only"}</div>
     ${notes}
     <form class="mask" id="mask"><input id="maskq" placeholder="Ask about this meeting… e.g. what did we agree about the budget? who owns the timeline?" ${busy ? "disabled" : ""}>
       <button class="btn primary">Ask</button></form><div id="mans"></div>
@@ -319,7 +319,7 @@ async function doMeetingInline(kind, q, msg) {
   if (kind === "meetstart") {
     const st = await api("/api/meetings/start", { sources: MT.sources, title: "" });
     msg.content = "Taking meeting notes."; msg.spoken = "Okay, I'm taking notes. Say stop meeting notes when you're done.";
-    msg.html = `${st.recording ? "● Taking meeting notes (your mic + this PC's sound)." : "Couldn't start."} <a id="mopen">Open the live transcript</a>`;
+    msg.html = `${st.recording ? "● Taking meeting notes (microphone + system audio)." : "Couldn't start."} <a id="mopen">Open the live transcript</a>`;
     renderConv(); $("#mopen")?.addEventListener("click", () => showMeetings());
     return;
   }

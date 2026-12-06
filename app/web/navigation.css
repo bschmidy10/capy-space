@@ -74,6 +74,8 @@ body { caret-color: var(--accent); }
 }
 .workspace-location, #toolPicker .picker-head h2, #main .home-hub .chat-title { text-wrap: balance; }
 #sessionControls #stats { font-variant-numeric: tabular-nums; }
+#sessionControls .capture-summary { padding-inline: 9px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+#sessionControls .capture-summary p { margin: 0 0 6px; }
 #conv .msg.ai > :is(p, ul, ol, blockquote) { max-inline-size: 74ch; }
 .shell { grid-template-columns: 230px minmax(0, 1fr); }
 body.side-collapsed:not(.nav-drawer) .shell { grid-template-columns: 76px minmax(0, 1fr); }

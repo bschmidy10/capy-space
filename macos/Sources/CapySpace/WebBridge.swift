@@ -6,6 +6,8 @@ import Foundation
 ///   host -> page: window.__capyDeliver({type: "show", view: ...}) -> a MessageEvent on chrome.webview
 enum WebBridge {
     static let handlerName = "capy"
+    private static let appBuild = (try? JSONEncoder().encode(AppBuild.installed))
+        .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
 
     static let userScript = """
     (() => {
@@ -14,6 +16,7 @@ enum WebBridge {
       const handler = window.webkit.messageHandlers.\(handlerName);
       const bridge = Object.freeze({
         platform: "macos",
+        appBuild: Object.freeze(\(appBuild)),
         postMessage: (message) => handler.postMessage(typeof message === "string" ? message : JSON.stringify(message)),
         addEventListener: (type, listener, options) => target.addEventListener(type, listener, options),
         removeEventListener: (type, listener, options) => target.removeEventListener(type, listener, options),
