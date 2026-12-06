@@ -372,7 +372,6 @@ async function checkHistoryStatus(page, proof) {
         fixture.receive = data => bridge.dispatchEvent(new MessageEvent("message", {data}));
       }
       if (audit || scenario === "motion") localStorage.mrOnboarded = "1";
-      localStorage.mrBriefed = new Date().toLocaleDateString();
       const shield = {healthy:true,enabled:true};
       window.fetch = async (input, init={}) => {
         const pathname = new URL(input,location.href).pathname;
@@ -413,6 +412,7 @@ async function checkHistoryStatus(page, proof) {
         }
         const replies = {
           "/api/shield/status":shield,"/api/rewind":{frames:[]},"/api/hub/inbox":[],
+          "/api/hub/prefs":{briefing_auto:false},
           "/api/meetings":[],"/api/create/recent":[],"/api/create/info":{engines:{best:true},fast_supported:false},"/api/clips":[]};
         return Response.json(replies[pathname] || {});
       };
