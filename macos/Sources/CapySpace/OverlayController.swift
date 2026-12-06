@@ -29,6 +29,7 @@ final class OverlayController: NSObject {
     /// A view asked for before the page was ready, and when: it opens once loaded, unless that's over 30 s later.
     private var pending: (view: String, at: Date, imageJob: String?)?
     private var warmShowStarted: DispatchTime?
+    private var measuringComposer = false
     private var mainResponseOK = false
     private var previousApp: NSRunningApplication?
     private var retryDelay: TimeInterval = 1
@@ -248,11 +249,13 @@ final class OverlayController: NSObject {
             message["job"] = imageJob
         }
         if isShown {  // already up: just switch page
+            measuringComposer = false
             post(message) { [weak self] in self?.deliverSelection() }
             focus()
             return
         }
         warmShowStarted = .now()
+        measuringComposer = view == "home"
         let front = NSWorkspace.shared.frontmostApplication
         if front?.processIdentifier != ProcessInfo.processInfo.processIdentifier { previousApp = front }
         fitPanel()
@@ -271,6 +274,7 @@ final class OverlayController: NSObject {
 
     func hide(restoreFocus: Bool) {
         warmShowStarted = nil
+        measuringComposer = false
         selection = nil
         closeQuickLook()
         guard isShown else { return }
@@ -380,7 +384,8 @@ final class OverlayController: NSObject {
         case "quick-look-close": closeQuickLook()
         case "ready", "prepped": reveal(text)
         case "composer-ready":
-            if isShown, panel.isKeyWindow, let start = warmShowStarted {
+            if isShown, panel.isKeyWindow, measuringComposer, let start = warmShowStarted {
+                measuringComposer = false
                 warmShowStarted = nil
                 let elapsed = (DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000
                 log("composer_ready_ms=\(elapsed)")
