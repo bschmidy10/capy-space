@@ -387,6 +387,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         if let client {
             let panel = StatusPopover(client: client)
             panel.open = { [weak self] view in self?.overlay?.show(view: view) }
+            panel.openImageJob = { [weak self] job in self?.overlay?.show(view: "create", imageJob: job) }
             panel.showMenu = { [weak self] in self?.showStatusMenu() }
             panel.changeHistory = { [weak self] pause, completion in
                 guard let self else { completion(false); return }

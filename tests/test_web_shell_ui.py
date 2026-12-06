@@ -361,7 +361,7 @@ async function checkHistoryStatus(page, proof) {
       return route.abort();
     });
     await page.addInitScript(({overlay,scenario,audit}) => {
-      window.fixture = {writes:[], pending:[], host:[]};
+      window.fixture = {writes:[], pending:[], host:[], jobReads:0, status:{}};
       if (overlay) {
         window.chrome ??= {};
         const bridge = Object.assign(new EventTarget(), {
@@ -390,6 +390,10 @@ async function checkHistoryStatus(page, proof) {
           if (scenario === "tools-workspace" && pathname === "/api/utilities/plugins/status") {
             return Response.json({plugins:[],local_plugins:[],providers:[],protection:shield});
           }
+          if (scenario === "workspace-restore" && pathname === "/api/pause") {
+            fixture.status.paused = true;
+            return Response.json({ok:true});
+          }
           if (pathname === "/api/unlock") return new Promise(resolve => fixture.pending.push(value=>resolve(Response.json(value))));
           throw Error("Unexpected fixture write: " + pathname);
         }
@@ -403,13 +407,17 @@ async function checkHistoryStatus(page, proof) {
           const method = scenario === "unlock" ? "Touch ID" : "Windows Hello";
           return Response.json({ui_version:1,lock:{locked:false,method},shield,frames:0,power:{},...status});
         }
+        if (scenario === "mac-workspace" && pathname === "/api/create/job/aabbccddeeff") {
+          if (++fixture.jobReads === 1) return Response.json({status:"queued", phase:"waiting for power", engine:"fast"});
+          return Response.json({status:"error", error:"Fixture render failed", prompt:"Synthetic prompt"});
+        }
         const replies = {
           "/api/shield/status":shield,"/api/rewind":{frames:[]},"/api/hub/inbox":[],
-          "/api/meetings":[],"/api/create/recent":[],"/api/clips":[]};
+          "/api/meetings":[],"/api/create/recent":[],"/api/create/info":{engines:{best:true},fast_supported:false},"/api/clips":[]};
         return Response.json(replies[pathname] || {});
       };
     }, {overlay,scenario,audit});
-    const view = audit || scenario === "motion" ? "home" : ["tools-workspace","quick-access"].includes(scenario) ? "tools" : "shell-fixture";
+    const view = audit || scenario === "motion" ? "home" : ["tools-workspace","quick-access","workspace-restore"].includes(scenario) ? "tools" : "shell-fixture";
     await page.goto("https://shell.invalid/?view=" + view + (overlay ? "&overlay=1":""));
     const el = s=>page.locator(s), focus = ()=>page.evaluate(()=>document.activeElement.id || document.activeElement.className);
     const shot = async name=>{ if(proof) await page.screenshot({path:path.join(proof,name+".png")}); };
@@ -419,6 +427,31 @@ async function checkHistoryStatus(page, proof) {
       await checkDesignAccessibility(page, proof);
     } else if (scenario === "motion") {
       await checkMotionAndFeedback(page);
+    } else if (scenario === "workspace-restore") {
+      const search = el("#toolsSearch"), query = el("#toolQuery");
+      await search.fill("image");
+      await el("#appNav [data-nav=home]").click();
+      await el("#hubq").waitFor();
+      await el("#workspaceBack").click();
+      await search.waitFor();
+      await page.waitForFunction(() => document.activeElement.id === "toolsSearch");
+      assert.equal(await search.inputValue(), "image");
+      await el("#workspaceForward").click();
+      await el("#hubq").waitFor();
+      await page.evaluate(() => dispatchEvent(new Event("capy-shield-protection")));
+      await el("#workspaceBack").click();
+      await search.waitFor();
+      assert.equal(await search.inputValue(), "");
+      await el("#commandTrigger").press("Enter");
+      await query.fill("stop screen capture");
+      await query.press("ArrowDown");
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.command), "pause");
+      await page.keyboard.press("Enter");
+      await el(".command-feedback").filter({hasText:"Screen history paused."}).waitFor();
+      assert.equal(await el("#toolPicker").isVisible(), false);
+      await el("#commandTrigger").press("Enter");
+      await query.press("Escape");
+      await page.waitForFunction(() => document.activeElement.id === "commandTrigger");
     } else if (scenario === "quick-access") {
       const ws=el(".tools-workspace"), open=ws.getByRole("button",{name:"Customize quick access"});
       const panel=el("#quickAccessDialog"), slots=panel.locator("select");
@@ -695,6 +728,14 @@ async function checkHistoryStatus(page, proof) {
       await el("#toolQuery").fill("Windows settings");
       await el("#noTools").waitFor();
       await page.keyboard.press("Escape");
+      await page.evaluate(() => fixture.receive({type:"show", view:"create", job:"aabbccddeeff", bg:"native"}));
+      await el("#cstatus").filter({hasText:"Waiting for power"}).waitFor();
+      const retry = el("#cretryDraft");
+      await retry.waitFor();
+      assert.equal(await el("#cprompt").inputValue(), "");
+      await retry.press("Enter");
+      assert.equal(await el("#cprompt").inputValue(), "Synthetic prompt");
+      assert.equal(await focus(), "cprompt");
     } else {
       await el("#q").focus();
       await page.evaluate(()=>{
@@ -710,7 +751,12 @@ async function checkHistoryStatus(page, proof) {
       assert.deepEqual(await page.evaluate(()=>fixture.host),[]);
       assert.deepEqual(await page.evaluate(()=>fixture.viewerKeys),[]);
     }
-    assert.deepEqual(await page.evaluate(()=>fixture.writes),scenario==="unlock"?Array(3).fill("/api/unlock"):scenario==="accessibility"?["/api/unlock"]:scenario==="tools-workspace"?["/api/utilities/plugins/status"]:scenario==="motion"?Array(2).fill("/api/webchat"):[]);
+    const expectedWrites = {
+      unlock:Array(3).fill("/api/unlock"), accessibility:["/api/unlock"],
+      "tools-workspace":["/api/utilities/plugins/status"], motion:Array(2).fill("/api/webchat"),
+      "workspace-restore":["/api/pause"],
+    };
+    assert.deepEqual(await page.evaluate(()=>fixture.writes), expectedWrites[scenario] || []);
     assert.deepEqual(errors,[]); assert.deepEqual(blocked,[]);
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
@@ -734,6 +780,9 @@ class WebShellTests(unittest.TestCase):
 
     def test_workspace_quick_access(self):
         self.exercise("quick-access")
+
+    def test_workspace_state_and_keyboard_commands(self):
+        self.exercise("workspace-restore")
 
     def test_tools_workspace(self):
         self.exercise("tools-workspace")

@@ -77,7 +77,8 @@ async function main() {
   context = vm.createContext({
     document: {querySelector: select, querySelectorAll: () => [], getElementById: (id) => element("#"+id),
       createElement: () => element("#sheet"), body: element("body"), documentElement: {dataset:{}}, addEventListener() {}},
-    localStorage: {}, location: {search:""}, URLSearchParams, TextDecoder, fetch: transport,
+    localStorage: {}, location: {search:""}, navigator:{platform:"Win32"}, URLSearchParams, TextDecoder,
+    fetch: transport, addEventListener() {},
     setNav() {}, setTimeout: (f) => setTimeout(f, 1), clearTimeout,
     requestAnimationFrame: (paint) => setTimeout(() => paint(now()), 1), cancelAnimationFrame: clearTimeout,
     setInterval: () => 1, clearInterval() {}, // idle desktop polling never advances on the frozen clock

@@ -6,6 +6,8 @@ struct CapyStatus {
     let recording: Bool
     let meetingJobs: Int
     let imageJobs: Int
+    let imageJob: String?
+    let imageFailed: Bool
 
     init?(_ reply: [String: Any]?) {
         guard let reply, let paused = reply["paused"] as? Bool else { return nil }
@@ -14,6 +16,8 @@ struct CapyStatus {
         recording = reply["recording"] as? Bool ?? false
         meetingJobs = reply["meeting_jobs"] as? Int ?? 0
         imageJobs = reply["image_jobs"] as? Int ?? 0
+        imageJob = reply["image_job"] as? String
+        imageFailed = reply["image_failed"] as? Bool ?? false
     }
 }
 
@@ -23,8 +27,8 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     private let popover = NSPopover()
     private let controller = NSViewController()
     private let history = NSTextField(labelWithString: "Checking screen history…")
-    private let meetings = NSTextField(labelWithString: "")
-    private let images = NSTextField(labelWithString: "")
+    private var meetings: NSButton!
+    private var images: NSButton!
     private let notice = NSTextField(wrappingLabelWithString: "")
     private var pause: NSButton!
     private var timer: Timer?
@@ -35,6 +39,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     private var usesSolidBackground = false
 
     var open: ((String) -> Void)?
+    var openImageJob: ((String) -> Void)?
     var showMenu: (() -> Void)?
     var changeHistory: ((Bool, @escaping (Bool) -> Void) -> Void)?
 
@@ -44,10 +49,12 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         self.client = client
         super.init()
         pause = makeButton("Pause history", #selector(toggleHistory))
+        meetings = makeButton("Meeting notes", #selector(openMeetings))
+        images = makeButton("Image Creator", #selector(openImages))
         popover.behavior = .transient
         popover.delegate = self
         popover.contentViewController = controller
-        for label in [history, meetings, images] { label.font = .systemFont(ofSize: 13) }
+        history.font = .systemFont(ofSize: 13)
         notice.font = .systemFont(ofSize: 12)
         notice.textColor = .secondaryLabelColor
         render()
@@ -96,19 +103,18 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     private func rebuildContent() {
         usesSolidBackground = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
         style(pause)
+        style(meetings)
+        style(images)
         let title = NSTextField(labelWithString: "Capy Space")
         title.font = .systemFont(ofSize: 16, weight: .semibold)
         let more = makeButton("More…", #selector(openMenu))
         more.setAccessibilityLabel("More Capy Space commands")
         let header = NSStackView(views: [title, NSView(), more])
         header.distribution = .fill
-        let shortcuts = NSStackView(views: [makeButton("Ask Capy", #selector(openCapy)),
-                                            makeButton("Meeting notes", #selector(openMeetings)),
-                                            makeButton("Image Creator", #selector(openImages))])
-        shortcuts.distribution = .fillProportionally
         let historyRow = NSStackView(views: [history, NSView(), pause])
         historyRow.distribution = .fill
-        let content = NSStackView(views: [header, historyRow, meetings, images, notice, shortcuts])
+        let content = NSStackView(views: [header, historyRow, meetings, images, notice,
+                                         makeButton("Ask Capy", #selector(openCapy))])
         content.orientation = .vertical
         content.alignment = .leading
         content.spacing = 8
@@ -144,7 +150,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
             notice.widthAnchor.constraint(equalTo: header.widthAnchor)
         ])
         controller.view = container
-        popover.contentSize = NSSize(width: 350, height: 186)
+        popover.contentSize = NSSize(width: 350, height: 212)
     }
 
     private func refresh() {
@@ -168,11 +174,20 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         } ?? (isShown ? "Waiting for the local service…" : "Checking screen history…")
         pause.title = value?.paused == true ? "Resume history" : "Pause history"
         pause.isEnabled = !changingCapture && (value?.captureAvailable == true || value?.paused == true)
-        meetings.stringValue = value.map {
-            if $0.recording { return "Taking meeting notes" }
-            return $0.meetingJobs > 0 ? "Writing \($0.meetingJobs) meeting notes" : "No meeting recording"
-        } ?? ""
-        images.stringValue = value.map { $0.imageJobs == 0 ? "No image jobs" : "\($0.imageJobs) active image \($0.imageJobs == 1 ? "job" : "jobs")" } ?? ""
+        if value?.recording == true {
+            meetings.title = "Open live meeting notes"
+        } else if let count = value?.meetingJobs, count > 0 {
+            meetings.title = "Open meeting notes (\(count) processing)"
+        } else {
+            meetings.title = "Meeting notes"
+        }
+        if value?.imageFailed == true {
+            images.title = "Review failed image job"
+        } else if let count = value?.imageJobs, count > 0 {
+            images.title = count == 1 ? "Open active image job" : "Open image job (\(count) active)"
+        } else {
+            images.title = "Image Creator"
+        }
     }
 
     @objc private func toggleHistory() {
@@ -193,6 +208,10 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
 
     @objc private func openCapy() { close(); open?("home") }
     @objc private func openMeetings() { close(); open?("meetings") }
-    @objc private func openImages() { close(); open?("create") }
+    @objc private func openImages() {
+        let job = status?.imageJob
+        close()
+        if let job { openImageJob?(job) } else { open?("create") }
+    }
     @objc private func openMenu() { close(); showMenu?() }
 }

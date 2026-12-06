@@ -29,6 +29,15 @@ async function checkLayout(page, selector) {
 async function home(page) {
   await page.evaluate(() => showHome());
   const q = get(page, "hubq"), file = get(page, "hubfile");
+  await textIs(page, "#draftSourcePolicy", "On-device model. Web access unverified");
+  await page.evaluate(() => {
+    const shield = document.createElement("button");
+    shield.id = "shieldIndicator";
+    shield.dataset.state = "on";
+    document.querySelector(".nav").append(shield);
+    dispatchEvent(new Event("capy-shield-protection"));
+  });
+  await textIs(page, "#draftSourcePolicy", "Shield restricts web lookups");
   await q.fill("Fixture draft");
   await q.dispatchEvent("keydown", {key:"Enter", isComposing:true, bubbles:true});
   assert.equal(await q.inputValue(), "Fixture draft");
@@ -68,6 +77,7 @@ async function home(page) {
   await textIs(page, "#windowContextStatus", "Preview · Fixture.pdf");
   assert.equal(await get(page, "windowContextChip").isVisible(), false);
   await get(page, "confirmWindowContext").press("Enter");
+  await textIs(page, "#draftSourcePolicy", "Selected window included");
   assert.ok(await get(page,"chatDetails").getByRole("button", {name:"Find a quote"}).isVisible());
   assert.equal(await get(page,"chatDetails").getByRole("button", {name:"Draft a reply"}).isVisible(), false);
   await get(page, "chatDetailsClose").press("Enter");

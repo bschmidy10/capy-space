@@ -157,6 +157,11 @@ button:disabled { cursor: default; }
 #toolPicker .tool-search { background: var(--space-inset); border-radius: 13px; }
 #toolPicker #toolQuery { font-size: 15px; }
 #toolPicker .nav button { min-height: var(--control-height); border-radius: var(--control-radius); }
+#workspaceCommands:not([hidden]) { border-block-end: 1px solid var(--line); padding-block-end: 4px; margin-block-end: 4px; }
+#workspaceCommands[hidden], #workspaceCommands button[hidden] { display: none; }
+.command-feedback { flex-basis: 100%; margin: 0; color: var(--text2); font-size: var(--type-label); }
+.command-feedback:empty { display: none; }
+.draft-source-policy { margin: 6px 2px 0; color: var(--muted); font-size: var(--type-label); }
 #toolPicker .tool-category summary { min-height: 42px; }
 :is(#sessionControls, #answerOptions) {
   max-width: calc(100% - 20px); max-height: calc(100dvh - 20px);
@@ -370,6 +375,10 @@ button:disabled { cursor: default; }
   }
   #main .home-hub.in-chat .chat-toolbar :is(button,select) { flex: none; white-space: nowrap; min-height: 32px; }
   #main .home-hub.in-chat .chat-toolbar #chatDetailsToggle { margin-inline-start: 0; }
+  #main .home-hub.in-chat .ask { padding-block: 7px; }
+  #main .home-hub.in-chat .ask textarea { height: 30px; }
+  .home-hub.in-chat .askbar { padding-top: 4px; gap: 4px; }
+  .home-hub.in-chat .draft-source-policy { margin-top: 3px; }
 }
 @media (forced-colors: active) {
   #main .home-hub .ask:focus-within { outline: 2px solid Highlight; }

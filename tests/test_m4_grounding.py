@@ -1,4 +1,5 @@
 """Offline M4 entry-point, evidence, capability and privacy regressions."""
+from contextlib import nullcontext
 import copy
 from datetime import date, datetime, time as game_time, timedelta
 import hashlib
@@ -263,7 +264,8 @@ class Grounding(unittest.TestCase):
         h.path, h.wfile, h.rfile = path, io.BytesIO(), io.BytesIO(data)
         h.headers = {"Host": "localhost", "X-MyRecall": "1", "X-MyRecall-Token": token, "Content-Length": str(len(data))}
         h.send_response, h.send_header, h.end_headers = Mock(), Mock(), Mock()
-        (h._get if body is None else h._post)(db)
+        with patch.object(mr, "db", return_value=db) if db is not None else nullcontext():
+            (h.do_GET if body is None else h.do_POST)()
         return h.send_response.call_args.args[0], h.wfile.getvalue().decode(), dict(c.args for c in h.send_header.call_args_list)
 
     def test_score_plugin_keeps_followups_on_the_verified_event(self):

@@ -27,7 +27,8 @@ final class OverlayController: NSObject {
     private(set) var isReady = false
     private var awaitingReveal = false
     /// A view asked for before the page was ready, and when: it opens once loaded, unless that's over 30 s later.
-    private var pending: (view: String, at: Date)?
+    private var pending: (view: String, at: Date, imageJob: String?)?
+    private var warmShowStarted: DispatchTime?
     private var mainResponseOK = false
     private var previousApp: NSRunningApplication?
     private var retryDelay: TimeInterval = 1
@@ -232,28 +233,34 @@ final class OverlayController: NSObject {
         fitOverlay(to: screen)
     }
 
-    func show(view: String = "home") {
+    func show(view: String = "home", imageJob: String? = nil) {
         closeQuickLook()
         if view != "home" { selection = nil }
         guard isReady, hub.isHubPage(webView.url?.absoluteString) else {
-            pending = (view, Date())
+            pending = (view, Date(), imageJob)
             if webView.isLoading { return }  // opens when the load in progress finishes
             if lastLoadError != nil { explainUnavailable() }
             load()  // try now instead of waiting for the next retry
             return
         }
+        var message = ["type": "show", "view": view]
+        if view == "create", let imageJob, imageJob.range(of: #"^[0-9a-f]{12}$"#, options: .regularExpression) != nil {
+            message["job"] = imageJob
+        }
         if isShown {  // already up: just switch page
-            post(["type": "show", "view": view]) { [weak self] in self?.deliverSelection() }
+            post(message) { [weak self] in self?.deliverSelection() }
             focus()
             return
         }
+        warmShowStarted = .now()
         let front = NSWorkspace.shared.frontmostApplication
         if front?.processIdentifier != ProcessInfo.processInfo.processIdentifier { previousApp = front }
         fitPanel()
         isShown = true
         awaitingReveal = true
         // The page tints the native blur and switches to a solid background with Reduce Transparency.
-        post(["type": "show", "view": view, "bg": "native"]) { [weak self] in
+        message["bg"] = "native"
+        post(message) { [weak self] in
             self?.reveal("delivered")
         }
         revealTimer?.invalidate()
@@ -263,6 +270,7 @@ final class OverlayController: NSObject {
     }
 
     func hide(restoreFocus: Bool) {
+        warmShowStarted = nil
         selection = nil
         closeQuickLook()
         guard isShown else { return }
@@ -289,7 +297,10 @@ final class OverlayController: NSObject {
         panel.orderFrontRegardless()
         focus()
         deliverSelection()
-        log("show (\(why))")
+        if let start = warmShowStarted {
+            let elapsed = (DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000
+            log("show (\(why)) visible_ms=\(elapsed)")
+        }
     }
 
     private func focus() {
@@ -368,6 +379,12 @@ final class OverlayController: NSObject {
         case "toggle-workspace": toggleWorkspace()
         case "quick-look-close": closeQuickLook()
         case "ready", "prepped": reveal(text)
+        case "composer-ready":
+            if isShown, panel.isKeyWindow, let start = warmShowStarted {
+                warmShowStarted = nil
+                let elapsed = (DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000
+                log("composer_ready_ms=\(elapsed)")
+            }
         default:
             if text.hasPrefix("quick-look:") { previewFile(String(text.dropFirst("quick-look:".count))) }
         }
@@ -417,7 +434,7 @@ extension OverlayController: WKNavigationDelegate {
         isReady = false
         mainResponseOK = false
         if isShown {  // the page is reloading under the user: hide, and come back once it's loaded
-            pending = ("home", Date())
+            pending = ("home", Date(), nil)
             hide(restoreFocus: false)
         }
     }
@@ -435,7 +452,7 @@ extension OverlayController: WKNavigationDelegate {
         onAvailabilityChange?(true)
         if let request = pending {
             pending = nil
-            if Date().timeIntervalSince(request.at) < 30 { show(view: request.view) }
+            if Date().timeIntervalSince(request.at) < 30 { show(view: request.view, imageJob: request.imageJob) }
         }
     }
 

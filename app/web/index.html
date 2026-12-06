@@ -865,6 +865,12 @@
   <label class="tool-search"><span data-icon="search" aria-hidden="true"></span>
     <input id="toolQuery" type="search" aria-label="Search pages, tools, and actions" placeholder="Search pages, tools, and actions…" autocomplete="off"></label>
   <div id="toolPickerResults">
+  <div id="workspaceCommands" class="nav" role="group" aria-label="Commands">
+    <button type="button" data-command="pause" data-keywords="stop record capture screen history"><span class="command-name">Pause screen history</span></button>
+    <button type="button" data-command="back" data-keywords="back navigation"><span class="command-name">Previous workspace</span><kbd></kbd></button>
+    <button type="button" data-command="forward" data-keywords="forward navigation"><span class="command-name">Next workspace</span><kbd></kbd></button>
+    <button type="button" data-command="window" data-keywords="switch window overlay full screen"><span class="command-name">Switch between overlay and window</span></button>
+  </div>
   <div id="workspaceDestinations" class="nav workspace-destinations" aria-label="Pages" role="group">
     <button type="button" data-launch="home" data-icon="home" data-keywords="ask capy conversation chat">Ask Capy</button>
     <button type="button" data-launch="context" data-icon="screen" data-keywords="ask screenshot window context summarize source">Ask about a window</button>

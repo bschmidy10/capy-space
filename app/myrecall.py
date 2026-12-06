@@ -3457,8 +3457,10 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     recorder = meetings.REC
                     with recorder.lock:
                         recording, notes = bool(recorder.current), len(recorder.processing)
+                    jobs, image_job, image_failed = imagegen.menu_activity()
                     return self._json({"paused": bool(state.get("paused")), "capture_available": capture_available(),
-                                       "recording": recording, "meeting_jobs": notes, "image_jobs": len(imagegen.active_jobs())})
+                                       "recording": recording, "meeting_jobs": notes, "image_jobs": jobs,
+                                       "image_job": image_job, "image_failed": image_failed})
                 try:
                     with historydb.grant(utilities["grant_id"]):
                         path = attachments.preview_file(qs.get("id", [""])[0], DATA, historydb.check)

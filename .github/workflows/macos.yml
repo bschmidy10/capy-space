@@ -131,7 +131,25 @@ jobs:
           /tmp/venv/bin/python -m unittest discover -s tests -p test_secondary_tools_ui.py
           /tmp/venv/bin/python -m unittest discover -s tests -p test_files_workspace_ui.py
           /tmp/venv/bin/python -m unittest discover -s tests -p test_attachments.py
+          export CAPY_SHELL_PROOF_DIR="$RUNNER_TEMP/capy-design-evidence"
+          mkdir -p "$CAPY_SHELL_PROOF_DIR"
           /tmp/venv/bin/python -m unittest discover -s tests -p test_web_shell_ui.py
+      - name: Hallmark app-scope checks
+        run: |
+          mkdir -p "$RUNNER_TEMP/capy-design-evidence"
+          hallmark="$RUNNER_TEMP/sloplint.mjs"
+          curl --fail --silent --show-error --location --proto '=https' \
+            'https://raw.githubusercontent.com/Nutlope/hallmark/04977e15f3dfd6ee4b74c887dac3eb52665d6c92/skills/hallmark/scripts/sloplint.mjs' \
+            -o "$hallmark"
+          test "$(git hash-object "$hallmark")" = a7a2cc80c5cc9404e929e53a7b5bd1d91effb092
+          node "$hallmark" app/web --scope app --genre modern-minimal --tier floor --json \
+            > "$RUNNER_TEMP/capy-design-evidence/hallmark-floor.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Capy-Space-design-evidence
+          path: ${{ runner.temp }}/capy-design-evidence
+          retention-days: 30
       - name: Download pins (informational)
         continue-on-error: true
         env:

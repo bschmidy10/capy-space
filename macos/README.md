@@ -6,8 +6,8 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
 
 ## What it does
 
-- **Menu bar**: Click the Capy Space icon for screen history, meeting and image job status. Use **More…** or
-  secondary-click the icon for the full menu, including shortcuts, updates and Quit.
+- **Menu bar**: Click the Capy Space icon for screen history, meeting notes and image jobs. Open a running job or
+  review a recent failure from the popover. Use **More…** or secondary-click for shortcuts, updates and Quit.
 - **Runs the server**: starts `venv/bin/python app/myrecall.py` from the install folder, restarts it if it crashes,
   and stops it (SIGTERM, so meeting notes are saved) when you quit. The packaged app always uses its sealed runtime
   and requires its own authenticated child. macOS grants Screen Recording and Accessibility under "Capy Space".
@@ -29,7 +29,7 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   the chooser from the **Window** button in Ask Capy or through **Go to** (⇧⌘K).
 - **Full-screen panel** uses the safe area on the display with the pointer, leaving room for the camera housing,
   menu bar and Dock. It hides on Esc, the ✕ button, or a click into another app,
-  and gives focus back to the app you were in. Between uses the page stays loaded, so it appears instantly.
+  and gives focus back to the app you were in. The page stays loaded between uses.
 - **Ask Capy about this** in macOS Services opens a private draft from selected text or up to four local files.
   Unlock Capy first, then send a question when ready. In Capy's **Files** view, press Space on a focused result
   or choose **Quick Look** to preview a supported file.
@@ -126,6 +126,14 @@ Push a stable `vMAJOR.MINOR.PATCH` tag to build and publish the release. The wor
 displayed version and an increasing workflow build number for update comparisons. It publishes the notarized
 disk image, checksum and signed `appcast.xml` together. Install the first Developer ID release once to move from an
 ad hoc preview onto the built-in update channel.
+
+## Measure overlay and idle performance
+
+Open and dismiss a warm overlay several times. Capy's `data/overlay-mac.log` records elapsed milliseconds to
+show the panel and to focus the Ask Capy composer after it paints. Run `qualification/mac_battery_sample.py`
+with the charger disconnected and use matching display brightness and background workload. Compare a Capy-on
+run with Capy quit. Use repeated `--pid` options for the native app and its service process, and pass
+`--overlay-log` with the log path to include median and 95th-percentile timings from up to 60 recent opens.
 
 ## Not done yet
 

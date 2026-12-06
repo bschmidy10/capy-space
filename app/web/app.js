@@ -171,6 +171,7 @@ async function timeline(append = false, selectedId = null) {
     if (more?.isConnected) more.disabled = false;
   }
 }
+window.currentHistorySelection = () => rewindMoment?.id ?? null;
 
 async function mountRewind(dock, selectedId) {
   const revision = navRevision;
@@ -459,7 +460,8 @@ function genCard(im) {
     <a class="btn" href="/api/create/img/${encodeURIComponent(im.name)}?clean=1" download="capy-image.png">Download without metadata</a></div></div></div>`;
 }
 
-async function showCreate() {
+async function showCreate(openJob = null) {
+  setNav("create");
   main.innerHTML = '<div class="empty" role="status">Opening Image Creator…</div>';
   const loading = main.firstElementChild;
   let info;
@@ -467,7 +469,7 @@ async function showCreate() {
   catch {
     if (loading.isConnected) {
       loading.innerHTML = 'Couldn’t load Image Creator. <button class="btn">Try again</button>';
-      loading.querySelector("button").onclick = showCreate;
+      loading.querySelector("button").onclick = () => showCreate(openJob);
     }
     return;
   }
@@ -496,7 +498,7 @@ async function showCreate() {
       <label><input type="checkbox" id="conac" ${cr.onAC ? "checked" : ""}> Wait until plugged in</label>
       ${info.fast_supported === false ? '<button class="btn" id="csetup">Media setup</button>' : ""}</div>
     ${cr.engine === "fast" ? `<div class="row">Avoid <input type="text" id="cneg" placeholder="(optional) things to leave out, e.g. text, watermark" style="flex:1"></div>` : ""}
-    <div id="cstatus" role="status">${ready ? "" : esc(info.setup || "No image engine is available.")}</div><div class="grid gen" id="cres"></div>
+    <div id="cstatus" role="status" tabindex="-1">${ready ? "" : esc(info.setup || "No image engine is available.")}</div><div class="grid gen" id="cres"></div>
     <h2>Recent creations</h2><div class="grid gen" id="crecent"></div></div>`;
   const prompt = $("#cprompt");
   $("#cprompt").addEventListener("input", (e) => (cr.prompt = e.target.value));
@@ -522,6 +524,10 @@ async function showCreate() {
   $("#cpreview").onclick = () => startCreate(true);
   $("#conac").onchange = e => { cr.onAC = e.target.checked; };
   $("#csetup")?.addEventListener("click", () => window.chrome?.webview?.postMessage("media-setup"));
+  if (typeof openJob === "string" && /^[0-9a-f]{12}$/.test(openJob)) {
+    cr.job = openJob;
+    $("#cstatus").focus();
+  }
   if (cr.starting || cr.job) $("#cgo").disabled = $("#cpreview").disabled = true;
   if (cr.job) pollCreate(cr.job, $("#cstatus"));
   loadRecentCreations($("#crecent"));
@@ -571,13 +577,13 @@ async function pollCreate(id, status) {
   clearTimeout(cr.poll);
   let j;
   try { j = await api(`/api/create/job/${id}`); } catch {
-    if (status.isConnected) {
+    if (status.isConnected && cr.job === id) {
       status.innerHTML = 'Couldn’t check this job. <button class="btn">Check again</button>';
       status.querySelector("button").onclick = e => { e.currentTarget.disabled = true; pollCreate(id, status); };
     }
     return;
   }
-  if (!status.isConnected) return;
+  if (!status.isConnected || cr.job !== id) return;
   const pct = Math.round((j.progress || 0) * 100), secs = Math.round(Date.now() / 1000 - j.started);
   if (j.status === "running" || j.status === "queued") {
     if (!status.querySelector("#ccancel")) {
@@ -594,9 +600,13 @@ async function pollCreate(id, status) {
   cr.job = null;
   $("#cgo").disabled = $("#cpreview").disabled = false;
   $("#cstatus").innerHTML = j.status === "done"
-    ? `<div class="row">Done in ${j.seconds}s · saved to Pictures\\MyRecall Creations</div>`
+    ? `<div class="row">Saved to MyRecall Creations in ${j.seconds}s.</div>`
     : j.status === "cancelled" ? "Creation cancelled. Choose Create to try again."
-    : `<div class="answer">Generation failed: ${esc(j.error || "unknown error")}</div>`;
+    : `<div class="answer">Generation failed: ${esc(j.error || "unknown error")}</div>${j.prompt ? '<button type="button" class="btn" id="cretryDraft">Load prompt for retry</button>' : ""}`;
+  if ($("#cretryDraft")) $("#cretryDraft").onclick = () => {
+    $("#cprompt").value = cr.prompt = j.prompt;
+    $("#cprompt").focus();
+  };
   $("#cres").innerHTML = (j.images || []).map((im) => genCard({ ...im, prompt: j.prompt })).join("");
   loadRecentCreations($("#crecent"));
 }
@@ -1163,9 +1173,6 @@ function updatePrefsShield() {
 function displayShield(policy) {
   const previous = confirmedShield;
   confirmedShield = policy?.healthy === true && typeof policy.enabled === "boolean" ? policy.enabled : null;
-  if (previous !== confirmedShield) window.dispatchEvent(new CustomEvent("capy-shield-protection", {
-    detail: {enabled: confirmedShield !== false, healthy: confirmedShield !== null}
-  }));
   const state = confirmedShield === true ? "on" : confirmedShield === false ? "off" : "unknown";
   const label = confirmedShield === null ? "Shield unverified" : "Shield " + state;
   if (shieldIndicator.dataset.state !== state) {
@@ -1175,6 +1182,9 @@ function displayShield(policy) {
     shieldIndicator.setAttribute("aria-label", label + ". Open Capy Shield settings");
     shieldIndicator.title = label;
   }
+  if (previous !== confirmedShield) window.dispatchEvent(new CustomEvent("capy-shield-protection", {
+    detail: {enabled: confirmedShield !== false, healthy: confirmedShield !== null}
+  }));
   updatePrefsShield();
   const shieldSwitch = $("#shieldSwitch");
   if (!shieldSwitch) return;
@@ -1290,6 +1300,7 @@ async function refreshStatus() {
     const since = s.oldest ? `since ${new Date(s.oldest * 1000).toLocaleDateString()}` : "";
     if (s.theme && s.theme !== document.documentElement.dataset.theme) applyTheme(s.theme);
     const lk = s.lock || {};
+    if (lk.locked) clearWorkspaceState();
     if (lk.locked && window.chrome?.webview?.platform === "macos") window.chrome.webview.postMessage("quick-look-close");
     if (lk.method) capyUnlockMethod = lk.method;
     if (lk.locked !== false) window.hideClipboard?.();
@@ -1386,12 +1397,15 @@ main.addEventListener("keydown", event => {
 });
 $("#createBtn").addEventListener("click", showCreate);
 $("#editBtn").addEventListener("click", () => showEditor());
+async function setScreenHistoryPaused(paused) {
+  await api(paused ? "/api/pause" : "/api/resume", {});
+  await refreshStatus();
+}
 $("#toggle").addEventListener("click", async () => {
   const feedback = $("#historyControlFeedback");
   feedback.textContent = "";
   try {
-    await api($("#toggle").dataset.paused ? "/api/resume" : "/api/pause", {});
-    refreshStatus();
+    await setScreenHistoryPaused(!$("#toggle").dataset.paused);
   } catch (error) {
     try { feedback.textContent = JSON.parse(error.message).error || "Couldn’t change screen history."; }
     catch { feedback.textContent = "Couldn’t change screen history."; }
@@ -1399,6 +1413,7 @@ $("#toggle").addEventListener("click", async () => {
 });
 $("#menuBtn").addEventListener("click", () => $("#menu").classList.toggle("open"));
 $("#lockBtn").addEventListener("click", async () => {
+  clearWorkspaceState();
   ++momentStatusVersion;
   window.hideClipboard?.();
   window.syncCapyChatAccess?.(false, true);

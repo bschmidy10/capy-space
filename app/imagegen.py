@@ -260,7 +260,7 @@ def _start(job):
         except Exception as exc:
             with _jobs_lock:
                 if not job.get("cancelled"):
-                    job.update(status="error", error=str(exc))
+                    job.update(status="error", error=str(exc), finished_at=time.time())
         finally:
             if acquired:
                 _generation_slot.release()
@@ -331,6 +331,19 @@ def public(job: dict) -> dict:
 def active_jobs():
     with _jobs_lock:
         return [{k: v[k] for k in ("id", "status", "phase", "progress")} for v in JOBS.values() if v["status"] in _ACTIVE]
+
+
+def menu_activity():
+    with _jobs_lock:
+        jobs = list(JOBS.values())
+        active = [job for job in jobs if job["status"] in _ACTIVE]
+        recent = jobs[-1] if jobs else None
+        if active:
+            job = next((job for job in active if job["status"] == "running"), active[-1])
+            return len(active), job["id"], False
+        if recent and recent["status"] == "error" and time.time() - recent["finished_at"] < 600:
+            return 0, recent["id"], True
+        return 0, None, False
 
 
 def clean_png(path):

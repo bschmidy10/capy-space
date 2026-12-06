@@ -216,30 +216,98 @@ const workspaceNames = {
 };
 const workspaceBack = document.getElementById("workspaceBack");
 const workspaceForward = document.getElementById("workspaceForward");
+const commandOnMac = /Mac/.test(navigator.platform);
+for (const [button, command, keys] of [
+  [workspaceBack, "back", commandOnMac ? ["Meta+[", "⌘["] : ["Alt+ArrowLeft", "Alt+←"]],
+  [workspaceForward, "forward", commandOnMac ? ["Meta+]", "⌘]"] : ["Alt+ArrowRight", "Alt+→"]],
+]) {
+  button.setAttribute("aria-keyshortcuts", keys[0]);
+  document.querySelector(`[data-command="${command}"] kbd`).textContent = keys[1];
+}
 const workspaceTrail = [];
 let workspaceIndex = -1;
+let workspaceRestore = 0;
+let workspaceFocus = "";
+const workspaceSearch = {files:"findQuery", clipboard:"clq", tools:"toolsSearch", prefs:"prefSearch", meetings:"msearch"};
+const workspaceMain = document.getElementById("main");
+workspaceMain.addEventListener("focusin", event => { workspaceFocus = event.target.id || ""; });
+
+function captureWorkspace() {
+  const entry = workspaceTrail[workspaceIndex];
+  if (!entry || entry.id !== document.body.dataset.workspace || document.hidden ||
+      document.body.classList.contains("overlay-hidden") || document.querySelector(".lockov") ||
+      workspaceMain.querySelector("[data-utility-locked],.clip-locked")) return;
+  const field = document.getElementById(workspaceSearch[entry.id]);
+  const clip = workspaceMain.querySelector('.cl-row:has([data-select][aria-pressed="true"])');
+  const selection = entry.id === "timeline" ? window.currentHistorySelection?.() : Number(clip?.dataset.clip);
+  entry.state = {
+    query: field?.value.slice(0, 1000) || "",
+    focus: workspaceFocus,
+    selected: Number.isSafeInteger(selection) && selection > 0 ? selection : null,
+    scroll: window.scrollY,
+  };
+}
+
+function clearWorkspaceState() {
+  workspaceRestore++;
+  workspaceFocus = "";
+  for (const entry of workspaceTrail) entry.state = null;
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) clearWorkspaceState(); });
+window.addEventListener("capy-shield-protection", clearWorkspaceState);
 function syncWorkspaceTrail() {
   workspaceBack.disabled = workspaceIndex < 1;
   workspaceForward.disabled = workspaceIndex >= workspaceTrail.length - 1;
 }
-function stepWorkspace(offset) {
+async function stepWorkspace(offset) {
   const next = workspaceIndex + offset;
   if (next < 0 || next >= workspaceTrail.length) return;
-  const used = document.activeElement;
+  captureWorkspace();
+  const entry = workspaceTrail[next], state = entry.state;
+  const request = ++workspaceRestore;
   workspaceIndex = next;
   syncWorkspaceTrail();
-  openShellDestination(workspaceTrail[workspaceIndex]);
-  if (used.disabled) document.getElementById("main").focus();
+  await openShellDestination(entry.id, state);
+  if (request !== workspaceRestore || workspaceTrail[workspaceIndex] !== entry ||
+      document.querySelector("dialog:modal,.viewer.open,.tour")) return;
+  const root = workspaceMain;
+  if (root.querySelector("[data-utility-locked],.clip-locked")) return;
+  const field = document.getElementById(workspaceSearch[entry.id]);
+  if (state?.query && field && !field.disabled && field.value !== state.query) {
+    field.value = state.query;
+    field.dispatchEvent(new Event("input", {bubbles:true}));
+  }
+  const previous = state?.focus && document.getElementById(state.focus);
+  const focus = [previous, field].find(el => el && root.contains(el) && el.checkVisibility() && !el.disabled) || root;
+  focus.focus({preventScroll:true});
+  if (state) window.scrollTo({top:state.scroll, behavior:"instant"});
 }
 workspaceBack.onclick = () => stepWorkspace(-1);
 workspaceForward.onclick = () => stepWorkspace(1);
+window.addEventListener("keydown", event => {
+  if (event.defaultPrevented || event.isComposing || event.shiftKey || event.ctrlKey ||
+      document.querySelector("dialog:modal,.viewer.open")) return;
+  const modifier = commandOnMac ? event.metaKey && !event.altKey : event.altKey && !event.metaKey;
+  if (!modifier) return;
+  const back = event.key === (commandOnMac ? "[" : "ArrowLeft");
+  const forward = event.key === (commandOnMac ? "]" : "ArrowRight");
+  if ((back && !workspaceBack.disabled) || (forward && !workspaceForward.disabled)) {
+    event.preventDefault();
+    stepWorkspace(back ? -1 : 1);
+  }
+});
 function setNav(id) {
   if (id === "capyfind" || id === "askfiles") id = "files";
+  if (workspaceTrail[workspaceIndex]?.id !== id) {
+    captureWorkspace();
+    workspaceRestore++;
+  }
+  if (document.body.dataset.workspace !== id) workspaceFocus = "";
   navRevision++;
   document.getElementById("workspaceTitle").textContent = workspaceNames[id] || "Capy Space";
   document.body.dataset.workspace = id;
-  if (Object.hasOwn(workspaceNames, id) && workspaceTrail[workspaceIndex] !== id) {
-    workspaceTrail.splice(workspaceIndex + 1, workspaceTrail.length, id);
+  if (Object.hasOwn(workspaceNames, id) && workspaceTrail[workspaceIndex]?.id !== id) {
+    workspaceTrail.splice(workspaceIndex + 1, workspaceTrail.length, {id, state:null});
     if (workspaceTrail.length > 40) workspaceTrail.shift();
     workspaceIndex = workspaceTrail.length - 1;
     syncWorkspaceTrail();
@@ -315,13 +383,20 @@ modeSelect.onchange = () => modeButtons.find(button => button.dataset.mode === m
 const picker = document.getElementById("toolPicker");
 const toolQuery = document.getElementById("toolQuery");
 const pickerResults = document.getElementById("toolPickerResults");
+const workspaceCommands = document.getElementById("workspaceCommands");
+const commandFeedback = document.createElement("p");
+commandFeedback.setAttribute("role", "status");
+commandFeedback.className = "command-feedback";
+document.getElementById("commandTrigger").insertAdjacentElement("afterend", commandFeedback);
 window.capyRuntimePlatform = window.chrome?.webview?.platform || "";
 function supportsCapyTool(button) {
   return !button.hasAttribute("data-windows-only") || !window.capyRuntimePlatform || window.capyRuntimePlatform === "windows";
 }
 function preferredTool(buttons, query) {
   const name = query.trim().toLowerCase();
-  return buttons.find(button => (button.querySelector("strong") || button).textContent.trim().toLowerCase() === name) || buttons[0];
+  const label = button => (button.querySelector(".command-name, strong") || button).textContent.trim().toLowerCase();
+  return buttons.find(button => label(button) === name) ||
+    buttons.find(button => label(button).startsWith(name)) || buttons[0];
 }
 function matchesTool(button, category, words) {
   if (!supportsCapyTool(button)) return false;
@@ -340,6 +415,19 @@ function filterTools() {
     if (!button.hidden) matches++;
   }
   destinations.hidden = matches === 0;
+  let actionCount = 0;
+  for (const button of workspaceCommands.querySelectorAll("button")) {
+    const available = {
+      window: window.capyRuntimePlatform === "macos" && OVERLAY,
+      back: !workspaceBack.disabled,
+      forward: !workspaceForward.disabled,
+      pause: !document.getElementById("toggle").disabled && !document.getElementById("toggle").dataset.paused,
+    }[button.dataset.command];
+    button.hidden = !available || !matchesTool(button, "commands", words);
+    if (!button.hidden) actionCount++;
+  }
+  workspaceCommands.hidden = !actionCount;
+  matches += actionCount;
   for (const group of picker.querySelectorAll(".tool-category")) {
     const category = group.querySelector("summary").textContent.toLowerCase();
     let count = 0;
@@ -355,7 +443,6 @@ function filterTools() {
   pickerResults.scrollTop = 0;
 }
 const commandTrigger = document.getElementById("commandTrigger");
-const commandOnMac = /Mac/.test(navigator.platform);
 commandTrigger.querySelector("kbd").textContent = commandOnMac ? "⇧⌘K" : "Ctrl+Shift+K";
 commandTrigger.setAttribute("aria-keyshortcuts", commandOnMac ? "Meta+Shift+K" : "Control+Shift+K");
 commandTrigger.onclick = openToolPicker;
@@ -384,7 +471,7 @@ picker.addEventListener("keydown", event => {
   }
   if (event.altKey || event.metaKey || event.ctrlKey) return;
   const buttons = [...picker.querySelectorAll(
-    "#workspaceDestinations button, .tool-category[open] button"
+    "#workspaceCommands button, #workspaceDestinations button, .tool-category[open] button"
   )].filter(button => !button.hidden && !button.closest("[hidden]"));
   const index = buttons.indexOf(document.activeElement);
   if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -402,6 +489,19 @@ picker.addEventListener("click", e => {
   if (e.target === picker) { const r=picker.getBoundingClientRect(); if (e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) picker.close(); return; }
   const b = e.target.closest("button");
   if (!b || b.id === "closeTools") return;
+  if (b.dataset.command) {
+    picker.close();
+    commandFeedback.textContent = "";
+    if (b.dataset.command === "window" && window.capyRuntimePlatform === "macos" && OVERLAY) {
+      window.chrome.webview.postMessage("toggle-workspace");
+    } else if (["back", "forward"].includes(b.dataset.command)) {
+      stepWorkspace(b.dataset.command === "back" ? -1 : 1);
+    } else if (b.dataset.command === "pause") {
+      setScreenHistoryPaused(true).then(() => { commandFeedback.textContent = "Screen history paused."; })
+        .catch(() => { commandFeedback.textContent = "Couldn’t pause screen history. Try again."; });
+    }
+    return;
+  }
   if (b.dataset.launch) {
     picker.close();
     openShellDestination(b.dataset.launch);
@@ -426,16 +526,16 @@ document.querySelectorAll(".side [data-icon]").forEach(el => {
   }
 });
 document.querySelectorAll("[data-icon]").forEach((el) => el.insertAdjacentHTML("afterbegin", icon(el.dataset.icon)));
-function openShellDestination(id) {
+function openShellDestination(id, state = null) {
   const go = {
     home: () => goHome(), context: () => openWindowContext(), upscale: () => showUpscale(), edit: () => showEditor(),
     whatsnew: () => showWhatsNew(),
-    tools: () => showTools(), timeline: () => openTile("timeline"), recall: () => openTile("recall"), askfiles: () => openTile("askfiles"),
-    files: () => openTile("files"), meetings: () => showMeetings(), clicktodo: () => openTile("clicktodo"),
+    tools: () => showTools(), timeline: () => state?.selected ? timeline(false, state.selected) : openTile("timeline"), recall: () => openTile("recall"), askfiles: () => openTile("askfiles"),
+    files: () => openCapyUtility("files", state?.query || ""), meetings: () => showMeetings(state?.query || ""), clicktodo: () => openTile("clicktodo"),
     create: () => showCreate(), scoreboard: () => showScoreboard(),
     captions: () => openTile("captions"), settings: () => openTile("settings"), camera: () => openTile("camera"),
     capyplugins: () => openTile("capyplugins"), capysend: () => openTile("capysend"), capyfind: () => openTile("capyfind"), capyshield: () => openTile("capyshield"),
-    talk: () => showTalk(), prefs: () => showPrefs(), clipboard: () => showClipboard(), agent: () => showAgent(),
+    talk: () => showTalk(), prefs: () => showPrefs(), clipboard: () => showClipboard(state?.query || "", state?.selected), agent: () => showAgent(),
   }[id];
   return go?.();
 }
@@ -571,6 +671,7 @@ if (OVERLAY) {
     if (!["prep", "show", "hide"].includes(m.type)) return;
     const revision = ++handoff;
     if (m.type === "hide") {
+      clearWorkspaceState();
       document.body.classList.add("overlay-hidden");
       prep = null; clearBackdrop(); return;
     }
@@ -592,10 +693,16 @@ if (OVERLAY) {
       openWindowContext();
       return;
     }
+    if (hasNativeWindow && m.view === "create" && typeof m.job === "string" && /^[0-9a-f]{12}$/.test(m.job)) {
+      showCreate(m.job);
+      return;
+    }
     const resumingHome = m.view === "home" && document.querySelector("#hubform") &&
       document.getElementById("homeBtn")?.getAttribute("aria-current") === "page";
     if (!resumingHome) openShellDestination(m.view);
-    (document.querySelector("#findQuery, #clq, #toolsSearch, #hubq") || document.querySelector("#q"))?.focus();
+    const input = document.querySelector("#findQuery, #clq, #toolsSearch, #hubq") || document.querySelector("#q");
+    input?.focus();
+    if (hasNativeWindow && input?.id === "hubq" && document.activeElement === input) painted("composer-ready", revision);
   });
   // Capy Space's own pop-up pages (e.g. a created image) open on top of the overlay instead of in a hidden window
   window.mrLightbox = (url) => {

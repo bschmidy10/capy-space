@@ -61,6 +61,7 @@ function mountLocalComposer(item, revision, q, status) {
     item = null;
     q.value = ""; chip.replaceChildren(); reply.replaceChildren(); reply.remove();
     $("#localSelectionPreview")?.remove();
+    $("#draftSourcePolicy")?.remove();
     form.reset(); form.remove();
     status.textContent = message;
     if (message && status.isConnected && revision === navRevision) {
@@ -197,7 +198,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
       ${localItem ? "" : `<div class="composer-drop-hint" aria-hidden="true">${icon("attach")}Drop an image here</div>`}
       ${localItem ? '<div id="localItemChip"><span id="localItemLabel" data-item-label>Local attachment</span><button class="btn sm" type="button" aria-label="Remove attachment">Remove</button></div>' : ""}
       ${localItem ? "" : '<div id="windowContextChip" hidden><span></span><button type="button" class="btn sm" aria-label="Remove window context">Remove</button></div>'}
-      <textarea id="hubq" aria-label="Ask Capy" ${localItem ? 'aria-describedby="localItemLabel"' : ""} rows="2" placeholder="${esc(PLACEHOLDER[hub.mode] || DEFAULT_PLACEHOLDER)}"></textarea>
+      <textarea id="hubq" aria-label="Ask Capy" aria-describedby="${localItem ? "localItemLabel draftSourcePolicy" : "draftSourcePolicy"}" rows="2" placeholder="${esc(PLACEHOLDER[hub.mode] || DEFAULT_PLACEHOLDER)}"></textarea>
       <div class="askbar">
         ${localItem ? "" : `<div class="composer-source-controls">
           <label class="mode-picker">${icon("chat")}<select class="compact-mode" id="compactMode" aria-label="Answer mode">${modes.map(([v, label]) => `<option value="${v}" ${hub.mode === v ? "selected" : ""}>${label}</option>`).join("")}</select></label>
@@ -217,6 +218,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
         <button class="btn go" type="submit">Send<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button></div></div>
     </form>
     <div id="attachmentStatus" class="muted" role="status"></div>
+    <p class="draft-source-policy" id="draftSourcePolicy">${localItem ? "On-device answer from the attached item" : "Checking answer sources…"}</p>
     ${localItem ? "" : `<nav class="home-shortcuts" aria-label="Quick access">
       <button type="button" data-home-destination="files">${icon("files")}Find files</button>
       <button type="button" data-home-destination="meetings">${icon("meetings")}Meeting notes</button>
@@ -272,6 +274,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   if (localItem) return mountLocalComposer(localItem, revision, q, attachmentStatus);
   hub.draft = q.value;
   const windowContext = mountWindowContext(q);
+  updateDraftSourcePolicy();
   for (const shortcut of main.querySelectorAll("[data-home-destination]")) {
     shortcut.onclick = () => openShellDestination(shortcut.dataset.homeDestination);
   }
@@ -303,6 +306,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     windowContext.clear();
     hub.temporary = !hub.temporary;
     $("#chatTemporary").setAttribute("aria-pressed", String(hub.temporary));
+    updateDraftSourcePolicy();
     attachmentStatus.textContent = hub.temporary ? "Temporary chat uses the local model without saved chats, web lookups, or learning." : "Temporary chat ended.";
     renderConv();
     q.focus({preventScroll:true});
@@ -436,12 +440,13 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   $("#chatDetailsMode").onchange = e => selectMode(e.target.value, false);
   $("#hubmic").addEventListener("click", micToggle);
   $("#hubdeep").addEventListener("click", () => { hub.deep = !hub.deep; $("#hubdeep").setAttribute("aria-pressed", String(hub.deep)); });
-  $("#hubweb").addEventListener("click", () => { hub.web = !hub.web; $("#hubweb").classList.toggle("on", hub.web); $("#hubweb").setAttribute("aria-pressed", String(hub.web)); $("#answerOptions").hidePopover(); q.focus(); });
+  $("#hubweb").addEventListener("click", () => { hub.web = !hub.web; $("#hubweb").classList.toggle("on", hub.web); $("#hubweb").setAttribute("aria-pressed", String(hub.web)); updateDraftSourcePolicy(); $("#answerOptions").hidePopover(); q.focus(); });
   $("#hubtalk").addEventListener("click", () => showTalk());
   $("#hubspk").addEventListener("click", () => { hub.speak = !hub.speak; localStorage.mrSpeak = hub.speak ? "1" : ""; $("#hubspk").setAttribute("aria-pressed", String(hub.speak)); if (!hub.speak) speechSynthesis.cancel(); });
   const prefs = await preferences;
   if (!prefs || revision !== navRevision || !q.isConnected) return;
   hub.prefs = prefs;
+  updateDraftSourcePolicy();
   const today = new Date().toDateString();
   if (!skipBriefing && hr >= 4 && hr < 12 && prefs.briefing_auto !== false && localStorage.mrBriefed !== today) {
     setTimeout(() => {
@@ -513,6 +518,21 @@ async function shrinkImage(blob, max = 1280) {
   return c.toDataURL("image/jpeg", 0.88);
 }
 
+function updateDraftSourcePolicy() {
+  const status = $("#draftSourcePolicy");
+  if (!status || $("#localItemChip")) return;
+  const shield = $("#shieldIndicator")?.dataset.state || "unknown";
+  let label = "On-device model";
+  if (hub.temporary) label += ". Temporary chat";
+  else if ($("#windowContextChip")?.hidden === false) label += ". Selected window included";
+  else if (shield === "unknown") label += ". Web access unverified";
+  else if (shield === "on") label += ". Shield restricts web lookups";
+  else if (hub.web) label += ". Web sources requested";
+  else label += ". Public lookups may use the web";
+  status.textContent = label;
+}
+window.addEventListener("capy-shield-protection", updateDraftSourcePolicy);
+
 function setImage(dataUrl) {
   hub.image = dataUrl;
   const slot = $("#hubimg"); if (!slot) return;
@@ -526,6 +546,7 @@ function setImage(dataUrl) {
     $("#attachmentStatus").textContent = "Image removed.";
     $("#hubatt").focus();
   });
+  updateDraftSourcePolicy();
 }
 
 function previewChatAttachment(image, name) {
@@ -906,6 +927,7 @@ function mountWindowContext(composer) {
     const item = selected || candidate;
     const label = item ? item.app + " · " + item.title : "";
     chip.firstElementChild.textContent = label;
+    updateDraftSourcePolicy();
     status.textContent = item ? label + (selected ? " · Included for the next message" : "") : message;
     check.textContent = item ? "Change window" : "Check current window";
     actions.querySelector('[data-context-kind="pdf"]').hidden = !selected || !/preview|acrobat|\.pdf\b/i.test(label);
