@@ -4,22 +4,34 @@ import CapyCore
 
 /// Starts Capy Space's local server (app/myrecall.py: from the app bundle in the disk-image build, else the clone's
 /// venv) and keeps it running, as the scheduled
-/// task and tray do on Windows. If a server is already answering (started with ./myrecall.sh), it's left alone.
+/// task and tray do on Windows. A development clone can explicitly attach to a CLI service.
 /// Because the server is this app's child, macOS asks for Screen Recording and Accessibility for "Capy Space".
 @MainActor
 final class ServiceSupervisor {
     enum Status: Equatable {
-        case starting, running, external, crashed, notInstalled, stopped
+        case waitingForKeychain, starting, migratingIndexes, running, external, portInUse, crashed, notInstalled, stopped
     }
 
     private let paths: CapyPaths
     private let port: Int
     private var process: Process?
+    private var readiness: Pipe?
+    private var readinessBytes = Data()
+    private var childInput: FileHandle?
+    private let authentication = NativeAuthentication()
+    private var childToken: String?
     private var crashes: [Date] = []
     private var stopping = false
     private var pendingStart: DispatchWorkItem?
+    private var stopTimeout: DispatchWorkItem?
+    private var afterStop: (@MainActor () -> Void)?
     private(set) var status: Status = .stopped { didSet { if status != oldValue { onChange?(status) } } }
     var onChange: ((Status) -> Void)?
+
+    var token: String? {
+        if status == .external { return paths.readToken() }
+        return process?.isRunning == true && !stopping ? childToken : nil
+    }
 
     init(paths: CapyPaths, port: Int) {
         self.paths = paths
@@ -35,17 +47,10 @@ final class ServiceSupervisor {
         return fm.isExecutableFile(atPath: python.path) && fm.fileExists(atPath: script.path) ? resources : nil
     }()
 
-    /// A clone of the repository (install-mac.sh) owns the data folder's code: never overwrite it.
-    var isClone: Bool { FileManager.default.fileExists(atPath: paths.root.appendingPathComponent(".git").path) }
     private var venvPython: URL { paths.root.appendingPathComponent("venv/bin/python") }
 
-    /// The disk-image build runs Capy's code, Python and llama.cpp straight from the signed, sealed app bundle, never
-    /// from a copy in Application Support: the server holds this app's Screen Recording, Accessibility and microphone
-    /// permissions, so nothing it executes may sit in a folder other programs can change. A clone with its own
-    /// environment (install-mac.sh) runs its own code instead.
-    var runsFromBundle: Bool {
-        Self.bundledRuntime != nil && !(isClone && FileManager.default.isExecutableFile(atPath: venvPython.path))
-    }
+    /// A packaged app runs its sealed runtime, even when the data folder also contains a development checkout.
+    var runsFromBundle: Bool { Self.bundledRuntime != nil }
     /// The folder with app/, bin/ and install-mac.sh.
     var codeRoot: URL {
         if runsFromBundle, let resources = Self.bundledRuntime { return resources.appendingPathComponent("capy") }
@@ -74,14 +79,18 @@ final class ServiceSupervisor {
         pendingStart = nil
         stopping = false
         guard process == nil, !preparing else { return }  // preparing: it launches when done (stopping is false)
-        if Self.portOpen(port) { status = .external; return }
+        if Self.portOpen(port) {
+            let allowExternal = !runsFromBundle && ProcessInfo.processInfo.environment["CAPY_ATTACH_EXTERNAL"] == "1"
+            status = allowExternal ? .external : .portInUse
+            return
+        }
         guard isInstalled else { status = .notInstalled; return }
         guard runsFromBundle else { launch(); return }
-        // Keychain (it may ask once), quarantine and old copies: off the main thread, so the menu bar stays responsive.
+        // Keychain (it may ask once) and old copies: off the main thread to keep the menu bar responsive.
         preparing = true
-        status = .starting
         let root = paths.root
         let needsKey = dataKey == nil
+        status = needsKey ? .waitingForKeychain : .starting
         DispatchQueue.global(qos: .userInitiated).async {
             Self.prepareBundle(dataRoot: root)
             let key = needsKey ? DataKey.load() : nil
@@ -122,8 +131,10 @@ final class ServiceSupervisor {
         var environment = Self.sanitized(ProcessInfo.processInfo.environment)
         environment["PYTHONUNBUFFERED"] = "1"
         environment["CAPY_HOST"] = "mac-app"
+        environment["CAPY_READY_ON_STDOUT"] = "1"
+        environment["CAPY_NATIVE_AUTH"] = "1"
         environment["MYRECALL_ROOT"] = paths.root.path  // data folder: settings, history, models
-        let keyPipe = runsFromBundle ? Pipe() : nil
+        let input = Pipe()
         if runsFromBundle, let resources = Self.bundledRuntime {
             environment["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
             environment["PYTHONNOUSERSITE"] = "1"
@@ -135,45 +146,88 @@ final class ServiceSupervisor {
             if FileManager.default.fileExists(atPath: certs.path) { environment["SSL_CERT_FILE"] = certs.path }
         }
         child.environment = environment
-        child.standardInput = keyPipe ?? FileHandle.nullDevice
-        child.standardOutput = output ?? FileHandle.nullDevice
+        child.standardInput = input
+        let pipe = Pipe()
+        child.standardOutput = pipe
         child.standardError = output ?? FileHandle.nullDevice
+        pipe.fileHandleForReading.readabilityHandler = { [weak self, weak child] reader in
+            let bytes = reader.availableData
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                if let child { self?.receiveChildOutput(bytes, from: child) }
+                }
+            }
+        }
         child.terminationHandler = { [weak self] ended in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.ended(ended) } }
         }
         do {
             try child.run()
             process = child
+            childInput = input.fileHandleForWriting
+            _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+            readiness = pipe
+            readinessBytes.removeAll()
             status = .starting
         } catch {
+            pipe.fileHandleForReading.readabilityHandler = nil
             status = .crashed
             return
         }
-        if let keyPipe {
-            // One hex line, then EOF. An empty line means "no key": the server then reads the Keychain itself.
+        if runsFromBundle {
+            // The first line is still the data key. Further lines are authentication replies.
             let line = (dataKey.map { $0.map { String(format: "%02x", $0) }.joined() } ?? "") + "\n"
-            let writer = keyPipe.fileHandleForWriting
-            try? writer.write(contentsOf: Data(line.utf8))
-            try? writer.close()
+            try? childInput?.write(contentsOf: Data(line.utf8))
         }
     }
 
-    /// Once per app version: clears the download quarantine from the app's own files (so macOS doesn't stop each
-    /// bundled program the first time Python runs it), and removes the copy of Capy's code and llama.cpp that earlier
-    /// builds put in the data folder. Settings, history and models are never touched, and neither is a clone.
+    private func receiveChildOutput(_ bytes: Data, from child: Process) {
+        guard child === process else { return }
+        if bytes.isEmpty {
+            readiness?.fileHandleForReading.readabilityHandler = nil
+            return
+        }
+        guard !stopping else { return }
+        readinessBytes.append(bytes)
+        while let end = readinessBytes.firstIndex(of: 10) {
+            let line = String(decoding: readinessBytes[..<end], as: UTF8.self)
+            readinessBytes.removeSubrange(...end)
+            if childToken != nil {
+                authenticate(line, for: child)
+                continue
+            }
+            if line == "CAPY_MIGRATING_INDEXES" {
+                status = .migratingIndexes
+                continue
+            }
+            guard line.hasPrefix("CAPY_READY ") else { continue }
+            let token = String(line.dropFirst("CAPY_READY ".count))
+            guard CapyPaths.isValidToken(token), token.count == 32 else { continue }
+            childToken = token
+            status = .running
+        }
+        if readinessBytes.count > 4096 { readinessBytes.removeAll() }
+    }
+
+    private func authenticate(_ line: String, for child: Process) {
+        let fields = line.split(separator: " ")
+        guard fields.count == 3, fields[0] == "CAPY_AUTH",
+              let purpose = NativeAuthentication.Purpose(rawValue: String(fields[2])) else { return }
+        let nonce = String(fields[1])
+        guard nonce.count == 32, CapyPaths.isValidToken(nonce) else { return }
+        authentication.evaluate(purpose) { [weak self, weak child] result in
+            guard let self, let child, self.process === child, child.isRunning, !self.stopping else { return }
+            try? self.childInput?.write(contentsOf: Data("CAPY_AUTH_RESULT \(nonce) \(result)\n".utf8))
+        }
+    }
+
+    /// Removes old runtime copies while preserving settings, history, models and clones.
     nonisolated static func prepareBundle(dataRoot: URL) {
         guard let resources = bundledRuntime else { return }
         let fm = FileManager.default
         let version = (try? String(contentsOf: resources.appendingPathComponent("capy/VERSION"), encoding: .utf8)) ?? ""
         let marker = dataRoot.appendingPathComponent("data/bundle-prepared.txt")
         if !version.isEmpty, (try? String(contentsOf: marker, encoding: .utf8)) == version { return }
-
-        let xattr = Process()
-        xattr.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
-        xattr.arguments = ["-dr", "com.apple.quarantine", Bundle.main.bundleURL.path]
-        xattr.standardOutput = FileHandle.nullDevice
-        xattr.standardError = FileHandle.nullDevice
-        if (try? xattr.run()) != nil { xattr.waitUntilExit() }
 
         let isClone = fm.fileExists(atPath: dataRoot.appendingPathComponent(".git").path)
         if !isClone && fm.fileExists(atPath: dataRoot.appendingPathComponent("VERSION").path) {
@@ -188,14 +242,23 @@ final class ServiceSupervisor {
 
     /// The page loaded: the server is up.
     func markRunning() {
-        if process != nil { status = .running }
+        if childToken != nil { status = .running }
     }
 
     private func ended(_ child: Process) {
         guard child === process else { return }
+        readiness?.fileHandleForReading.readabilityHandler = nil
+        readiness = nil
+        childToken = nil
         process = nil
-        if stopping { status = .stopped; return }
-        if Self.portOpen(port) { status = .external; return }  // another copy took over
+        authentication.cancel()
+        try? childInput?.close()
+        childInput = nil
+        if stopping {
+            finishStop()
+            return
+        }
+        if Self.portOpen(port) { status = .portInUse; return }
         let now = Date()
         crashes = crashes.filter { now.timeIntervalSince($0) < 180 } + [now]
         guard crashes.count <= 4 else { status = .crashed; return }  // give up until "Restart" from the menu
@@ -213,26 +276,38 @@ final class ServiceSupervisor {
     /// SIGTERM, so the server saves meeting notes and stops its model servers; SIGKILL after 12 s.
     func stop(then completion: @escaping @MainActor () -> Void) {
         stopping = true
+        authentication.cancel()
         pendingStart?.cancel()
         pendingStart = nil
-        guard let child = process, child.isRunning else {
-            process = nil
-            completion()
+        // A quit requested during a restart supersedes the pending restart.
+        afterStop = completion
+        guard let child = process else {
+            finishStop()
             return
         }
+        guard child.isRunning else {
+            ended(child)
+            return
+        }
+        guard stopTimeout == nil else { return }
         child.terminate()
-        let deadline = Date().addingTimeInterval(12)
-        func check() {
-            if !child.isRunning {
-                completion()
-            } else if Date() > deadline {
+        let timeout = DispatchWorkItem { [weak self, weak child] in
+            MainActor.assumeIsolated {
+                guard let self, let child, child === self.process, child.isRunning else { return }
                 kill(child.processIdentifier, SIGKILL)
-                completion()
-            } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { MainActor.assumeIsolated { check() } }
             }
         }
-        check()
+        stopTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: timeout)
+    }
+
+    private func finishStop() {
+        stopTimeout?.cancel()
+        stopTimeout = nil
+        let completion = afterStop
+        afterStop = nil
+        status = .stopped
+        completion?()
     }
 
     nonisolated static func portOpen(_ port: Int) -> Bool {

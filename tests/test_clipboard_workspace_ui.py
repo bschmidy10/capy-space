@@ -74,7 +74,7 @@ KEYS = r"""
     assert.equal(await get('.cliptext').innerText(),'Formatted '+html);
     assert.equal(await manager.locator('img').count(),0);
     await row(2).press('Shift+Enter');await expectPost('2/copy',{plain:true});
-    await status.getByText(/plain text from Fixture Writer copied to the Windows clipboard/i).waitFor();
+    await status.getByText(/plain text from Fixture Writer copied to the clipboard/i).waitFor();
     await row(2).press('Alt+p');await expectPost('2/pin',{pinned:true});
     await get('[data-pin]').getByText('Unpin',{exact:true}).waitFor();
     await get('[data-clip="3"] [data-copy]').click();await expectPost('3/copy',{plain:false});
@@ -118,7 +118,7 @@ PRIVACY = r"""
     await get('.cl-actions summary').press('Enter');await get('[data-act=summarize]').press('Enter');
     await get('.clipout .go').waitFor();assert.equal((await get('.clipout pre').textContent()).trim(),html);
     assert.equal(await get('.clipout img').count(),0);await get('.clipout .go').click();
-    await status.getByText('Transformed text copied to the Windows clipboard.').waitFor();
+    await status.getByText('Transformed text copied to the clipboard.').waitFor();
     await expectPost('1/copy-result',{text:html});assert.deepEqual(await page.evaluate(()=>window.fakeWrites),[]);
     saved.unshift({id:80,ts:start+2,text:'New arrival',app:'Fixture',kind:'text',pinned:false});
     await row(80).waitFor({timeout:7000});assert.equal(await row(1).getAttribute('aria-pressed'),'true');

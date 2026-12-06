@@ -18,10 +18,8 @@ import foreground
 log = logging.getLogger("convo")
 TAG = re.compile(r"\s*<[a-z]{2,3}(?:-[A-Za-z0-9]{2,4})?>\s*")
 RATE = 16000
-VOICE_STYLE = ("You are Capy, the calm, friendly capybara assistant in Capy Space, talking out loud with the user in a live "
-               "voice conversation. Be warm and genuinely helpful. Reply in one to three "
-               "short spoken sentences, like a person would: no lists, no markdown, no citations, no emojis. "
-               "If you need more detail, ask a short follow-up question.")
+VOICE_STYLE = ("Reply in one to three short spoken sentences. Start with the answer. "
+               "Leave out lists, Markdown, citations, and emojis. Ask a short follow-up if you need more information.")
 END_WORDS = re.compile(r"^(stop|stop talking|goodbye|bye|that's all|that is all|end (the )?conversation|thanks,? that's it)\W*$", re.I)
 YES = re.compile(r"^(yes|yeah|yep|sure|ok(ay)?|do it|go ahead|please do)\b", re.I)
 NO = re.compile(r"^(no|nope|don'?t|cancel|never ?mind)\b", re.I)
@@ -235,14 +233,7 @@ class Conversation:
         mine = [t for t in self.turns if t["who"] == "you"]
         fresh = len(mine) <= 1 or time.time() - getattr(self, "_last_ai", 0) > 60
         if c.get("screen") and c["screen"](text, fresh):  # "what's this error?" -> the window you're using
-            sc = c["screen_context"](text)
-            if sc.get("none") or sc.get("private"):
-                self._say(sc.get("none") or "That window is one you keep private from me, so I didn't look at it.")
-                return
-            import screenctx
-            parts = [{"type": "text", "text": text}] + ([{"type": "image_url", "image_url": {"url": sc["image"]}}] if sc.get("image") else [])
-            self._speak_stream(VOICE_STYLE + screenctx.system_prompt(sc) + (c["memory_block"](text) if c.get("memory_block") else ""),
-                               [{"role": "user", "content": parts}], False)
+            self._say(c["screen_answer"](text))
             return
         import briefing
         if c.get("briefing") and briefing.is_request(text):  # "Hey Capy, good morning": a short spoken briefing

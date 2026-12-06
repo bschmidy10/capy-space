@@ -1,0 +1,87 @@
+/* Shared workspace surfaces. Existing tool layouts inherit the same color and focus tokens. */
+body { font-family:var(--display); }
+.shell .side { padding-inline:12px; border-color:var(--line); }
+.shell .side .logo { padding:6px 2px 22px; }
+.shell .logo span { color:var(--text); background:none; }
+.side .nav { gap:4px; }
+.side .nav-group-label {
+  color:var(--muted); font-size:var(--type-label); font-weight:640;
+  margin:10px 8px 4px;
+}
+.side :is(.nav button,.sidefoot button) { min-height:36px; border-radius:9px; }
+.side .nav button.on {
+  color:var(--workspace-ink); background:var(--workspace-accent-bg); font-weight:680;
+}
+body.side-collapsed:not(.nav-drawer) .nav-group-label { display:none; }
+.content > header { border-color:var(--line); box-shadow:var(--workspace-shadow); }
+.content > header .bar { gap:8px; }
+#historyControlFeedback { margin:4px 0; font-size:12px; color:var(--muted); }
+#historyControlFeedback:empty { display:none; }
+.workspace-location {
+  flex:none; font-size:14px; font-weight:720; color:var(--text); max-width:11rem;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-inline:2px 8px;
+}
+#commandTrigger {
+  display:inline-flex; align-items:center; gap:7px; min-height:34px; white-space:nowrap; padding-inline:9px;
+}
+#commandTrigger .ico { width:15px; height:15px; }
+#commandTrigger kbd {
+  font:inherit; font-size:10px; padding:2px 4px; border-radius:4px;
+  background:var(--panel2); color:var(--muted);
+}
+#main :is(h1,h2),#chatDetailsTitle { letter-spacing:-.025em; }
+#main :is(button,summary,input,select,textarea,a):focus-visible,
+header :is(button,summary,input,select,a):focus-visible,
+#appNav :is(button,a):focus-visible,#toolPicker :is(button,summary,input):focus-visible {
+  outline:2px solid var(--workspace-focus); outline-offset:2px;
+}
+#main .home-hub .ask {
+  border:1px solid var(--line); border-radius:17px; background:var(--panel);
+  box-shadow:var(--workspace-shadow);
+}
+#main .home-hub .ask:focus-within { border-color:var(--accent); }
+#main .home-hub .chat-toolbar { align-items:center; padding:0 2px 8px; }
+#main .home-hub .chat-toolbar .btn { min-height:32px; }
+#main .home-hub .chat-toolbar #chatDetailsToggle {
+  display:inline-flex; align-items:center; padding-inline:12px; color:var(--workspace-ink);
+  background:var(--workspace-accent-bg);
+}
+#main .home-hub.in-chat .home-shortcuts { display:none; }
+#main .home-hub:not(.in-chat) #chatDetails:modal { display:block; }
+#chatDetails {
+  color:var(--text); background:var(--panel); border-color:var(--line); box-shadow:var(--workspace-shadow);
+}
+#chatDetails .window-context { margin-top:9px; padding:10px; border:1px solid var(--line); border-radius:10px; background:var(--panel2); }
+#chatDetails .window-context p { overflow-wrap:anywhere; margin:4px 0 8px; color:var(--text2); }
+#chatDetails .window-context .btn { min-height:29px; }
+#windowContextChip {
+  display:flex; justify-content:space-between; align-items:center; gap:8px; padding:5px 8px;
+  margin-bottom:8px; border-radius:9px; background:var(--workspace-accent-bg); color:var(--workspace-ink);
+}
+#windowContextChip span { min-width:0; overflow-wrap:anywhere; }
+#windowContextChip[hidden],#windowContextActions[hidden],#windowContextActions button[hidden],
+#workspaceDestinations[hidden],#workspaceDestinations button[hidden] { display:none; }
+@media (min-width:1120px) {
+  #main > .home-hub.in-chat #chatDetails[open]:not(:modal) {
+    box-sizing:border-box; block-size:100%; min-block-size:0; max-block-size:100%; overflow:auto;
+  }
+  #main > .home-hub.details-docked:not(.in-chat) {
+    display:grid; grid-template-columns:minmax(0,1fr) minmax(230px,25%); gap:12px 18px; max-width:1080px;
+  }
+  .home-hub.details-docked:not(.in-chat) > :is(.chat-thread,.chat-composer,.home-recent) {
+    grid-column:1; grid-row:auto; margin-block-start:0;
+  }
+  #main .home-hub.details-docked:not(.in-chat) #chatDetails[open] { display:block; grid-row:1/-1; max-height:55dvh; }
+}
+@media (max-width:980px) {
+  #commandTrigger kbd { display:none; }
+}
+@media (max-width:760px) {
+  .workspace-location { display:none; }
+  .shell .side .logo { padding:7px 4px 15px; }
+  #commandTrigger span { display:none; }
+}
+@media (forced-colors:active) {
+  #commandTrigger,#windowContextChip,.home-shortcuts button { border:1px solid ButtonText; }
+  #main :is(button,summary,input,select,textarea,a):focus-visible { outline-color:Highlight; }
+}

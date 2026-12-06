@@ -6,9 +6,9 @@ on:
     # that release (path filters don't apply to tags).
     branches: ["**"]
     tags: ["v*"]
-    paths: ["macos/**", "app/**", "tests/**", "install-mac.sh", "tools/mac-download-hashes.sh", ".github/workflows/macos.yml"]
+    paths: ["macos/**", "app/**", "tests/**", "install-mac.sh", "requirements*.txt", "qualification/search_index_cipher.py", "tools/mac-download-hashes.sh", ".github/workflows/macos.yml"]
   pull_request:
-    paths: ["macos/**", "app/**", "tests/**", "install-mac.sh", "tools/mac-download-hashes.sh", ".github/workflows/macos.yml"]
+    paths: ["macos/**", "app/**", "tests/**", "install-mac.sh", "requirements*.txt", "qualification/search_index_cipher.py", "tools/mac-download-hashes.sh", ".github/workflows/macos.yml"]
 
 permissions:
   contents: read
@@ -16,18 +16,25 @@ permissions:
 jobs:
   build:
     runs-on: macos-15
-    env:
-      # tools/mac-signing-cert.sh stores these. Without them the app is signed ad hoc (macOS then asks for its
-      # permissions again after every update).
-      SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
-      SIGNING_P12_PASSWORD: ${{ secrets.MACOS_SIGNING_P12_PASSWORD }}
+    environment: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && 'macos-release' || 'macos-build' }}
+    outputs:
+      verified: ${{ steps.verify.outputs.verified }}
     steps:
       - uses: actions/checkout@v4
-      - name: Signing identity (the same one for every build)
+      - name: Select Xcode 26
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          xcodebuild -version
+          xcrun --find appintentsmetadataprocessor
+      - name: Import the release signing identity
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
+          SIGNING_P12_PASSWORD: ${{ secrets.MACOS_SIGNING_P12_PASSWORD }}
         run: |
           if [ -z "$SIGNING_P12" ]; then
-            echo "::warning::No MACOS_SIGNING_P12 secret: signing ad hoc. Run tools/mac-signing-cert.sh once so updates keep macOS permissions."
-            exit 0
+            echo "::error::A release requires the Developer ID certificate in the macos-release environment."
+            exit 1
           fi
           kc="$RUNNER_TEMP/signing.keychain-db"; kcpw="$(uuidgen)"
           security create-keychain -p "$kcpw" "$kc"
@@ -42,6 +49,39 @@ jobs:
           [ -n "$identity" ] || { echo "The signing certificate didn't import"; exit 1; }
           echo "CODESIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
           echo "Signing with certificate $identity"
+      - name: Prepare Developer ID release signing
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          NOTARY_KEY: ${{ secrets.MACOS_NOTARY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+          DEVELOPER_TEAM_ID: ${{ vars.MACOS_TEAM_ID }}
+          SPARKLE_PUBLIC_KEY: ${{ vars.MACOS_SPARKLE_PUBLIC_KEY }}
+        run: |
+          if [ -z "${CODESIGN_IDENTITY:-}" ] || [ -z "$NOTARY_KEY" ] || [ -z "$NOTARY_KEY_ID" ] || [ -z "$NOTARY_ISSUER" ]; then
+            echo "::error::Notarization requires a signing identity and all three Apple notary secrets."
+            exit 1
+          fi
+          if [[ ! "$DEVELOPER_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]]; then
+            echo "::error::Set the repository's MACOS_TEAM_ID variable to the Apple Developer team ID."
+            exit 1
+          fi
+          if [[ ! "$SPARKLE_PUBLIC_KEY" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
+            echo "::error::Set MACOS_SPARKLE_PUBLIC_KEY to the Capy Space updater public key."
+            exit 1
+          fi
+          version="${GITHUB_REF_NAME#v}"
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Publish stable releases using a vMAJOR.MINOR.PATCH tag."
+            exit 1
+          fi
+          {
+            echo "CAPY_NOTARIZE=1"
+            echo "CAPY_SPARKLE_PUBLIC_KEY=$SPARKLE_PUBLIC_KEY"
+            echo "CAPY_RELEASE_REPOSITORY=$GITHUB_REPOSITORY"
+            echo "CAPY_RELEASE_VERSION=$version"
+            echo "CAPY_RELEASE_BUILD=$((100000 + GITHUB_RUN_NUMBER))"
+          } >> "$GITHUB_ENV"
       - name: Unit tests
         working-directory: macos
         run: swift test
@@ -53,36 +93,77 @@ jobs:
         run: |
           plutil -lint "build/Capy Space.app/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes" "build/Capy Space.app/Contents/Info.plist" | grep -q capy
+          test -n "$(find 'build/Capy Space.app/Contents/Resources/Metadata.appintents' -type f -print -quit)"
           lipo -archs "build/Capy Space.app/Contents/MacOS/CapySpace"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Python checks on macOS (platform layer, Mac port)
+      - name: Python checks on macOS (platform layer, Mac port, audio)
         run: |
           python3.13 -m venv /tmp/venv
           /tmp/venv/bin/pip install -q -r requirements.txt -r requirements-macos.txt pytest
-          /tmp/venv/bin/python -m pytest -q tests/test_capyplatform.py tests/test_macos_port.py
+          /tmp/venv/bin/python -m pytest -q tests/test_capyplatform.py tests/test_macos_port.py tests/test_capture_callers.py tests/test_media_quality.py
           /tmp/venv/bin/python -c "import sys; sys.path.insert(0, 'app'); import platform_macos, speech_mac, clipboard_mac, hubmac, audio_mac, wake_mac, captions_mac, agent_mac, agent; import Speech, ScreenCaptureKit, Vision, ApplicationServices, LocalAuthentication, Security, AVFoundation, CoreMedia, Quartz, AppKit; audio_mac._make_output_class(); agent_mac.parse_combo('cmd+s')"
           bash -n install-mac.sh myrecall.sh
+      - name: Approved local file actions on macOS
+        run: |
+          export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)" PYTHONPATH="app:tests"
+          /tmp/venv/bin/python -m pytest -q tests/test_agent_outcomes.py -k 'literal_move or approved_move_identity'
+      - name: Sports scores and chat routes
+        run: |
+          export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)"
+          /tmp/venv/bin/python -m unittest discover -s tests -p 'test_score*.py'
+          /tmp/venv/bin/python -m unittest discover -s tests -p test_m4_grounding.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Backup, chat and keyboard regressions
+        run: |
+          export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)"
+          /tmp/venv/bin/python -m unittest discover -s tests -p test_backup_recovery.py
+          /tmp/venv/bin/python -m unittest discover -s tests -p test_chatarchive.py
+          npm install --prefix "$RUNNER_TEMP/capy-ui" --ignore-scripts --no-audit --no-fund playwright@1.58.2 axe-core@4.10.3
+          export NODE_PATH="$RUNNER_TEMP/capy-ui/node_modules"
+          "$RUNNER_TEMP/capy-ui/node_modules/.bin/playwright" install chromium
+          export CAPY_TEST_BROWSER="$(find "$HOME/Library/Caches/ms-playwright" -type f -name chrome-headless-shell -print -quit)"
+          test -x "$CAPY_TEST_BROWSER"
+          /tmp/venv/bin/python -m unittest discover -s tests -p test_hub_quality_ui.py
+          /tmp/venv/bin/python -m unittest discover -s tests -p test_secondary_tools_ui.py
+          /tmp/venv/bin/python -m unittest discover -s tests -p test_files_workspace_ui.py
+          /tmp/venv/bin/python -m unittest discover -s tests -p test_attachments.py
+          /tmp/venv/bin/python -m unittest discover -s tests -p test_web_shell_ui.py
       - name: Download pins (informational)
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./tools/mac-download-hashes.sh
+      - name: Identify the renderer toolchain
+        id: renderer-sdk
+        run: |
+          echo "sdk=$(xcrun --sdk macosx --show-sdk-build-version)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: renderer-cache
+        with:
+          path: ${{ runner.temp }}/capy-image-engine
+          key: capy-renderer-${{ runner.os }}-${{ runner.arch }}-${{ steps.renderer-sdk.outputs.sdk }}-${{ hashFiles('macos/build-image-engine.sh') }}
       - name: Bundle Python, Capy's code and llama.cpp into the app
         working-directory: macos
         env:
           GH_TOKEN: ${{ github.token }}
+          CAPY_IMAGE_ENGINE_CACHE: ${{ runner.temp }}/capy-image-engine
         run: ./bundle-runtime.sh
       - name: Smoke test the bundled app
         working-directory: macos
         run: |
           RES="$PWD/build/Capy Space.app/Contents/Resources"
           "$RES/capy/bin/llama-server" --version
+          "$RES/capy/bin/diffusion/sd-cli" --help > "$RUNNER_TEMP/diffusion-help.txt" 2>&1
+          grep -q -- '--diffusion-model' "$RUNNER_TEMP/diffusion-help.txt"
           # What the app does: code and llama.cpp run from the bundle, data in a separate folder (no /var link).
           root="$(cd "$(mktemp -d)" && pwd -P)"; touch "$root/stamp"
-          MYRECALL_ROOT="$root" CAPY_BIN_DIR="$RES/capy/bin" PYTHONNOUSERSITE=1 PYTHONPYCACHEPREFIX="$root/data/pycache" \
-            "$RES/python/bin/python3" "$RES/capy/app/myrecall.py" > "$root/server.log" 2>&1 < /dev/null &
+          printf '%064d\n' 1 | MYRECALL_ROOT="$root" CAPY_BIN_DIR="$RES/capy/bin" CAPY_DATA_KEY_ON_STDIN=1 \
+            PYTHONNOUSERSITE=1 PYTHONPYCACHEPREFIX="$root/data/pycache" \
+            "$RES/python/bin/python3" "$RES/capy/app/myrecall.py" > "$root/server.log" 2>&1 &
           pid=$!
           for i in $(seq 90); do nc -z 127.0.0.1 18200 && break; sleep 1; done
           if nc -z 127.0.0.1 18200; then echo "server answered"; else tail -60 "$root/server.log"; kill $pid || true; exit 1; fi
@@ -92,9 +173,66 @@ jobs:
           if find "build/Capy Space.app" -newer "$root/stamp" | grep -q .; then
             echo "The server wrote into the app bundle:"; find "build/Capy Space.app" -newer "$root/stamp" | head; exit 1
           fi
+      - uses: actions/cache/save@v4
+        if: github.event_name == 'push' && steps.renderer-cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/capy-image-engine
+          key: ${{ steps.renderer-cache.outputs.cache-primary-key }}
       - name: Disk image
         working-directory: macos
         run: ./make-dmg.sh
+      - name: Notarize and staple the release disk image
+        if: env.CAPY_NOTARIZE == '1'
+        working-directory: macos
+        env:
+          NOTARY_KEY: ${{ secrets.MACOS_NOTARY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+          DEVELOPER_TEAM_ID: ${{ vars.MACOS_TEAM_ID }}
+        run: |
+          umask 077
+          key="$(mktemp "$RUNNER_TEMP/capy-notary.XXXXXX")"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$NOTARY_KEY" | base64 --decode > "$key"
+          dmg="build/Capy-Space-macOS.dmg"
+          codesign --force --timestamp --sign "$CODESIGN_IDENTITY" "$dmg"
+          xcrun notarytool submit "$dmg" --key "$key" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --wait --timeout 20m
+          xcrun stapler staple "$dmg"
+          bash verify-release.sh "$dmg" "$DEVELOPER_TEAM_ID"
+      - name: Sign and verify the updater feed
+        id: verify
+        if: env.CAPY_NOTARIZE == '1'
+        working-directory: macos
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.MACOS_SPARKLE_PRIVATE_KEY }}
+        run: |
+          if [[ -z "$SPARKLE_PRIVATE_KEY" ]]; then
+            echo "::error::Set MACOS_SPARKLE_PRIVATE_KEY in the macos-release environment."
+            exit 1
+          fi
+          private_key="$SPARKLE_PRIVATE_KEY"
+          unset SPARKLE_PRIVATE_KEY
+          sparkle_version=2.10.1
+          package="Sparkle-$sparkle_version.tar.xz"
+          tools="$(mktemp -d "$RUNNER_TEMP/capy-sparkle.XXXXXX")"
+          trap 'rm -rf "$tools"' EXIT
+          digest="$(gh api "repos/sparkle-project/Sparkle/releases/tags/$sparkle_version" --jq ".assets[] | select(.name == \"$package\") | .digest")"
+          unset GH_TOKEN
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          curl --fail --silent --show-error --location --proto '=https' \
+            "https://github.com/sparkle-project/Sparkle/releases/download/$sparkle_version/$package" -o "$tools/$package"
+          printf '%s  %s\n' "${digest#sha256:}" "$tools/$package" | shasum -a 256 -c
+          tar -xf "$tools/$package" -C "$tools"
+          prefix="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/"
+          mkdir "$tools/update"
+          cp build/Capy-Space-macOS.dmg "$tools/update/"
+          printf '%s\n' "$private_key" | "$tools/bin/generate_appcast" --ed-key-file - \
+            --download-url-prefix "$prefix" --maximum-deltas 0 -o build/appcast.xml "$tools/update"
+          printf '%s\n' "$private_key" | "$tools/bin/sign_update" --ed-key-file - --verify build/appcast.xml
+          unset private_key
+          /tmp/venv/bin/python verify-appcast.py build/appcast.xml build/Capy-Space-macOS.dmg "$prefix"
+          echo "verified=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: Capy-Space-macOS
@@ -103,27 +241,94 @@ jobs:
         with:
           name: Capy-Space-macOS-dmg
           path: macos/build/Capy-Space-macOS.dmg
+      - uses: actions/upload-artifact@v4
+        if: steps.verify.outputs.verified == 'true'
+        with:
+          name: Capy-Space-macOS-verified-release
+          path: |
+            macos/build/Capy-Space-macOS.dmg
+            macos/build/appcast.xml
+          if-no-files-found: error
+      - name: Render a test image with the bundled engine and pinned models
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[mac-image-smoke]')
+        timeout-minutes: 20
+        working-directory: macos
+        run: |
+          export MYRECALL_ROOT="$(cd "$(mktemp -d)" && pwd -P)"
+          export USERPROFILE="$MYRECALL_ROOT" PYTHONDONTWRITEBYTECODE=1
+          RES="$PWD/build/Capy Space.app/Contents/Resources"
+          export CAPY_BIN_DIR="$RES/capy/bin" PYTHONPATH="$RES/capy/app"
+          /bin/bash "$RES/capy/install-mac.sh" --light-image-models-only --yes
+          "$RES/python/bin/python3" - <<'PY'
+          import time
+          from PIL import Image
+          import imagegen
 
-  # Attaches the disk image (and its SHA-256) to a release: the tag's own release for a pushed v* tag, or the latest
-  # release for a commit on main whose message has [release-dmg]. Never from another branch.
+          job = imagegen.start_job("A red sailboat on blue water under a white cloud, watercolor", engine="light", seed=17, preview=True)
+          deadline = time.monotonic() + 600
+          while True:
+              result = imagegen.public(imagegen.JOBS[job["id"]])
+              if result["status"] not in ("queued", "running"):
+                  break
+              if time.monotonic() >= deadline:
+                  imagegen.cancel(job["id"])
+                  raise TimeoutError("Image creation exceeded ten minutes")
+              time.sleep(1)
+          if result["status"] != "done":
+              raise RuntimeError(result.get("error", result["status"]))
+          rendered, = result["images"]
+          with Image.open(imagegen.OUT_DIR / rendered["name"]) as image:
+              assert image.size == (512, 512)
+              assert any(high > low for low, high in image.convert("RGB").getextrema())
+          print(f"Generated and reopened a 512×512 PNG in {rendered['seconds']} seconds.")
+          PY
+
+  search-index-qualification:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Exercise encrypted copies with the current FTS schemas
+        run: |
+          cat > "$RUNNER_TEMP/cipher-requirements.txt" <<'EOF'
+          sqlcipher3==0.6.2 \
+            --hash=sha256:8e1ff6079603dfd955d57c26dad5eab14f6baacdc643d8753dd651913ba789cf \
+            --hash=sha256:29f39d50bea02d78a824022989164c171e865bfeced3f9b84d1d45193dae074c \
+            --hash=sha256:8093773cd59b2a205d2cdb21383a93f7725126497032c269983ed89a89993631
+          EOF
+          python -m pip install --only-binary=:all: --no-deps --require-hashes -r "$RUNNER_TEMP/cipher-requirements.txt"
+          export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)"
+          python qualification/search_index_cipher.py
+
+  # Only the verified artifact from a tagged release can be published.
   release-dmg:
-    needs: build
-    if: >-
-      github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') ||
-      (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-dmg]')))
+    needs: [build, search-index-qualification]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.build.outputs.verified == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Capy-Space-macOS-dmg
-      - name: Upload to the release
+          name: Capy-Space-macOS-verified-release
+      - name: Publish the disk image and signed feed
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then tag="${GITHUB_REF#refs/tags/}"; else tag="$(gh release view --json tagName --jq .tagName)"; fi
+          tag="${GITHUB_REF#refs/tags/}"
           sha256sum Capy-Space-macOS.dmg | tee Capy-Space-macOS.dmg.sha256
-          gh release upload "$tag" Capy-Space-macOS.dmg Capy-Space-macOS.dmg.sha256 --clobber
-          echo "uploaded to $tag (built from $GITHUB_SHA)"
+          if kind="$(gh release view "$tag" --json isDraft,isPrerelease --jq 'if .isPrerelease then "prerelease" elif .isDraft then "draft" else "published" end')"; then
+            if [[ "$kind" == "prerelease" ]]; then
+              echo "::error::A prerelease cannot publish to the stable update feed."
+              exit 1
+            fi
+            gh release upload "$tag" Capy-Space-macOS.dmg Capy-Space-macOS.dmg.sha256
+            gh release upload "$tag" appcast.xml
+            gh release edit "$tag" --draft=false --latest
+          else
+            gh release create "$tag" Capy-Space-macOS.dmg Capy-Space-macOS.dmg.sha256 appcast.xml \
+              --verify-tag --generate-notes --latest
+          fi

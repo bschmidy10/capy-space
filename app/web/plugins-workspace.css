@@ -5,7 +5,7 @@
 #capy-plugins .plugin-fields {display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr))}
 #capy-plugins .plugin-fields > div, #capy-plugins label {display:grid;gap:5px;min-width:0}
 #capy-plugins pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:22rem;overflow:auto;
-  background:Canvas;color:CanvasText;border-radius:8px;padding:12px}
+  background:var(--space-inset);color:var(--text);border-radius:var(--control-radius);padding:12px}
 #capy-plugins textarea {width:100%;resize:vertical}
 #capy-plugins .plugin-stage > button {justify-self:start}
 #capy-plugins dl {display:grid;grid-template-columns:auto 1fr;gap:4px 12px}
@@ -18,9 +18,9 @@
 #capy-plugins .quote-term p {margin:4px 0}
 #capy-plugins .quote-term .plugin-fields > div {display:block;padding:12px;border:1px solid var(--space-rim);border-radius:8px}
 
-#capy-plugins {max-width:64rem;padding-top:clamp(12px,3.8vh,42px)}
+#capy-plugins {max-width:var(--workspace-width);padding-top:var(--workspace-top)}
 #capy-plugins .plugin-heading {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 20px}
-#capy-plugins .plugin-heading h1 {margin:.15em 0;font-size:clamp(2rem,5vw,3.1rem);line-height:1.15}
+#capy-plugins .plugin-heading h1 {margin:0}
 #plugin-access {min-height:38px}
 #plugin-back {margin-bottom:10px}
 #plugin-discovery {margin:22px 0}

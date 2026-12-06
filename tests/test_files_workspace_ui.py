@@ -28,10 +28,17 @@ const cfg = JSON.parse(fs.readFileSync(0,"utf8"));
     const assets = new Set([...html.matchAll(/(?:src|href)="\/([\w.-]+\.(?:js|css|png))"/g)].map(m=>m[1]));
     page.setDefaultTimeout(4500);
     page.on("pageerror",e=>errors.push(String(e)));
-    await page.addInitScript(lifecycle => {
+    await page.addInitScript(({lifecycle, mac}) => {
       localStorage.mrBriefed = new Date().toLocaleDateString();
-      if (!lifecycle) return;
+      if (!lifecycle && !mac) return;
+      window.chrome ??= {};
       window.chrome.webview = new EventTarget();
+      if (mac) {
+        window.nativeMessages = [];
+        window.chrome.webview.platform = "macos";
+        window.chrome.webview.postMessage = message => window.nativeMessages.push(message);
+        return;
+      }
       // Finish the synthetic response even if the UI aborts while hidden.
       const original = window.fetch;
       window.fetch = (url, options) => {
@@ -40,7 +47,7 @@ const cfg = JSON.parse(fs.readFileSync(0,"utf8"));
         signal.addEventListener("abort", () => window.fixtureAborted = true);
         return original(url, transport);
       };
-    }, cfg.handoff);
+    }, {lifecycle:cfg.handoff, mac:cfg.mac});
     await context.route("**/*", async route=>{
       const req=route.request(), url=new URL(req.url()), p=url.pathname, asset=p.slice(1);
       if (url.origin!=="https://files.invalid") {unexpected.push(p); return route.abort();}
@@ -54,11 +61,15 @@ const cfg = JSON.parse(fs.readFileSync(0,"utf8"));
       if (cfg.emptyRoots && p==="/api/unlock") {locked=false;return json({unlocked:true});}
       if (cfg.emptyRoots && p==="/api/files/passages") {
         assert.equal(locked,false);
-        return json({passages:[{file_id:19,page:2,kind:"pdf",name:"Sample.pdf",folder:"Fixture",text:"Indigo."}]});
+        return json({receipt:"fixture-receipt",passages:[{file_id:19,page:2,kind:"pdf",name:"Sample.pdf",folder:"Fixture",mtime:1730000000,text:"Indigo."}]});
       }
       if (cfg.emptyRoots && p==="/api/files/answer") {
-        assert.equal(locked,false);assert.equal(req.headers()["x-myrecall"],"1");
+        assert.equal(locked,false);assert.equal(req.headers()["x-myrecall"],"1");assert.equal(body.receipt,"fixture-receipt");
         return route.fulfill({contentType:"text/plain",body:"Indigo [1]."});
+      }
+      if (cfg.emptyRoots && p==="/api/files/open") {
+        assert.deepEqual(body,{id:19,page:2,mtime:1730000000});
+        return json({opened:true});
       }
       if (p==="/api/utilities/find/resume" || p==="/api/utilities/find/status")
         return json({roots:cfg.emptyRoots?[]:["C:\\Fixture"],count:cfg.emptyRoots?0:5,phase:"idle",scanned:0,live:false});
@@ -75,6 +86,7 @@ const cfg = JSON.parse(fs.readFileSync(0,"utf8"));
         if (changed) return json({error:"The attachment changed. Select it again."},409);
         return json({answer:"Fixture answer <script>ignored</script>"});
       }
+      if (cfg.mac && p==="/api/attachments/discard-selection") return json({ok:true});
       if (p==="/api/hub/inbox" || p==="/api/hub/recent") return json([]);
       if (p==="/api/hub/prefs") return json({});
       if (p==="/api/utilities/find/reveal") return json({revealed:true});
@@ -103,14 +115,18 @@ const cfg = JSON.parse(fs.readFileSync(0,"utf8"));
       await get("#conv").getByText("Sources",{exact:true}).waitFor();
       assert.deepEqual(contentCalls().map(c=>[c.p,c.q??c.body.q]),[
         ["/api/files/passages",question],["/api/files/answer",question]]);
-      assert.equal(await get('#conv a[data-open="19"][data-page="2"]').textContent(),"[1]");
+      await get("#conv").getByRole("button",{name:"[1]",exact:true}).press("Enter");
+      const passage=page.getByRole("dialog",{name:"Cited file passage"});
+      await passage.getByText("Indigo.",{exact:true}).waitFor();
+      await passage.getByRole("button",{name:"Open file"}).click();
+      await passage.getByRole("button",{name:"Close"}).click();
       const before=log.length;
       await page.goto(host+"?view=askfiles&q="+encodeURIComponent("Legacy <draft>"));
       await page.getByRole("heading",{name:"Ask your files"}).waitFor();
       assert.equal(await get("#hubq").inputValue(),"Legacy <draft>");
       assert.equal(await get("#findQuery").count(),0);
       assert.ok(!log.slice(before).some(c=>c.p.startsWith("/api/utilities/find/")));
-      assert.equal(contentCalls().length,2);
+      assert.equal(contentCalls().length,3);
       assert.ok(log.filter(c=>c.p.startsWith("/api/utilities/find/")).every(c=>
         c.p.endsWith("/resume") || (c.p.endsWith("/search") && c.body.mode==="name")));
       assert.deepEqual(asks,[]);assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
@@ -124,6 +140,36 @@ const cfg = JSON.parse(fs.readFileSync(0,"utf8"));
       assert.equal(await get("header .search").isVisible(),false);
       assert.equal(await get("#findContentIndex").isVisible(),false);
     };
+    if (cfg.mac) {
+      await page.goto(host+"?overlay=1&view=files");
+      const send = data => page.evaluate(data =>
+        window.chrome.webview.dispatchEvent(new MessageEvent("message", {data})), data);
+      await send({type:"show", view:"files", bg:"native"});
+      await filesPage();
+      await get("#findResults .mitem").first().press("Space");
+      await page.waitForFunction(id => window.nativeMessages.includes("quick-look:" + id), rows[0].id);
+      assert.ok(await page.getByRole("button", {name:"Quick Look"}).first().isVisible());
+      await send({type:"quick-look-error"});
+      await get("#findError").getByText("Quick Look couldn’t open this file.").waitFor();
+      const id = "a".repeat(32);
+      await send({type:"service-selection", selection:{id, label:"Selected text", preview:"A <script> tag as text."}});
+      await page.getByRole("heading", {name:"Ask about this selection"}).waitFor();
+      assert.deepEqual(asks, []);
+      await get("#localSelectionPreview summary").click();
+      await get("#localSelectionPreview blockquote").getByText("A <script> tag as text.").waitFor();
+      assert.equal(await get("#localSelectionPreview script").count(), 0);
+      await get("#hubq").fill("What did I select?");
+      await get("#hubq").press("Enter");
+      await get("#localItemReply").getByText(/Fixture answer/).waitFor();
+      assert.deepEqual(asks, [{question:"What did I select?", attachment:{kind:"selection", id}}]);
+      const discarded = page.waitForRequest(req => req.url().endsWith("/api/attachments/discard-selection"));
+      await send({type:"hide"});
+      assert.deepEqual((await discarded).postDataJSON(), {id});
+      assert.equal(await get("#localSelectionPreview").count(), 0);
+      assert.deepEqual(errors, []);
+      assert.deepEqual(unexpected, []);
+      return;
+    }
     if (cfg.handoff) {
       await page.goto(host+"?view=files");await filesPage();
       const bridge = type => page.evaluate(type =>
@@ -235,3 +281,6 @@ class FilesWorkspaceBrowser(unittest.TestCase):
 
     def test_private_file_question_handoff_and_late_reply(self):
         self.signed_file_fixture(handoff=True)
+
+    def test_mac_quick_look_and_explicit_service_draft(self):
+        self.signed_file_fixture(mac=True)

@@ -23,8 +23,6 @@ ROOT = Path(os.environ.get("MYRECALL_ROOT")
 SOCKET = ROOT / "data" / "overlay.sock"
 BUNDLE_ID = "io.github.bschmidy10.capyspace"
 EDGE = None  # no Edge app window on a Mac: "open as a window" uses the default browser
-OVERLAY_EXE = next((p for p in (Path.home() / "Applications" / "Capy Space.app", Path("/Applications/Capy Space.app"))
-                    if p.exists()), Path.home() / "Applications" / "Capy Space.app")
 VIEWS = {"home", "prefs", "meetings", "files", "clipboard", "tools", "agent", "capyplugins", "capyshield", "capysend",
          "capyfind"}
 
@@ -40,6 +38,12 @@ def _send(cmd: str) -> bool:
             return s.recv(16).startswith(b"ok")
     except OSError:
         return False
+
+
+def notify_activity(kind):
+    if kind in ("image-ready", "score-final"):
+        return _send(kind)
+    return False
 
 
 def overlay_cmd(cmd: str, cfg: dict | None = None) -> bool:

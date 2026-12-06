@@ -21,7 +21,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>0.1.1</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>16</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
 	<!-- 14: screen history uses ScreenCaptureKit's SCScreenshotManager, which macOS 13 doesn't have. -->
@@ -41,6 +41,19 @@
 	<string>With Shield on, Capy Space turns your speech into text with the Mac's on-device recognizer. Audio never leaves this Mac.</string>
 	<key>NSSupportsAutomaticTermination</key>
 	<false/>
+	<key>NSServices</key>
+	<array>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict><key>default</key><string>Ask Capy about this</string></dict>
+			<key>NSMessage</key>
+			<string>askCapyAboutSelection</string>
+			<key>NSPortName</key>
+			<string>Capy Space</string>
+			<key>NSSendTypes</key>
+			<array><string>public.utf8-plain-text</string><string>public.file-url</string><string>NSFilenamesPboardType</string></array>
+		</dict>
+	</array>
 	<!-- The hub is plain HTTP on 127.0.0.1 only; every other load is blocked by the app's content rules. -->
 	<key>NSAppTransportSecurity</key>
 	<dict>

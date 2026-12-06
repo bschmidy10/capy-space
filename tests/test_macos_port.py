@@ -19,6 +19,65 @@ import clipboard_mac  # noqa: E402
 import hubmac  # noqa: E402
 
 
+class WindowContextPrivacy(unittest.TestCase):
+    def setUp(self):
+        self.window = {"app": "Preview", "title": "Fixture.pdf", "hwnd": 17, "pid": 31}
+
+    def test_metadata_preview_waits_for_a_question_to_capture(self):
+        import screenctx
+
+        with patch.object(screenctx, "_window_for_use", return_value=self.window), \
+             patch.object(screenctx, "window_image") as capture:
+            result = screenctx.source_preview({}, lambda *_args, **_kwargs: None)
+            self.assertEqual(result["title"], "Fixture.pdf")
+            self.assertEqual(len(result["source"]), 32)
+            capture.assert_not_called()
+
+    def test_capture_rechecks_window_before_returning_evidence(self):
+        from PIL import Image
+        import screenctx
+
+        moved = {**self.window, "hwnd": 18}
+        check = lambda *_args, **_kwargs: None
+        with patch.object(screenctx, "_window_for_use", side_effect=[self.window, self.window, moved]), \
+             patch.object(screenctx, "window_image", return_value=Image.new("RGB", (70, 80))), \
+             patch.object(screenctx, "uia_text") as read:
+            source = screenctx.source_preview({}, check)["source"]
+            result = screenctx.context("Summarize it", {}, read, check, source=source)
+        self.assertIn("none", result)
+        self.assertNotIn("text", result)
+        read.assert_not_called()
+
+    def test_source_is_single_use_and_bound_to_unlock_grant(self):
+        from PIL import Image
+        import screenctx
+
+        check = lambda *_args, **_kwargs: None
+        with patch.object(screenctx, "_window_for_use", return_value=self.window), \
+             patch.object(screenctx, "window_image", return_value=Image.new("RGB", (70, 80))) as capture:
+            source = screenctx.source_preview({}, check, grant=b"present")["source"]
+            self.assertIn("none", screenctx.context("Summarize it", {}, lambda _img: [], check, source=source, grant=b"new"))
+            source = screenctx.source_preview({}, check, grant=b"present")["source"]
+            self.assertIn("text", screenctx.context("Summarize it", {}, lambda _img: [], check, source=source, grant=b"present"))
+            self.assertIn("none", screenctx.context("Summarize it", {}, lambda _img: [], check, source=source, grant=b"present"))
+            capture.assert_called_once()
+
+    def test_recognized_secrets_are_redacted_in_the_window_preview(self):
+        from PIL import Image
+        import screenctx
+
+        check = lambda *_args, **_kwargs: None
+        words = [{"text": "password:", "x": 2, "y": 5, "w": 25, "h": 12},
+                 {"text": "fixture-secret", "x": 30, "y": 5, "w": 45, "h": 12}]
+        with patch.object(screenctx, "_window_for_use", return_value=self.window), \
+             patch.object(screenctx, "window_image", return_value=Image.new("RGB", (70, 80), "white")), \
+             patch.object(screenctx, "_data_url", side_effect=lambda img, *_args: img.getpixel((40, 10))):
+            result = screenctx.context("Describe this image", {}, lambda _img: [{"text": "password: fixture-secret", "words": words}], check)
+        self.assertIn("[redacted password]", result["text"])
+        self.assertNotIn("fixture-secret", result["text"])
+        self.assertEqual(result["thumb"], (32, 34, 40))
+
+
 class HubControlSocket(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(dir="/tmp")
@@ -91,12 +150,19 @@ class FakeBoard:
     def stringForType_(self, kind):
         return self.items.get(kind)
 
+    def dataForType_(self, kind):
+        return self.items.get(kind)
+
     def clearContents(self):
         self.items = {}
         self.count += 1
 
     def setString_forType_(self, text, kind):
         self.items[kind] = text
+        return True
+
+    def writeObjects_(self, items):
+        self.items = items[0].items.copy()
         return True
 
     def copy(self, text, *extra):
@@ -110,6 +176,7 @@ class MacClipboard(unittest.TestCase):
         patcher = patch.object(clipboard_mac, "_board", lambda: self.board)
         patcher.start()
         self.addCleanup(patcher.stop)
+        self.enterContext(patch.object(clipboard_mac, "_pasteboard_item", FakeBoard))
 
     def test_text_is_delivered_and_concealed_copies_are_not(self):
         got = []
@@ -127,12 +194,46 @@ class MacClipboard(unittest.TestCase):
         clipboard_mac.ClipWatcher(got.append, allow_text=lambda: False)._update()
         self.assertEqual([], got)
 
+    def test_discards_text_when_the_pasteboard_changes_during_read(self):
+        self.board.copy("public text")
+
+        def next_copy(_):
+            self.board.copy("private text", "org.nspasteboard.ConcealedType")
+            return "private text"
+
+        with patch.object(self.board, "stringForType_", next_copy):
+            self.assertEqual(clipboard_mac.read_text(), (None, "clipboard changed"))
+
     def test_restore_marks_transient_and_returns_sequence(self):
         seq = clipboard_mac.restore_entry_with_sequence("text", "again", None)
         self.assertEqual(self.board.count, seq)
         self.assertEqual("again", self.board.items[clipboard_mac._TEXT])
         self.assertIn("org.nspasteboard.TransientType", self.board.items)
         self.assertEqual(0, clipboard_mac.restore_entry_with_sequence("text", "x", None, allowed=lambda: False))
+
+    def test_optional_images_and_formatting_use_private_type_checks(self):
+        from io import BytesIO
+        from PIL import Image
+        image = BytesIO()
+        Image.new("RGB", (3, 2), "blue").save(image, format="PNG")
+        text, items = [], []
+        on_item = lambda *entry: items.append(entry)
+        self.board.items = {"public.png": image.getvalue()}
+        clipboard_mac.ClipWatcher(text.append, on_item=on_item)._update()
+        self.assertEqual(items, [])
+        watcher = clipboard_mac.ClipWatcher(text.append, on_item=on_item,
+                                            allow_media=lambda: True, allow_images=lambda: True)
+        watcher._update()
+        self.assertEqual(items[0][:2], ("image", "Image · 3 × 2"))
+        self.assertTrue(items[0][2].startswith(b"\x89PNG"))
+        self.board.copy("Hello")
+        self.board.items["public.html"] = b'<b style="color:red">Hello</b>'
+        watcher._update()
+        self.assertEqual(items[1], ("rich", "Hello", b"<b>Hello</b>"))
+        self.board.copy("Hello", "org.nspasteboard.ConcealedType")
+        self.board.items["public.png"] = image.getvalue()
+        watcher._update()
+        self.assertEqual(len(items), 2)
 
     def test_listener_polls_change_count(self):
         got, stop = [], threading.Event()
@@ -211,6 +312,22 @@ class OpenAndReveal(unittest.TestCase):
         self.assertEqual(["/usr/bin/open", "-R", "./-x.txt"], popen.call_args_list[1][0][0])
         with self.assertRaises(ValueError):
             cp.open_path("")
+
+    def test_native_picker_accepts_paths_and_cancellation(self):
+        import subprocess
+        import myrecall
+        with patch.object(myrecall.sys, "platform", "darwin"), patch.object(subprocess, "run") as run:
+            run.return_value = subprocess.CompletedProcess([], 0, "/Users/Test/Some Backups/\n", "")
+            self.assertEqual(myrecall.pick_path("folder"), "/Users/Test/Some Backups/")
+            command = run.call_args.args[0]
+            self.assertEqual(command[0], "/usr/bin/osascript")
+            self.assertIn("chooseFolder", command[-1])
+            run.return_value = subprocess.CompletedProcess([], 1, "", "User canceled. (-128)")
+            self.assertIsNone(myrecall.pick_path("file"))
+            self.assertIn('ofType: ["mrbak"]', run.call_args.args[0][-1])
+            run.return_value = subprocess.CompletedProcess([], 1, "", "File picker unavailable.")
+            with self.assertRaisesRegex(ValueError, "could not open"):
+                myrecall.pick_path("send-file")
 
 
 class KeyFile(unittest.TestCase):
@@ -335,9 +452,15 @@ class MacLiveCaptions(unittest.TestCase):
         self.assertEqual(state["partial"], "and wel")
         version = state["version"]
         self.assertEqual(service.state()["version"], version)  # nothing new
+        q.put(("final", 3, "queued before close", None))
         stopped = service.stop()
         self.assertEqual(service._engine.stopped, 1)
         self.assertEqual(stopped["lines"], [])
+        self.assertEqual(stopped["status"], "off")
+        q.put(("partial", "delivered after close"))
+        self.assertEqual(service.state()["partial"], "")
+        q.put(("final", 4, "queued before reopening", None))
+        self.assertEqual(service.start()["lines"], [])
 
     def test_untranslated_line_waits(self):
         import captions_mac
@@ -544,6 +667,53 @@ class BundledAppRuntime(unittest.TestCase):
         with patch.object(store, "_read", lambda: None), patch.object(store, "_app_key_exists", lambda: True):
             with self.assertRaises(OSError):
                 store.get_or_create()
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS bundled TLS runtime")
+    def test_capy_send_exchanges_data_with_pinned_certificates(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import hashlib
+        import ssl
+        import capysend_tls
+
+        with tempfile.TemporaryDirectory() as work, ThreadPoolExecutor(max_workers=1) as pool:
+            folder = Path(work)
+            server_pem, server_pin, _ = capysend_tls.identity(folder / "server")
+            _, client_pin, client_context = capysend_tls.identity(folder / "client")
+            self.assertEqual(capysend_tls.identity(folder / "client")[1], client_pin)
+            server = capysend_tls.ServerTLS(server_pem)
+
+            def exchange(sock):
+                with sock:
+                    stream = server.accept(sock, threading.Event())
+                    with stream.makefile("rb") as reader:
+                        payload = reader.read(4)
+                        stream.sendall(b"pong")
+                    return stream.pin, payload
+
+            receiver, sender = socket.socketpair()
+            peer = pool.submit(exchange, receiver)
+            with sender:
+                sender.settimeout(3)
+                with client_context.wrap_socket(sender, server_hostname="localhost") as client:
+                    self.assertEqual(hashlib.sha256(client.getpeercert(binary_form=True)).hexdigest(), server_pin)
+                    self.assertIn(client.version(), ("TLSv1.2", "TLSv1.3"))
+                    client.sendall(b"ping")
+                    with client.makefile("rb") as reader:
+                        self.assertEqual(reader.read(4), b"pong")
+            self.assertEqual(peer.result(timeout=3), (client_pin, b"ping"))
+
+            # The receiving end must still reject peers without a client certificate.
+            receiver, sender = socket.socketpair()
+            peer = pool.submit(exchange, receiver)
+            anonymous = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            anonymous.check_hostname = False
+            anonymous.verify_mode = ssl.CERT_NONE
+            with sender, self.assertRaises(ssl.SSLError):
+                sender.settimeout(3)
+                with anonymous.wrap_socket(sender, server_hostname="localhost") as client:
+                    client.recv(1)
+            with self.assertRaises(ConnectionError):
+                peer.result(timeout=3)
 
 
 class LaunchCodes(unittest.TestCase):

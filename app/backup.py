@@ -23,6 +23,7 @@ import ctypes.wintypes as wt
 import json
 import os
 import sqlite3
+import capydb
 import struct
 import tempfile
 import threading
@@ -328,8 +329,7 @@ def create(ctx: dict, passphrase: str, folder: str | None = None) -> dict:
         owned = False
         try:
             check()
-            db = resources.enter_context(closing(sqlite3.connect(ctx["DB_PATH"], timeout=30)))
-            db.row_factory = sqlite3.Row
+            db = resources.enter_context(closing(capydb.connect(ctx["DB_PATH"], rows=True, timeout=30)))
             db.execute("BEGIN")
             frame_count = db.execute("SELECT count(*) FROM frames").fetchone()[0]
             frames = db.execute("SELECT id, ts, app, title, path, width, height, text, emb FROM frames ORDER BY ts")
@@ -516,7 +516,9 @@ def _publish_restore(ctx, stage, manifest, db, config, check):
                     continue
                 target.parent.mkdir(parents=True, exist_ok=True)
                 try:
-                    incoming.rename(target)  # Windows refuses replacement of an existing file.
+                    # Staging is inside the data directory. Publish the complete file only
+                    # if the destination name is still free, on both Windows and POSIX.
+                    os.link(incoming, target)
                 except FileExistsError:
                     if meta["type"] == "meeting" or ctx["decrypt"](target.read_bytes()) != ctx["decrypt"](incoming.read_bytes()):
                         raise ValueError("A file changed during restore. Retry after other work finishes.") from None
@@ -566,7 +568,7 @@ def restore(ctx: dict, path: str, passphrase: str, settings: bool = False) -> di
                 if selected != hdr:
                     raise ValueError("The selected backup changed. Select it again.")
                 records = resources.enter_context(closing(_records(source, passphrase, selected, raw_header, check)))
-                db = resources.enter_context(closing(sqlite3.connect(ctx["DB_PATH"], timeout=30)))
+                db = resources.enter_context(closing(capydb.connect(ctx["DB_PATH"], timeout=30)))
                 stage = Path(resources.enter_context(tempfile.TemporaryDirectory(dir=ctx["DATA"], prefix="restore-")))
                 manifest = resources.enter_context(closing(sqlite3.connect(stage / "manifest.db")))
                 manifest.execute("CREATE TABLE records(n INTEGER PRIMARY KEY, protected BLOB NOT NULL)")

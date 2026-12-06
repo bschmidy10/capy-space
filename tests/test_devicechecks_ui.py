@@ -31,7 +31,8 @@ const cfg = JSON.parse(fs.readFileSync(0, "utf8"));
         const action = url.split("/").pop();
         const body = JSON.parse(options.body);
         calls.push({url, action, body, csrf:options.headers["X-MyRecall"], method:options.method,
-                    redirect:options.redirect, credentials:options.credentials});
+                    redirect:options.redirect, credentials:options.credentials, mode:options.mode,
+                    referrerPolicy:options.referrerPolicy});
         let out = {kind:window.kind, state, elapsed_ms:500, level, remaining_ms:remaining};
         let code = 200;
         if (action === "start") {
@@ -55,6 +56,7 @@ const cfg = JSON.parse(fs.readFileSync(0, "utf8"));
     const summary = page.locator("summary"), target = page.getByRole("heading",{name:"Capy microphone check"});
     const mic = page.getByRole("button",{name:"Test microphone"}), hello = page.getByRole("button",{name:"Verify with Windows Hello"});
     const cancel = page.getByRole("button",{name:"Cancel check"}), status = page.getByRole("status");
+    const unlock = page.getByRole("button",{name:"Unlock Capy"});
     await summary.press("Enter"); await target.focus(); await target.press("Tab");
     assert.ok(await mic.evaluate(el => el === document.activeElement));
     assert.deepEqual(await page.evaluate(() => calls), []);
@@ -86,6 +88,13 @@ const cfg = JSON.parse(fs.readFileSync(0, "utf8"));
     await hello.press("Enter"); await status.getByText(/Capy is locked/).waitFor();
     const starts = await page.evaluate(() => calls.filter(c => c.action==="start").length);
     assert.equal(starts,7);
+    await page.evaluate(() => window.requireUnlock = async () => { throw Error("Cancelled"); });
+    await unlock.press("Enter"); await status.getByText(/Capy is locked/).waitFor();
+    assert.ok(await unlock.evaluate(el => el === document.activeElement));
+    await page.evaluate(() => window.requireUnlock = async () => {});
+    await unlock.press("Enter"); await status.getByText(/Capy is unlocked/).waitFor();
+    assert.ok(!(await unlock.isVisible()));
+    assert.equal(await page.evaluate(() => calls.filter(c => c.action==="start").length), starts);
     await page.evaluate(() => {hold=true; state="recording";});
     await mic.press("Enter");
     await page.waitForFunction(() => typeof releasePoll === "function");
@@ -107,6 +116,7 @@ const cfg = JSON.parse(fs.readFileSync(0, "utf8"));
     assert.equal(new Set(startCalls.map(c => c.body.id)).size,startCalls.length);
     for (const c of calls) {
       assert.deepEqual([c.method,c.csrf,c.redirect,c.credentials],["POST","1","error","same-origin"]);
+      assert.deepEqual([c.mode,c.referrerPolicy],["same-origin","origin"]);
       assert.equal(c.url,"/api/device-checks/"+c.action);
       assert.match(c.body.id,/^[a-f0-9-]{36}$/);
       assert.deepEqual(Object.keys(c.body).sort(),c.action==="start"?["id","kind"]:["id"]);

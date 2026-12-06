@@ -1,4 +1,5 @@
 """Media jobs and tiles tested without loading models in the shared runner."""
+import io
 from pathlib import Path
 import sys
 import tempfile
@@ -8,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
-from PIL import Image
+from PIL import Image, PngImagePlugin
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 import imagegen
@@ -26,6 +27,88 @@ class TileModel:
 
 
 class MediaQuality(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "darwin", "requires macOS process options")
+    def test_mac_image_job_selects_metal_and_saves_the_renderer_output(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "data").mkdir()
+            out = root / "creations"
+            fixture = root / "fixture.png"
+            Image.new("RGB", (12, 12), "indigo").save(fixture)
+            cli = root / "sd-cli"
+            cli.write_text('#!/bin/sh\nwhile [ "$1" != -o ] && [ "$#" -gt 0 ]; do shift; done\ncp fixture.png "$2"\n')
+            cli.chmod(0o700)
+            weights = {kind: root / kind for kind in ("diffusion", "llm", "vae")}
+            spawn = imagegen.subprocess.Popen
+
+            def launch(*args, **kwargs):
+                return spawn(*args, cwd=root, **kwargs)
+
+            with patch.multiple(imagegen, ROOT=root, OUT_DIR=out, SD_CLI_METAL=cli, ZFILES=weights, JOBS={}), \
+                    patch.object(imagegen.subprocess, "Popen", side_effect=launch) as popen:
+                available = imagegen.capabilities()
+                self.assertFalse(available["engines"]["fast"])
+                self.assertFalse(available["engines"]["best"])
+                self.assertIn("Download image models", available["setup"])
+                for weight in weights.values():
+                    weight.write_bytes(b"synthetic weights")
+                job = imagegen.start_job("Indigo square", size=512, seed=17)
+                self.assertEqual(job["engine"], "best")
+                live = imagegen.JOBS[job["id"]]
+                deadline = time.monotonic() + 4
+                while live["status"] in ("queued", "running") and time.monotonic() < deadline:
+                    time.sleep(.02)
+                self.assertEqual(live["status"], "done", live.get("error"))
+                result, = live["images"]
+                self.assertEqual(result["device"], "Metal")
+                self.assertNotIn("--backend", popen.call_args.args[0])
+                with Image.open(out / result["name"]) as saved:
+                    self.assertEqual(saved.info["Description"], "Indigo square")
+                    self.assertEqual(saved.getpixel((0, 0)), (75, 0, 130))
+
+    @unittest.skipUnless(sys.platform == "darwin", "requires macOS process options")
+    def test_metal_failure_retries_on_cpu_and_keeps_cpu_for_the_batch(self):
+        failures = [
+            "kill -SEGV $$",
+            '''echo "failed to initialize backend 'MTL'" >&2; exit 1''',
+        ]
+        for failure in failures:
+            with self.subTest(failure=failure):
+                self._exercise_metal_fallback(failure)
+
+    def _exercise_metal_fallback(self, failure):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "data").mkdir()
+            source = root / "fixture.png"
+            Image.new("RGB", (12, 12), "plum").save(source)
+            cli = root / "sd-cli"
+            cli.write_text(
+                '#!/bin/sh\n'
+                'out=; cpu=0\n'
+                'while [ "$#" -gt 0 ]; do\n'
+                '  case "$1" in --backend) cpu=1; shift ;; -o) out="$2"; shift ;; esac\n'
+                '  shift\n'
+                'done\n'
+                f'if [ "$cpu" != 1 ]; then {failure}; fi\n'
+                'cp fixture.png "$out"\n')
+            cli.chmod(0o700)
+            weights = {kind: root / kind for kind in ("diffusion", "llm", "vae")}
+            for weight in weights.values():
+                weight.write_bytes(b"synthetic weights")
+            spawn = imagegen.subprocess.Popen
+            with patch.multiple(imagegen, ROOT=root, OUT_DIR=root / "creations", SD_CLI_METAL=cli, ZFILES=weights, JOBS={}), \
+                    patch.object(imagegen.subprocess, "Popen", side_effect=lambda *a, **kw: spawn(*a, cwd=root, **kw)) as popen:
+                job = imagegen.start_job("Fixture", size=512, seed=41, count=2)
+                live = imagegen.JOBS[job["id"]]
+                deadline = time.monotonic() + 4
+                while live["status"] in ("queued", "running") and time.monotonic() < deadline:
+                    time.sleep(.02)
+                self.assertEqual(live["status"], "done", live.get("error"))
+                self.assertEqual([r["device"] for r in live["images"]], ["CPU (fallback)"] * 2)
+                self.assertEqual([r["seed"] for r in live["images"]], [41, 42])
+                self.assertEqual(["--backend" in c.args[0] for c in popen.call_args_list], [False, True, True])
+
     def test_tile_edges_and_transparency_survive(self):
         rng = np.random.default_rng(812)
         with patch.object(upscale,"_session",return_value=(TileModel(),"fixture")):
@@ -43,6 +126,39 @@ class MediaQuality(unittest.TestCase):
             upscale.upscale(Image.new("RGB",(32,32)),64,"fast")
         session.assert_not_called()
 
+    def test_preview_waits_on_battery_and_can_be_cancelled(self):
+        waiting = threading.Event()
+
+        def battery():
+            waiting.set()
+            return {"ac": False}
+
+        with patch.object(imagegen, "JOBS", {}), \
+                patch.object(imagegen, "engines", return_value={"fast": True, "best": False}), \
+                patch.object(imagegen, "_run_fast") as render, patch.object(imagegen.power, "status", side_effect=battery):
+            start = imagegen.start_job("Fixture", on_ac=True, preview=True)
+            self.assertTrue(waiting.wait(2))
+            deadline = time.monotonic() + 3
+            while imagegen.active_jobs()[0]["phase"] != "waiting for power" and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertEqual(imagegen.active_jobs(), [
+                {"id": start["id"], "status": "queued", "phase": "waiting for power", "progress": 0.0}])
+            self.assertEqual((start["size"], start["steps"], start["count"]), (512, 4, 1))
+            self.assertEqual(imagegen.cancel(start["id"])["status"], "cancelled")
+            self.assertEqual(imagegen.active_jobs(), [])
+            render.assert_not_called()
+
+    def test_clean_png_preserves_pixels_and_omits_creation_metadata(self):
+        source = io.BytesIO()
+        info = PngImagePlugin.PngInfo()
+        info.add_text("Description", "Private prompt")
+        pixels = Image.new("RGBA", (3, 2), (32, 50, 120, 150))
+        pixels.save(source, format="PNG", pnginfo=info)
+        source.seek(0)
+        with Image.open(io.BytesIO(imagegen.clean_png(source))) as saved:
+            self.assertEqual(saved.tobytes(), pixels.tobytes())
+            self.assertEqual(saved.info, {})
+
     def test_cancel_before_publication_and_repeated_cancel(self):
         reached, release = threading.Event(), threading.Event()
         def worker(job):
@@ -50,7 +166,7 @@ class MediaQuality(unittest.TestCase):
             release.wait(2)
             imagegen._publish(job,Image.new("RGB",(8,8)),{"seed":1})
         with tempfile.TemporaryDirectory() as folder, patch.object(imagegen,"OUT_DIR",Path(folder)), \
-             patch.object(imagegen,"JOBS",{}), patch.object(imagegen,"engines",return_value={"fast":True}), \
+             patch.object(imagegen,"JOBS",{}), patch.object(imagegen,"engines",return_value={"fast":True,"best":False}), \
              patch.object(imagegen,"_run_fast",worker):
             start=imagegen.start_job("fixture")
             self.assertTrue(reached.wait(2))

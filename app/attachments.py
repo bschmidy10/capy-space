@@ -10,7 +10,7 @@ import os
 from pathlib import Path, PureWindowsPath
 import re
 import secrets
-import sqlite3
+import capydb
 import stat
 import threading
 
@@ -88,7 +88,7 @@ def _validate(body):
 
 
 def _validate_reference(ref):
-    if not isinstance(ref, dict) or ref.get("kind") not in ("clip", "file", "moment"):
+    if not isinstance(ref, dict) or ref.get("kind") not in ("clip", "file", "moment", "selection"):
         raise Rejected(400, "Choose a clipboard item, file, or saved moment.")
     fields = {"kind", "id", "captured_at"} if ref["kind"] == "moment" else {"kind", "id"}
     if set(ref) != fields:
@@ -97,6 +97,9 @@ def _validate_reference(ref):
         m = _FILE_ID.fullmatch(ref["id"]) if isinstance(ref["id"], str) else None
         if not m or int(m[1]) >= 2**63:
             raise Rejected(400, "Select a file from Capy Find.")
+    elif ref["kind"] == "selection":
+        if not isinstance(ref["id"], str) or not re.fullmatch(r"[0-9a-f]{32}", ref["id"]):
+            raise Rejected(400, "Choose the selection again in macOS Services.")
     elif type(ref["id"]) is not int or not 0 < ref["id"] < 2**63:
         raise Rejected(400, "Invalid attachment ID.")
     if ref["kind"] == "moment":
@@ -268,9 +271,7 @@ def _readonly(path):
     shieldpolicy.require_local_storage_path(path)
     if not path.is_file():
         raise missing()
-    con = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=2)
-    con.row_factory = sqlite3.Row
-    return con
+    return capydb.connect(path, rows=True, readonly=True, timeout=2)
 
 
 def _clip(c, ref, decrypt, grant, question):
@@ -416,38 +417,48 @@ def _document(data, path, row, question, budget, grant):
     return "\n\n".join(passages[i] for i in sorted(selected))
 
 
-def _file(con, ref, data, grant, question, budget):
-    token = ref["id"]
+@contextmanager
+def scoped_file(con, token, data, grant):
     cid = int(token.split(".", 1)[0])
-
-    @contextmanager
-    def selected():
-        grant()
-        row = con.execute("""SELECT e.id,e.path,e.root,e.kind,e.size,e.mtime FROM entries e
-            WHERE e.id=? AND EXISTS (SELECT 1 FROM settings s,json_each(s.value,'$.roots') r
-                                     WHERE s.id=1 AND r.value=e.root)""", (cid,)).fetchone()
-        if row is None:
-            raise missing()
-        try:
-            path = capyfind._local_path(row["path"])
-            if not path.is_relative_to(Path(row["root"])) or path.is_relative_to(data):
+    grant()
+    row = con.execute("""SELECT e.id,e.path,e.root,e.kind,e.size,e.mtime FROM entries e
+        WHERE e.id=? AND EXISTS (SELECT 1 FROM settings s,json_each(s.value,'$.roots') r
+                                 WHERE s.id=1 AND r.value=e.root)""", (cid,)).fetchone()
+    if row is None:
+        raise missing()
+    try:
+        path = capyfind._local_path(row["path"])
+        if not path.is_relative_to(Path(row["root"])) or path.is_relative_to(data):
+            raise changed()
+        with capyfind._safe_directory(path.parent, data), capyfind._pin(path):
+            info = path.lstat()
+            if (not capyfind._allowed(path, getattr(info, "st_file_attributes", 0), False, data)
+                    or not hmac.compare_digest(file_result_id(row, info) or "", token)):
                 raise changed()
-            with capyfind._safe_directory(path.parent, data), capyfind._pin(path):
-                info = path.lstat()
-                if (not capyfind._allowed(path, getattr(info, "st_file_attributes", 0), False, data)
-                        or not hmac.compare_digest(file_result_id(row, info) or "", token)):
-                    raise changed()
-                yield path, row
-        except FileNotFoundError:
-            raise missing() from None
-        except (OSError, ValueError):
-            raise changed() from None
+            yield path, row
+    except FileNotFoundError:
+        raise missing() from None
+    except (OSError, ValueError):
+        raise changed() from None
 
+def preview_file(token, data, grant):
+    import fileindex
+    _validate_reference({"kind": "file", "id": token})
+    with closing(_readonly(data / capyfind._DB)) as con, scoped_file(con, token, data, grant) as (path, _):
+        text_and_legacy = {".txt", ".md", ".csv", ".tsv", ".json", ".log", ".doc", ".xls", ".ppt", ".heic"}
+        if path.suffix.lower() not in (fileindex.DOC_EXT | fileindex.IMG_EXT | text_and_legacy):
+            raise Rejected(415, "Quick Look is available for documents and images.")
+        shieldpolicy.require_local_storage_path(path)
+        grant()
+        return str(path)
+
+
+def _file(con, ref, data, grant, question, budget):
     def current():
-        with selected():
+        with scoped_file(con, ref["id"], data, grant):
             return True
 
-    with selected() as (path, row):
+    with scoped_file(con, ref["id"], data, grant) as (path, row):
         import fileindex
         ext = path.suffix.casefold()
         if ext in _IMAGE:
@@ -468,9 +479,58 @@ def _file(con, ref, data, grant, question, budget):
         return text[:LIMIT + 1], None, current, path.name, False
 
 
-def ask(body, *, data, frames, history, decrypt, grant, chat):
+def _ask_selection(question, token, selections, grant_id, grant, chat):
+    from macselection import document_text
+    selection = selections.open(token, grant_id) if selections else None
+    if selection is None:
+        raise missing()
+    text, files = selection
+
+    def current():
+        grant()
+        if selections.open(token, grant_id) is None:
+            raise missing()
+        return True
+
+    material, images = [], []
+    if text:
+        material.append({"kind": "selected text", "text": text})
+    for path, identity in files:
+        current()
+        try:
+            raw = selections.read(path, identity)
+        except (OSError, ValueError):
+            raise changed() from None
+        extension = path.suffix.lower()
+        if extension in _IMAGE:
+            url, _ = _pixels(raw, _IMAGE[extension], question)
+            images.append({"type": "image_url", "image_url": {"url": url}})
+            material.append({"name": path.name, "image_number": len(images)})
+        else:
+            budget = LIMIT // len(files)
+            text = document_text(raw, extension, budget + 1)
+            material.append({"name": path.name, "text": text[:budget], "excerpt": len(text) > budget or extension == ".pdf"})
+    if not images and not any(item.get("text", "").strip() for item in material):
+        raise Rejected(422, "The selection has no readable text.")
+    prompt = json.dumps({"question": question, "attachments": material}, ensure_ascii=False)
+    content = [{"type": "text", "text": prompt}, *images] if images else prompt
+    current()
+    try:
+        answer = chat([{"role": "system", "content": _SYSTEM}, {"role": "user", "content": content}], current)
+    finally:
+        current()
+    if not isinstance(answer, str) or not 0 < len(answer.strip()) <= 8000:
+        raise Rejected(503, "The local model could not produce an answer.")
+    return {"answer": answer.strip()}
+
+
+def ask(body, *, data, frames, history, decrypt, grant, chat, compare=False, selections=None, grant_id=None):
     question, refs, plural = _validate(body)
+    if compare and (len(refs) != 2 or refs[0]["kind"] != "file"):
+        raise Rejected(400, "Select two files to compare.")
     grant()
+    if refs[0]["kind"] == "selection":
+        return _ask_selection(question, refs[0]["id"], selections, grant_id, grant, chat)
     checks, materials, images = [], [], []
     budget = LIMIT // len(refs)
     with ExitStack() as stack:
@@ -510,6 +570,17 @@ def ask(body, *, data, frames, history, decrypt, grant, chat):
             for check in checks:
                 check()
             return grant()
+
+        if compare:
+            import difflib
+            current()
+            if images:
+                raise Rejected(415, "Compare two documents with readable text.")
+            first, second = materials
+            diff = "\n".join(difflib.unified_diff(first["text"].splitlines(), second["text"].splitlines(),
+                                                  fromfile=first["name"], tofile=second["name"], lineterm=""))
+            return {"answer": diff[:16000] or "The available text matches.", "excerpt": any(m["excerpt"] for m in materials),
+                    "truncated": len(diff) > 16000}
 
         material = {"attachments": materials} if plural else materials[0]
         prompt = json.dumps({"question": question, **material}, ensure_ascii=False)
@@ -573,7 +644,7 @@ def handle_post(handler, length, *, grant_id, **dependencies):
             body = json.loads(raw.decode("utf-8"))
         except (TimeoutError, UnicodeError, ValueError, RecursionError):
             raise Rejected(400, "Expected a valid JSON attachment request.") from None
-        result = ask(body, grant=grant, **dependencies)
+        result = ask(body, grant=grant, grant_id=live_grant, **dependencies)
         grant()
         return handler._json(result)
     except Rejected as exc:

@@ -6,12 +6,11 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
 
 ## What it does
 
-- **Menu-bar item** (no Dock icon): Open Capy Space, Clipboard, Meeting notes, Live Captions, Pause/Resume recording,
-  Preferences & privacy, Restart the service, Screen Recording & Accessibility settings, Show logs, Open at login, Quit.
+- **Menu bar**: Click the Capy Space icon for screen history, meeting and image job status. Use **More…** or
+  secondary-click the icon for the full menu, including shortcuts, updates and Quit.
 - **Runs the server**: starts `venv/bin/python app/myrecall.py` from the install folder, restarts it if it crashes,
-  and stops it (SIGTERM, so meeting notes are saved) when you quit. If you started the server yourself with
-  `./myrecall.sh`, the app uses that one instead. Because the server is the app's child, macOS asks for Screen
-  Recording and Accessibility for "Capy Space".
+  and stops it (SIGTERM, so meeting notes are saved) when you quit. The packaged app always uses its sealed runtime
+  and requires its own authenticated child. macOS grants Screen Recording and Accessibility under "Capy Space".
 - **Glass panel**: the panel is a live blur of the desktop (NSVisualEffectView) with the page tinted on top, like the
   Windows overlay's blurred screenshot but without needing a screenshot. Reduce Transparency makes it solid.
 - **Clipboard shortcut**: ⌃⌥V opens the clipboard view (`"mac_clipboard_hotkey"`, or `"off"`).
@@ -24,8 +23,18 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
 - **Global shortcut:** ⌥Space by default. Change it with `"mac_hotkey": "cmd+shift+space"` in `config.json`
   (modifiers `cmd`, `shift`, `option`, `ctrl`; F-keys may be used alone). It uses Carbon `RegisterEventHotKey`, so it
   needs no Accessibility or Input Monitoring permission. If another app already owns the shortcut, the menu says so.
-- **Full-screen panel** on the screen with the pointer. It hides on Esc, the ✕ button, or a click into another app,
+- **Double-tap Command:** Two quick taps on the same Command key open the current-window chooser or dismiss Capy
+  when it is already open. The shortcut uses a listen-only Input Monitoring permission and can be turned off in
+  the menu. Review the window label, choose **Use window**, and send a question to capture it. You can also open
+  the chooser from the **Window** button in Ask Capy or through **Go to** (⇧⌘K).
+- **Full-screen panel** uses the safe area on the display with the pointer, leaving room for the camera housing,
+  menu bar and Dock. It hides on Esc, the ✕ button, or a click into another app,
   and gives focus back to the app you were in. Between uses the page stays loaded, so it appears instantly.
+- **Ask Capy about this** in macOS Services opens a private draft from selected text or up to four local files.
+  Unlock Capy first, then send a question when ready. In Capy's **Files** view, press Space on a focused result
+  or choose **Quick Look** to preview a supported file.
+- **Shortcuts actions** include **Open Capy Space**, **Start Meeting Notes** and **Pause Screen History**. macOS
+  26 and later can offer the actions in Spotlight. Build the app with full Xcode to include discovery metadata.
 - **`capy:` links** (and the older `myrecall:`): `open "capy:what%20did%20I%20work%20on%20today"` sends the question to
   Capy, then opens it, exactly like `app/launch.py` on Windows. A bare `capy:` just opens Capy Space. The schemes are
   declared in `Resources/Info.plist`, so macOS registers them when the app is first opened.
@@ -48,8 +57,9 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
 ## Where it looks for Capy
 
 `~/Library/Application Support/MyRecall` (the Mac counterpart of `%LOCALAPPDATA%\MyRecall`), or `$CAPY_ROOT`:
-`config.json` for `web_port` (default 18200) and `mac_hotkey`, and `data/token.txt` for the launcher token. Until the
-hub answers there, the menu shows "Waiting for the Capy Space service…" and the app retries in the background.
+`config.json` for `web_port` (default 18200) and `mac_hotkey`. The app learns the native service token from its own
+child process after a successful bind. The web view starts with a short-lived, single-use code. A development clone
+can explicitly attach to an existing CLI service with `CAPY_ATTACH_EXTERNAL=1`.
 
 Two ways to install:
 
@@ -57,28 +67,68 @@ Two ways to install:
   (`ServiceSupervisor.swift`, `bundle-runtime.sh`). The data folder holds only settings, history and models. The app
   keeps the data key in the Keychain (`DataKey.swift`, item `data-key-v2`, readable without a prompt only by this app)
   and hands it to the server on stdin; it also cleans the server's environment (no `DYLD_*`, `PYTHON*`).
+  If the chat model downloads and the vision projector is interrupted, **Download AI models…** resumes the
+  missing projector for the installed model.
+- **Image Creator**: builds with the bundled Metal renderer support Z-Image Turbo on Apple silicon.
+  Open **Media setup…** in the Capy Space menu to install Light (about 4.6 GB) or the full models (about 6.5 GB).
+  Check free disk space, resume a download, or install photo search from the same screen. **Download photo editing**
+  adds background removal and Fast upscaling in one download of about 70 MB. Image Creator offers a 512-pixel Preview
+  and can hold jobs for AC power.
+  The same renderer handles generation from Ask Capy and photo restyling.
+- Choose **Switch between overlay and window** from the Capy Space menu to open the resizable chat. The details
+  panel docks when the window is wide enough.
 - **A clone** in that folder: `install-mac.sh` puts `venv/` and `app/` there and builds this app, which then runs the
   clone's code.
 
 ## Build
 
-Needs Xcode 15 or later (or the Command Line Tools). The app runs on macOS 14 (Sonoma) or later: screen history uses ScreenCaptureKit's SCScreenshotManager.
+The app needs Xcode 15 or later or a compatible Command Line Tools installation to build. Running `swift test`
+also requires XCTest from Xcode. The app runs on macOS 14 (Sonoma) or later.
+Bundling the Metal image renderer also requires CMake. A source install can build it into its Capy `bin/diffusion`
+directory with `bash macos/build-image-engine.sh bin/diffusion`, then run `bash install-mac.sh --light-image-models-only`
+or `bash install-mac.sh --image-models-only`.
 
 ```bash
 cd macos
 swift test                # origin rules, config, capy: links, shortcut parsing
 ./build-app.sh            # build/Capy Space.app, universal, ad-hoc signed
 ./build-app.sh --install  # also copy to ~/Applications and register capy: links
+./build-app.sh --rollback # restore the previous verified build installed by this script
 ```
 
 Set `CODESIGN_IDENTITY` to a Developer ID to sign for distribution. CI builds the app on every change under `macos/`
 (`.github/workflows/macos.yml`) and uploads it as an artifact. It signs with the certificate in the
-`MACOS_SIGNING_P12` secret when there is one (`tools/mac-signing-cert.sh` makes it once), so every build keeps the
-same identity and macOS keeps its permissions across updates; without it, ad hoc. The disk image goes on a release
-for a pushed `v*` tag, or a commit on main with `[release-dmg]`, with its `.sha256` beside it.
+`macos-release` environment on builds triggered by a pushed `v*` tag. Development artifacts use ad hoc signing.
+For distribution, limit the `macos-release` environment to protected version tags and apply a required reviewer where
+available. Add `MACOS_SIGNING_P12` and `MACOS_SIGNING_P12_PASSWORD` for the Developer ID Application certificate. Set
+`MACOS_NOTARY_P8` to the base64-encoded App Store Connect team key and configure its `MACOS_NOTARY_KEY_ID`
+and `MACOS_NOTARY_ISSUER_ID`. Set `MACOS_TEAM_ID` in that environment to your Apple Developer team ID.
+The release workflow timestamps, notarizes and staples the disk image, then checks the image and bundled app
+against that team before publishing. To verify a downloaded disk image, run:
+
+```bash
+bash macos/verify-release.sh /path/to/Capy-Space-macOS.dmg YOUR_TEAM_ID
+```
+
+### Built-in app updates
+
+Developer ID releases include Sparkle. Its **Check for Updates…** command is in the Capy Space menu bar
+menu. The app checks for stable releases automatically and asks before installing. The update feed and disk
+image both require signatures. Public GitHub release assets are used for delivery.
+
+Set up a Capy Space update key with Sparkle 2.10.1's `bin/generate_keys --account io.github.bschmidy10.capyspace`.
+Add the printed public key as the `MACOS_SPARKLE_PUBLIC_KEY` variable in `macos-release`. Export the same
+key's private part with `bin/generate_keys --account io.github.bschmidy10.capyspace -x /path/to/private-key`.
+Store it as `MACOS_SPARKLE_PRIVATE_KEY` in the protected release environment and keep a secure backup of the
+key. Use the same key pair across releases. A mismatched key fails verification before publication.
+
+Push a stable `vMAJOR.MINOR.PATCH` tag to build and publish the release. The workflow uses the tag for the
+displayed version and an increasing workflow build number for update comparisons. It publishes the notarized
+disk image, checksum and signed `appcast.xml` together. Install the first Developer ID release once to move from an
+ad hoc preview onto the built-in update channel.
 
 ## Not done yet
 
 - Click to Do, the mini bar and the Active Overlay (Windows-only helpers).
-- A notarized release build (Developer ID). Local ad-hoc builds still lose their Screen Recording grant when rebuilt:
+- Notarization requires the Developer ID and Apple notary credentials above. Local ad-hoc builds can lose macOS permission grants when rebuilt:
   remove and re-add Capy Space in System Settings after `./build-app.sh`.

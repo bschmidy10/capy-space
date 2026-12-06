@@ -14,10 +14,14 @@ final class OverlayPanel: NSPanel {
 @MainActor
 final class OverlayController: NSObject {
     private let paths: CapyPaths
+    private let client: HubClient
     let hub: HubOrigin
     private let panel: OverlayPanel
     private let webView: WKWebView
     private var ruleList: WKContentRuleList?
+    private let quickLook = QuickLookSheet()
+    private var quickLookRequest = 0
+    private var selection: [String: String]?
 
     private(set) var isShown = false
     private(set) var isReady = false
@@ -27,9 +31,22 @@ final class OverlayController: NSObject {
     private var mainResponseOK = false
     private var previousApp: NSRunningApplication?
     private var retryDelay: TimeInterval = 1
+    private var loadGeneration = 0
     private var retryTimer: Timer?
     private var revealTimer: Timer?
     private var lastLoadError: String?
+    private(set) var workspace = false
+    private var workspaceFrame: NSRect?
+    private static let zoomLevels = [75, 90, 100, 110, 125, 150, 175, 200]
+    private static let zoomPreference = "WorkspaceZoomPercent"
+    var zoomPercent: Int {
+        let saved = UserDefaults.standard.integer(forKey: Self.zoomPreference)
+        return Self.zoomLevels.contains(saved) ? saved : 100
+    }
+    var canZoomIn: Bool { zoomPercent < (Self.zoomLevels.last ?? 100) }
+    var canZoomOut: Bool { zoomPercent > (Self.zoomLevels.first ?? 100) }
+    var onMediaSetup: (() -> Void)?
+    var onPrivacySetup: (() -> Void)?
 
     /// Reload the hub now (the server restarted), instead of waiting for the next retry.
     func reload() {
@@ -40,9 +57,10 @@ final class OverlayController: NSObject {
     /// Called whenever the server becomes reachable or unreachable, for the menu bar.
     var onAvailabilityChange: ((Bool) -> Void)?
 
-    init(paths: CapyPaths, hub: HubOrigin) {
+    init(paths: CapyPaths, hub: HubOrigin, client: HubClient) {
         self.paths = paths
         self.hub = hub
+        self.client = client
 
         let configuration = WKWebViewConfiguration()
         let content = WKUserContentController()
@@ -61,6 +79,8 @@ final class OverlayController: NSObject {
         content.add(WeakScriptHandler(self), name: WebBridge.handlerName)
         webView.navigationDelegate = self
         webView.uiDelegate = self
+        webView.pageZoom = Double(zoomPercent) / 100
+        panel.delegate = self
 
         panel.title = "Capy Space"
         panel.isFloatingPanel = true
@@ -90,6 +110,8 @@ final class OverlayController: NSObject {
 
         NotificationCenter.default.addObserver(self, selector: #selector(appDidResignActive),
                                                name: NSApplication.didResignActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(displayParametersChanged),
+                                               name: NSApplication.didChangeScreenParametersNotification, object: nil)
     }
 
     // MARK: Startup
@@ -117,12 +139,27 @@ final class OverlayController: NSObject {
         retryTimer?.invalidate()
         retryTimer = nil
         guard ruleList != nil else { return }
-        guard let token = paths.readToken(), let url = hub.startupURL(token: token) else {
-            lastLoadError = "Capy Space's local service hasn't started yet (no token in \(paths.token.path))."
-            scheduleRetry()
-            return
+        loadGeneration += 1
+        let generation = loadGeneration
+        client.call("/api/hub/launch-code") { [weak self] reply in
+            guard let self, self.loadGeneration == generation else { return }
+            guard let code = reply?["code"] as? String, let url = self.hub.startupURL(code: code) else {
+                self.lastLoadError = "Waiting for Capy Space’s own local service."
+                self.scheduleRetry()
+                return
+            }
+            self.webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
         }
-        webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
+    }
+
+    func serviceUnavailable(message: String? = nil) {
+        loadGeneration += 1
+        webView.stopLoading()
+        webView.evaluateJavaScript("window.location.replace('about:blank')", completionHandler: nil)
+        isReady = false
+        lastLoadError = message
+        if isShown { hide(restoreFocus: false) }
+        onAvailabilityChange?(false)
     }
 
     /// The server may start after this app (or restart): keep trying, backing off to 15 s.
@@ -141,7 +178,63 @@ final class OverlayController: NSObject {
         isShown ? hide(restoreFocus: true) : show(view: view)
     }
 
+    func toggleWorkspace() {
+        if workspace { workspaceFrame = panel.frame }
+        workspace.toggle()
+        panel.styleMask = workspace ? [.titled, .closable, .resizable] : [.borderless]
+        panel.level = workspace ? .normal : .statusBar
+        panel.isFloatingPanel = !workspace
+        panel.hasShadow = workspace
+        panel.collectionBehavior = workspace ? [.managed, .fullScreenPrimary] : [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+        panel.sharingType = .none
+        fitPanel()
+        if isShown { focus() } else { show() }
+    }
+
+    func changeZoom(by steps: Int) {
+        guard let current = Self.zoomLevels.firstIndex(of: zoomPercent),
+              Self.zoomLevels.indices.contains(current + steps) else { return }
+        setZoom(percent: Self.zoomLevels[current + steps])
+    }
+
+    func resetZoom() { setZoom(percent: 100) }
+
+    private func setZoom(percent: Int) {
+        webView.pageZoom = Double(percent) / 100
+        UserDefaults.standard.set(percent, forKey: Self.zoomPreference)
+    }
+
+    private func fitPanel() {
+        guard let screen = currentScreen() else { return }
+        if workspace {
+            let bounds = screen.visibleFrame
+            var frame = workspaceFrame ?? bounds.insetBy(dx: bounds.width * 0.14, dy: bounds.height * 0.12)
+            frame.size.width = min(frame.width, bounds.width)
+            frame.size.height = min(frame.height, bounds.height)
+            frame.origin.x = max(bounds.minX, min(frame.minX, bounds.maxX - frame.width))
+            frame.origin.y = max(bounds.minY, min(frame.minY, bounds.maxY - frame.height))
+            panel.setFrame(frame, display: false)
+        } else {
+            fitOverlay(to: screen)
+        }
+    }
+
+    private func fitOverlay(to screen: NSScreen) {
+        // The panel sits above regular windows, so leave the system's menu bar and Dock outside its hit area.
+        let frame = OverlayLayout.usableFrame(screenFrame: screen.frame, visibleFrame: screen.visibleFrame,
+                                             safeArea: screen.safeAreaInsets)
+        guard !frame.isEmpty, frame != panel.frame else { return }
+        panel.setFrame(frame, display: panel.isVisible)
+    }
+
+    @objc private func displayParametersChanged() {
+        guard isShown, !workspace, let screen = panel.screen ?? currentScreen() else { return }
+        fitOverlay(to: screen)
+    }
+
     func show(view: String = "home") {
+        closeQuickLook()
+        if view != "home" { selection = nil }
         guard isReady, hub.isHubPage(webView.url?.absoluteString) else {
             pending = (view, Date())
             if webView.isLoading { return }  // opens when the load in progress finishes
@@ -150,21 +243,17 @@ final class OverlayController: NSObject {
             return
         }
         if isShown {  // already up: just switch page
-            post(["type": "show", "view": view])
+            post(["type": "show", "view": view]) { [weak self] in self?.deliverSelection() }
             focus()
             return
         }
         let front = NSWorkspace.shared.frontmostApplication
         if front?.processIdentifier != ProcessInfo.processInfo.processIdentifier { previousApp = front }
-        panel.setFrame(currentScreen().frame, display: false)
+        fitPanel()
         isShown = true
         awaitingReveal = true
-        // "bg": "native" tells the page the window blurs the desktop itself (NSVisualEffectView), so it only adds a
-        // tint; "lum" is how bright that backdrop is. With Reduce Transparency on, "" asks for the page's own
-        // opaque background. The page switches view synchronously, so reveal once the script ran.
-        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-        let dark = panel.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        post(["type": "show", "view": view, "bg": reduced ? "" : "native", "lum": dark ? 0.2 : 0.75]) { [weak self] in
+        // The page tints the native blur and switches to a solid background with Reduce Transparency.
+        post(["type": "show", "view": view, "bg": "native"]) { [weak self] in
             self?.reveal("delivered")
         }
         revealTimer?.invalidate()
@@ -174,10 +263,13 @@ final class OverlayController: NSObject {
     }
 
     func hide(restoreFocus: Bool) {
+        selection = nil
+        closeQuickLook()
         guard isShown else { return }
         isShown = false
         awaitingReveal = false
         revealTimer?.invalidate()
+        if workspace { workspaceFrame = panel.frame }
         panel.orderOut(nil)
         post(["type": "hide"])
         if restoreFocus, NSApp.isActive {  // never leave the keyboard with an invisible window
@@ -196,6 +288,7 @@ final class OverlayController: NSObject {
         awaitingReveal = false
         panel.orderFrontRegardless()
         focus()
+        deliverSelection()
         log("show (\(why))")
     }
 
@@ -205,9 +298,38 @@ final class OverlayController: NSObject {
         panel.makeFirstResponder(webView)
     }
 
-    private func currentScreen() -> NSScreen {
+    func showSelection(_ receipt: [String: String]) {
+        selection = receipt
+        show()
+    }
+
+    private func deliverSelection() {
+        guard isShown, let selection else { return }
+        self.selection = nil
+        post(["type": "service-selection", "selection": selection])
+    }
+
+    private func closeQuickLook() {
+        quickLookRequest += 1
+        quickLook.dismiss()
+    }
+
+    private func previewFile(_ id: String) {
+        guard isShown, id.range(of: #"^[1-9][0-9]{0,18}\.[0-9a-f]{64}$"#, options: .regularExpression) != nil else { return }
+        quickLookRequest += 1
+        let request = quickLookRequest
+        client.call("/api/native/quick-look?id=\(id)") { [weak self] reply in
+            guard let self, self.isShown, request == self.quickLookRequest else { return }
+            if let path = reply?["path"] as? String,
+               self.quickLook.show(URL(fileURLWithPath: path), in: self.panel) { return }
+            self.post(["type": "quick-look-error"])
+        }
+    }
+
+    private func currentScreen() -> NSScreen? {
         let mouse = NSEvent.mouseLocation
-        return NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main ?? NSScreen.screens[0]
+        let screens = NSScreen.screens
+        return screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main ?? screens.first
     }
 
     private func post(_ message: [String: Any], then: (() -> Void)? = nil) {
@@ -231,7 +353,7 @@ final class OverlayController: NSObject {
     // Clicking into another app hides Capy, like Spotlight. Its own sheets and panels (file pickers, alerts) keep
     // the app active, so they don't count.
     @objc private func appDidResignActive() {
-        if isShown && !awaitingReveal { hide(restoreFocus: false) }
+        if !workspace && isShown && !awaitingReveal { hide(restoreFocus: false) }
     }
 
     fileprivate func received(_ message: WKScriptMessage) {
@@ -241,8 +363,13 @@ final class OverlayController: NSObject {
               let text = message.body as? String else { return }
         switch text {
         case "hide": hide(restoreFocus: true)
+        case "media-setup": onMediaSetup?()
+        case "open-privacy": onPrivacySetup?()
+        case "toggle-workspace": toggleWorkspace()
+        case "quick-look-close": closeQuickLook()
         case "ready", "prepped": reveal(text)
-        default: break
+        default:
+            if text.hasPrefix("quick-look:") { previewFile(String(text.dropFirst("quick-look:".count))) }
         }
     }
 
@@ -264,7 +391,17 @@ final class OverlayController: NSObject {
 extension OverlayController: WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        decisionHandler(hub.contains(navigationAction.request.url?.absoluteString) ? .allow : .cancel)
+        let url = navigationAction.request.url?.absoluteString
+        if url == "about:blank" && !isReady { decisionHandler(.allow); return }
+        if navigationAction.shouldPerformDownload, navigationAction.sourceFrame.isMainFrame,
+           hub.isHubPage(navigationAction.sourceFrame.request.url?.absoluteString),
+           hub.contains(url) || (url?.hasPrefix("blob:http://127.0.0.1:\(hub.port)/") == true) {
+            decisionHandler(.download)
+        } else { decisionHandler(hub.contains(url) ? .allow : .cancel) }
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = self
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
@@ -286,6 +423,7 @@ extension OverlayController: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if webView.url?.absoluteString == "about:blank" { return }
         guard mainResponseOK, hub.isHubPage(webView.url?.absoluteString) else {
             lastLoadError = "The local service answered, but not with the Capy Space page."
             scheduleRetry()
@@ -316,6 +454,21 @@ extension OverlayController: WKNavigationDelegate {
         if isShown { hide(restoreFocus: true) }
         isReady = false
         load()
+    }
+}
+
+extension OverlayController: NSWindowDelegate, WKDownloadDelegate {
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        hide(restoreFocus: true)
+        return false
+    }
+
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String,
+                  completionHandler: @escaping (URL?) -> Void) {
+        guard isShown else { completionHandler(nil); return }
+        let save = NSSavePanel()
+        save.nameFieldStringValue = (suggestedFilename as NSString).lastPathComponent
+        save.beginSheetModal(for: panel) { result in completionHandler(result == .OK ? save.url : nil) }
     }
 }
 

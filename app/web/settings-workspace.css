@@ -1,12 +1,11 @@
 /* Settings uses the shell's theme and transparency preferences. */
 #preferences {
-  --prefs-edge: var(--space-rim, var(--line));
-  --prefs-glass: var(--space-glass, var(--panel));
+  --prefs-edge: var(--line);
   --prefs-solid: var(--space-glass-raised, var(--panel));
-  max-width: 1120px;
+  max-width: var(--workspace-width);
   min-width: 0;
   container-type: inline-size;
-  padding-block: clamp(12px, 3.5vh, 36px) 28px;
+  padding-block: var(--workspace-top) 28px;
 }
 #preferences [hidden] { display: none !important; }
 #preferences :is(button, input, select, textarea, summary, h2):focus-visible {
@@ -14,28 +13,23 @@
   outline-offset: 2px;
 }
 #preferences .prefs-heading {
-  display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap;
-  gap: 12px; margin: 0 0 20px;
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 12px; margin: 0 0 16px;
 }
-#preferences .pref-home {
-  appearance: none; border: 0; background: transparent; color: var(--text2);
-  padding: 3px 2px; margin-bottom: 5px; cursor: pointer; font: inherit; font-size: .84rem;
-}
-#preferences .pref-home span { margin-right: .22em; }
-#preferences #prefsTitle { margin: 0; font-size: clamp(2rem, 5cqw, 3rem); line-height: 1.1; letter-spacing: -.045em; }
+#preferences #prefsTitle { margin: 0; }
+#preferences .pref-warning { color: var(--warn); }
 #preferences #prefShield {
   display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0;
-  padding: 8px 12px 8px 8px; text-align: left; border-radius: 14px;
-  border: 1px solid var(--prefs-edge); color: var(--text); background: var(--prefs-glass);
-  box-shadow: var(--space-shadow); font: inherit; cursor: pointer;
+  padding: 6px 9px; text-align: start; border-radius: 8px;
+  border: 1px solid var(--prefs-edge); color: var(--text); background: var(--panel); font: inherit; cursor: pointer;
 }
 #preferences .shield-core, #preferences .section-glyph {
   flex: none; display: grid; place-items: center; color: var(--accent);
-  border: 1px solid var(--prefs-edge); background: var(--active-fill); border-radius: 11px;
+  background: transparent;
 }
-#preferences .shield-core { width: 36px; height: 36px; }
+#preferences .shield-core { width: 24px; height: 24px; }
 #preferences #prefShield > span:last-child { color: var(--text2); }
-#preferences #prefShield[data-state="on"] .shield-core { color: light-dark(#256455, #93d9bc); }
+#preferences #prefShield[data-state="on"] .shield-core { color: var(--protected-ink); }
 #preferences #prefShield small { font-size: .78rem; color: var(--text2); }
 #preferences .pref-searchbar {
   display: flex; gap: 10px; align-items: center; margin-bottom: 18px; min-height: 44px;
@@ -61,8 +55,8 @@
 }
 #preferences :is(.pref-group, #prefResults) {
   padding: clamp(13px, 2.5cqw, 28px);
-  border: 1px solid var(--prefs-edge); border-radius: 18px;
-  background-color: var(--prefs-glass); background-image: var(--space-sheen); box-shadow: var(--space-shadow);
+  border: 1px solid var(--prefs-edge); border-radius: var(--surface-radius);
+  background: var(--panel);
 }
 #preferences .pref-group > h2, #preferences .pref-results-heading h2 {
   display: flex; gap: 11px; align-items: center; margin: 0; color: var(--text);
@@ -156,7 +150,7 @@
 @container (max-width: 390px) {
   #preferences .prefs-heading { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 6px; }
   #preferences #prefShield { max-width: 53cqw; gap: 6px; font-size: .9rem; }
-  #preferences .shield-core { width: 27px; height: 29px; }
+  #preferences .shield-core { width: 22px; height: 24px; }
   #preferences #prefShield > span:last-child { display: none; }
   #preferences .pref:has(> .pref-measure) { display: grid; grid-template-columns: minmax(0,1fr) auto; }
 }

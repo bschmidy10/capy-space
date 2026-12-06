@@ -9,8 +9,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 import ctypes
 import ctypes.wintypes as wt
-from html import escape, unescape
-from html.parser import HTMLParser
+from html import unescape
 import io
 import json
 import logging
@@ -21,6 +20,7 @@ import threading
 import time
 import zlib
 
+from clipformats import MAX_CHARS, MAX_RICH, _BasicHTML, _Skipped, _safe_text, _screen
 from clipstore import MAX_IMAGE_BYTES as MAX_PNG, MAX_IMAGE_PIXELS as MAX_PIXELS, MAX_IMAGE_SIDE as MAX_SIDE
 
 
@@ -37,9 +37,7 @@ user32.CreateWindowExW.restype = wt.HWND
 user32.DefWindowProcW.restype = ctypes.c_ssize_t
 user32.DefWindowProcW.argtypes = (wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
 CF_UNICODETEXT, WM_CLIPBOARDUPDATE, HWND_MESSAGE = 13, 0x031D, wt.HWND(-3)
-MAX_CHARS = 20_000  # UTF-16 code units, excluding the terminator
 MAX_FILES = 128
-MAX_RICH = 128 * 1024
 MAX_HTML = 512 * 1024
 MAX_SOURCE_BYTES = 64 * 1024 * 1024
 MAX_DIB = MAX_PIXELS * 4 + 4096
@@ -109,78 +107,6 @@ SKIP_REASONS = frozenset({
     "clipboard sequence unavailable", "foreground or clipboard changed", "clipboard changed",
     "capture disabled", "media capture disabled", "listener unavailable",
 })
-
-
-class _Skipped(ValueError):
-    """Only static, non-content reasons may reach watcher status."""
-
-
-def _safe_text(text):
-    if not isinstance(text, str) or len(text) > MAX_CHARS or "\0" in text or not text.strip():
-        raise _Skipped("empty or invalid text")
-    if len(text.encode("utf-16-le")) > 2 * MAX_CHARS:
-        raise _Skipped("text too long or incomplete")
-    _screen(text)
-    return text
-
-
-def _screen(text):
-    import redact
-    if redact.PRIVATE_KEY.search(text) or any(redact.find(line) for line in text.splitlines()):
-        raise _Skipped("sensitive content")
-
-
-class _BasicHTML(HTMLParser):
-    """Rebuild basic formatting from visible text. Never serialize input attributes."""
-    tags = {"b", "strong", "em", "i", "u", "s", "sub", "sup", "code", "pre", "div", "p", "ul", "ol", "li", "br"}
-    blocks = {"div", "p", "ul", "ol", "li", "pre"}
-
-    def __init__(self, has_plain):
-        super().__init__(convert_charrefs=True)
-        self.has_plain = has_plain
-        self.output = []
-        self.words = []
-        self.open_tags = []
-
-    def handle_starttag(self, tag, attrs):
-        if tag in {"script", "style", "template", "noscript", "head", "svg", "iframe", "object", "textarea"}:
-            raise ValueError("unsupported rich content")
-        # Without a plain alternative we cannot establish what styled/unknown elements displayed.
-        if not self.has_plain and (attrs or tag not in self.tags | {"html", "body", "div", "span"}):
-            raise ValueError("unverified rich text")
-        if tag in self.blocks or tag == "br":
-            self.words.append("\n")
-        if tag in self.tags:
-            self.output.append("<" + tag + ">")
-            if tag != "br":
-                if len(self.open_tags) >= 64:
-                    raise ValueError("deep rich content")
-                self.open_tags.append(tag)
-
-    def handle_endtag(self, tag):
-        if tag in self.tags and tag != "br":
-            if not self.open_tags or self.open_tags.pop() != tag:
-                raise ValueError("unbalanced rich content")
-            self.output.append("</" + tag + ">")
-        if tag in self.blocks:
-            self.words.append("\n")
-
-    def handle_data(self, data):
-        self.words.append(data)
-        self.output.append(escape(data, quote=False))
-
-    def sanitized(self, fragment, plain):
-        self.feed(fragment)
-        self.close()
-        if self.open_tags:
-            raise ValueError("unbalanced rich content")
-        visible = _safe_text("".join(self.words).strip())
-        if plain is not None and visible.split() != plain.split():
-            raise ValueError("rich and plain text differ")
-        payload = "".join(self.output).encode("utf-8")
-        if len(payload) > MAX_RICH:
-            raise ValueError("rich content too large")
-        return "rich", plain or visible, payload
 
 
 _HTML_START = b"<!--StartFragment-->"

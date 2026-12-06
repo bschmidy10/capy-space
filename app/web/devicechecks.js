@@ -6,9 +6,9 @@
     recording: "Listening. Say “the sky is blue.”",
     recognizing: "Listening finished. Recognizing the phrase on this device…",
     verifying: "Complete the Windows Hello prompt.",
-    quiet: "The input stayed very quiet for five seconds. Check the selected Windows microphone and mute control, then try again.",
+    quiet: "The input stayed very quiet for five seconds. Check the selected microphone and mute control, then try again.",
     no_words: "The microphone picked up sound. The local recognizer returned no words.",
-    input_error: "The microphone could not deliver a full sample. Check the Windows input and try again.",
+    input_error: "The microphone could not deliver a full sample. Check the audio input and try again.",
     asr_error: "The microphone picked up sound, but local speech recognition could not finish.",
     passed: "Windows Hello verified your identity for this check.",
     cancelled: "Check cancelled.",
@@ -25,8 +25,11 @@
 
   function request(action, body, options = {}) {
     // The shell's general fetch wrapper can replay a request after unlocking.
+    // Override the page's no-referrer policy so the server gets a same-origin
+    // Origin header on these POSTs. Send only the local origin as the referrer.
     return _fetch("/api/device-checks/" + action, {
       method: "POST", credentials: "same-origin", mode: "same-origin", redirect: "error", cache: "no-store",
+      referrerPolicy: "origin",
       headers: {"Content-Type": "application/json", "X-MyRecall": "1"},
       body: JSON.stringify(body), ...options
     });
@@ -41,21 +44,23 @@
     return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
   }
 
-  window.mountDeviceChecks = box => {
+  window.mountDeviceChecks = (box, mac = false) => {
     disposePrevious?.();
     if (!box) return;
     box.innerHTML = `
       <h3 tabindex="0">Capy microphone check</h3>
-      <p>Focus the heading to check Narrator. To test the microphone, say “the sky is blue” during the five-second countdown.</p>
+      <p>${mac ? "" : "Focus the heading to check Narrator. "}To test the microphone, say “the sky is blue” during the five-second countdown.</p>
       <button type="button" class="btn" data-check="microphone">Test microphone</button>
       <p data-input hidden><span data-count role="timer"></span> · <span id="deviceLevelLabel">Input level</span>
         <meter aria-labelledby="deviceLevelLabel" min="0" max="3" value="0" aria-valuetext="Quiet"></meter> <span data-level></span></p>
-      <h3>Windows Hello</h3>
-      <button type="button" class="btn" data-check="hello">Verify with Windows Hello</button>
+      <h3>${mac ? "Touch ID or Mac password" : "Windows Hello"}</h3>
+      <button type="button" class="btn" data-check="hello">Verify with ${mac ? "Touch ID or Mac password" : "Windows Hello"}</button>
       <p role="status" aria-live="polite" aria-atomic="true"></p>
+      <button type="button" class="btn" data-unlock hidden>Unlock Capy</button>
       <button type="button" class="btn" data-cancel hidden>Cancel check</button>`;
     const buttons = [...box.querySelectorAll("[data-check]")];
     const cancel = box.querySelector("[data-cancel]");
+    const unlock = box.querySelector("[data-unlock]");
     const status = box.querySelector("[role=status]");
     const input = box.querySelector("[data-input]");
     const meter = input.querySelector("meter");
@@ -69,6 +74,8 @@
       return box.isConnected && !box.closest("[hidden], details:not([open])") && !document.querySelector(".lockov");
     }
     function present(message) {
+      unlock.hidden = message !== descriptions.locked;
+      if (mac) message = message.replace(/(?:the )?Windows Hello prompt/g, "the macOS prompt").replace(/Windows Hello/g, "Device authentication");
       if (status.textContent !== message) status.textContent = message;
     }
     function release(message, sendCancel, restoreFocus = false) {
@@ -145,6 +152,21 @@
       cancel.focus();
       present(descriptions.starting);
       read(active, "start");
+    }, {signal: events.signal});
+    unlock.addEventListener("click", async () => {
+      unlock.disabled = true;
+      let unlocked = false;
+      try {
+        await requireUnlock();
+        unlocked = true;
+      } catch {
+        // Closing the prompt leaves the check locked.
+      } finally {
+        unlock.disabled = false;
+      }
+      if (!visible()) return;
+      release(unlocked ? "Capy is unlocked. Start a check when you’re ready." : descriptions.locked, false);
+      (unlocked ? buttons[0] : unlock).focus();
     }, {signal: events.signal});
     cancel.addEventListener("click", () => release(descriptions.cancelled, true, true), {signal: events.signal});
     const observer = new MutationObserver(changes => {

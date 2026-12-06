@@ -137,6 +137,10 @@ class AgentOutcomes(unittest.TestCase):
                      self.task + " " * 1000 + " only if approved by finance"):
             with self.subTest(task=task):
                 self.assertIsNone(agent._literal_move(task))
+        if os.name != "nt":
+            for source in (f"{self.root}/../file.txt", "//example.invalid/folder/file.txt"):
+                with self.subTest(source=source):
+                    self.assertIsNone(agent._literal_move(f'Move "{source}" to "{self.dest}"'))
         # A complete-looking target that is absent might be a new filename.
         self.assertEqual(self.episode(self.task, [DONE]).model_calls, 1)
         self.assertEqual(self.dispatches, [])

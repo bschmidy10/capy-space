@@ -21,6 +21,7 @@ const origin = 'http://127.0.0.1:43936';
 const read = name => fs.readFileSync(path.join(cfg.web,name),'utf8');
 const html = read('index.html');
 const scripts = new Set([...html.matchAll(/<script\b[^>]*\bsrc="(\/[\w.-]+\.js)"/g)].map(match=>match[1]));
+const styles = new Set([...html.matchAll(/<link rel="stylesheet" href="(\/[\w.-]+\.css)"/g)].map(match=>match[1]));
 const browserArgs = ['--disable-background-networking','--disable-component-update','--disable-sync',
   '--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND'];
 
@@ -48,12 +49,7 @@ async function exercise(browser, sample) {
       if (scripts.has(key)) return route.fulfill({contentType:'text/javascript',body:read(key.slice(1))});
       if (['/icon-192.png','/favicon-32.png','/favicon.ico'].includes(key))
         return route.fulfill({contentType:'image/png',body:fs.readFileSync(path.join(cfg.web,key === '/favicon.ico' ? 'favicon-32.png' : key.slice(1)))});
-      if (['/liquid.css','/plugins-workspace.css','/settings-workspace.css','/tools-workspace.css','/clipboard-workspace.css'].includes(key)) {
-        const file = path.join(cfg.web,key.slice(1));
-        if (fs.existsSync(file)) return route.fulfill({contentType:'text/css',body:read(key.slice(1))});
-        // A sibling workspace is outside this component's fixture.
-        if (!['/liquid.css','/plugins-workspace.css'].includes(key)) return route.fulfill({contentType:'text/css',body:''});
-      }
+      if (styles.has(key)) return route.fulfill({contentType:'text/css',body:read(key.slice(1))});
       if (key === '/api/status') return route.fulfill({json:{ui_version:1,frames:0,power:{},
         lock:{locked,required:true},shield:catalog.protection}});
       if (key === '/api/hub/inbox') return route.fulfill({json:[]});

@@ -6,11 +6,22 @@ import CapyCore
 /// a mismatch. Progress goes to data/setup.log; the service restarts when the models are in place.
 @MainActor
 final class ModelSetup {
+    enum Target: Sendable {
+        case core, image, light, photo, edit
+
+        var option: String {
+            switch self { case .core: "--models-only"; case .image: "--image-models-only"
+            case .light: "--light-image-models-only"; case .photo: "--photo-models-only"; case .edit: "--edit-models-only" }
+        }
+        var menuTitle: String { self == .core ? "Download AI models…" : "Media setup…" }
+    }
+
     private let paths: CapyPaths
     private let installer: URL
     private var process: Process?
+    private var stoppedByUser = false
     var onChange: ((String?) -> Void)?
-    var onFinished: ((Bool) -> Void)?
+    var onFinished: ((Target, Bool) -> Void)?
 
     init(paths: CapyPaths, installer: URL) {
         self.paths = paths
@@ -20,38 +31,144 @@ final class ModelSetup {
     var isRunning: Bool { process != nil }
     var log: URL { paths.root.appendingPathComponent("data/setup.log") }
 
-    /// The search model in the data folder and the chat model where llmbackend.py looks for it.
+    /// The search model and both parts of the bundled chat model.
     var modelsMissing: Bool {
         let fm = FileManager.default
         let embed = paths.root.appendingPathComponent("models/embeddinggemma-300M-Q8_0.gguf")
         let chat = URL(fileURLWithPath: NSHomeDirectory())
-            .appendingPathComponent(".cache/geniex/models/local/capy-chat-vl/capy-chat-Q4_0.gguf")
-        return !fm.fileExists(atPath: embed.path) || !fm.fileExists(atPath: chat.path)
+            .appendingPathComponent(".cache/geniex/models/local/capy-chat-vl", isDirectory: true)
+        return !fm.fileExists(atPath: embed.path)
+            || !fm.fileExists(atPath: chat.appendingPathComponent("capy-chat-Q4_0.gguf").path)
+            || !fm.fileExists(atPath: chat.appendingPathComponent("capy-chat-mmproj-Q8_0.gguf").path)
     }
 
     var canInstall: Bool { FileManager.default.fileExists(atPath: installer.path) }
+    var canInstallImageModels: Bool {
+        canInstall && FileManager.default.isExecutableFile(atPath: installer.deletingLastPathComponent()
+            .appendingPathComponent("bin/diffusion/sd-cli").path)
+    }
+
+    private func mediaFiles(_ target: Target) -> [(String, Int64)] {
+        let decoder: (String, Int64) = ("z-image/ae.safetensors", 335_000_000)
+        switch target {
+        case .core: return []
+        case .image: return [("z-image/z_image_turbo-Q4_0.gguf", 3_650_000_000),
+                             ("z-image/Qwen3-4B-Instruct-2507-Q4_K_M.gguf", 2_500_000_000), decoder]
+        case .light: return [("z-image/z_image_turbo-Q2_K.gguf", 2_590_000_000),
+                             ("z-image/Qwen3-4B-Instruct-2507-Q2_K.gguf", 1_670_000_000), decoder]
+        case .photo: return [("embeddinggemma-2-Q8_0.gguf", 338_000_000),
+                             ("mmproj-embeddinggemma-2-Q8_0.gguf", 487_000_000)]
+        case .edit: return []
+        }
+    }
+
+    private let editingModels = [
+        (folder: "edit/U2Net-Segmentation", name: "u2net_segmentation", bytes: Int64(68_157_973)),
+        (folder: "real_esrgan_general_x4v3", name: "real_esrgan_general_x4v3", bytes: Int64(1_691_453))
+    ]
+
+    private func editInstalled(at index: Int) -> Bool {
+        let model = editingModels[index]
+        let stem = "\(model.folder)/\(model.name)-onnx-w8a8/\(model.name)_onnx/\(model.name)"
+        return modelBytes(stem + ".onnx") > 0 && modelBytes(stem + ".data") > 0
+    }
+
+    private func modelBytes(_ name: String) -> Int64 {
+        let file = paths.root.appendingPathComponent("models/" + name)
+        return Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+    }
+
+    private func missing(_ target: Target) -> Bool {
+        switch target {
+        case .core: return modelsMissing
+        case .edit: return editingModels.indices.contains { !editInstalled(at: $0) }
+        default: return mediaFiles(target).contains { modelBytes($0.0) == 0 }
+        }
+    }
+
+    private func remaining(_ target: Target) -> String {
+        let files = target == .edit ? editingModels.indices.compactMap { index -> (String, Int64)? in
+            guard !editInstalled(at: index) else { return nil }
+            let model = editingModels[index]
+            return (".downloads/\(model.name)-onnx-w8a8.zip", model.bytes)
+        } : mediaFiles(target)
+        let bytes = files.reduce(Int64(0)) { result, file in
+            modelBytes(file.0) > 0 ? result : result + max(0, file.1 - modelBytes(file.0 + ".part"))
+        }
+        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
+    func offerMedia() {
+        guard canInstall else { return }
+        let directory = paths.root.appendingPathComponent("models", isDirectory: true)
+        let available = (try? paths.root.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity) ?? 0
+        let size = ByteCountFormatter.string(fromByteCount: Int64(available), countStyle: .file)
+        let installed: (Target) -> String = { self.missing($0) ? "About \(self.remaining($0)) left" : "Installed" }
+        let alert = NSAlert()
+        alert.messageText = "Media setup"
+        alert.informativeText = """
+        Available disk space: \(size)
+
+        Image creation: \(canInstallImageModels ? installed(.image) : "Renderer unavailable")
+        Image creation (Light): \(canInstallImageModels ? installed(.light) : "Renderer unavailable")
+        Photo search: \(installed(.photo))
+        Background removal: \(editInstalled(at: 0) ? "Installed" : "Setup required")
+        Fast AI upscaling: \(editInstalled(at: 1) ? "Installed" : "Setup required")
+        """
+        var choices: [() -> Void] = []
+        if isRunning {
+            alert.addButton(withTitle: "Pause download")
+            choices.append { self.cancel() }
+        } else {
+            for (target, label) in [(Target.photo, "Download photo search"), (.edit, "Download photo editing"),
+                                    (.light, "Download Light"), (.image, "Download full image models")] {
+                if missing(target), target == .photo || target == .edit || canInstallImageModels {
+                    alert.addButton(withTitle: label)
+                    choices.append { self.offer(target) }
+                }
+            }
+        }
+        alert.addButton(withTitle: "Show models folder")
+        choices.append { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: directory.path) }
+        alert.addButton(withTitle: "Close")
+        NSApp.activate(ignoringOtherApps: true)
+        let choice = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        if choices.indices.contains(choice) { choices[choice]() }
+    }
 
     /// Ask, then download. Nothing is downloaded without "Accept and Download".
-    func offer() {
-        guard !isRunning, canInstall, modelsMissing else { return }
+    func offer(_ target: Target = .core) {
+        guard !isRunning else { return }
         let small = ProcessInfo.processInfo.physicalMemory <= 8 << 30
         let alert = NSAlert()
-        alert.messageText = "Download Capy Space's AI models?"
-        alert.informativeText = """
-        Capy Space runs its AI on this Mac. It needs two models from Hugging Face:
-        • Chat: Gemma 4 \(small ? "E2B (about 3.4 GB)" : "E4B (about 5.2 GB)"), Apache-2.0
-        • Search: EmbeddingGemma 300M (about 330 MB), under Google's Gemma Terms of Use (ai.google.dev/gemma/terms)
+        if target != .core {
+            guard canInstall, missing(target), target == .photo || target == .edit || canInstallImageModels else { return }
+            switch target {
+            case .photo: alert.messageText = "Download models for photo search?"
+            case .edit: alert.messageText = "Download models for background removal and upscaling?"
+            default: alert.messageText = "Download models for Image Creator?"
+            }
+            let source = target == .edit ? "Qualcomm AI Hub" : "Hugging Face"
+            alert.informativeText = "Capy Space will download about \(remaining(target)) from \(source). Downloads resume where they stop. Capy verifies each complete file before use. Processing stays on this Mac."
+        } else {
+            guard canInstall, modelsMissing else { return }
+            alert.messageText = "Download Capy Space's AI models?"
+            alert.informativeText = """
+            Capy Space runs its AI on this Mac. It needs two models from Hugging Face:
+            • Chat: Gemma 4 \(small ? "E2B (about 3.4 GB)" : "E4B (about 5.2 GB)"), Apache-2.0
+            • Search: EmbeddingGemma 300M (about 330 MB), under Google's Gemma Terms of Use (ai.google.dev/gemma/terms)
 
-        Each file is checked against a pinned SHA-256 before it's used. After that, nothing you ask leaves your Mac.
-        """
+            Each file is checked against a pinned SHA-256 before it's used. After that, nothing you ask leaves your Mac.
+            """
+        }
         alert.addButton(withTitle: "Accept and Download")
         alert.addButton(withTitle: "Not Now")
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        start()
+        start(target)
     }
 
-    private func start() {
+    private func start(_ target: Target) {
         let fm = FileManager.default
         try? fm.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
         if !fm.fileExists(atPath: log.path) {
@@ -62,7 +179,7 @@ final class ModelSetup {
 
         let child = Process()
         child.executableURL = URL(fileURLWithPath: "/bin/bash")
-        child.arguments = [installer.path, "--models-only", "--yes"]
+        child.arguments = [installer.path, target.option, "--yes"]
         var environment = ServiceSupervisor.sanitized(ProcessInfo.processInfo.environment)
         environment["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
         environment["MYRECALL_ROOT"] = paths.root.path
@@ -73,17 +190,18 @@ final class ModelSetup {
         child.standardError = output ?? FileHandle.nullDevice
         child.terminationHandler = { [weak self] ended in
             let ok = ended.terminationStatus == 0
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.finished(ok) } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.finished(target, ok: ok) } }
         }
         do {
             try? fm.removeItem(at: progressFile)
             try child.run()
             process = child
-            onChange?("Downloading AI models…")
+            stoppedByUser = false
+            onChange?("Downloading models…")
             startProgress()
         } catch {
             onChange?(nil)
-            fail()
+            fail(target)
         }
     }
 
@@ -116,25 +234,27 @@ final class ModelSetup {
         }
     }
 
-    private func finished(_ ok: Bool) {
+    private func finished(_ target: Target, ok: Bool) {
         progressTimer?.invalidate()
         progressTimer = nil
         process = nil
         onChange?(nil)
-        onFinished?(ok && !modelsMissing)
-        if !ok || modelsMissing { fail() }
+        let complete = ok && !missing(target)
+        onFinished?(target, complete)
+        if !complete && !stoppedByUser { fail(target) }
     }
 
-    private func fail() {
+    private func fail(_ target: Target) {
         let alert = NSAlert()
         alert.messageText = "The models didn't finish downloading"
-        alert.informativeText = "Check your connection, then choose “Download AI models…” in the Capy Space menu to try again. Details are in \(log.path)."
+        alert.informativeText = "Check your connection, then choose “\(target.menuTitle)” in the Capy Space menu to try again. Details are in \(log.path)."
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
     }
 
     /// SIGTERM: install-mac.sh stops its curl too, and the next download resumes from the .part file.
     func cancel() {
+        stoppedByUser = true
         process?.terminate()
     }
 }

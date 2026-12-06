@@ -3,9 +3,11 @@
 const MT = { since: 0, segs: [], timer: null, sources: localStorage.mrMeetSrc || "both" };
 const mmss = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60;
   return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
-const segLine = (s, cls = "") => `<div class="seg-line ${cls}"><span class="ts">${mmss(s.t)}</span><span class="who ${esc(s.who)}">${esc(s.who)}</span><span>${esc(s.text)}</span></div>`;
+const segLine = (s, cls = "", index = null) => `<div class="seg-line ${cls}" ${index === null ? "" : `id="meet-line-${index}" tabindex="-1"`}>
+  <span class="ts">${mmss(s.t)}</span><span class="who ${esc(s.who)}">${esc(s.who)}</span><span>${esc(s.text)}${index === null ? "" :
+  ` <button type="button" class="btn sm" data-segment-edit="${index}" aria-label="Edit transcript at ${mmss(s.t)}">Edit</button>`}</span></div>`;
 const fmtMeet = (ts) => new Date(ts * 1000).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-const SOURCES = [["both", "Call", "your mic + this PC's sound"], ["mic", "In person", "mic only"], ["system", "PC sound only", "e.g. a webinar"]];
+const SOURCES = [["both", "Call", "Microphone and system audio"], ["mic", "In person", "Microphone only"], ["system", "System audio only", "For example, a webinar"]];
 
 // Wait for each poll to finish before scheduling another. A detached view owns no more polls.
 function pollMeetingView(view, tick, delay) {
@@ -20,9 +22,9 @@ function pollMeetingView(view, tick, delay) {
 async function showMeetings(q = "") {
   clearInterval(MT.timer);
   setNav("meetings");
-  main.innerHTML = `<div class="hub"><h1 style="font-size:24px;margin:10px 0 4px">Meeting notes</h1>
-    <p class="muted">Transcribes your microphone (<b class="who You">You</b>) and what this PC plays (<b class="who Others">Others</b>) on the NPU, then writes a summary,
-      decisions and action items. No audio is kept; transcripts are encrypted on this PC. Let people know they're being transcribed.</p>
+  main.innerHTML = `<div class="hub"><h1>Meeting notes</h1>
+    <p class="muted">Capy transcribes your microphone (<b class="who You">You</b>) and system audio (<b class="who Others">Others</b>) on this device, then writes a summary,
+      decisions and action items. Capy encrypts transcripts and discards the audio. Let people know you are transcribing the meeting.</p>
     <div class="mrec" id="mrec"></div>
     <div class="row" style="display:flex;gap:10px;align-items:center;margin-top:18px">
       <h2 style="margin:0;flex:1">Past meetings</h2>
@@ -56,18 +58,42 @@ async function renderRecorder() {
     box.innerHTML = `<div class="row"><input type="text" id="mtitle" placeholder="Meeting name (optional) - e.g. Weekly sync with design">
         <span class="seg" id="msrc">${SOURCES.map(([v, l, d]) => `<button type="button" data-v="${v}" title="${d}" class="${MT.sources === v ? "on" : ""}">${l}</button>`).join("")}</span>
         <button class="btn recgo" id="mstart">● Start taking notes</button></div>
-      <div class="muted" style="margin-top:8px;font-size:12.5px">Tip: start and stop from the tray icon too, or say “start meeting notes”. Headphones give the cleanest “You / Others” split.</div>`;
+      <div class="row"><label id="mmicLabel">Microphone <select class="btn" id="mmic"><option value="">System default</option></select></label></div>
+      <p class="muted" role="status"></p>
+      <div class="muted" style="margin-top:8px;font-size:12.5px">You can also say “start meeting notes”. Headphones give the cleanest separation between your microphone and system audio.</div>`;
+    const start = $("#mstart"), note = box.querySelector("[role=status]");
+    const mic = $("#mmic");
+    let inputs = [];
+    api("/api/meetings/inputs").then(devices => {
+      if (!mic.isConnected || !Array.isArray(devices)) return;
+      inputs = devices;
+      mic.append(...devices.map((device, index) => new Option(device.name, index)));
+    }).catch(() => {});
+    const showReadiness = () => {
+      $("#mmicLabel").hidden = MT.sources === "system";
+      box.querySelectorAll("#msrc button").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.v === MT.sources)));
+      const reasons = Object.entries(st.audio_readiness || {}).filter(([source]) => MT.sources === "both" || source === MT.sources);
+      note.textContent = reasons.map(([, reason]) => reason).join(" ");
+    };
+    showReadiness();
     box.querySelectorAll("#msrc button").forEach((b) => b.addEventListener("click", () => {
       MT.sources = b.dataset.v; localStorage.mrMeetSrc = MT.sources;
       box.querySelectorAll("#msrc button").forEach((x) => x.classList.toggle("on", x === b));
+      showReadiness();
     }));
-    const start = $("#mstart");
     start.addEventListener("click", async () => {
       box.dataset.pending = "start";
       start.disabled = true; start.innerHTML = `<span class="spinner"></span>Starting…`;
-      try { await api("/api/meetings/start", { sources: MT.sources, title: $("#mtitle").value }); }
-      catch {
-        if (start.isConnected) { start.disabled = false; start.textContent = "Try starting notes again"; }
+      const microphone = MT.sources !== "system" && mic.value !== "" ? inputs[Number(mic.value)] : null;
+      try { await api("/api/meetings/start", { sources: MT.sources, title: $("#mtitle").value, ...(microphone ? {microphone} : {}) }); }
+      catch (error) {
+        if (start.isConnected) {
+          start.disabled = false;
+          start.textContent = "Try starting notes again";
+          let message;
+          try { message = JSON.parse(error.message).error; } catch {}
+          note.textContent = message || "Couldn’t start recording. Check microphone and system audio permissions.";
+        }
         return;
       } finally { delete box.dataset.pending; }
       if (!box.isConnected) return;
@@ -110,7 +136,7 @@ async function meetingTick() {
   if (!lv.recording || !live) return;
   MT.segs.push(...lv.segments); MT.since += lv.segments.length;
   $("#mclock").textContent = mmss(lv.elapsed);
-  $("#mmeters").innerHTML = lv.tracks.map((t) => `<span class="meter"><b class="who ${esc(t.who)}">${esc(t.who)}</b><i><b style="width:${Math.round(t.level * 100)}%"></b></i>${t.error ? `<span style="color:var(--rec)">⚠ ${esc(t.error)}</span>` : ""}</span>`).join("");
+  $("#mmeters").innerHTML = lv.tracks.map((t) => `<span class="meter"><b class="who ${esc(t.who)}">${esc(t.who)}</b><i aria-hidden="true"><b style="--level:${Math.min(1, Math.max(0, Number(t.level) || 0))}"></b></i>${t.error ? `<span style="color:var(--rec)">${esc(t.error)}</span>` : ""}</span>`).join("");
   const atEnd = live.scrollHeight - live.scrollTop - live.clientHeight < 40;
   const partials = lv.tracks.filter((t) => t.partial).map((t) => segLine({ t: lv.elapsed, who: t.who, text: t.partial }, "partial"));
   live.innerHTML = (MT.segs.length || partials.length) ? MT.segs.slice(-200).map((s) => segLine(s)).join("") + partials.join("")
@@ -146,7 +172,7 @@ async function renderMeetingList(q) {
 }
 
 // ---------------------------------------------------------------- one meeting
-async function showMeeting(id) {
+async function showMeeting(id, focusAt = null) {
   clearInterval(MT.timer);
   setNav("meetings");
   const revision = navRevision;
@@ -160,7 +186,7 @@ async function showMeeting(id) {
   const list = (arr) => arr?.length ? `<ul>${arr.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<span class="muted">None</span>`;
   const busy = !!(m.status === "processing" || m.phase);
   MT.detailBusy = busy;
-  const notes = busy ? `<div class="mrec"><span class="spinner"></span>Writing notes on the NPU… ${esc(m.phase || "")} <span class="muted">(about 20 s for a short call, a few minutes for an hour)</span></div>`
+  const notes = busy ? `<div class="mrec"><span class="spinner"></span>Preparing meeting notes… ${esc(m.phase || "")}</div>`
     : m.status === "error" ? `<div class="mrec" style="border-color:var(--rec)">Couldn't write notes: ${esc(m.error || "")} <button class="btn" id="mredo2">Try again</button></div>`
     : `<div class="mnotes">
       <section class="wide"><h3>Summary</h3>${esc(n.summary || "")}</section>
@@ -174,16 +200,19 @@ async function showMeeting(id) {
       <a class="btn" href="/api/meetings/${id}.md" download>Export .md</a>
       <button class="btn" id="mcopy">Copy notes</button>
       <button class="btn" id="mredo" ${busy ? "disabled" : ""}>Rewrite notes</button>
+      <button class="btn" data-note-field="summary" ${busy ? "disabled" : ""}>Rewrite summary</button>
+      <button class="btn" data-note-field="action_items" ${busy ? "disabled" : ""}>Rewrite action items</button>
       <button class="btn danger" id="mdel">Delete</button></div>
-    <h1 style="font-size:24px;margin:14px 0 2px" id="mttl" title="Click to rename">${esc(m.title || n.title || "Untitled meeting")}</h1>
+    <h1 id="mttl" title="Click to rename">${esc(m.title || n.title || "Untitled meeting")}</h1>
     <div class="muted">${esc(fmtMeet(m.started))} · ${Math.max(1, Math.round(m.duration / 60))} min · ${m.segments.length} lines ·
       ${m.sources === "both" ? "mic + PC sound" : m.sources === "mic" ? "mic only" : "PC sound only"}</div>
     ${notes}
     <form class="mask" id="mask"><input id="maskq" placeholder="Ask about this meeting… e.g. what did we agree about the budget? who owns the timeline?" ${busy ? "disabled" : ""}>
       <button class="btn primary">Ask</button></form><div id="mans"></div>
-    <details class="mtrans" ${n.summary ? "" : "open"}><summary>Transcript (${m.segments.length} lines)</summary>
+    <details class="mtrans" ${n.summary && focusAt === null ? "" : "open"}><summary>Transcript (${m.segments.length} lines)</summary>
       <input id="mfilter" class="hkrec" style="width:260px;margin-top:10px" placeholder="Find in transcript…">
-      <div class="lines" id="mlines">${m.segments.map((s) => segLine(s)).join("") || `<span class="muted">No speech was heard.</span>`}</div></details></div>`;
+      <p id="mtransStatus" class="muted" role="status"></p>
+      <div class="lines" id="mlines">${m.segments.map((s, i) => segLine(s, "", busy ? null : i)).join("") || `<span class="muted">No speech was heard.</span>`}</div></details></div>`;
   $("#mback").addEventListener("click", () => showMeetings());
   $("#mttl").addEventListener("click", async () => {
     const title = $("#mttl"), t = prompt("Rename meeting", title.textContent); if (!t) return;
@@ -199,8 +228,14 @@ async function showMeeting(id) {
       await navigator.clipboard.writeText(md.split("\n## Transcript")[0]); button.textContent = "Copied ✓";
     } catch { button.textContent = "Retry copying notes"; }
   });
-  const redo = async () => { await api(`/api/meetings/${id}/renotes`, {}); if (revision === navRevision) showMeeting(id); };
+  const redo = async event => {
+    const button = event.currentTarget, field = button.dataset.noteField;
+    button.disabled = true;
+    try { await api(`/api/meetings/${id}/renotes`, field ? {field} : {}); if (revision === navRevision) showMeeting(id); }
+    catch { if (button.isConnected) { button.disabled = false; button.textContent = "Retry rewriting notes"; } }
+  };
   $("#mredo").addEventListener("click", redo); $("#mredo2")?.addEventListener("click", redo);
+  main.querySelectorAll("[data-note-field]").forEach(button => button.addEventListener("click", redo));
   $("#mdel").addEventListener("click", async () => {
     if (!confirm("Delete this meeting's notes and transcript permanently?")) return;
     await api(`/api/meetings/${id}/delete`, {}); if (revision === navRevision) showMeetings();
@@ -211,9 +246,29 @@ async function showMeeting(id) {
   }));
   $("#mfilter").addEventListener("input", () => {
     const f = $("#mfilter").value.trim().toLowerCase();
-    $("#mlines").innerHTML = m.segments.filter((s) => !f || s.text.toLowerCase().includes(f) || s.who.toLowerCase() === f)
-      .map((s) => segLine(s)).join("") || `<span class="muted">No lines match.</span>`;
+    $("#mlines").innerHTML = m.segments.map((s, i) => (!f || s.text.toLowerCase().includes(f) || s.who.toLowerCase() === f)
+      ? segLine(s, "", busy ? null : i) : "").join("") || `<span class="muted">No lines match.</span>`;
   });
+  $("#mlines").onclick = async event => {
+    const button = event.target.closest("[data-segment-edit]");
+    if (!button || busy) return;
+    const i = Number(button.dataset.segmentEdit), segment = m.segments[i];
+    const speaker = prompt("Speaker name", segment.who);
+    if (speaker === null) return;
+    const seconds = prompt("Timestamp in seconds", String(segment.t));
+    if (seconds === null) return;
+    button.disabled = true;
+    try {
+      await api(`/api/meetings/${id}/segment`, {i, speaker, seconds:Number(seconds), revision:m.transcript_revision || 0});
+      if (button.isConnected) showMeeting(id, Number(seconds));
+    } catch { if (button.isConnected) { button.disabled = false; $("#mtransStatus").textContent = "Couldn’t update this line. Check the timestamp or reopen the meeting."; } }
+  };
+  if (focusAt !== null && !busy) {
+    const i = m.segments.findIndex(segment => Math.abs(segment.t - focusAt) <= 1);
+    const line = document.getElementById(`meet-line-${i}`);
+    if (line) { line.scrollIntoView({block:"center"}); line.focus({preventScroll:true}); }
+    else $("#mtransStatus").textContent = "That timestamp has no matching transcript line.";
+  }
   $("#mask").addEventListener("submit", (e) => { e.preventDefault(); const q = $("#maskq").value.trim(); if (q) askMeeting(id, q, $("#mans")); });
   if (busy) pollMeetingView($("#mdetail"), meetingDetailTick, 2000);
 }
@@ -234,14 +289,23 @@ async function askMeeting(id, q, box, msg = null) {
     const r = await fetch(`/api/meetings/${id}/ask`, {method:"POST",
       headers:{"Content-Type":"application/json", "X-MyRecall":"1"}, body:JSON.stringify({q})});
     return await readToolAnswer(r, text => {
-      if (box && answer.isConnected) answer.innerHTML = mdLite(text);
-      if (msg) { msg.content = text; msg.html = null; renderConv(); }
+      const html = mdLite(text).replace(/\[(\d{1,3}):(\d\d)(?::(\d\d))?\]/g, (quote, a, b, c) => {
+        const time = c === undefined ? Number(a) * 60 + Number(b) : Number(a) * 3600 + Number(b) * 60 + Number(c);
+        return `<button type="button" class="btn sm" data-meeting-at="${time}" data-meeting-id="${esc(id)}">${quote}</button>`;
+      });
+      if (box && answer.isConnected) answer.innerHTML = html;
+      if (msg) { msg.content = text; msg.html = html; renderConv(); }
     });
   } catch (error) {
     if (!box) throw error;
     answer.textContent = "Couldn’t answer from this meeting. Try again.";
   }
 }
+
+document.addEventListener("click", event => {
+  const button = event.target.closest("[data-meeting-at]");
+  if (button) showMeeting(button.dataset.meetingId, Number(button.dataset.meetingAt));
+});
 
 // ---------------------------------------------------------------- hub integration ("start meeting notes", "what did we decide…")
 function meetingRoute(s) {

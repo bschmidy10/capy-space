@@ -35,6 +35,10 @@ async function showCapyFind(initialQuery = "") {
         <option value="asc">Ascending</option><option value="desc">Descending</option></select>
       <button id="findRefresh" class="btn" disabled>Refresh index</button>
     </div>
+    <details id="findSavedFilters"><summary>Saved filters</summary><div class="row">
+      <select data-saved-options class="hkrec" aria-label="Saved Files filters"></select>
+      <button class="btn" type="button" data-filter-save>Save filter</button><button class="btn" type="button" data-filter-remove>Remove saved filter</button></div>
+      <p data-filter-status role="status"></p></details>
     <p id="findStatus" class="muted" role="status"></p>
     <button id="findRetry" class="btn" hidden>Retry index status</button>
     </section>
@@ -47,6 +51,7 @@ async function showCapyFind(initialQuery = "") {
         <label for="findQuestion">Question about selected files</label>
         <input id="findQuestion" type="text" maxlength="1800" class="hkrec glass-inset" autocomplete="off" required>
         <button id="findAskSubmit" class="btn go" type="submit" disabled>Ask</button>
+        <button id="findCompare" class="btn" type="button" disabled>Compare two files</button>
       </form>
       <p id="findAskStatus" role="status"></p><div id="findAnswer"></div>
     </details>
@@ -85,7 +90,7 @@ async function showCapyFind(initialQuery = "") {
         index and shows ranked files inside the applied roots. Its coverage depends on that index.</p>
       <p>Filename search scans file and folder metadata. It skips linked, hidden, system, offline and excluded folders
         and files, including AppData and the installation data folder. Scan counts include selected roots.
-        On Windows, live updates monitor changes in the selected folders. A notification overflow
+        On Windows and macOS, live updates monitor changes in the selected folders. A notification overflow
         triggers a root rescan. Where notifications are unavailable, Find rescans the affected roots
         at intervals of at least one minute. Reopening Files after restart or unlock resumes enabled live updates.</p>
     </details>
@@ -113,6 +118,7 @@ async function showCapyFind(initialQuery = "") {
   }
   function askControls() {
     el("AskSubmit").disabled = !!asking || !selected.size || !question.value.trim();
+    el("Compare").disabled = !!asking || selected.size !== 2;
     el("Selection").textContent = `Files to include (${selected.size} selected, up to ${maxFiles})`;
     for (const input of el("Choices").querySelectorAll("input")) {
       input.disabled = !input.checked && selected.size >= maxFiles;
@@ -153,9 +159,11 @@ async function showCapyFind(initialQuery = "") {
   }
   const visit = new AbortController(), listener = {signal: visit.signal};
   const bridge = window.chrome?.webview;
+  const macQuickLook = bridge?.platform === "macos";
   function overlayVisibility(event) {
     if (event.data?.type === "show") covered = false;
     if (event.data?.type === "hide") { covered = true; discardQuestion(); }
+    if (event.data?.type === "quick-look-error" && canHandoff()) failure(new Error("Quick Look couldn’t open this file."));
   }
   bridge?.addEventListener("message", overlayVisibility);
   document.addEventListener("visibilitychange", () => { if (document.hidden) discardQuestion(); }, listener);
@@ -169,20 +177,22 @@ async function showCapyFind(initialQuery = "") {
   });
   navigation.observe(main, {childList:true});
   question.oninput = () => { resetAnswer(); askControls(); };
-  el("AskForm").onsubmit = async event => {
+  async function fileQuestion(event, compare = false) {
     event.preventDefault();
-    const text = question.value.trim(), scope = [...selected].map(id => files.get(id));
+    const text = compare ? "Show the textual differences between these documents." : question.value.trim();
+    const scope = [...selected].map(id => files.get(id));
+    if (compare && scope.length !== 2) return;
     if (!canHandoff() || asking || !text || !scope.length || scope.length > maxFiles || scope.some(file => !file)) return;
     const controller = asking = new AbortController();
     const current = () => asking === controller && canHandoff();
     askControls();
     el("Answer").textContent = "";
-    el("AskStatus").textContent = "Reading selected files…";
+    el("AskStatus").textContent = compare ? "Comparing selected documents…" : "Reading selected files…";
     try {
       const attachments = scope.map(file => ({kind:"file", id:file.id}));
       const payload = attachments.length === 1 ? {question:text, attachment:attachments[0]} : {question:text, attachments};
       const options = {credentials:"same-origin", mode:"same-origin", redirect:"error", cache:"no-store", signal:controller.signal};
-      const response = await _fetch("/api/attachments/ask", {...options, method:"POST",
+      const response = await _fetch(compare ? "/api/attachments/compare" : "/api/attachments/ask", {...options, method:"POST",
         headers:{"Content-Type":"application/json", "X-MyRecall":"1"}, body:JSON.stringify(payload)});
       if (!current()) return;
       if (response.status === 423) return utilityLockScreen("files");
@@ -196,13 +206,20 @@ async function showCapyFind(initialQuery = "") {
       if (!current()) return;
       if (!unlocked) return utilityLockScreen("files");
       el("Answer").textContent = reply.answer;
-      el("AskStatus").textContent = "Asked about " + scope.map(file => file.label).join(", ") + ".";
+      el("AskStatus").textContent = (compare ? "Compared " : "Asked about ") + scope.map(file => file.label).join(", ") + "." +
+        (reply.excerpt ? " Comparison covers the available excerpts." : "") + (reply.truncated ? " Some differences were omitted." : "");
     } catch (error) {
       if (current()) el("AskStatus").textContent = error.message || "Couldn’t answer from these files.";
     } finally {
       if (current()) { asking = null; askControls(); }
     }
-  };
+  }
+  el("AskForm").onsubmit = event => fileQuestion(event);
+  el("Compare").onclick = event => fileQuestion(event, true);
+  mountWorkspaceFilters(el("SavedFilters"), "files", () => ({query:query.value, mode:mode.value, sort:el("Sort").value, order:el("Order").value}), filter => {
+    query.value = filter.query; mode.value = filter.mode; el("Sort").value = filter.sort; el("Order").value = filter.order;
+    search();
+  });
   function clearResults() {
     resetAnswer();
     files.clear(); selected.clear();
@@ -244,18 +261,32 @@ async function showCapyFind(initialQuery = "") {
           files.set(r.id, {id:r.id, label, path:r.path});
           if (!append && canHandoff() && selected.size < maxFiles) selected.add(r.id);
         }
-        return `<div class="mitem glass-surface" tabindex="0">
+        const quickLook = macQuickLook && attachable && /\.(pdf|docx?|pptx?|xlsx?|txt|md|csv|tsv|json|log|png|jpe?g|webp|bmp|gif|tiff?|heic)$/i.test(label);
+        return `<div class="mitem glass-surface" tabindex="0"${quickLook ? ' aria-keyshortcuts="Space"' : ""}>
         <strong>${esc(r.name)}</strong><div>${esc(r.path)}</div>
         <div class="muted">${esc(formatSize(r.size))} · ${esc(new Date(r.mtime * 1000).toLocaleString())}</div>
         ${attachable ? '<button class="btn sm" type="button" data-use-file>Use in Capy</button>' : ""}
-        <button class="btn sm" type="button" data-find-reveal="${esc(r.path)}">Reveal in Explorer</button>
+        ${quickLook ? '<button class="btn sm" type="button" data-quick-look>Quick Look</button>' : ""}
+        <button class="btn sm" type="button" data-find-reveal="${esc(r.path)}">${macQuickLook ? "Show in Finder" : "Reveal in Explorer"}</button>
         <button class="btn sm" type="button" data-copy="${esc(r.path)}">Copy path</button></div>`;
       }).join("");
       results.insertAdjacentHTML("beforeend", html);
       for (let i = firstNew; i < results.children.length; i++) {
-        const button = results.children[i].querySelector("[data-use-file]");
+        const row = results.children[i];
+        const button = row.querySelector("[data-use-file]");
         if (!button) continue;
         const file = files.get(page.results[i - firstNew].id);
+        const preview = row.querySelector("[data-quick-look]");
+        if (preview) {
+          preview.onclick = () => {
+            if (canHandoff()) bridge.postMessage("quick-look:" + file.id);
+          };
+          row.onkeydown = event => {
+            if (event.target !== row || event.key !== " " || event.repeat) return;
+            event.preventDefault();
+            preview.click();
+          };
+        }
         button.onclick = async () => {
           if (!canHandoff() || !button.isConnected || button.disabled) return;
           button.disabled = true;
@@ -307,7 +338,7 @@ async function showCapyFind(initialQuery = "") {
       reveal.disabled = true;
       try {
         await request("reveal", {path: reveal.dataset.findReveal});
-        el("Message").textContent = "Selected in Explorer.";
+        el("Message").textContent = macQuickLook ? "Selected in Finder." : "Selected in Explorer.";
       } catch (error) {
         el("Error").textContent = error.message || "Unable to select this item.";
       } finally {
@@ -341,7 +372,7 @@ async function showCapyFind(initialQuery = "") {
     appliedRoots = s.roots;
     el("ContentIndex").hidden = appliedRoots.length !== 0;
     const phase = {scanning: "Scanning · " + s.scanned.toLocaleString() + " seen",
-      waiting: {windows: "Watching for file changes", mixed: "Watching changes · timed fallback for some roots",
+      waiting: {windows: "Watching for file changes", macos: "Watching for file changes", mixed: "Watching changes · timed fallback for some roots",
         timer: "Timed rescan fallback"}[s.monitor] || "Automatic updates active",
       locked: "Scan stopped at lock. Reopen Files or refresh to resume.",
       error: "Scan interrupted. Refresh to retry.", idle: s.live ? "Refresh to resume updates." : "Manual updates"}[s.phase];

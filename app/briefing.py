@@ -193,10 +193,9 @@ def build(cfg: dict, ctx: dict, intro: bool = True) -> dict:
     if intro and personal:  # only worth a model call when there's something about *your* day
         try:
             out["intro"] = (ctx["llm"](
-                f"You are Capy, a calm, friendly capybara assistant. Write the user's morning briefing opener: start with "
-                f"\"{hello}!\" then one or two short, warm sentences about what matters most for THEIR day (weather to plan for, "
-                f"their team's game, a reminder). News headlines are general stories, not the user's plans - mention at most one, "
-                f"clearly as news. Use only these facts, never invent any, no lists, no emojis:\n" + "\n".join(lines))
+                "Summarize the most relevant item from this briefing in one or two plain sentences. "
+                "The interface already shows the greeting. Label headlines as news. "
+                "Use only the supplied facts, and omit lists and emojis:\n" + "\n".join(lines))
                 or "").strip().replace("⁣", "")
         except Exception as e:
             log.info("briefing intro: %s", e)
@@ -206,10 +205,7 @@ def build(cfg: dict, ctx: dict, intro: bool = True) -> dict:
         personal = [x for x in lines if not x.startswith("General news")]
         out.update(locked=True, yesterday=None, reminders=[], text="\n".join(lines), intro="")
     if not out["intro"]:
-        out["intro"] = (f"{hello}! Here's your {now:%A} at a glance." if personal else
-                        f"{hello}! Here are today's top headlines." if lines else
-                        f"{hello}! Your local briefing is ready." if protected else
-                        f"{hello}! Tell me your city, teams and news topics and I'll brief you every morning.")
+        out["intro"] = "" if personal or lines else "No briefing items available yet."
     out["ms"] = round(1000 * (time.time() - t0))
     if out["locked"] == locked_at_lookup:
         _cache["v"] = (key, time.time(), out)

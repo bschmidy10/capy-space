@@ -19,7 +19,7 @@ leave the machine.
 - **Meetings and captions**: local transcription and notes
 - **"Do it for me"**: an agent that works your apps through Windows UI Automation and asks before every change
 - **Power modes**: battery-aware CPU limits and a battery power budget
-- **Capy Shield**: one switch that blocks recording and outbound network calls
+- **Capy Shield**: block general web requests and microphone or system-audio recording
 
 ## Requirements
 
@@ -54,11 +54,15 @@ and shows its source and size:
 | [EmbeddingGemma 2](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF) + projector (optional) | photo search by look | 825 MB | Apache-2.0 |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) server | runs the models | ~15-40 MB | MIT |
 
-### macOS (preview: server and web UI)
+### macOS (developer preview)
 
-On a Mac (Apple Silicon recommended) the Python server and web UI run headless: chat on llama.cpp with Metal, search
-by meaning, Capy's memory, web answers, briefings and file search. Screen history, the overlay, hotkeys and Touch ID
-unlock are not ported yet; see [PORTING.md](PORTING.md).
+On Apple Silicon with macOS 14 or later, install the DMG from [GitHub Releases](https://github.com/bschmidy10/capy-space/releases/latest).
+Open Capy Space from Applications, then use the menu bar or **⌥Space** to open the overlay. The app offers to
+download the local chat, vision and search models. Screen history, Touch ID unlock, text clipboard history,
+voice and live captions are available on macOS. See [macos/README.md](macos/README.md) for setup and
+[PORTING.md](PORTING.md) for the platform feature list.
+
+A source installation is also available:
 
 ```bash
 git clone https://github.com/bschmidy10/capy-space ~/Library/Application\ Support/MyRecall
@@ -81,14 +85,17 @@ are not set up by the installer yet; see [THIRD-PARTY.md](THIRD-PARTY.md).
 
 Everything Capy records stays in `%LOCALAPPDATA%\MyRecall\data` on your PC (on a Mac,
 `~/Library/Application Support/MyRecall/data`): snapshot images and notes are encrypted for your Windows account
-(DPAPI; on a Mac, with a key in your login Keychain). The text read from your screen, window titles and app names are
-kept unencrypted in the search database, so search works without unlocking; they are protected by your account's
-file permissions and, if you use it, the device's disk encryption (BitLocker / FileVault). Web lookups send only the question (or a city for weather) to the sources shown in the
+(DPAPI; on a Mac, with a key in your login Keychain). On macOS, screen text, window titles, clipboard search and file
+search indexes also use Keychain-backed encryption. Capy migrates existing indexes on first launch. Old backups and
+filesystem snapshots can still contain copies made before migration. On Windows, the search indexes rely on account
+file permissions and BitLocker when enabled. Capy requires the configured device unlock for protected searches.
+Web lookups send only the question (or a city for weather) to the sources shown in the
 answer. Nothing is uploaded anywhere else, and there is no telemetry.
 
-**Capy Shield is on after a fresh install.** While it's on, Capy doesn't go online at all (it says so instead of
-guessing) and doesn't record your microphone or system sound; screen history and everything local keep working.
-Turn Shield off in Capy Space when you want live answers, captions or meeting notes.
+**Capy Shield is on after a fresh install.** Shield blocks general web answers and microphone or system-audio recording.
+Screen history and local features keep working. Sports-score questions can fetch a fresh ESPN scoreboard with Shield
+on. ESPN receives league and date parameters, and Capy interprets your question locally. The optional Sports Scores
+subscriptions also use fixed league and date requests for the scoreboard view.
 
 ## Development
 

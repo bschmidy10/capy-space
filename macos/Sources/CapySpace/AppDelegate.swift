@@ -1,6 +1,11 @@
 import AppKit
+import CoreGraphics
 import ServiceManagement
 import CapyCore
+import UserNotifications
+#if canImport(Sparkle)
+import Sparkle
+#endif
 
 @main
 enum CapySpaceMain {
@@ -17,23 +22,45 @@ enum CapySpaceMain {
 /// The menu-bar item, the global hotkeys, capy: links, and the local server's lifecycle. Replaces tray.py's tray
 /// icon and the startup task on Windows.
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
     private let paths = CapyPaths.current()
     private var overlay: OverlayController?
     private var client: HubClient?
     private var hotKey: GlobalHotKey?
+    private var commandTapShortcut: GlobalCommandTap?
+    private var commandTapItem: NSMenuItem?
+    private var commandTapPermissionItem: NSMenuItem?
+    private enum CommandTapState: String {
+        case off = "Off"
+        case needsPermission = "Needs Input Monitoring"
+        case unavailable = "Listener unavailable"
+        case ready = "Ready"
+    }
+    private static let commandTapPreference = "DoubleCommandTap"
     private var clipboardHotKey: GlobalHotKey?
     private var captionsHotKey: GlobalHotKey?
     private var captions: CaptionPanel?
     private var models: ModelSetup?
     private var modelsItem: NSMenuItem?
+    private var imageModelsItem: NSMenuItem?
     private var supervisor: ServiceSupervisor?
     private var control: ControlServer?
     private var serviceItem: NSMenuItem?
     private var loginItem: NSMenuItem?
+    private var updatesItem: NSMenuItem?
+    private var windowModeItem: NSMenuItem?
+    private var zoomInItem: NSMenuItem?
+    private var zoomOutItem: NSMenuItem?
+    private var actualSizeItem: NSMenuItem?
+    #if canImport(Sparkle)
+    private var updater: SPUStandardUpdaterController?
+    #endif
     private var terminating = false
     private var hotkeySpec = HotkeySpec(HotkeySpec.defaultSpec)!
     private var statusItem: NSStatusItem?
+    private var statusMenu: NSMenu?
+    private var statusPopover: StatusPopover?
+    private var selectionRequest = 0
     private var openItem: NSMenuItem?
     private var stateItem: NSMenuItem?
     private var pauseItem: NSMenuItem?
@@ -57,22 +84,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         #endif
         if runningOutsideApplications && !askToContinueOutsideApplications() { NSApp.terminate(nil); return }
+        #if canImport(Sparkle)
+        if !runningOutsideApplications, Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil {
+            updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+        }
+        #endif
+        UNUserNotificationCenter.current().delegate = self
         try? FileManager.default.createDirectory(at: paths.token.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard let hub = HubOrigin.fromConfig(at: paths.config) else {
             fail("Capy Space couldn't read web_port in \(paths.config.path). Fix or remove the setting, then open Capy Space again.")
             return
         }
         hotkeySpec = HotkeySpec.fromConfig(data: try? Data(contentsOf: paths.config))
-        let client = HubClient(paths: paths, origin: hub)
+        let supervisor = ServiceSupervisor(paths: paths, port: hub.port)
+        let client = HubClient(origin: hub) { [weak supervisor] in supervisor?.token }
         self.client = client
+        NSApp.servicesProvider = self
         captions = CaptionPanel(client: client)
 
-        let overlay = OverlayController(paths: paths, hub: hub)
+        let overlay = OverlayController(paths: paths, hub: hub, client: client)
         overlay.onAvailabilityChange = { [weak self] up in self?.availabilityChanged(up) }
         self.overlay = overlay
 
         // The server is this app's child: it starts with the app and stops when you quit it.
-        let supervisor = ServiceSupervisor(paths: paths, port: hub.port)
         supervisor.onChange = { [weak self] status in self?.serviceChanged(status) }
         self.supervisor = supervisor
         let models = ModelSetup(paths: paths, installer: supervisor.installer)
@@ -81,7 +115,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let text { self.stateItem?.title = text } else { self.availabilityChanged(self.overlay?.isReady ?? false) }
             self.refreshModelsItem()
         }
-        models.onFinished = { [weak supervisor] ok in if ok { supervisor?.restart() } }
+        models.onFinished = { [weak supervisor] target, ok in
+            if (target == .core || target == .photo) && ok { supervisor?.restart() }
+        }
+        overlay.onMediaSetup = { [weak models] in models?.offerMedia() }
+        overlay.onPrivacySetup = { [weak self] in self?.openPrivacySettings() }
         self.models = models
         buildStatusItem()
         supervisor.start()
@@ -106,6 +144,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             openItem?.keyEquivalent = ""
             stateItem?.title = "Shortcut \(hotkeySpec) is taken: set mac_hotkey in config.json"
         }
+        let commandStatus = refreshCommandTapShortcut()
+        overlay.log("Double-tap Command: \(commandStatus.rawValue)")
 
         let clipboardSpec = HotkeySpec.clipboardFromConfig(data: try? Data(contentsOf: paths.config))
         if let clipboardSpec {
@@ -138,18 +178,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .hide, .quit: overlay.hide(restoreFocus: true)
         case .prep: break
         case .captions: captions?.toggle()
+        case .imageReady: postActivity("A Capy image is ready", view: "create")
+        case .scoreFinal: postActivity("A game you follow has a final score", view: "scoreboard")
+        }
+    }
+
+    private func postActivity(_ title: String, view: String) {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { allowed, _ in
+            guard allowed else { return }
+            DispatchQueue.main.async {
+                let content = UNMutableNotificationContent()
+                content.title = "Capy Space"
+                content.body = title
+                content.userInfo = ["view": view]
+                let request = UNNotificationRequest(identifier: "capy-" + view, content: content, trigger: nil)
+                UNUserNotificationCenter.current().add(request)
+            }
+        }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                           withCompletionHandler completionHandler: @escaping () -> Void) {
+        let view = response.notification.request.content.userInfo["view"] as? String
+        DispatchQueue.main.async { [weak self] in
+            if view == "create" || view == "scoreboard", let view { self?.overlay?.show(view: view) }
+            completionHandler()
         }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let supervisor, !terminating else { return .terminateNow }
         terminating = true
+        commandTapShortcut = nil
+        statusPopover?.close()
         overlay?.hide(restoreFocus: true)
         captions?.hide()
         models?.cancel()
         control?.stop()
         // Give the server time to save meeting notes and stop its model servers.
-        supervisor.stop { NSApp.reply(toApplicationShouldTerminate: true) }
+        supervisor.stop { DispatchQueue.main.async { NSApp.reply(toApplicationShouldTerminate: true) } }
         return .terminateLater
     }
 
@@ -166,6 +233,81 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         client.inject(question: question) { _ in overlay.show(view: "home") }
     }
 
+    @objc(askCapyAboutSelection:userData:error:)
+    func askCapyAboutSelection(_ pasteboard: NSPasteboard, userData: String?,
+                              error: AutoreleasingUnsafeMutablePointer<NSString?>?) {
+        let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        let paths = urls.isEmpty
+            ? pasteboard.propertyList(forType: .init("NSFilenamesPboardType")) as? [String] ?? []
+            : urls.compactMap { $0.isFileURL && ($0.host == nil || $0.host == "" || $0.host == "localhost") ? $0.path : nil }
+        let body: [String: Any]
+        if !paths.isEmpty && paths.count <= 4 && (urls.isEmpty || urls.count == paths.count) {
+            body = ["paths": paths]
+        } else if paths.isEmpty, let text = pasteboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !text.isEmpty, text.unicodeScalars.count <= 16_000 {
+            body = ["text": text]
+        } else {
+            error?.pointee = "Select up to four local files or 16,000 characters of text."
+            return
+        }
+        selectionRequest += 1
+        let request = selectionRequest
+        Task {
+            do {
+                let client = try await readyClient()
+                guard !terminating, request == selectionRequest else { return }
+                let reply = await client.request("/api/native/selection", body: body, includeErrors: true)
+                guard !terminating, request == selectionRequest else {
+                    if let id = reply?["id"] as? String {
+                        client.call("/api/attachments/discard-selection", body: ["id": id])
+                    }
+                    return
+                }
+                guard let id = reply?["id"] as? String, let label = reply?["label"] as? String else {
+                    throw CapyIntentError.action(reply?["error"] as? String ?? "Capy Space couldn’t open this selection.")
+                }
+                overlay?.showSelection(["id": id, "label": label, "preview": reply?["preview"] as? String ?? ""])
+            } catch {
+                guard !terminating, request == selectionRequest else { return }
+                let alert = NSAlert()
+                alert.messageText = "Couldn’t open selection"
+                alert.informativeText = error.localizedDescription
+                alert.addButton(withTitle: "OK")
+                NSApp.activate(ignoringOtherApps: true)
+                alert.runModal()
+            }
+        }
+    }
+
+    func showCapy() { overlay?.show(view: "home") }
+
+    private func readyClient() async throws -> HubClient {
+        guard let client else { throw CapyIntentError.unavailable }
+        for _ in 0..<10 {
+            if terminating { break }
+            if CapyStatus(await client.request("/api/native/status")) != nil { return client }
+            try await Task.sleep(for: .milliseconds(400))
+        }
+        throw CapyIntentError.unavailable
+    }
+
+    func startMeetingNotes(sources: String) async throws {
+        let client = try await readyClient()
+        let reply = await client.request("/api/meetings/start", body: ["sources": sources], includeErrors: true)
+        guard reply?["recording"] as? Bool == true else {
+            throw CapyIntentError.action(reply?["error"] as? String ?? "Couldn’t start taking notes. Check audio permissions in Capy Space.")
+        }
+        overlay?.show(view: "meetings")
+    }
+
+    func pauseScreenHistory() async throws {
+        let client = try await readyClient()
+        guard await client.request("/api/pause", body: [:])?["paused"] as? Bool == true else {
+            throw CapyIntentError.action("Couldn’t pause screen history.")
+        }
+        updatePauseState(true)
+    }
+
     // MARK: Menu bar
 
     private func buildStatusItem() {
@@ -178,6 +320,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 button.image = NSImage(systemSymbolName: "pawprint.fill", accessibilityDescription: "Capy Space")
             }
             button.toolTip = "Capy Space"
+            button.setAccessibilityLabel("Capy Space")
+            button.setAccessibilityHelp("Open status and controls. Secondary click opens all Capy Space commands.")
+            button.target = self
+            button.action = #selector(statusItemPressed)
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
 
         let menu = NSMenu()
@@ -190,30 +337,79 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             open.keyEquivalentModifierMask = modifierMask(hotkeySpec)
         }
         openItem = open
+        add(menu, "Ask about a window", #selector(openContext))
+        add(menu, "Screen history", #selector(openHistory))
+        add(menu, "Files", #selector(openFiles))
         add(menu, "Clipboard", #selector(openClipboard))
-        add(menu, "Meeting notes…", #selector(openMeetings))
-        add(menu, "Live Captions", #selector(toggleCaptions))
         menu.addItem(.separator())
-        pauseItem = add(menu, "Pause recording", #selector(togglePause))
-        add(menu, "Preferences & privacy", #selector(openPrefs))
+        let tools = addSubmenu(menu, "Tools")
+        add(tools, "All tools", #selector(openTools))
+        add(tools, "Meeting notes", #selector(openMeetings))
+        add(tools, "Live Captions", #selector(toggleCaptions))
+        add(tools, "Image Creator", #selector(openCreate))
+        add(tools, "Sports scores", #selector(openScoreboard))
+        add(menu, "Settings", #selector(openPrefs))
+        menu.addItem(.separator())
+        let view = addSubmenu(menu, "View")
+        windowModeItem = add(view, "Open as Window", #selector(toggleWorkspace))
+        view.addItem(.separator())
+        zoomInItem = add(view, "Zoom In", #selector(zoomIn), key: "+")
+        zoomOutItem = add(view, "Zoom Out", #selector(zoomOut), key: "-")
+        actualSizeItem = add(view, "Actual Size", #selector(resetZoom), key: "0")
+        let shortcuts = addSubmenu(menu, "Shortcuts")
+        commandTapItem = add(shortcuts, "Double-tap ⌘ for window context", #selector(toggleCommandTapShortcut))
+        commandTapPermissionItem = add(shortcuts, "Allow Input Monitoring…",
+                                       #selector(requestCommandTapPermission))
+        add(shortcuts, "Check shortcuts…", #selector(checkShortcuts))
+        pauseItem = add(menu, "Pause screen history", #selector(togglePause))
         menu.addItem(.separator())
         let state = NSMenuItem(title: "Waiting for the Capy Space service…", action: nil, keyEquivalent: "")
         state.isEnabled = false
         menu.addItem(state)
         stateItem = state
-        serviceItem = add(menu, "Restart the Capy Space service", #selector(restartService))
-        let download = add(menu, "Download AI models…", #selector(downloadModels))
+        let setup = addSubmenu(menu, "Setup")
+        let download = add(setup, "Download AI models…", #selector(downloadModels))
         download.isHidden = !(models?.canInstall ?? false) || !(models?.modelsMissing ?? false)
         modelsItem = download
-        add(menu, "Screen Recording & Accessibility settings…", #selector(openPrivacySettings))
-        add(menu, "Show logs in Finder", #selector(showLogs))
-        loginItem = add(menu, "Open at login", #selector(toggleLogin))
+        imageModelsItem = add(setup, "Media setup…", #selector(downloadImageModels))
+        refreshModelsItem()
+        add(setup, "Screen Recording & Accessibility settings…", #selector(openPrivacySettings))
+        loginItem = add(setup, "Open at login", #selector(toggleLogin))
+        let support = addSubmenu(menu, "Troubleshooting")
+        serviceItem = add(support, "Restart the Capy Space service", #selector(restartService))
+        add(support, "Show logs in Finder", #selector(showLogs))
+        updatesItem = add(menu, "Check for Updates…", #selector(checkForUpdates))
         menu.addItem(.separator())
         add(menu, "Quit Capy Space", #selector(quit), key: "q")
 
-        item.menu = menu
+        statusMenu = menu
         statusItem = item
+        if let client {
+            let panel = StatusPopover(client: client)
+            panel.open = { [weak self] view in self?.overlay?.show(view: view) }
+            panel.showMenu = { [weak self] in self?.showStatusMenu() }
+            panel.changeHistory = { [weak self] pause, completion in
+                guard let self else { completion(false); return }
+                self.setHistoryPaused(pause, completion: completion)
+            }
+            statusPopover = panel
+        }
         availabilityChanged(false)
+    }
+
+    @objc private func statusItemPressed() {
+        guard let button = statusItem?.button else { return }
+        if NSApp.currentEvent?.type == .rightMouseUp || statusPopover == nil {
+            statusPopover?.close()
+            showStatusMenu()
+            return
+        }
+        statusPopover?.toggle(from: button)
+    }
+
+    private func showStatusMenu() {
+        guard let menu = statusMenu, let button = statusItem?.button else { return }
+        menu.popUp(positioning: nil, at: NSPoint(x: button.bounds.minX, y: button.bounds.minY), in: button)
     }
 
     @discardableResult
@@ -222,6 +418,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.target = self
         menu.addItem(item)
         return item
+    }
+
+    private func addSubmenu(_ menu: NSMenu, _ title: String) -> NSMenu {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let submenu = NSMenu(title: title)
+        submenu.autoenablesItems = false
+        item.submenu = submenu
+        menu.addItem(item)
+        return submenu
     }
 
     private func modifierMask(_ spec: HotkeySpec) -> NSEvent.ModifierFlags {
@@ -236,7 +441,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func availabilityChanged(_ up: Bool) {
         if up { supervisor?.markRunning() }
         pauseItem?.isEnabled = up
-        if !hotkeyTaken && !(models?.isRunning ?? false) {
+        if !hotkeyTaken && !(models?.isRunning ?? false), up || supervisor?.status == .starting {
             stateItem?.title = up ? "Ready (\(hotkeySpec))" : "Waiting for the Capy Space service…"
         }
         if let image = Bundle.main.image(forResource: up ? "tray-normal" : "tray-starting") {
@@ -246,15 +451,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func serviceChanged(_ status: ServiceSupervisor.Status) {
+        switch status {
+        case .running, .external:
+            if overlay?.isReady != true { overlay?.reload() }
+        case .stopped, .crashed:
+            overlay?.serviceUnavailable()
+        case .starting:
+            if overlay?.isReady == true { overlay?.serviceUnavailable() }
+        case .portInUse:
+            overlay?.serviceUnavailable(message: "This port is already in use. Restart Capy’s service after freeing the port.")
+        default:
+            break
+        }
         guard !hotkeyTaken else { return }
         switch status {
         case .notInstalled:
             stateItem?.title = "Not installed: download Capy Space from the GitHub release, or run install-mac.sh"
         case .crashed:
             stateItem?.title = "The service stopped: see data/console.log"
+        case .portInUse:
+            stateItem?.title = "Local port is already in use"
+        case .waitingForKeychain:
+            stateItem?.title = "Waiting for the Capy Space data key in Keychain…"
         case .starting:
             stateItem?.title = "Starting the Capy Space service…"
-            overlay?.reload()
+        case .migratingIndexes:
+            stateItem?.title = "Encrypting saved search indexes…"
         case .running, .external, .stopped:
             break
         }
@@ -263,33 +485,127 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func refreshModelsItem() {
-        guard let models else { modelsItem?.isHidden = true; return }
-        modelsItem?.isHidden = !models.canInstall || !models.modelsMissing || models.isRunning
+        modelsItem?.isHidden = models.map { !$0.canInstall || !$0.modelsMissing || $0.isRunning } ?? true
+        imageModelsItem?.isHidden = !(models?.canInstall ?? false)
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        refreshCommandTapShortcut()
         refreshModelsItem()
+        windowModeItem?.title = overlay?.workspace == true ? "Use Full-Screen Overlay" : "Open as Window"
+        zoomInItem?.isEnabled = overlay?.canZoomIn ?? false
+        zoomOutItem?.isEnabled = overlay?.canZoomOut ?? false
+        actualSizeItem?.isEnabled = (overlay?.zoomPercent ?? 100) != 100
         loginItem?.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        // tray.py polls /api/status; here it's enough to refresh when the menu opens (menus update while open).
-        client?.call("/api/status") { [weak self] status in
-            guard let self, let status else { return }
-            self.paused = status["paused"] as? Bool ?? false
-            self.pauseItem?.title = self.paused ? "Resume recording" : "Pause recording"
+        #if canImport(Sparkle)
+        updatesItem?.isEnabled = updater?.updater.canCheckForUpdates ?? true
+        #endif
+        pauseItem?.isEnabled = false
+        client?.call("/api/native/status") { [weak self] reply in
+            guard let self, let status = CapyStatus(reply) else { return }
+            self.updatePauseState(status.paused)
+            self.pauseItem?.isEnabled = status.captureAvailable || status.paused
         }
     }
 
-    @objc private func openHome() { overlay?.show(view: "home") }
+    @objc private func openHome() { showCapy() }
+
+    @objc private func checkForUpdates(_ sender: Any?) {
+        overlay?.hide(restoreFocus: false)
+        NSApp.activate(ignoringOtherApps: true)
+        #if canImport(Sparkle)
+        if let updater {
+            updater.checkForUpdates(sender)
+            return
+        }
+        #endif
+        let alert = NSAlert()
+        alert.messageText = "Built-in updates require a signed release"
+        alert.informativeText = "Install Capy Space from an official release in Applications to receive future updates."
+        alert.addButton(withTitle: "View Releases")
+        alert.addButton(withTitle: "Close")
+        if alert.runModal() == .alertFirstButtonReturn,
+           let releases = URL(string: "https://github.com/bschmidy10/capy-space/releases") {
+            NSWorkspace.shared.open(releases)
+        }
+    }
+    @objc private func openContext() { overlay?.show(view: "context") }
+    @objc private func openHistory() { overlay?.show(view: "timeline") }
+    @objc private func openFiles() { overlay?.show(view: "files") }
+    @objc private func openTools() { overlay?.show(view: "tools") }
+    @objc private func openCreate() { overlay?.show(view: "create") }
+    @objc private func openScoreboard() { overlay?.show(view: "scoreboard") }
     @objc private func openClipboard() { overlay?.show(view: "clipboard") }
     @objc private func openMeetings() { overlay?.show(view: "meetings") }
     @objc private func openPrefs() { overlay?.show(view: "prefs") }
     @objc private func toggleCaptions() { captions?.toggle() }
 
-    @objc private func togglePause() {
-        client?.call(paused ? "/api/resume" : "/api/pause", body: [:]) { [weak self] reply in
-            guard let self, reply != nil else { return }
-            self.paused.toggle()
-            self.pauseItem?.title = self.paused ? "Resume recording" : "Pause recording"
+    private var commandTapEnabled: Bool {
+        UserDefaults.standard.object(forKey: Self.commandTapPreference) as? Bool ?? true
+    }
+
+    @discardableResult
+    private func refreshCommandTapShortcut() -> CommandTapState {
+        let enabled = commandTapEnabled
+        let permitted = enabled && GlobalCommandTap.isPermitted
+        if !permitted {
+            commandTapShortcut = nil
+        } else if commandTapShortcut?.isActive != true {
+            commandTapShortcut = GlobalCommandTap { [weak self] in
+                self?.overlay?.toggle(view: "context")
+            }
         }
+        commandTapItem?.state = enabled ? .on : .off
+        commandTapPermissionItem?.isHidden = !enabled || permitted
+        if !enabled { return .off }
+        if !permitted { return .needsPermission }
+        return commandTapShortcut?.isActive == true ? .ready : .unavailable
+    }
+
+    @objc private func toggleCommandTapShortcut() {
+        UserDefaults.standard.set(!commandTapEnabled, forKey: Self.commandTapPreference)
+        refreshCommandTapShortcut()
+    }
+
+    @objc private func checkShortcuts() {
+        let command = refreshCommandTapShortcut()
+        let primary = hotKey == nil ? "Unavailable" : "Ready"
+        let alert = NSAlert()
+        alert.messageText = "Capy Space keyboard shortcuts"
+        alert.informativeText = "\(hotkeySpec) — \(primary)\nDouble-tap ⌘ — \(command.rawValue)"
+        alert.addButton(withTitle: "Done")
+        if command == .needsPermission {
+            alert.addButton(withTitle: "Open Input Monitoring")
+        }
+        if alert.runModal() == .alertSecondButtonReturn { requestCommandTapPermission() }
+    }
+
+    @objc private func requestCommandTapPermission() {
+        if CGRequestListenEventAccess() {
+            refreshCommandTapShortcut()
+            return
+        }
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
+        else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    @objc private func togglePause() {
+        setHistoryPaused(!paused) { _ in }
+    }
+
+    private func setHistoryPaused(_ pause: Bool, completion: @escaping (Bool) -> Void) {
+        guard let client else { completion(false); return }
+        client.call(pause ? "/api/pause" : "/api/resume", body: [:]) { [weak self] reply in
+            let updated = reply?["paused"] as? Bool
+            if let updated { self?.updatePauseState(updated) }
+            completion(updated == pause)
+        }
+    }
+
+    private func updatePauseState(_ paused: Bool) {
+        self.paused = paused
+        pauseItem?.title = paused ? "Resume screen history" : "Pause screen history"
     }
 
     @objc private func quit() { NSApp.terminate(nil) }
@@ -297,6 +613,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func restartService() { supervisor?.restart() }
 
     @objc private func downloadModels() { models?.offer() }
+    @objc private func downloadImageModels() { models?.offerMedia() }
+    @objc private func toggleWorkspace() { overlay?.toggleWorkspace() }
+    @objc private func zoomIn() { overlay?.changeZoom(by: 1) }
+    @objc private func zoomOut() { overlay?.changeZoom(by: -1) }
+    @objc private func resetZoom() { overlay?.resetZoom() }
 
     @objc private func openPrivacySettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {

@@ -1,7 +1,8 @@
-"""LocalSend certificate identity and mutual TLS using CPython's installed OpenSSL 3.
+"""LocalSend certificate identity and mutual TLS using OpenSSL 3.
 
 The stdlib TLS client presents this identity. The server uses the public OpenSSL
-ABI because ssl.CERT_REQUIRED alone rejects independently self-signed peers.
+ABI (the cryptography binding on macOS) because ssl.CERT_REQUIRED alone
+rejects independently self-signed peers.
 The handshake proves possession. The application authorizes the observed leaf
 fingerprint in the hub and binds each upload token to that same certificate.
 """
@@ -23,6 +24,13 @@ from cffi import FFI
 
 @lru_cache(maxsize=1)
 def _library():
+    if sys.platform == "darwin":
+        # Apple's libcrypto.dylib is a compatibility stub that can abort the process.
+        # Both the signed app and the source installer already ship cryptography.
+        from cryptography.hazmat.bindings.openssl.binding import Binding
+        binding = Binding()
+        return binding.ffi, binding.lib, binding.lib
+
     ffi = FFI()
     ffi.cdef("""
         typedef ... BIO; typedef ... EVP_PKEY; typedef ... EVP_MD;
@@ -79,6 +87,21 @@ def _require(value):
 
 
 def _new_identity():
+    if sys.platform == "darwin":
+        from datetime import datetime, timedelta, timezone
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "Capy Send")])
+        now = datetime.now(timezone.utc)
+        cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+                .serial_number(x509.random_serial_number()).not_valid_before(now - timedelta(days=1))
+                .not_valid_after(now + timedelta(days=3650)).sign(key, hashes.SHA256()))
+        return cert.public_bytes(serialization.Encoding.PEM) + key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+
     f, c, _ = _library()
     key = f.gc(_require(c.EVP_PKEY_Q_keygen(f.NULL, f.NULL, b"RSA", f.cast("size_t", 2048))), c.EVP_PKEY_free)
     cert = f.gc(_require(c.X509_new()), c.X509_free)
@@ -130,7 +153,10 @@ class ServerTLS:
         f, _, lib = _library()
         self.context = f.gc(_require(lib.SSL_CTX_new(lib.TLS_server_method())), lib.SSL_CTX_free)
         # SSL_CTRL_SET_MIN_PROTO_VERSION, TLS1_2_VERSION, SSL_FILETYPE_PEM.
-        _require(lib.SSL_CTX_ctrl(self.context, 123, 0x0303, f.NULL))
+        if sys.platform == "darwin":
+            _require(lib.SSL_CTX_set_min_proto_version(self.context, 0x0303))
+        else:
+            _require(lib.SSL_CTX_ctrl(self.context, 123, 0x0303, f.NULL))
         _require(lib.SSL_CTX_use_certificate_chain_file(self.context, os.fsencode(path)))
         _require(lib.SSL_CTX_use_PrivateKey_file(self.context, os.fsencode(path), 1))
         _require(lib.SSL_CTX_check_private_key(self.context))
@@ -151,11 +177,18 @@ class TLSStream(io.RawIOBase):
         self.ssl = self.ffi.gc(_require(self.lib.SSL_new(server.context)), self.lib.SSL_free)
         sock.setblocking(False)
         _require(self.lib.SSL_set_fd(self.ssl, sock.fileno()))
-        self._call(self.lib.SSL_accept, timeout=5)
-        cert = _require(self.lib.SSL_get0_peer_certificate(self.ssl))
+        if sys.platform == "darwin":
+            self.lib.SSL_set_accept_state(self.ssl)
+            self._call(self.lib.SSL_do_handshake, timeout=5)
+            cert = self.ffi.gc(_require(self.lib.SSL_get_peer_certificate(self.ssl)), self.crypto.X509_free)
+            sha256 = _require(self.crypto.EVP_get_digestbyname(b"sha256"))
+        else:
+            self._call(self.lib.SSL_accept, timeout=5)
+            cert = _require(self.lib.SSL_get0_peer_certificate(self.ssl))
+            sha256 = self.crypto.EVP_sha256()
         digest = self.ffi.new("unsigned char[32]")
         length = self.ffi.new("unsigned int *")
-        _require(self.crypto.X509_digest(cert, self.crypto.EVP_sha256(), digest, length))
+        _require(self.crypto.X509_digest(cert, sha256, digest, length))
         _require(length[0] == 32)
         self.pin = bytes(self.ffi.buffer(digest)).hex()
 

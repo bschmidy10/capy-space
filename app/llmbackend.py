@@ -25,9 +25,9 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from osenv import EXE, IS_MAC, IS_WINDOWS, bin_dir
+from osenv import EXE, IS_MAC, IS_WINDOWS, bin_dir, data_root
 
-ROOT = Path(os.environ["LOCALAPPDATA"]) / "MyRecall"
+ROOT = data_root(Path(os.environ["LOCALAPPDATA"]) / "MyRecall")
 LLAMA = f"llama-server{EXE}"
 
 
@@ -139,6 +139,11 @@ def gguf_paths(cfg) -> tuple[Path | None, Path | None]:
     return m, v
 
 
+def llama_context(cfg):
+    size = cfg.get("llm_context_tokens")
+    return size if type(size) is int and 4096 <= size <= 32768 else 8192
+
+
 def command(cfg, port: int, npu_mode: str = "burst") -> tuple[list[str], dict]:
     """The command line that starts the chat model server for this PC, and its environment."""
     env = dict(os.environ)
@@ -156,9 +161,12 @@ def command(cfg, port: int, npu_mode: str = "burst") -> tuple[list[str], dict]:
     if not model:
         raise FileNotFoundError("no chat model (GGUF) found for llama.cpp - set llm_gguf in config.json")
     gpu = metal() or (exe.parent.name.startswith("llama-") and exe.parent != bin_dir(ROOT))
-    cmd = [str(exe), "-m", str(model), "--host", "127.0.0.1", "--port", str(port), "-c", "8192", "--jinja",
+    threads = cfg.get("llm_threads")
+    if type(threads) is not int or not 1 <= threads <= (os.cpu_count() or 4):
+        threads = max(2, (os.cpu_count() or 4) - 2)
+    cmd = [str(exe), "-m", str(model), "--host", "127.0.0.1", "--port", str(port), "-c", str(llama_context(cfg)), "--jinja",
            "--reasoning", "off", "--chat-template-kwargs", '{"enable_thinking": false}',  # like GenieX's --think=false
-           "-ngl", "99" if gpu else "0", "--threads", str(max(2, (os.cpu_count() or 4) - 2))]
+           "-ngl", "99" if gpu else "0", "--threads", str(threads)]
     if mmproj:
         cmd += ["--mmproj", str(mmproj)]
     if cfg.get("llamacpp_spec"):

@@ -1,9 +1,9 @@
 "use strict";
 // Capy Space hub: one home for every local AI feature, opened by the Copilot key.
-const hub = { mode: "auto", chat: [], prefs: null };
+const hub = { mode: "auto", chat: [], branches: [], temporary: false, prefs: null };
 const HOTKEY_LABEL = (k) => !k ? "" : k === "copilot" ? "Copilot key" : k.split("+").map((p) => p.length === 1 ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1)).join("+");
 
-const MODES = [["auto", "Auto"], ["chat", "Chat"], ["files", "Files"], ["recall", "My life"], ["create", "Create image"], ["settings", "Settings"]];
+const MODES = [["auto", "Auto"], ["chat", "Chat"], ["files", "Files"], ["recall", "History"], ["create", "Create image"], ["settings", "Settings"]];
 const PLACEHOLDER = {
   files: "Find a file or ask about its contents…",
   recall: "Ask about something you saw or saved…",
@@ -20,9 +20,11 @@ let clearLocalComposer = null;
 window.clearCapyAttachment = () => clearLocalComposer?.("Attachment cleared for privacy.");
 
 window.useInCapy = item => {
-  if (!item || !["clip", "file", "moment"].includes(item.kind) || document.hidden || document.querySelector(".lockov")) return false;
+  if (!item || !["clip", "file", "moment", "selection"].includes(item.kind) || document.hidden || document.querySelector(".lockov")) return false;
   if (item.kind === "file") {
     if (typeof item.id !== "string" || !/^[1-9][0-9]{0,18}\.[0-9a-f]{64}$/.test(item.id)) return false;
+  } else if (item.kind === "selection") {
+    if (window.chrome?.webview?.platform !== "macos" || typeof item.id !== "string" || !/^[0-9a-f]{32}$/.test(item.id)) return false;
   } else if (!Number.isSafeInteger(item.id) || item.id <= 0) return false;
   const attachment = {kind:item.kind, id:item.id};
   if (item.kind === "moment") {
@@ -31,14 +33,15 @@ window.useInCapy = item => {
   }
   const label = typeof item.label === "string" ? item.label.trim().slice(0, 140) : "";
   hub.navFrom = null;
-  showHome({attachment, label});
+  const preview = item.kind === "selection" && typeof item.preview === "string" ? item.preview.slice(0, 600) : "";
+  showHome({attachment, label, preview});
   return true;
 };
 
 function mountLocalComposer(item, revision, q, status) {
   const form = q.form, reply = $("#localItemReply"), chip = $("#localItemChip");
   const send = form.querySelector('[type="submit"]');
-  const type = {clip:"Clipboard clip", file:"File", moment:"History moment"}[item.attachment.kind];
+  const type = {clip:"Clipboard clip", file:"File", moment:"History moment", selection:"Selection"}[item.attachment.kind];
   const events = new AbortController(), signal = events.signal;
   const options = {mode:"same-origin", credentials:"same-origin", redirect:"error", cache:"no-store", signal};
   const bridge = window.chrome?.webview;
@@ -54,13 +57,15 @@ function mountLocalComposer(item, revision, q, status) {
     lifecycle.disconnect();
     bridge?.removeEventListener?.("message", handoff);
     if (clearLocalComposer === clear) clearLocalComposer = null;
+    if (item.attachment.kind === "selection") api("/api/attachments/discard-selection", {id:item.attachment.id}).catch(() => {});
     item = null;
     q.value = ""; chip.replaceChildren(); reply.replaceChildren(); reply.remove();
+    $("#localSelectionPreview")?.remove();
     form.reset(); form.remove();
     status.textContent = message;
     if (message && status.isConnected && revision === navRevision) {
       const home = document.createElement("button");
-      home.className = "btn"; home.textContent = "Back to Home";
+      home.className = "btn"; home.textContent = "Back to Ask Capy";
       home.onclick = () => showHome(null, true);
       status.append(" ", home);
       if (!document.hidden && !document.querySelector("dialog:modal")) home.focus();
@@ -84,7 +89,7 @@ function mountLocalComposer(item, revision, q, status) {
     clear();
     showHome(null, true);
   };
-  q.placeholder = "Ask about this " + ({clip:"clip", file:"file", moment:"moment"})[item.attachment.kind] + "…";
+  q.placeholder = "Ask about this " + ({clip:"clip", file:"file", moment:"moment", selection:"selection"})[item.attachment.kind] + "…";
   let ready = false, asking = false;
   send.disabled = q.disabled = true;
   status.textContent = "Checking access…";
@@ -112,7 +117,7 @@ function mountLocalComposer(item, revision, q, status) {
     }
     if (document.activeElement === send) q.focus();
     asking = send.disabled = q.readOnly = true;
-    status.textContent = "Reading the selected item on this PC…";
+    status.textContent = "Reading the selected item…";
     let result;
     try {
       const response = await _fetch("/api/attachments/ask", {...options, method:"POST",
@@ -146,18 +151,19 @@ function mountLocalComposer(item, revision, q, status) {
   }, {signal});
 }
 
-async function showHome(localItem = null, skipBriefing = false, draft = "") {
+async function showHome(localItem = null, skipBriefing = false, draft = null) {
   clearLocalComposer?.();
   setNav(hub.navFrom || "home");
   hub.navFrom = null;
+  const modes = MODES.filter(([id]) => id !== "settings" ||
+    !window.capyRuntimePlatform || window.capyRuntimePlatform === "windows");
+  if (!modes.some(([id]) => id === hub.mode)) hub.mode = "auto";
   const revision = navRevision;
   const preferences = localItem ? null : api("/api/hub/prefs").catch(() => null);
   const hr = new Date().getHours();
-  const greet = hr < 5 ? "Hello" : hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
-  const homeTitle = mode => ({files:"Ask your files",recall:"Ask about your history",settings:"Change a Windows setting"}[mode] || greet + ".");
+  const homeTitle = mode => ({files:"Ask your files",recall:"Ask about your history",settings:"Change a device setting"}[mode] || "Ask Capy");
   main.innerHTML = `<div class="hub home-hub">
     <style>
-      .home-hub .hero-mark {max-width:50%}
       #recentbox button.doc {min-width:0;text-align:left;color:inherit;font:inherit}
       #recentbox .doc :is(.name,.where) {display:block;white-space:normal;overflow-wrap:anywhere}
       #recentbox .doc img {border-radius:8px;object-fit:cover}
@@ -169,21 +175,40 @@ async function showHome(localItem = null, skipBriefing = false, draft = "") {
       #localItemReply {position:relative;display:flex;flex-direction:column;gap:8px;max-height:min(40vh,26rem);overflow:auto}
       #localItemReply:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
       #localItemReply .msg {flex:none;margin:0;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+      #localSelectionPreview blockquote {max-height:8rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}
     </style>
-    <div class="hello"><div class="hero-mark" aria-hidden="true">${capy(100, "still", false)}</div><h1>${localItem ? "Ask about a saved item" : homeTitle(hub.mode)}</h1></div>
-    ${localItem ? '<div id="localItemReply" role="log" aria-label="Questions and answers about this item" aria-relevant="additions"></div>' : '<div id="conv"></div>'}
-    <form class="ask" id="hubform">
+    ${localItem ? `<h1 class="chat-title">${localItem.attachment.kind === "selection" ? "Ask about this selection" : "Ask about a saved item"}</h1>
+      ${localItem.preview ? `<details id="localSelectionPreview"><summary>Selected text preview</summary><blockquote>${esc(localItem.preview)}</blockquote></details>` : ""}
+      <div id="localItemReply" role="log" aria-label="Questions and answers about this item" aria-relevant="additions"></div>` : `
+      <div class="chat-thread">
+        <div class="chat-header"><h1 class="chat-title">${homeTitle(hub.mode)}</h1>
+        <div class="chat-toolbar">
+          <button class="btn sm" id="chatArchiveOpen" type="button">Saved chats</button>
+          <button class="btn sm" id="chatNew" type="button">New chat</button>
+          <button class="btn sm" id="chatTemporary" type="button" aria-pressed="${hub.temporary}">Temporary chat</button>
+          <select class="hkrec" id="chatBranches" aria-label="Switch conversation branch" hidden></select>
+          <button class="btn sm" id="chatStop" type="button" hidden>Stop reply</button>
+          <button class="btn sm chat-details-toggle" id="chatDetailsToggle" type="button" aria-controls="chatDetails" aria-expanded="false">Context &amp; sources</button>
+        </div></div>
+        <div id="chatTranscript" class="chat-transcript" role="region" aria-label="Conversation" tabindex="0"><div id="conv"></div></div>
+        <button type="button" class="btn chat-latest" id="chatLatest" hidden>↓ Jump to latest</button>
+      </div>`}
+    <div class="chat-composer"><form class="ask" id="hubform">
+      ${localItem ? "" : `<div class="composer-drop-hint" aria-hidden="true">${icon("attach")}Drop an image here</div>`}
       ${localItem ? '<div id="localItemChip"><span id="localItemLabel" data-item-label>Local attachment</span><button class="btn sm" type="button" aria-label="Remove attachment">Remove</button></div>' : ""}
+      ${localItem ? "" : '<div id="windowContextChip" hidden><span></span><button type="button" class="btn sm" aria-label="Remove window context">Remove</button></div>'}
       <textarea id="hubq" aria-label="Ask Capy" ${localItem ? 'aria-describedby="localItemLabel"' : ""} rows="2" placeholder="${esc(PLACEHOLDER[hub.mode] || DEFAULT_PLACEHOLDER)}"></textarea>
       <div class="askbar">
+        ${localItem ? "" : `<div class="composer-source-controls">
+          <label class="mode-picker">${icon("chat")}<select class="compact-mode" id="compactMode" aria-label="Answer mode">${modes.map(([v, label]) => `<option value="${v}" ${hub.mode === v ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+          <button class="btn composer-context" type="button" id="hubscr" aria-controls="chatDetails">${icon("screen")}<span>Window</span></button>
+        </div>`}
         <div class="row">${localItem ? "" : `<span id="hubimg"></span>
-        <button class="btn ib" type="button" id="hubatt" title="Attach an image (or paste one into the box)">${icon("attach")}</button>
+        <button class="btn ib" type="button" id="hubatt" aria-label="Attach an image" title="Attach an image (or paste one into the box)">${icon("attach")}</button>
         <input type="file" id="hubfile" accept="image/*" hidden>
-        <button class="btn ib" type="button" id="hubmic" title="Dictate a message">${icon("mic")}</button>
+        <button class="btn ib" type="button" id="hubmic" aria-label="Dictate a message" title="Dictate a message">${icon("mic")}</button>
         <button class="btn ib" type="button" popovertarget="answerOptions" aria-label="Answer options" title="Answer options">${icon("settings")}</button>
-        <div class="answer-options" id="answerOptions" popover="auto" aria-label="Answer options">
-          <label>Answer mode<select class="compact-mode" id="compactMode" aria-label="Answer mode">${MODES.map(([v, label]) => `<option value="${v}" ${hub.mode === v ? "selected" : ""}>${label}</option>`).join("")}</select></label>
-          <button type="button" id="hubscr"><span class="screen-glyph">${icon("screen")}</span> Ask about this screen</button>
+        <div class="answer-options" id="answerOptions" popover="auto" role="group" aria-label="Answer options">
           <button type="button" id="hubweb" class="${hub.web ? "on" : ""}" aria-pressed="${!!hub.web}" title="Request web sources when Shield permits">${icon("globe")} Use web sources</button>
           <button type="button" id="hubdeep" aria-pressed="${!!hub.deep}">${icon("brain")} Deep think</button>
           <button type="button" id="hubspk" aria-pressed="${!!hub.speak}">${icon("speaker")} Read aloud</button>
@@ -192,27 +217,135 @@ async function showHome(localItem = null, skipBriefing = false, draft = "") {
         <button class="btn go" type="submit">Send<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button></div></div>
     </form>
     <div id="attachmentStatus" class="muted" role="status"></div>
-    ${localItem ? "" : '<details id="homeRecent" class="home-recent home-start"><summary>Recent activity</summary><div id="recentbox"></div></details>'}</div>`;
+    ${localItem ? "" : `<nav class="home-shortcuts" aria-label="Quick access">
+      <button type="button" data-home-destination="files">${icon("files")}Find files</button>
+      <button type="button" data-home-destination="meetings">${icon("meetings")}Meeting notes</button>
+      <button type="button" data-home-destination="create">${icon("create")}Create image</button>
+    </nav>`}</div>
+    ${localItem ? "" : `<dialog id="chatDetails" aria-labelledby="chatDetailsTitle">
+      <div class="chat-details-heading"><h2 id="chatDetailsTitle" tabindex="-1">Context & sources</h2>
+        <button type="button" class="btn sm" id="chatDetailsClose" aria-label="Close conversation details">×</button></div>
+      <section class="window-context" aria-labelledby="windowContextTitle">
+        <div class="context-card-title">${icon("screen")}<h3 id="windowContextTitle">Current window</h3></div>
+        <p id="windowContextStatus" role="status">Choose which window to include in your next question.</p>
+        <div class="chat-detail-actions">
+          <button type="button" class="btn sm" id="chooseWindowContext">Check current window</button>
+          <button type="button" class="btn sm go" id="confirmWindowContext" hidden>Use window</button>
+          <button type="button" class="btn sm" id="clearWindowContext" hidden>Remove</button>
+          <button type="button" class="btn sm" id="windowContextPermission" hidden>Open Mac privacy settings</button>
+        </div>
+        <div id="windowContextActions" class="chat-detail-actions" hidden>
+          <button type="button" class="btn sm" data-context-question="Summarize this window.">Summarize</button>
+          <button type="button" class="btn sm" data-context-question="What are the main points I should know from this window?">Find key points</button>
+          <button type="button" class="btn sm" data-context-kind="pdf" data-context-question="Find one short, relevant quote from this document.">Find a quote</button>
+          <button type="button" class="btn sm" data-context-kind="message" data-context-question="Draft a reply based on this window.">Draft a reply</button>
+        </div>
+      </section>
+      <section><label for="chatDetailsTurn"><b>Answer to inspect</b></label>
+        <input type="search" id="chatDetailsSearch" class="hkrec" aria-label="Search conversation questions" placeholder="Search questions…">
+        <select id="chatDetailsTurn" class="hkrec"><option value="latest">Latest answer</option></select>
+        <p class="muted" id="chatDetailsAnswer"></p>
+        <div class="chat-detail-actions">
+          <button type="button" class="btn sm" id="chatDetailsJump">Jump to answer</button>
+          <button type="button" class="btn sm" id="chatDetailsCopy">Copy text</button>
+          <button type="button" class="btn sm" id="chatDetailsExport">Export Markdown</button>
+          <button type="button" class="btn sm" id="chatDetailsBranch">Branch here</button>
+          <button type="button" class="btn sm" id="chatDetailsRegenerate" hidden>Regenerate</button>
+          <button type="button" class="btn sm" id="chatDetailsPin" aria-pressed="false">Pin answer</button>
+        </div>
+        <p class="muted" id="chatDetailsCopyStatus" role="status"></p></section>
+      <section><h3>Sources</h3>
+        <p class="muted" id="chatDetailsNoSources">No sources for this answer.</p>
+        <ul id="chatDetailSources" class="chat-detail-sources" hidden></ul></section>
+      <section><label for="chatDetailsMode"><b>Answer mode</b></label>
+        <select id="chatDetailsMode" class="hkrec">${modes.map(([v, label]) => `<option value="${v}" ${hub.mode === v ? "selected" : ""}>${label}</option>`).join("")}</select></section>
+      <section><h3>Draft attachment</h3><p class="muted" id="chatDetailsAttachment"></p>
+        <button type="button" class="btn sm" id="chatDetailsAttach">Attach image</button></section>
+      <section id="chatImageQueue" hidden><h3>Image jobs</h3><ul class="chat-detail-sources"></ul></section>
+    </dialog>`}
+    ${localItem ? "" : '<details id="homeRecent" class="home-recent home-start"><summary>Recent activity</summary><div id="recentbox"></div></details>'}<p id="chatAnnouncement" class="sr-only" role="status" aria-atomic="true"></p></div>`;
   const q = $("#hubq");
-  q.value = draft;
+  q.value = draft ?? (localItem ? "" : hub.draft || "");
   let attachmentVersion = 0, attaching = false;
   const attachmentStatus = $("#attachmentStatus");
   q.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); q.form?.requestSubmit(); } });
   if (localItem) return mountLocalComposer(localItem, revision, q, attachmentStatus);
+  hub.draft = q.value;
+  const windowContext = mountWindowContext(q);
+  for (const shortcut of main.querySelectorAll("[data-home-destination]")) {
+    shortcut.onclick = () => openShellDestination(shortcut.dataset.homeDestination);
+  }
+  q.addEventListener("input", () => { hub.draft = q.value; });
   const recent = document.getElementById("homeRecent");
   recent.ontoggle = () => { if (recent.open) renderRecent(); };
+  const details = mountChatDetails();
+  const followConversation = watchConversationScroll(details.dispose);
+  q.openWindowContext = options => {
+    details.open();
+    windowContext.choose(options);
+  };
   renderConv();
   q.focus();
+  $("#chatArchiveOpen").onclick = showChatArchive;
+  $("#chatNew").onclick = () => {
+    if (hub.branches.length && !confirm("Start a new chat and close the current branches?")) return;
+    hub.branches.forEach(branch => branch.forEach(message => clearInterval(message.liveTimer)));
+    hub.branches = [];
+    discardChatFrom(0);
+    q.focus({preventScroll:true});
+  };
+  $("#chatTemporary").onclick = () => {
+    if (hub.chat.length && !hub.temporary) {
+      attachmentStatus.textContent = "Start a new chat before turning on Temporary chat.";
+      return;
+    }
+    if (hub.temporary) { discardChatFrom(0); setImage(null); hub.draft = q.value = ""; }
+    windowContext.clear();
+    hub.temporary = !hub.temporary;
+    $("#chatTemporary").setAttribute("aria-pressed", String(hub.temporary));
+    attachmentStatus.textContent = hub.temporary ? "Temporary chat uses the local model without saved chats, web lookups, or learning." : "Temporary chat ended.";
+    renderConv();
+    q.focus({preventScroll:true});
+  };
+  $("#chatBranches").onchange = event => {
+    const select = event.currentTarget;
+    const branch = hub.branches[Number(select.value)];
+    if (!branch || select.value === "" || hub.chat.some(message => message.pending)) return;
+    hub.branches.splice(Number(select.value), 1, hub.chat);
+    hub.chat = branch;
+    renderConv();
+    q.focus({preventScroll:true});
+  };
+  $("#chatStop").onclick = () => {
+    const message = hub.chat.findLast(item => item.request && !item.request.signal.aborted);
+    if (!message) return;
+    message.request.abort();
+    message.html = mdLite(message.content) + '<p class="muted" role="status">Reply stopped.</p>';
+    renderConv(message);
+    q.focus({preventScroll:true});
+  };
   $("#hubform").addEventListener("submit", (e) => {
     e.preventDefault(); const t = q.value.trim();
     if (revision !== navRevision || !q.isConnected) return;
     if (attaching || (!t && !hub.image)) return;
+    if (windowContext.awaitingConfirmation()) {
+      details.open();
+      const confirm = $("#confirmWindowContext");
+      (confirm.hidden ? $("#chatDetailsTitle") : confirm).focus({preventScroll:true});
+      return;
+    }
     attachmentVersion++;
     attachmentStatus.textContent = "";
     const image = hub.image;
+    const source = image ? null : windowContext.selected();
+    windowContext.clear();
     if (image) setImage(null);
-    q.value = "";
-    if (t || image) handle(t, hub.mode, false, image);
+    hub.draft = q.value = "";
+    handle(t, hub.mode, false, image, source);
+    if (q.isConnected) {
+      followConversation();
+      q.focus({preventScroll: true});
+    }
   });
   $("#hubatt").addEventListener("click", () => $("#hubfile").click());
   async function attach(load, pending, failure) {
@@ -220,11 +353,13 @@ async function showHome(localItem = null, skipBriefing = false, draft = "") {
     const current = () => version === attachmentVersion && revision === navRevision && q.isConnected;
     const send = q.form.querySelector('[type="submit"]');
     attaching = send.disabled = true;
+    windowContext.clear();
     setImage(null);
     attachmentStatus.textContent = pending;
     try {
       const image = await load();
       if (!current()) return;
+      if (image === null) { attachmentStatus.textContent = "Attachment cancelled."; return; }
       if (!/^data:image\/(?:png|jpeg|webp);base64,/i.test(image || "")) throw Error();
       setImage(image);
       attachmentStatus.textContent = "Image attached.";
@@ -234,22 +369,46 @@ async function showHome(localItem = null, skipBriefing = false, draft = "") {
       if (current()) attaching = send.disabled = false;
     }
   }
-  const attachFile = file => attach(() => shrinkImage(file), "Reading image…", "Couldn’t read that image. Choose or paste an image to try again.");
+  const attachFile = (file, preview = false) => attach(async () => {
+    const image = await shrinkImage(file);
+    if (!preview) return image;
+    return previewChatAttachment(image, file.name);
+  }, "Reading image…", "Couldn’t read or attach that image.");
   $("#hubfile").addEventListener("change", e => {
     const file = e.target.files[0];
     e.target.value = "";
-    if (file) attachFile(file);
+    if (file) attachFile(file, true);
+  });
+  const composer = q.closest(".chat-composer");
+  let fileDragDepth = 0;
+  composer.addEventListener("dragenter", event => {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    fileDragDepth++;
+    q.form.classList.add("file-over");
+  });
+  composer.addEventListener("dragover", event => {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  });
+  composer.addEventListener("dragleave", () => {
+    if (fileDragDepth > 0 && --fileDragDepth === 0) q.form.classList.remove("file-over");
+  });
+  composer.addEventListener("drop", event => {
+    fileDragDepth = 0;
+    q.form.classList.remove("file-over");
+    if (!event.dataTransfer.files.length) return;
+    event.preventDefault();
+    const [file] = event.dataTransfer.files;
+    if (file.type.startsWith("image/")) attachFile(file, true);
+    else attachmentStatus.textContent = "Use Files to ask about documents. This attachment accepts images.";
   });
   q.addEventListener("paste", e => {
     const file = [...(e.clipboardData?.files || [])].find(x => x.type.startsWith("image/"));
     if (file) { e.preventDefault(); attachFile(file); }
   });
-  $("#hubscr").addEventListener("click", () => {
-    $("#answerOptions").hidePopover();
-    q.focus();
-    attach(async () => (await api("/api/vision/screen", {})).image,
-      "Capturing screen…", "Couldn’t capture the screen. Try again from Answer options.");
-  });
+  $("#hubscr").addEventListener("click", () => q.openWindowContext({focus:true}));
   if (hub.image) setImage(hub.image);
   $("#conv").addEventListener("click", e => {
     const button = e.target.closest("[data-reuse-turn]");
@@ -261,18 +420,20 @@ async function showHome(localItem = null, skipBriefing = false, draft = "") {
       q.focus();
       return;
     }
-    q.value = msg.retry.question;
+    hub.draft = q.value = msg.retry.question;
     if (msg.retry.image) setImage(msg.retry.image);
     selectMode(msg.retry.mode);
   });
-  const selectMode = value => {
+  const selectMode = (value, focusComposer = true) => {
     hub.mode = value;
-    $("#compactMode").value = value;
-    $(".hello h1").textContent = homeTitle(value);
+    $("#compactMode").value = $("#chatDetailsMode").value = value;
+    $(".chat-title").textContent = homeTitle(value);
     q.placeholder = PLACEHOLDER[value] || DEFAULT_PLACEHOLDER;
-    $("#answerOptions").hidePopover(); q.focus();
+    $("#answerOptions").hidePopover();
+    if (focusComposer) q.focus();
   };
   $("#compactMode").onchange = e => selectMode(e.target.value);
+  $("#chatDetailsMode").onchange = e => selectMode(e.target.value, false);
   $("#hubmic").addEventListener("click", micToggle);
   $("#hubdeep").addEventListener("click", () => { hub.deep = !hub.deep; $("#hubdeep").setAttribute("aria-pressed", String(hub.deep)); });
   $("#hubweb").addEventListener("click", () => { hub.web = !hub.web; $("#hubweb").classList.toggle("on", hub.web); $("#hubweb").setAttribute("aria-pressed", String(hub.web)); $("#answerOptions").hidePopover(); q.focus(); });
@@ -284,9 +445,9 @@ async function showHome(localItem = null, skipBriefing = false, draft = "") {
   const today = new Date().toDateString();
   if (!skipBriefing && hr >= 4 && hr < 12 && prefs.briefing_auto !== false && localStorage.mrBriefed !== today) {
     setTimeout(() => {
-      if (revision !== navRevision || !q.isConnected || hub.chat.length || q.value.trim() || hub.image) return;
+      if (revision !== navRevision || !q.isConnected || hub.chat.length || q.value.trim() || hub.image || windowContext.active()) return;
       localStorage.mrBriefed = today;
-      handle("Good morning ☀️", "auto");
+      handle("Good morning", "auto");
     }, 300);
   }
 }
@@ -334,7 +495,7 @@ async function renderRecent() {
   }
   const locked = status?.lock?.locked || box.dataset.locked;
   box.innerHTML = (cards.length ? `<div class="recent">${cards.join("")}</div>` : "") +
-    (locked ? '<p class="muted">Unlock with Windows Hello to see recent meetings and copies.</p>' : "") +
+    (locked ? '<p class="muted">Unlock Capy to see recent meetings and copies.</p>' : "") +
     (incomplete ? '<p role="status">Some recent activity couldn’t be loaded.</p><button type="button" class="btn" data-recent-retry>Try again</button>'
       : !cards.length && !locked ? '<span role="status">No recent activity.</span>' : "");
   box.querySelector("[data-recent-retry]")?.addEventListener("click", () => { details.querySelector("summary").focus(); renderRecent(); });
@@ -359,10 +520,27 @@ function setImage(dataUrl) {
   if (typeof dataUrl === "string" && /^data:image\/(?:png|jpeg|webp);base64,/i.test(dataUrl)) {
     slot.querySelector("img").src = dataUrl;
   }
+  updateChatDetails();
   slot.querySelector("button")?.addEventListener("click", () => {
     setImage(null);
     $("#attachmentStatus").textContent = "Image removed.";
     $("#hubatt").focus();
+  });
+}
+
+function previewChatAttachment(image, name) {
+  return new Promise(resolve => {
+    const dialog = document.createElement("dialog");
+    dialog.id = "chatAttachmentPreview";
+    dialog.setAttribute("aria-label", "Preview attachment");
+    dialog.innerHTML = `<form method="dialog"><h2>Preview attachment</h2><p>${esc(name)}</p>
+      <img alt="Selected attachment" style="max-width:min(75vw,600px);max-height:60vh">
+      <div class="chat-detail-actions"><button class="btn" value="cancel">Cancel</button>
+      <button class="btn primary" value="attach">Attach image</button></div></form>`;
+    dialog.querySelector("img").src = image;
+    dialog.addEventListener("close", () => { dialog.remove(); resolve(dialog.returnValue === "attach" ? image : null); }, {once:true});
+    document.body.append(dialog);
+    showShellDialog(dialog);
   });
 }
 
@@ -375,12 +553,148 @@ function failedReply(msg, error, question, mode, image = null) {
   renderConv();
 }
 
+function discardChatFrom(index) {
+  for (const message of hub.chat.splice(index)) {
+    message.request?.abort();
+    clearInterval(message.liveTimer);
+  }
+  renderConv();
+}
+
+let chatUnlocked;
+window.syncCapyChatAccess = (unlocked, force = false) => {
+  const revoke = force || (chatUnlocked !== false && !unlocked);
+  chatUnlocked = unlocked;
+  if (!revoke) return;
+  window.dispatchEvent(new Event("capy-window-context-revoked"));
+  $("#chatArchiveDialog")?.close();
+  $("#chatAttachmentPreview")?.close();
+  $("#capySourcePassage")?.close();
+  window.clearCapyWorkspaceFilters?.();
+  hub.branches.forEach(branch => branch.forEach(message => clearInterval(message.liveTimer)));
+  hub.branches = [];
+  if (hub.image) setImage(null);
+  const first = hub.chat.findIndex(message => message.privateContext || message.pending);
+  if (first < 0) { renderConv(); return; }
+  ++_voice.gen;
+  _voice.audio?.pause();
+  window.speechSynthesis?.cancel();
+  // Drop follow-ups too, since Capy may have used the private reply as model context.
+  discardChatFrom(hub.chat[first].role === "assistant" ? Math.max(0, first - 1) : first);
+};
+
+async function showChatArchive() {
+  if ($("#chatArchiveDialog")) return;
+  const dialog = document.createElement("dialog");
+  dialog.id = "chatArchiveDialog";
+  dialog.setAttribute("aria-labelledby", "chatArchiveTitle");
+  dialog.innerHTML = `<div class="chat-details-heading"><h2 id="chatArchiveTitle">Saved chats</h2>
+    <button class="btn sm" type="button" data-close>Close</button></div>
+    <form><label>Title <input class="hkrec" name="title" maxlength="100" required></label>
+      <button class="btn" type="submit">Save current chat</button></form>
+    <label>Search saved chats <input type="search" class="hkrec" maxlength="200"></label>
+    <p class="muted" role="status"></p><ul class="chat-detail-sources"></ul>`;
+  const form = dialog.querySelector("form"), list = dialog.querySelector("ul");
+  const status = dialog.querySelector("[role=status]");
+  form.hidden = hub.temporary || !hub.chat.some(message => message.role === "assistant" && message.content);
+  dialog.querySelector("[data-close]").onclick = () => dialog.close();
+  dialog.addEventListener("close", () => dialog.remove(), {once:true});
+  document.body.append(dialog);
+  dialog.showModal();
+  const active = () => dialog.isConnected && dialog.open;
+  const search = dialog.querySelector('input[type="search"]');
+  let loadVersion = 0;
+  async function loadList() {
+    const version = ++loadVersion;
+    const query = search.value.trim();
+    const chats = await api("/api/chat-archive" + (query ? "?q=" + encodeURIComponent(query) : ""));
+    if (!active() || version !== loadVersion || query !== search.value.trim()) return;
+    list.innerHTML = chats.map(chat => `<li><b>${esc(chat.title)}</b>
+      <div class="chat-detail-actions">
+      <button type="button" class="btn sm" data-action="open" data-id="${esc(chat.id)}">Open</button>
+      <button type="button" class="btn sm" data-action="copy" data-id="${esc(chat.id)}">Copy transcript</button>
+      <button type="button" class="btn sm" data-action="delete" data-id="${esc(chat.id)}">Delete</button></div></li>`).join("");
+    if (!chats.length) list.innerHTML = query ? "<li>No matching saved conversations.</li>" : "<li>No saved conversations.</li>";
+  }
+  search.addEventListener("input", debounce(() => loadList().catch(() => { if (active()) status.textContent = "Couldn’t search saved chats."; }), 220));
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (hub.temporary) return;
+    if (hub.chat.some(message => message.pending)) {
+      status.textContent = "Wait for the current reply before saving.";
+      return;
+    }
+    const button = form.querySelector("button");
+    button.disabled = true;
+    try {
+      const messages = hub.chat.map(({role, content}) => ({role, content}));
+      await api("/api/chat-archive", {action:"save", title:form.elements.title.value, messages});
+      form.reset();
+      status.textContent = "Chat saved.";
+      await loadList();
+    } catch { status.textContent = "Couldn’t save this chat."; }
+    finally { button.disabled = false; }
+  });
+  list.addEventListener("click", async event => {
+    const button = event.target.closest("[data-action]");
+    if (!button || !active()) return;
+    const {action, id} = button.dataset;
+    if (action === "open" && (hub.chat.length || hub.temporary)) {
+      status.textContent = "Start a regular new chat before opening a saved conversation.";
+      return;
+    }
+    if (action === "delete" && !confirm("Permanently delete this saved conversation?")) return;
+    button.disabled = true;
+    try {
+      if (action === "delete") {
+        await api("/api/chat-archive", {action, id});
+        status.textContent = "Saved chat deleted.";
+        await loadList();
+        return;
+      }
+      const chat = await api("/api/chat-archive?id=" + encodeURIComponent(id));
+      if (!active()) return;
+      if (action === "copy") {
+        const text = chat.messages.map(message => (message.role === "user" ? "You: " : "Capy: ") + message.content).join("\n\n");
+        await navigator.clipboard.writeText(text);
+        status.textContent = "Transcript copied.";
+        return;
+      }
+      if (hub.chat.length) return;
+      hub.chat.push(...chat.messages.map(message => ({...message, privateContext:true})));
+      dialog.close();
+      renderConv();
+      $("#hubq")?.focus({preventScroll:true});
+    } catch { status.textContent = "Couldn’t complete that saved chat action."; }
+    finally { button.disabled = false; }
+  });
+  try { await loadList(); }
+  catch { if (active()) status.textContent = "Couldn’t load saved chats."; }
+}
+
 async function handleVision(q, image) {
-  hub.chat.push({ role: "user", content: q, image });
-  const msg = { role: "assistant", content: "", html: `<span class="spinner"></span>Reading the image…`, via: "Vision" };
-  hub.chat.push(msg); renderConv();
-  try { await doChat(msg); } catch (e) { failedReply(msg, e, q, "chat", image); }
-  if (hub.speak) speak(msg.content);
+  const msg = { role: "assistant", content: "", html: `<span class="spinner"></span>Reading the image…`, via: "Vision",
+    privateContext: true, pending: true, request: new AbortController(),
+    generation: {question:q, image, deep:!!hub.deep, web:!!hub.web} };
+  appendChatTurn({ role: "user", content: q, image }, msg);
+  await finishAnswer(msg, () => doChat(msg), q, "chat", image, hub.speak);
+}
+
+async function finishAnswer(msg, run, q, mode, image, readAloud) {
+  try {
+    await run();
+  } catch (error) {
+    if (!msg.request?.signal.aborted && hub.chat.includes(msg)) failedReply(msg, error, q, mode, image);
+  } finally {
+    const stopped = msg.request?.signal.aborted;
+    msg.pending = false;
+    msg.request = null;
+    if (hub.chat.includes(msg)) {
+      renderConv(msg);
+      if ($("#chatAnnouncement")) $("#chatAnnouncement").textContent = stopped ? "Reply stopped." : "Capy’s reply is ready.";
+      if (!stopped && readAloud) speak(msg.spoken || msg.content);
+    }
+  }
 }
 
 // ---------------------------------------------------------------- voice: mic button, Copilot-key inbox, spoken replies
@@ -418,7 +732,7 @@ async function speak(text) {
       _voice.audio = new Audio(URL.createObjectURL(blob));
       await new Promise((res) => { _voice.audio.onended = res; _voice.audio.onerror = res; _voice.audio.play().catch(res); });
     }
-  } catch { speakWindows(text); }  // natural voice not installed: Windows voices
+  } catch { if (g === _voice.gen) speakWindows(text); }  // natural voice not installed: Windows voices
 }
 function speakWindows(text) {
   if (!text || !window.speechSynthesis) return;
@@ -442,7 +756,7 @@ function linkNeedsEnter(t) {
     /^\s*(?:hey,?\s+)?(?:capy,?\s+)?(remember|note|forget|don'?t forget|make a note|keep in mind|stop remembering|delete|my name is|call me|i live|i'?m based|my (favou?rite )?teams?|i (root|cheer) for|do it for me|go ahead|run|open|start|record|draw|paint|create|make|generate|turn|switch|set|change)\b/.test(s);
 }
 setInterval(async () => {  // incoming voice messages and app shortcuts
-  if (!hub.isApp) return;
+  if (!hub.isApp || document.hidden || document.body.classList.contains("overlay-hidden")) return;
   let msgs = [];
   try { msgs = await api("/api/hub/inbox"); } catch { return; }
   for (const m of msgs) {
@@ -455,7 +769,7 @@ setInterval(async () => {  // incoming voice messages and app shortcuts
     if (!$("#conv")) await showHome();
     if (m.link && linkNeedsEnter(m.text)) {  // a capy: link that would act: you confirm it with Enter
       const box = $("#hubq");
-      if (box) { box.value = m.text; box.focus(); box.title = "From a capy: link - press Enter to run it"; }
+      if (box) { hub.draft = box.value = m.text; box.focus(); box.title = "From a capy: link - press Enter to run it"; }
       continue;
     }
     await handle(m.text, "auto", m.voice);
@@ -479,12 +793,12 @@ function utilityLockScreen(id, draft = "") {
     if (box && hub.mode === "files") { id = "askfiles"; draft = box.value; }
   }
   const revision = navRevision;
-  main.innerHTML = '<section class="capytools" data-utility-locked><h1>Capy is locked</h1><button type="button" class="btn go">Unlock with Windows Hello</button><p role="status"></p></section>';
+  main.innerHTML = '<section class="capytools" data-utility-locked><h1>Capy is locked</h1><button type="button" class="btn go">Unlock Capy</button><p role="status"></p></section>';
   const button = main.querySelector("button"), message = main.querySelector("[role=status]");
   button.onclick = async () => {
     if (button.disabled) return;
     button.disabled = true;
-    message.textContent = "Waiting for Windows Hello…";
+    message.textContent = "Waiting for device authentication…";
     try {
       await requireUnlock();
       if (revision === navRevision && button.isConnected) await openCapyUtility(id, draft);
@@ -565,14 +879,420 @@ function openTile(id) {
 }
 
 // ---------------------------------------------------------------- conversation + routing
+function openWindowContext() {
+  if (!$("#hubq")?.openWindowContext) {
+    hub.mode = "auto";
+    hub.navFrom = null;
+    showHome(null, true);
+  }
+  $("#hubq")?.openWindowContext?.({focus:true});
+}
+
+function mountWindowContext(composer) {
+  const chip = $("#windowContextChip"), status = $("#windowContextStatus");
+  const check = $("#chooseWindowContext"), confirm = $("#confirmWindowContext");
+  const remove = $("#clearWindowContext"), actions = $("#windowContextActions");
+  const initial = status.textContent;
+  const events = new AbortController(), signal = events.signal;
+  const bridge = window.chrome?.webview;
+  const permission = $("#windowContextPermission");
+  let candidate = null, selected = null, generation = 0;
+
+  function update(message = initial) {
+    chip.hidden = actions.hidden = !selected;
+    confirm.hidden = !candidate || !!selected;
+    remove.hidden = !candidate && !selected;
+    permission.hidden = true;
+    const item = selected || candidate;
+    const label = item ? item.app + " · " + item.title : "";
+    chip.firstElementChild.textContent = label;
+    status.textContent = item ? label + (selected ? " · Included for the next message" : "") : message;
+    check.textContent = item ? "Change window" : "Check current window";
+    actions.querySelector('[data-context-kind="pdf"]').hidden = !selected || !/preview|acrobat|\.pdf\b/i.test(label);
+    actions.querySelector('[data-context-kind="message"]').hidden = !selected || !/mail|message|slack|teams|outlook/i.test(label);
+  }
+  function clear() {
+    generation++;
+    candidate = selected = null;
+    check.disabled = false;
+    update();
+  }
+  async function choose({focus = false} = {}) {
+    if (check.disabled || document.hidden || signal.aborted) return;
+    clear();
+    if (hub.temporary || hub.image) {
+      update(hub.temporary ? "End Temporary chat to use a window." : "Remove your image attachment to use a window.");
+      if (focus) check.focus({preventScroll:true});
+      return;
+    }
+    const request = ++generation;
+    check.disabled = true;
+    update("Checking the current window…");
+    const current = () => request === generation && !signal.aborted;
+    try {
+      let result = await api("/api/context/window");
+      if (!current()) return;
+      if (result.locked && await requireUnlock() && current()) result = await api("/api/context/window");
+      if (!current()) return;
+      candidate = result.source ? result : null;
+      update(result.reason || "Capy couldn’t identify a window.");
+      permission.hidden = !(result.permission === "screen" && bridge?.platform === "macos");
+    } catch {
+      if (current()) update("Window context is unavailable. Try again.");
+    } finally {
+      if (current()) {
+        check.disabled = false;
+        const panel = $("#chatDetails");
+        if (focus && panel.open && (panel.contains(document.activeElement) || document.activeElement === composer)) {
+          (candidate ? confirm : check).focus({preventScroll:true});
+        }
+      }
+    }
+  }
+  const handoff = event => { if (event.data?.type === "hide") clear(); };
+  const observer = new MutationObserver(() => {
+    if (composer.isConnected) return;
+    clear();
+    events.abort();
+    observer.disconnect();
+    bridge?.removeEventListener?.("message", handoff);
+  });
+  observer.observe(main, {childList:true});
+  check.onclick = () => choose({focus:true});
+  confirm.onclick = () => {
+    if (!candidate) return;
+    selected = candidate;
+    update();
+    actions.querySelector("button").focus({preventScroll:true});
+  };
+  permission.onclick = () => bridge?.postMessage("open-privacy");
+  remove.onclick = () => { clear(); check.focus(); };
+  chip.querySelector("button").onclick = () => { clear(); composer.focus(); };
+  actions.onclick = event => {
+    const action = event.target.closest("[data-context-question]");
+    if (!action || !selected) return;
+    if (composer.value.trim()) {
+      status.textContent = "Send or clear your draft before starting another question.";
+      return;
+    }
+    hub.draft = composer.value = action.dataset.contextQuestion;
+    if ($("#chatDetails").matches(":modal")) $("#chatDetails").close();
+    composer.focus({preventScroll:true});
+  };
+  document.addEventListener("visibilitychange", () => { if (document.hidden) clear(); }, {signal});
+  window.addEventListener("capy-shield-protection", clear, {signal});
+  window.addEventListener("capy-window-context-revoked", clear, {signal});
+  bridge?.addEventListener("message", handoff);
+  return {
+    choose, clear,
+    active: () => check.disabled || !!candidate,
+    awaitingConfirmation: () => check.disabled || (!!candidate && !selected),
+    selected: () => selected?.source || null,
+  };
+}
+
+const chatDetailsState = new WeakMap();
+function inspectedAnswer(picker) {
+  const answer = picker.value === "latest" ? hub.chat.at(-1) : hub.chat[Number(picker.value)];
+  return answer?.role === "assistant" ? answer : null;
+}
+
+function mountChatDetails() {
+  const panel = $("#chatDetails"), toggle = $("#chatDetailsToggle"), windowButton = $("#hubscr");
+  const picker = $("#chatDetailsTurn"), status = $("#chatDetailsCopyStatus");
+  const home = panel.closest(".home-hub");
+  const desktop = matchMedia("(min-width:1120px)");
+  const state = {turnCount: -1, answer: null, webSources: null, localSources: null};
+  chatDetailsState.set(panel, state);
+  const reflect = () => {
+    home.classList.toggle("details-docked", desktop.matches && panel.open);
+    toggle.setAttribute("aria-expanded", String(panel.open));
+    windowButton.setAttribute("aria-expanded", String(panel.open));
+    toggle.textContent = panel.open ? "Hide context" : "Context & sources";
+  };
+  const layout = () => {
+    if (panel.matches(":modal")) panel.close();
+    panel.open = desktop.matches && localStorage.getItem("capy.chatDetails.closed") !== "1";
+    reflect();
+  };
+  const close = () => {
+    if (desktop.matches) {
+      localStorage.setItem("capy.chatDetails.closed", "1");
+      panel.open = false;
+    } else panel.close();
+    reflect();
+    toggle.focus({preventScroll:true});
+  };
+  const open = () => {
+    if (panel.open) return;
+    if (desktop.matches) {
+      localStorage.removeItem("capy.chatDetails.closed");
+      panel.open = true;
+    } else { showShellDialog(panel); $("#chatDetailsTitle").focus({preventScroll:true}); }
+    reflect();
+  };
+  toggle.addEventListener("click", () => panel.open ? close() : open());
+  panel.addEventListener("close", reflect);
+  panel.addEventListener("cancel", event => { event.preventDefault(); close(); });
+  $("#chatDetailsClose").addEventListener("click", close);
+  picker.addEventListener("change", updateChatDetails);
+  $("#chatDetailsSearch").addEventListener("input", () => {
+    state.turnCount = -1;
+    updateChatDetails();
+  });
+  $("#chatDetailsPin").addEventListener("click", () => {
+    const answer = inspectedAnswer(picker);
+    if (!answer) return;
+    answer.pinned = !answer.pinned;
+    if (answer.pinned) picker.value = String(hub.chat.indexOf(answer));
+    state.turnCount = -1;
+    updateChatDetails();
+  });
+  $("#chatDetailSources").addEventListener("click", async event => {
+    const button = event.target.closest("[data-chat-evidence]");
+    if (!button) return;
+    const source = inspectedAnswer(picker)?.evidence?.[Number(button.dataset.chatEvidence)];
+    if (!source) return;
+    const lock = await api("/api/lock/status").catch(() => null);
+    if (lock?.locked !== false || !panel.isConnected || !panel.open ||
+        !inspectedAnswer(picker)?.evidence?.includes(source)) return;
+    if (panel.matches(":modal")) close();
+    try { await openLifeSource(source); }
+    catch { status.textContent = "Couldn’t open this source."; }
+  });
+  $("#chatDetailsJump").addEventListener("click", () => {
+    const bubble = conversationRows.get(inspectedAnswer(picker))?.row.querySelector(".msg.ai");
+    if (!bubble) return;
+    if (panel.matches(":modal")) close();
+    const transcript = $("#chatTranscript");
+    transcript.scrollTop += bubble.getBoundingClientRect().top - transcript.getBoundingClientRect().top - 8;
+    bubble.focus({preventScroll:true});
+  });
+  $("#chatDetailsCopy").addEventListener("click", async () => {
+    const answer = inspectedAnswer(picker);
+    const reply = answer?.content?.trim();
+    if (!reply) return;
+    let message;
+    try {
+      await navigator.clipboard.writeText(reply);
+      message = "Answer text copied.";
+    } catch {
+      message = "Couldn’t copy the answer text.";
+    }
+    if (panel.isConnected && inspectedAnswer(picker) === answer) status.textContent = message;
+  });
+  $("#chatDetailsRegenerate").addEventListener("click", () => {
+    const answer = inspectedAnswer(picker);
+    if (!answer?.generation || !!answer.generation.windowSource || answer.pending || answer !== hub.chat.at(-1)) return;
+    restartChatAnswer(answer);
+  });
+  $("#chatDetailsBranch").onclick = () => {
+    const answer = inspectedAnswer(picker);
+    if (!answer?.content || hub.temporary || hub.chat.some(message => message.pending)) return;
+    if (hub.branches.length >= 6) { status.textContent = "Save or start a new conversation before making another branch."; return; }
+    hub.branches.push(hub.chat);
+    hub.chat = hub.chat.slice(0, hub.chat.indexOf(answer) + 1).map(message => ({...message, liveTimer:null}));
+    picker.value = "latest";
+    renderConv();
+    status.textContent = "Branch started. Use the conversation selector to return to the original.";
+  };
+  $("#chatDetailsExport").onclick = async () => {
+    const answer = inspectedAnswer(picker);
+    if (!answer?.content || answer.pending || hub.temporary) return;
+    const prior = hub.chat[hub.chat.indexOf(answer) - 1];
+    const web = (answer.web?.sources || []).filter(source => /^https?:\/\/[^\s<>]+$/i.test(source.url));
+    const local = (answer.evidence || []).map(source => `${source.label || source.type}${source.page ? ` · page ${source.page}` : ""}`);
+    const refs = web.map(source => `${source.title || source.site || "Web source"} <${source.url}>`).concat(local);
+    const markdown = [`## You\n\n${prior?.content || ""}`, `## Capy\n\n${answer.content}`,
+      ...(refs.length ? ["### Sources\n\n" + refs.map(ref => "- " + ref.replace(/[\r\n]/g, " ")).join("\n")] : [])].join("\n\n");
+    const url = URL.createObjectURL(new Blob([markdown], {type:"text/markdown"}));
+    const link = document.createElement("a");
+    link.href = url; link.download = "capy-conversation.md";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    status.textContent = "Markdown export requested.";
+  };
+  $("#chatDetailsAttach").addEventListener("click", () => {
+    if (panel.matches(":modal")) close();
+    $("#hubatt").click();
+  });
+  const queue = $("#chatImageQueue");
+  let queueRequest = false;
+  const poll = async () => {
+    if (!panel.open || !queue.isConnected || queueRequest || document.hidden || document.body.classList.contains("overlay-hidden")) return;
+    queueRequest = true;
+    try {
+      const jobs = await api("/api/create/queue");
+      if (!queue.isConnected || !Array.isArray(jobs)) return;
+      const list = queue.querySelector("ul");
+      const byId = new Map([...list.children].map(row => [row.dataset.id, row]));
+      for (const job of jobs) {
+        if (!/^[a-f0-9]{12}$/.test(job.id)) continue;
+        let row = byId.get(job.id);
+        byId.delete(job.id);
+        if (!row) {
+          row = document.createElement("li"); row.dataset.id = job.id;
+          row.innerHTML = '<span></span> <button class="btn sm" type="button">Cancel</button>';
+          bindImageCancel(row.querySelector("button"), job.id);
+          list.append(row);
+        }
+        const label = `${job.phase || job.status} · ${Math.round((job.progress || 0) * 100)}%`;
+        if (row.firstChild.textContent !== label) row.firstChild.textContent = label;
+      }
+      for (const row of byId.values()) {
+        if (row.contains(document.activeElement)) toggle.focus({preventScroll:true});
+        row.remove();
+      }
+      queue.hidden = !list.childElementCount;
+    } catch { /* Keep the last observed queue if a poll failed. */ }
+    finally { queueRequest = false; }
+  };
+  const queueTimer = setInterval(poll, 5000);
+  desktop.addEventListener("change", layout);
+  layout();
+  return {open, dispose: () => { clearInterval(queueTimer); desktop.removeEventListener("change", layout); }};
+}
+
+function updateChatDetails() {
+  const panel = $("#chatDetails");
+  const state = chatDetailsState.get(panel);
+  if (!state) return;
+  const picker = $("#chatDetailsTurn");
+  if (state.turnCount !== hub.chat.length) {
+    const selected = picker.value;
+    const search = $("#chatDetailsSearch").value.trim().toLowerCase();
+    const pinned = [], options = [];
+    for (let i = hub.chat.length - 1; i >= 0; i--) {
+      if (hub.chat[i].role !== "assistant") continue;
+      const question = hub.chat[i - 1]?.content?.trim().replace(/\s+/g, " ") || "Image question";
+      if (search && !question.toLowerCase().includes(search) && String(i) !== selected) continue;
+      const label = question.length > 64 ? question.slice(0, 64) + "…" : question;
+      const choice = `<option value="${i}">${Math.ceil(i / 2)}. ${esc(label)}</option>`;
+      (hub.chat[i].pinned ? pinned : options).push(choice);
+    }
+    picker.innerHTML = '<option value="latest">Latest answer</option>' +
+      (pinned.length ? `<optgroup label="Pinned answers">${pinned.join("")}</optgroup>` : "") + options.join("");
+    picker.value = hub.chat[Number(selected)]?.role === "assistant" ? selected : "latest";
+    state.turnCount = hub.chat.length;
+  }
+  const answer = inspectedAnswer(picker);
+  if (state.answer !== answer) {
+    $("#chatDetailsCopyStatus").textContent = "";
+    state.answer = answer;
+  }
+  const provider = $("#chatDetailsAnswer"), attachment = $("#chatDetailsAttachment");
+  const via = [answer?.via, answer?.workLabel].filter(Boolean).join(" · ") || (answer?.pending ? "Answer in progress…" : "");
+  const image = hub.image ? "Image attached to your draft." : "No image attached.";
+  if (provider.textContent !== via) provider.textContent = via;
+  if (attachment.textContent !== image) attachment.textContent = image;
+  $("#chatDetailsJump").disabled = !answer;
+  $("#chatDetailsCopy").disabled = !answer?.content?.trim();
+  $("#chatDetailsBranch").disabled = !answer?.content || hub.temporary || hub.chat.some(message => message.pending);
+  $("#chatDetailsExport").disabled = !answer?.content || answer?.pending || hub.temporary;
+  $("#chatDetailsRegenerate").hidden = !answer?.generation || !!answer.generation.windowSource || answer.pending || answer !== hub.chat.at(-1);
+  const pin = $("#chatDetailsPin");
+  pin.disabled = !answer;
+  const pressed = String(!!answer?.pinned);
+  if (pin.getAttribute("aria-pressed") !== pressed) {
+    pin.setAttribute("aria-pressed", pressed);
+    pin.textContent = answer?.pinned ? "Unpin answer" : "Pin answer";
+  }
+  const sources = answer?.web?.sources || null, local = answer?.evidence || null;
+  if (state.webSources === sources && state.localSources === local) return;
+  state.webSources = sources;
+  state.localSources = local;
+  const list = $("#chatDetailSources");
+  const links = (sources || []).filter(s => /^https?:\/\//i.test(s.url || "")).slice(0, 8);
+  list.hidden = !(links.length || local?.length);
+  $("#chatDetailsNoSources").hidden = !list.hidden;
+  list.innerHTML = links.map(s => `<li><a ${sourceLink(s.url)}>${esc(s.title || s.site || "Source")}</a></li>`).join("") +
+    (local || []).map((s,i) => `<li><button class="btn sm" type="button" data-chat-evidence="${i}">${esc(s.label)}${s.page ? ` · page ${esc(s.page)}` : ""}</button></li>`).join("");
+}
+
+function watchConversationScroll(disposeDetails) {
+  const transcript = $("#chatTranscript"), conversation = $("#conv"), latest = $("#chatLatest");
+  let following = true, lastTop = 0;
+  const nearEnd = () => transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight <= 32;
+  const updateLatest = () => { latest.hidden = nearEnd() && document.activeElement !== latest; };
+  const scrollToEnd = () => {
+    transcript.scrollTop = transcript.scrollHeight;
+    lastTop = transcript.scrollTop;
+  };
+  const follow = () => {
+    following = true;
+    scrollToEnd();
+    updateLatest();
+  };
+  transcript.addEventListener("scroll", () => {
+    const top = transcript.scrollTop;
+    // A queued event from our own scroll may arrive after more text has streamed in.
+    if (nearEnd()) following = true;
+    else if (top < lastTop) following = false;
+    lastTop = top;
+    updateLatest();
+  }, {passive: true});
+  latest.addEventListener("blur", () => { latest.hidden = nearEnd(); });
+  latest.addEventListener("click", () => {
+    transcript.focus({preventScroll: true});
+    follow();
+  });
+  const observer = new ResizeObserver(() => {
+    if (!transcript.isConnected) {
+      disposeDetails();
+      observer.disconnect();
+      return;
+    }
+    // Replies stream and images load after a row is added. Follow their height
+    // changes only while the reader is at the end of the conversation.
+    if (following && !conversation.contains(document.activeElement)) {
+      scrollToEnd();
+    }
+    updateLatest();
+  });
+  observer.observe(transcript);
+  observer.observe(conversation);
+  return follow;
+}
+
 // A turn owns its row. Keep focus, staged setting choices and Undo handlers across paints.
 const conversationRows = new WeakMap();
-function renderConv() {
+function renderReply(message, entry) {
+  const content = aiBody(message);
+  if (content === entry.content) return;
+  const bubble = entry.row.querySelector(".msg.ai");
+  bubble.innerHTML = content;
+  entry.content = content;
+  if (message.settingCards) wireSettingCards(bubble);
+}
+
+function appendChatTurn(question, answer) {
+  hub.chat.push(question, answer);
+  renderConv(null, question);
+}
+
+function renderConv(changed = null, newQuestion = null) {
   const c = $("#conv"); if (!c) return;
+  if (newQuestion) c.querySelector(".new-question")?.classList.remove("new-question");
   c.closest(".hub")?.classList.toggle("in-chat", hub.chat.length > 0);
-  const focusedInReply = c.contains?.(document.activeElement);
+  const stop = $("#chatStop");
+  if (stop) stop.hidden = !hub.chat.some(message => message.request && !message.request.signal.aborted);
+  const branches = $("#chatBranches");
+  if (branches) {
+    branches.hidden = hub.temporary || !hub.branches.length;
+    branches.disabled = hub.chat.some(message => message.pending);
+    if (branches.options.length !== hub.branches.length + 1) {
+      branches.replaceChildren(new Option("Current conversation", ""), ...hub.branches.map((_, i) => new Option(`Branch ${i + 1}`, i)));
+    }
+    branches.value = "";
+  }
+  if ($("#chatArchiveOpen")) $("#chatArchiveOpen").disabled = hub.temporary;
+  if (changed) {
+    const entry = conversationRows.get(changed);
+    if (entry?.row.parentElement === c) renderReply(changed, entry);
+    updateChatDetails();
+    return;
+  }
   const visible = new Set();
-  let appended = false;
   hub.chat.forEach((m, i) => {
     let entry = conversationRows.get(m);
     if (!entry) {
@@ -580,54 +1300,52 @@ function renderConv() {
       row.className = m.role === "user" ? "msg me" : "airow";
       row.innerHTML = m.role === "user"
         ? (m.image ? `<img class="msgimg" src="${esc(m.image)}" alt="Attached image">` : "") + esc(m.content)
-        : `<span class="aiav">${capy(28, "still")}</span><div class="msg ai" id="m${i}"></div>`;
+        : `<span class="aiav">${capy(28, "still")}</span><div class="msg ai" id="m${i}" tabindex="-1"></div>`;
+      if (m === newQuestion && matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+        row.classList.add("new-question");
+        row.addEventListener("animationend", () => row.classList.remove("new-question"), {once:true});
+      }
       entry = {row};
       conversationRows.set(m, entry);
     }
     visible.add(entry.row);
-    if (entry.row.parentElement !== c) { c.appendChild(entry.row); appended = true; }
-    if (m.role === "assistant") {
-      const content = aiBody(m);
-      if (content !== entry.content) {
-        const bubble = entry.row.querySelector("#m" + i);
-        bubble.innerHTML = content;
-        entry.content = content;
-        if (m.settingCards) wireSettingCards(bubble);
-      }
-    }
+    if (entry.row.parentElement !== c) c.appendChild(entry.row);
+    if (m.role === "assistant") renderReply(m, entry);
   });
   for (const row of Array.from(c.children || [])) if (!visible.has(row)) row.remove();
-  if (appended && !focusedInReply) c.lastElementChild?.scrollIntoView({block: "nearest"});
+  updateChatDetails();
 }
 
 function aiBody(m) {
   const text = m.html || (m.web ? citeLinks(mdLite(m.content || ""), m.web.sources) : mdLite(m.content || ""));
   const fb = m.trace && !m.html ? `<span class="fb">${m.fb
-    ? `<i>${m.fb === "good" ? "Thanks!" : "Feedback saved"}</i><button type="button" data-fb="remove" data-tr="${esc(m.trace)}">Remove from learning</button>`
-    : `<button type="button" data-fb="good" data-tr="${esc(m.trace)}" title="Good answer">👍</button><button type="button" data-fb="bad" data-tr="${esc(m.trace)}" title="Wrong or unhelpful">👎</button>`}${m.fbError ? `<i role="status">${esc(m.fbError)}</i>` : ""}</span>` : "";
-  const mem = (m.mem || []).map((x) => `<div class="memchip ${x.undone ? "undone" : ""}">💭 ${x.undone ? "Forgotten" : x.learned ? "Capy noted" : "Remembered"}: ${esc(x.text)}
+    ? `<span role="status">Feedback saved</span><button type="button" data-fb="remove" data-tr="${esc(m.trace)}" title="Remove this feedback from Capy’s learning history">Remove feedback</button>`
+    : `<button type="button" data-fb="good" data-tr="${esc(m.trace)}">Helpful</button><button type="button" data-fb="bad" data-tr="${esc(m.trace)}">Not helpful</button>`}${m.fbError ? `<span role="status">${esc(m.fbError)}</span>` : ""}</span>` : "";
+  const mem = (m.mem || []).map((x) => `<div class="memchip ${x.undone ? "undone" : ""}">${x.undone ? "Forgotten" : x.learned ? "Saved to memory" : "Remembered"}: ${esc(x.text)}
     ${x.undone ? "" : `<button type="button" data-memundo="${esc(x.id)}">Undo</button>`}</div>`).join("");
   if (m.briefing) return briefingCard(m.briefing, text) + mem + (m.via || fb ? `<div class="via">${esc(m.via || "")}${fb}</div>` : "");
-  const see = m.screen ? `<div class="seechip">${m.screen.thumb ? `<img src="${m.screen.thumb}" alt="">` : ""}<span>👀 Looking at
+  const see = m.screen ? `<div class="seechip">${m.screen.thumb ? `<img src="${m.screen.thumb}" alt="">` : ""}<span>Window source
     <b>${esc((m.screen.title || "").slice(0, 70))}</b><i>${esc((m.screen.app || "").replace(/\.exe$/i, ""))}</i></span></div>` : "";
-  return see + (m.web ? webCards(m.web.cards) : "") + text + (m.web ? webSources(m.web.sources) : "") + mem +
+  const scoresSetup = m.web?.kind === "scoreboard" && m.web.outcome === "source_disabled" ?
+    '<div class="row"><button type="button" class="btn" data-scoreboard-settings>Choose leagues</button></div>' : "";
+  const scoreboard = m.web?.kind === "scoreboard" ? liveScoreHeader(m) : "";
+  return see + scoreboard + (m.web ? webCards(m.web.cards) : "") + text + scoresSetup + (m.web ? webSources(m.web.sources) : "") + mem +
     (m.via || fb ? `<div class="via">${esc(m.via || "")}${fb}</div>` : "");
 }
 
 function briefingCard(b, intro) {  // ☀️ the morning briefing: Capy's opener, then your day at a glance
   const y = b.yesterday;
-  const ago = (s) => s;
   return `<div class="brief"><div class="briefhead">${capy(38, "still")}<div><b>${esc(b.hello)}</b><span>${esc(b.date)}</span></div></div>
     <div class="briefintro">${intro}</div>
     ${webCards(b.cards)}
-    ${y && y.apps && y.apps.length ? `<div class="wcard"><div class="wh">🕘 ${esc(y.label)}</div>
+    ${y && y.apps && y.apps.length ? `<div class="wcard"><div class="wh">${esc(y.label)}</div>
       <div class="briefrow">${y.apps.map(([a, m]) => `<span class="pill2">${esc(a)} · ${m >= 60 ? (m / 60).toFixed(1) + " h" : m + " min"}</span>`).join("")}</div>
-      ${y.last ? `<div class="muted" style="margin-top:6px">Last thing open: ${esc(ago(y.last))}</div>` : ""}
+      ${y.last ? `<div class="muted" style="margin-top:6px">Last thing open: ${esc(y.last)}</div>` : ""}
       ${y.meetings && y.meetings.length ? `<div class="muted">Meetings: ${y.meetings.map(esc).join(", ")}</div>` : ""}</div>` : ""}
-    ${b.reminders && b.reminders.length ? `<div class="wcard"><div class="wh">📌 Reminders</div>${b.reminders.map((r) => `<div class="remrow ${r.done ? "done" : ""}">
+    ${b.reminders && b.reminders.length ? `<div class="wcard"><div class="wh">Reminders</div>${b.reminders.map((r) => `<div class="remrow ${r.done ? "done" : ""}">
       <span>${esc(r.text.replace(/^Reminder:\s*/, ""))}</span>${r.done ? "" : `<button type="button" class="btn" data-remdone="${esc(r.id)}">Done</button>`}</div>`).join("")}</div>` : ""}
     ${b.locked ? `<div class="muted">Unlock Capy Space to add what you worked on yesterday and your reminders.</div>` : ""}
-    ${b.setup && b.setup.length ? `<div class="muted">Tip: tell Capy your ${b.setup.map(esc).join(", ")} (e.g. “I live in Denver”, “my team is the Lakers”) - or set them in Preferences → Web answers.</div>` : ""}</div>`;
+    ${b.setup && b.setup.length ? `<div class="muted">Set your ${b.setup.map(esc).join(", ")} in Settings → Web answers.</div>` : ""}</div>`;
 }
 
 document.addEventListener("click", async (e) => {  // a reminder in the briefing: done -> forgotten
@@ -677,6 +1395,20 @@ const WEB_LABEL = { sports: "Live scores · ESPN", weather: "Weather · Open-Met
 const sourceLink = url => /^https?:\/\//i.test(url || "")
   ? `href="#" data-source-url="${esc(url)}"` : `aria-disabled="true"`;
 main.addEventListener("click", async event => {
+  const refresh = event.target.closest("[data-refresh-live-scores]");
+  if (refresh) {
+    const index = Number(refresh.closest(".msg.ai")?.id.slice(1));
+    const message = hub.chat[index];
+    if (message?.web?.kind === "scoreboard" && !message.pending && message.generation) {
+      await restartChatAnswer(message, true);
+      document.getElementById("m" + index)?.querySelector("[data-refresh-live-scores]")?.focus({preventScroll:true});
+    }
+    return;
+  }
+  if (event.target.closest("[data-scoreboard-settings]")) {
+    await showScoreboard();
+    return;
+  }
   const link = event.target.closest("[data-source-url]");
   if (!link) return;
   event.preventDefault();
@@ -686,6 +1418,16 @@ main.addEventListener("click", async event => {
     if (!r.ok) throw new Error((await r.json()).error || "The source could not be opened.");
   } catch (err) { alert(err.message); }
 });
+function liveScoreHeader(msg) {
+  const freshness = msg.web.freshness;
+  const checkedAt = Number(freshness?.checked_at);
+  const time = checkedAt > 0 ? new Date(checkedAt * 1000).toLocaleTimeString([], {hour:"numeric", minute:"2-digit", second:"2-digit"}) : "";
+  const coverage = [...(freshness?.missing || []), ...(freshness?.partial || [])];
+  const state = time ? "Checked " + time : "Fresh result unavailable";
+  return `<div class="chat-detail-actions"><b>ESPN live scores</b>
+    <span class="muted">${esc(state)}${coverage.length ? " · Incomplete coverage for " + esc(coverage.join(", ")) : ""}</span>
+    ${msg.generation ? `<button class="btn sm" type="button" data-refresh-live-scores ${msg.pending ? "disabled" : ""}>Refresh live scores</button>` : ""}</div>`;
+}
 const logo = (u) => u ? `<img class="tlogo" src="/api/web/img?u=${encodeURIComponent(u)}" alt="" loading="lazy">` : `<span class="tlogo"></span>`;
 
 function gameStatus(g) {
@@ -765,7 +1507,7 @@ function route(q, priorWeb) {
   if (meet) return meet;
   // a question about documents ("…according to the release notes?") beats a setting word like "uninstall"
   if (isQuestion(s) && DOC_NOUNS.test(s) && !/^(where|which)\b.*\b(is|are)\b/.test(s)) return "askfiles";
-  if (/\b(turn (on|off)|switch (on|off)|brightness|volume|mute|unmute|dark mode|light mode|bluetooth|wi-?fi|night light|wallpaper|notifications?|settings?|screen (is )?too|too (bright|dim|loud|quiet)|battery|power (mode|saving|saver)|performance mode|max(imum)? performance|save power|uninstall|startup apps|default (app|browser)|text (is )?too small|blur my background|background blur|eye contact|background noise|webcam|camera effects?)\b/.test(s)) return "settings";
+  if ((!window.capyRuntimePlatform || window.capyRuntimePlatform === "windows") && /\b(turn (on|off)|switch (on|off)|brightness|volume|mute|unmute|dark mode|light mode|bluetooth|wi-?fi|night light|wallpaper|notifications?|settings?|screen (is )?too|too (bright|dim|loud|quiet)|battery|power (mode|saving|saver)|performance mode|max(imum)? performance|save power|uninstall|startup apps|default (app|browser)|text (is )?too small|blur my background|background blur|eye contact|background noise|webcam|camera effects?)\b/.test(s)) return "settings";
   if (/^(draw|paint|sketch|imagine|illustrate)\b/.test(s) || /\b(create|make|generate|design)\b.*\b(image|picture|photo|drawing|painting|illustration|art|logo|wallpaper|poster|icon)\b/.test(s)) return "create";
   if (/\b(find|open|where('?s| is| are)|locate|look for|search for|show me)\b.*\b(file|files|document|pdf|doc|docx|photo|photos|picture|pictures|image|images|screenshot|spreadsheet|presentation|slides|folder|download|installer|zip)\b/.test(s)) return "files";
   // Match the server's historical_weather_route before sports and generic Recall.
@@ -787,12 +1529,26 @@ function route(q, priorWeb) {
   return "chat";
 }
 
-async function handle(q, mode, voice = false, image = null) {
+async function handle(q, mode, voice = false, image = null, windowSource = null) {
+  if (windowSource) {
+    const msg = {role:"assistant", content:"", html:thinking(), via:"Current window", pending:true,
+      privateContext:true, windowContext:true, request:new AbortController(),
+      generation:{question:q, image:null, windowSource, web:false, deep:false}};
+    appendChatTurn({role:"user", content:q, question:q, privateContext:true, windowContext:true}, msg);
+    return finishAnswer(msg, () => doChat(msg), q, "chat", null, false);
+  }
+  if (hub.temporary) {
+    const question = q || "Describe this image.";
+    const msg = {role:"assistant", content:"", html:thinking(), pending:true, privateContext:true,
+      request:new AbortController(), generation:{question, image, temporary:true, web:false, deep:!!hub.deep}};
+    appendChatTurn({role:"user", content:question, image, privateContext:true}, msg);
+    return finishAnswer(msg, () => doChat(msg), question, "chat", image, false);
+  }
   const shield = /^(?:open\s+)?capy\s+shield\s*(?::\s*([\s\S]*))?$/i.exec(q.trim());
   if (shield) return openCapyUtility("capyshield", shield[1] || "", image);
   if (image) return handleVision(q || "Describe this image.", image);
   if (mode === "auto") {
-    if (/^(?:open|show) (?:the )?(?:private scoreboard|scoreboard|sports scores plugin)[.!]?$/i.test(q.trim())) {
+    if (/^(?:(?:open|show) (?:the )?(?:private scoreboard|scoreboard|sports scores(?: plugin)?)|(?:set up|enable|configure) sports scores)[.!]?$/i.test(q.trim())) {
       return showScoreboard();
     }
     const tool = /^(?:open\s+)?capy\s+(send|find)\b(?:\s*:\s*|\s+)?(.*)$/i.exec(q.trim());
@@ -802,46 +1558,67 @@ async function handle(q, mode, voice = false, image = null) {
   }
   let kind = mode === "auto" ? route(q, hub.chat.at(-1)?.web) : mode;
   if (kind === "files" && isQuestion(q.toLowerCase()) && !/^(where|which)\b/i.test(q)) kind = "askfiles";  // a question, not a lookup
-  hub.chat.push({ role: "user", content: (voice ? "🎙 " : "") + q, question: q });
-  const msg = { role: "assistant", content: "", html: thinking(), via: "" };
-  hub.chat.push(msg); renderConv();
-  const label = { chat: "Chat", recall: "Ask my life · screen history, files, meetings and clipboard", files: "Files · found by name and meaning", create: "Image Creator · NPU", settings: "Settings agent",
-    meetstart: "Meeting notes", meetstop: "Meeting notes", meetask: "Meeting notes", askfiles: "Files · indexed passages" }[kind];
-  msg.via = `${label}${mode === "auto" ? " · chosen automatically" : ""}`;
-  try {
-    if (kind.startsWith("meet")) await doMeetingInline(kind, q, msg);
-    else if (kind === "askfiles") await doAskFilesInline(q, msg);
-    else if (kind === "chat") await doChat(msg);
-    else if (kind === "settings") await doSettings(q, msg);
-    else if (kind === "files") await doFilesInline(q, msg);
-    else if (kind === "recall") await doLifeInline(q, msg);  // screen history + files + meetings + clipboard
-    else if (kind === "create") await doCreateInline(q, msg);
-  } catch (e) { failedReply(msg, e, q, mode); }
-  if (voice || hub.speak) speak(msg.spoken || msg.content);
+  const msg = { role: "assistant", content: "", html: thinking(), via: "", pending: true,
+    privateContext: ["files", "askfiles", "recall", "meetstart", "meetstop", "meetask"].includes(kind),
+    request: kind === "chat" ? new AbortController() : null,
+    generation: kind === "chat" ? {question:q, image:null, deep:!!hub.deep, web:!!hub.web} : null };
+  appendChatTurn({role:"user", content:q, question:q}, msg);
+  const label = { chat: "", recall: "Saved history", files: "File search", create: "Image Creator", settings: "Windows Settings",
+    meetstart: "Meeting notes", meetstop: "Meeting notes", meetask: "Meeting notes", askfiles: "Indexed files" }[kind];
+  msg.via = label || "";
+  await finishAnswer(msg, () => {
+    if (kind.startsWith("meet")) return doMeetingInline(kind, q, msg);
+    if (kind === "askfiles") return doAskFilesInline(q, msg);
+    if (kind === "chat") return doChat(msg);
+    if (kind === "settings") return doSettings(q, msg);
+    if (kind === "files") return doFilesInline(q, msg);
+    if (kind === "recall") return doLifeInline(q, msg);
+    if (kind === "create") return doCreateInline(q, msg);
+  }, q, mode, null, voice || hub.speak);
 }
 
 function workLabel(work) {
   return [work?.model, work?.backend, work?.device, work?.ms != null ? work.ms + " ms" : ""].filter(Boolean).join(" · ");
 }
 
-async function doChat(msg) {
+async function restartChatAnswer(answer, scoresOnly = false) {
+  const index = hub.chat.indexOf(answer);
+  if (index < 0) return;
+  const {question, image} = answer.generation;
+  clearInterval(answer.liveTimer);
+  const next = {role:"assistant", content:"", html:thinking(), via:answer.via, pinned:answer.pinned,
+    privateContext:answer.privateContext, generation:answer.generation, pending:true, request:new AbortController()};
+  hub.chat[index] = next;
+  renderConv();
+  await finishAnswer(next, () => doChat(next, scoresOnly), question, "chat", image, hub.speak);
+}
+
+async function doChat(msg, scoresOnly = false) {
+  const signal = msg.request?.signal;
   const turn = hub.chat.indexOf(msg);
-  const prior = hub.chat.slice(0, turn).filter(m => m.role === "user" || (m.content && !m.html?.includes("card")));
+  const isolated = !!msg.generation?.windowSource;
+  const prior = hub.chat.slice(isolated ? turn - 1 : Math.max(0, turn - 12), turn)
+    .filter((m, index, recent) => (isolated || index === recent.length - 1 || !m.windowContext)
+      && (m.role === "user" || (m.content && !m.html?.includes("card"))));
   const last = prior[prior.length - 1];
   // only the newest image is sent (older ones would waste the model's context)
   const history = prior.map((m) => (m === last && m.image)
     ? { role: m.role, content: [{ type: "text", text: m.content }, { type: "image_url", image_url: { url: m.image } }] }
     : { role: m.role, content: m.question || m.content });
   const lastQ = String(last?.question || last?.content || "");
-  const deep = !!(hub.deep || /\b(think (hard|carefully|deeply|it through)|deep think|step by step|take your time|prove|derive)\b/i.test(lastQ));
-  const research = /^\s*(deep research|research|investigate|dig into|do (some )?research on)\b/i.test(lastQ) || (deep && hub.web);
-  if (deep && !research) { msg.via = "Deep think"; msg.html = `<span class="spinner"></span>Preparing Deep Think…`; renderConv(); }
-  if (research) { msg.html = `<span class="spinner"></span>Researching: searching the web and reading pages…`; renderConv(); }
+  const web = msg.generation?.web ?? !!hub.web;
+  const deep = !!((msg.generation?.deep ?? hub.deep) || /\b(think (hard|carefully|deeply|it through)|deep think|step by step|take your time|prove|derive)\b/i.test(lastQ));
+  const research = !msg.generation?.temporary && (/^\s*(deep research|research|investigate|dig into|do (some )?research on)\b/i.test(lastQ) || (deep && web));
+  if (deep && !research) { msg.via = "Deep think"; msg.html = `<span class="spinner"></span>Preparing the model…`; renderConv(); }
+  if (research) { msg.html = `<span class="spinner"></span>Searching the web…`; renderConv(); }
   const previousReply = hub.chat[hub.chat.indexOf(msg) - 2];
   const previousTurn = previousReply?.role === "assistant" ? previousReply.web?.turn : null;
-  const r = await fetch("/api/webchat", { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" },
-    body: JSON.stringify({ messages: history, deep, web: !!hub.web, previous_turn: previousTurn,
-      fresh: prior.filter((x) => x.role === "user").length <= 1 }) });  // a bare "this" = your screen only at the start
+  const r = await fetch("/api/webchat", { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" }, signal,
+    body: JSON.stringify({ messages: history, deep, web, scores_only:scoresOnly, previous_turn: previousTurn,
+      ...(msg.generation?.temporary ? {temporary:true} : {}),
+      ...(msg.generation?.windowSource ? {window_source:msg.generation.windowSource} : {}),
+      fresh: turn === 1 }) });
+  if (signal?.aborted) return;
   if (!r.ok) throw new Error(r.status === 423 ? "Unlock Capy and try again." : `Capy couldn’t load the answer (HTTP ${r.status}).`);
   if (!r.body) throw new Error("Capy returned an empty reply. Try again.");
   const reader = r.body.getReader(), dec = new TextDecoder();
@@ -853,27 +1630,31 @@ async function doChat(msg) {
     if (pendingPaint) return;
     pendingPaint = requestAnimationFrame(() => {
       pendingPaint = 0;
+      if (signal?.aborted) return;
       const el = document.getElementById(replyId);
       if (el && hub.chat[turn] === msg) el.innerHTML = aiBody(msg);
+      updateChatDetails();
     });
   };
   for (;;) {
     const { value, done } = await reader.read();
+    if (signal?.aborted) { await reader.cancel(); return; }
     buf += done ? dec.decode() + "\n" : dec.decode(value, {stream: true});
     let nl;
     while ((nl = buf.indexOf("\n")) >= 0) {
       const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
       if (!line.trim()) continue;
       let ev; try { ev = JSON.parse(line); } catch { throw new Error("Capy returned an incomplete reply. Try again."); }
+      if (ev.private_context || ev.screen || ev.briefing || ev.memory) msg.privateContext = true;
       if (ev.web) {  // the live data is here: show the cards right away, the AI's sentence follows
         msg.web = ev.web;
         const w = ev.web, n = (w.sources || []).length;
-        msg.via = w.kind === "scoreboard" ? "Sports Scores · local feed" : `🌐 ${w.research ? "Research" : WEB_LABEL[w.kind] || "Web"}${w.kind === "web" ? ` · ${n} source${n === 1 ? "" : "s"}${w.read ? `, ${w.read} read` : ""}` : ""} · ${w.ms} ms${w.instant ? " · straight from the data" : ""}`;
+        msg.via = w.kind === "scoreboard" ? "Scores from ESPN" : w.research ? "Web research" : WEB_LABEL[w.kind] || "Web";
         msg.html = w.research ? `<span class="spinner"></span>Writing the report from ${n} sources…` : null;
         paint(); watchLive(msg);
       } else if (ev.model_work || ev.grounding) {
         const work = ev.model_work || ev.grounding.work?.at(-1);
-        if (workLabel(work)) msg.via += " · " + workLabel(work);
+        if (workLabel(work)) msg.workLabel = workLabel(work);
         paint();
       } else if (ev.note) {
         msg.note = ev.note;
@@ -881,13 +1662,13 @@ async function doChat(msg) {
         msg.trace = ev.trace;
       } else if (ev.screen) {  // 👀 Capy read the window you were using
         msg.screen = ev.screen;
-        msg.via = `👀 Your screen · read on this PC in ${ev.screen.ms} ms`;
-        msg.html = thinking("Capy is reading your screen…");
+        msg.via = "";
+        msg.html = thinking("Reading the selected window…");
         paint();
         msg.html = null;
       } else if (ev.briefing) {  // ☀️ the morning briefing's data arrives first; Capy's opener streams after it
         msg.briefing = ev.briefing;
-        msg.via = `☀️ Morning briefing · ${ev.briefing.ms} ms`;
+        msg.via = "";
         msg.html = null;
         paint();
       } else if (ev.memory) {  // Capy saved something: always shown, always undoable
@@ -896,7 +1677,7 @@ async function doChat(msg) {
       } else if (ev.t != null) {
         msg.content += ev.t;
         const shown = msg.content.replace(/⁣/g, "");
-        if ((deep || research) && !shown.trim()) { if (!msg.web) { msg.html = thinking("Capy is thinking it through…"); paint(); } continue; }
+        if ((deep || research) && !shown.trim()) { if (!msg.web) { msg.html = thinking(); paint(); } continue; }
         msg.html = null;
         paint();
       }
@@ -910,7 +1691,7 @@ async function doChat(msg) {
   msg.content = (msg.note ? msg.note + "\n\n" : "") + msg.content.replace(/⁣/g, "");
   msg.html = null;
   msg.spoken = msg.content.replace(/\s*\[\d{1,2}\]/g, "");
-  renderConv();
+  renderConv(msg);
 }
 
 async function doSettings(q, msg) {
@@ -1020,32 +1801,35 @@ function sourceList(ps, only) {
   const snip = (t) => { t = t.replace(/\(page \d+\)/g, " ").replace(/\s+/g, " ").trim(); return esc(t.slice(0, 240)) + (t.length > 240 ? "…" : ""); };
   return `<div class="docs srcs">${ps.map((p, i) => (only && !only.has(i + 1)) ? "" : `<div class="doc">` +
     `<div class="icon ${p.kind}">${KIND[p.kind] || "FILE"}</div><div class="body">` +
-    `<div class="name" data-open="${p.file_id}" data-page="${p.page || ""}">[${i + 1}] ${esc(p.name)}${p.page ? ` · page ${p.page}` : ""}</div>` +
-    `<div class="where">${esc(p.folder)}</div><div class="snip">${snip(p.text)}</div></div>` +
-    `<div class="acts"><button class="btn" data-open="${p.file_id}" data-page="${p.page || ""}">Open${p.page ? ` p.${p.page}` : ""}</button>` +
+    `<div class="name">[${i + 1}] ${esc(p.name)}${p.page ? ` · page ${p.page}` : ""}</div>` +
+    `<div class="where">${esc(p.folder)}${p.mtime ? ` · Indexed file modified ${esc(fmtFull(p.mtime))}` : ""}</div><div class="snip">${snip(p.text)}</div></div>` +
+    `<div class="acts"><button class="btn" data-file-citation="${i}">View passage</button>` +
     `<button class="btn" data-reveal="${p.file_id}">Show in folder</button></div></div>`).join("")}</div>`;
 }
 
 async function doAskFilesInline(q, msg) {
-  const { passages: ps } = await api(`/api/files/passages?q=${encodeURIComponent(q)}`);
+  const {passages: ps, receipt} = await api(`/api/files/passages?q=${encodeURIComponent(q)}`);
   if (!ps.length) {
     msg.content = "I couldn't find anything about that in your indexed files.";
     msg.html = esc(msg.content) + ` <span class="muted">Indexed folders are set in Preferences & privacy.</span>`;
     return renderConv();
   }
   const nFiles = new Set(ps.map((p) => p.file_id)).size;
+  msg.fileCitations = ps.map(p => ({type:"file", id:p.file_id, page:p.page, label:p.name, ts:p.mtime, text:p.text}));
   msg.html = `<span class="spinner"></span>Reading ${ps.length} passages from ${nFiles} file${nFiles > 1 ? "s" : ""}…` + sourceList(ps);
   renderConv();
-  const r = await fetch("/api/files/answer", { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" }, body: JSON.stringify({ q, deep: !!hub.deep }) });
-  if (r.status === 423) { msg.html = msg.content = "Your files are locked. Unlock with Windows Hello to ask about them."; return renderConv(); }
+  const r = await fetch("/api/files/answer", { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" },
+    body: JSON.stringify({q, receipt, deep:!!hub.deep}), signal:msg.request?.signal });
+  if (r.status === 423) { msg.html = msg.content = "Your files are locked. Unlock Capy to ask about them."; return renderConv(); }
+  if (r.status === 409) throw new Error("The cited passages expired. Ask again to refresh them.");
   if (!r.ok) throw new Error("File answer failed (" + r.status + ")");
   const work = JSON.parse(r.headers?.get("X-Grounding") || "{}").work?.at(-1);
-  if (workLabel(work)) msg.via += " · " + workLabel(work);
+  if (workLabel(work)) msg.workLabel = workLabel(work);
   const reader = r.body.getReader(), dec = new TextDecoder();
   let text = "";
   const cite = (s) => mdLite(s).replace(/\[(\d{1,2})\]/g, (m, n) => {
     const p = ps[+n - 1];
-    return p ? `<a data-open="${p.file_id}" data-page="${p.page || ""}" title="${esc(p.name)}${p.page ? " · page " + p.page : ""}">[${n}]</a>` : m;
+    return p ? `<button class="btn sm" type="button" data-file-citation="${+n - 1}" title="${esc(p.name)}${p.page ? " · page " + p.page : ""}">[${n}]</button>` : m;
   });
   for (;;) {
     const { value, done } = await reader.read(); if (done) break;
@@ -1055,12 +1839,20 @@ async function doAskFilesInline(q, msg) {
     if (el) el.innerHTML = msg.html + `<div class="via">${esc(msg.via)}</div>`;
   }
   const used = new Set([...text.matchAll(/\[(\d{1,2})\]/g)].map((m) => +m[1]));
+  msg.evidence = msg.fileCitations.filter((_, i) => used.has(i + 1));
   msg.content = text;
   msg.spoken = text.replace(/\[\d+\]/g, "");
   msg.html = cite(text.trim()) + (used.size ? `<div class="muted" style="margin-top:10px;font-size:12.5px">Sources</div>` + sourceList(ps, used)
     : `<details style="margin-top:8px"><summary class="muted">Closest passages</summary>${sourceList(ps)}</details>`);
   renderConv();
 }
+
+document.addEventListener("click", event => {
+  const citation = event.target.closest("[data-file-citation]");
+  const bubble = citation?.closest(".msg.ai");
+  const source = bubble && hub.chat[Number(bubble.id.slice(1))]?.fileCitations?.[Number(citation.dataset.fileCitation)];
+  if (source) openLifeSource(source).catch(() => {});
+});
 
 async function doRecallInline(q, msg) {
   const r = await api("/api/ask", { q });
@@ -1072,7 +1864,7 @@ async function doRecallInline(q, msg) {
 
 async function doCreateInline(q, msg) {
   const prompt = q.replace(/^(please\s+)?(draw|paint|sketch|imagine|illustrate|create|make|generate|design)\s+(me\s+)?(an?\s+)?(image|picture|photo|drawing|painting|illustration)?\s*(of\s+)?/i, "") || q;
-  const job = await api("/api/create", { prompt, engine: "fast", count: 1 });
+  const job = await api("/api/create", { prompt, count: 1 });
   let state = job;
   while (state.status === "running" || state.status === "queued") {
     const queued = state.status === "queued" || state.phase === "queued";
@@ -1091,7 +1883,7 @@ async function doCreateInline(q, msg) {
   if (state.status === "done" && cards) {
     msg.content = `Image: ${prompt}`;
     msg.spoken = "Here’s your image.";
-    msg.html = `<div class="grid gen">${cards}</div><div class="via">For higher quality, open Create image and pick Z-Image Turbo.</div>`;
+    msg.html = `<div class="grid gen">${cards}</div>`;
   } else {
     msg.content = state.status === "cancelled" ? "Image creation cancelled."
       : "Couldn’t create the image." + (state.error ? " " + state.error : " You can try again.");
@@ -1107,8 +1899,7 @@ async function showPrefs() {
   const revision = navRevision;
   main.innerHTML = `<section id="preferences" class="hub" aria-labelledby="prefsTitle">
     <div class="prefs-heading">
-      <div><button class="pref-home" type="button" id="phome"><span aria-hidden="true">‹</span> Home</button>
-        <h1 id="prefsTitle">Settings</h1></div>
+      <h1 id="prefsTitle">Settings</h1>
       <button type="button" id="prefShield">
         <span class="shield-core" aria-hidden="true">${icon("capyshield")}</span>
         <span class="shield-copy"><b>Capy Shield</b><small id="prefShieldState">Checking protection…</small></span>
@@ -1132,7 +1923,6 @@ async function showPrefs() {
     </div></section>`;
   if (typeof updatePrefsShield === "function") updatePrefsShield();
   $("#prefShield").onclick = showShieldSettings;
-  $("#phome").addEventListener("click", showHome);
   let p, settings;
   try {
     [p, settings] = await Promise.all([api("/api/hub/prefs"), api("/api/prefs/all")]);
@@ -1147,7 +1937,7 @@ async function showPrefs() {
     ["captions_hotkey", "Live captions", false], ["files_hotkey", "Files", false], ["clipboard_hotkey", "Clipboard picker", false], ["minibar_hotkey", "Mini ask bar (over any app)", false]];
   const shortcuts = `<h3>Keyboard shortcuts</h3>
     <p class="muted" id="shortcutHelp">Focus a box, press your shortcut, then save. Delete turns off the Clipboard shortcut.</p>
-    ${(p.failed || []).length ? `<p style="color:var(--warn)">⚠ Not working right now (used by another app): ${esc(p.failed.map(HOTKEY_LABEL).join(", "))}</p>` : ""}
+    ${(p.failed || []).length ? `<p class="pref-warning" role="status">Unavailable shortcuts: ${esc(p.failed.map(HOTKEY_LABEL).join(", "))}</p>` : ""}
     <div class="prefs">${rows.map(([k, label, copilot]) => `<div class="pref"><b>${label}</b>
       ${copilot ? `<label><input type="radio" name="hubkey" value="copilot" ${p[k] === "copilot" ? "checked" : ""}> Copilot key</label>
         <label><input type="radio" name="hubkey" value="custom" ${p[k] !== "copilot" ? "checked" : ""}> Custom:</label>` : ""}
@@ -1362,14 +2152,18 @@ function renderMorePrefs(p, shortcuts) {
   const tog = (k, label, desc) => `<label class="pref pref-switch"><span class="pref-copy"><b id="label-${k}">${label}</b><span id="help-${k}" class="muted">${desc}</span></span>
     <input type="checkbox" id="pref-${k}" data-pk="${k}" aria-labelledby="label-${k}" aria-describedby="help-${k}" ${p[k] ? "checked" : ""}></label>`;
   const box = $("#prefGroups");
+  const mac = p.platform === "macos" || p.auth_method === "Touch ID";
+  const windows = p.platform ? p.platform === "windows" : !mac;
   box.innerHTML = `
     <section class="pref-group" id="prefs-privacy" data-icon="lock" aria-labelledby="prefs-privacy-title" hidden><h2 id="prefs-privacy-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("lock")}</span>Privacy &amp; recording</h2>
     <div class="pref-body">
     <h3>Device lock</h3><div class="prefs">
-      ${tog("lock_with_hello", "Lock with Windows Hello", "Ask for your face, fingerprint or PIN before showing screen history, meeting notes or answers from your files")}
+      ${tog("lock_with_hello", mac ? "Lock with Touch ID or Mac password" : "Lock with Windows Hello",
+        mac ? "Authenticate once to view protected history and files. Capy pauses access while your Mac is locked."
+          : "Ask for your face, fingerprint or PIN before showing screen history, meeting notes or answers from your files")}
       <div class="pref"><label for="helloDuration"><b>Stay unlocked</b></label>
         <select id="helloDuration" class="hkrec">
-          <option value="session" ${p.lock_minutes > 0 ? "" : "selected"}>Until Windows locks or restarts</option>
+          <option value="session" ${p.lock_minutes > 0 ? "" : "selected"}>${mac ? "Until Capy quits or you sign out" : "Until Windows locks or restarts"}</option>
           <option value="timed" ${p.lock_minutes > 0 ? "selected" : ""}>For a set time</option>
         </select>
         <label id="helloTimed" ${p.lock_minutes > 0 ? "" : "hidden"}><input type="number" id="helloMinutes" min="1" max="240"
@@ -1377,13 +2171,15 @@ function renderMorePrefs(p, shortcuts) {
     </div>
     <h3>Screen history</h3><div class="prefs">
       <div class="pref"><label for="pref-retention_days"><b>Keep screen history for</b></label><span class="pref-measure"><input type="number" id="pref-retention_days" data-pk="retention_days" min="1" max="3650" value="${p.retention_days}" class="hkrec" style="width:80px"> days</span></div>
+      <div class="pref"><label for="pref-app-history"><b>Per-app capture and retention</b><br><span class="muted">One rule per line. App name | seconds between checks | days to keep.</span></label>
+        <textarea id="pref-app-history" data-pk="app_history_rules" data-list="1" class="hkrec" rows="4" placeholder="Finder | 10 | 7">${lines(p.app_history_rules)}</textarea></div>
       <div class="pref"><label for="pref-interval_seconds"><b>Check the screen every</b></label><span class="pref-measure"><input type="number" id="pref-interval_seconds" data-pk="interval_seconds" min="1" max="60" value="${p.interval_seconds}" class="hkrec" style="width:80px"> seconds</span></div>
       <div class="pref"><label for="pref-idle_pause_seconds"><b>Pause after no activity for</b></label><span class="pref-measure"><input type="number" id="pref-idle_pause_seconds" data-pk="idle_pause_seconds" min="30" max="7200" value="${p.idle_pause_seconds}" class="hkrec" style="width:90px"> seconds</span></div>
-      ${tog("exclude_private", "Skip private browsing", "Never record InPrivate (Edge), Incognito (Chrome, Brave…) or Private Browsing (Firefox) windows")}
+      ${tog("exclude_private", "Skip private browsing", mac ? "Skip private windows and browser windows whose privacy mode Capy can’t verify." : "Skip InPrivate, Incognito, and private browsing windows.")}
       ${tog("redact_secrets", "Blank out secrets", "Cover card numbers, IBANs, ID numbers, API keys and passwords in snapshots before they're saved")}
     </div>
     <div class="prefs">
-      ${tog("screen_aware", "Read my screen when I ask about “this”", "Capy reads the previous window on this PC when you ask about it. Recording exclusions apply. Nothing is saved.")}
+      ${tog("screen_aware", "Allow window context", "Include a verified window in a local answer. Recording exclusions apply.")}
     </div>
     <details class="pref-sub" id="prefs-exclusions"><summary>Recording exclusions</summary>
     <div class="prefs"><div class="pref" style="align-items:flex-start"><label for="pref-exclude_processes"><b>Never record these apps<br><span class="muted" style="font-weight:400">one program per line, e.g. KeePass.exe</span></b></label>
@@ -1405,9 +2201,9 @@ function renderMorePrefs(p, shortcuts) {
     <section class="pref-group" id="prefs-appearance" data-icon="screen" aria-labelledby="prefs-appearance-title" hidden><h2 id="prefs-appearance-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("screen")}</span>Appearance &amp; shortcuts</h2>
     <div class="pref-body">
     <div class="prefs">
-      <div class="pref"><div class="pref-copy"><label for="pref-theme"><b>Theme</b></label><span class="muted" style="flex:1">Automatic follows Windows' light or dark mode</span></div>
+      <div class="pref"><div class="pref-copy"><label for="pref-theme"><b>Theme</b></label><span class="muted" style="flex:1">Automatic follows your system appearance</span></div>
         <select id="pref-theme" data-pk="theme" class="hkrec" style="width:200px">${[["auto", "Automatic"], ["dark", "Dark"], ["light", "Light"]].map(([v, l]) => `<option value="${v}" ${(p.theme || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-      <div class="pref"><div class="pref-copy"><label for="pref-hub_style"><b>Window mode</b></label><span class="muted" style="flex:1">Active Overlay follows your pointer. With the Copilot shortcut selected, hold the key to switch this mode on or off.</span></div>
+      <div class="pref"><div class="pref-copy"><label for="pref-hub_style"><b>Window mode</b></label><span class="muted" style="flex:1">${mac ? "Choose a full-screen overlay or a resizable window." : "Active Overlay follows your pointer. Hold the Copilot shortcut to switch this mode on or off."}</span></div>
         <select id="pref-hub_style" data-pk="hub_style" data-applied="${esc(p.hub_style || "overlay")}" class="hkrec" style="width:200px">${[["overlay", "Full-screen glass"], ["active", "Active Overlay"], ["window", "Window"]].filter(([v]) => !p.hub_styles || p.hub_styles.includes(v)).map(([v, l]) => `<option value="${v}" ${(p.hub_style || "overlay") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
     </div>
     ${shortcuts}
@@ -1416,7 +2212,7 @@ function renderMorePrefs(p, shortcuts) {
     <div class="pref-body">
     <details class="pref-sub" id="prefs-web"><summary>Web answers</summary>
     <div class="prefs">
-      ${tog("web_auto", "Go online for live questions", "When Shield permits, Capy sends your question or lookup terms to a web service. Your history, files and screen stay on this PC.")}
+      ${tog("web_auto", "Go online for live questions", "When Shield permits, Capy sends your question or lookup terms to a web service.")}
       <div class="pref"><div class="pref-copy"><label for="pref-web_home_city"><b>Home city</b></label><span class="muted" style="flex:1">For weather when you don't name a place</span></div>
         <input id="pref-web_home_city" data-pk="web_home_city" class="hkrec" style="width:220px" placeholder="e.g. Chicago, IL" value="${esc(p.web_home_city || "")}"></div>
       <div class="pref"><div class="pref-copy"><label for="pref-web_units"><b>Units</b></label><span class="muted" style="flex:1">Weather temperature and wind</span></div>
@@ -1427,13 +2223,13 @@ function renderMorePrefs(p, shortcuts) {
         <textarea id="pref-web_topics" data-pk="web_topics" data-list="1" rows="3" class="hkrec" style="width:340px">${lines(p.web_topics)}</textarea></div>
       <div class="pref"><div class="pref-copy"><label for="pref-web_brave_key"><b>Brave Search API key</b></label><span class="muted" style="flex:1">Optional key for general web searches.</span></div>
         <input id="pref-web_brave_key" data-pk="web_brave_key" type="password" class="hkrec" style="width:220px" autocomplete="off" value="${esc(p.web_brave_key || "")}"></div>
-      <div class="pref"><div class="pref-copy"><b>Web cache</b><span class="muted" style="flex:1">Pages, scores and places kept on this PC so repeat questions are instant (pages 14 days)</span></div>
+      <div class="pref"><div class="pref-copy"><b>Web cache</b><span class="muted" style="flex:1">Cached pages and places used by web answers.</span></div>
         <button class="btn" type="button" id="webclear">Clear web cache</button><span role="status" id="webclearStatus"></span></div>
     </div>
     </details>
     <details class="pref-sub" id="prefs-memory"><summary>Capy’s memory</summary>
     <div class="prefs">
-      ${tog("capy_memory", "Remember what I tell Capy", "Say “remember that…” or “forget…”. Memories are encrypted for your Windows account and stay on this PC.")}
+      ${tog("capy_memory", "Remember what I tell Capy", "Say “remember that…” or “forget…”. Saved memories are encrypted on this device.")}
       ${tog("capy_learn", "Let Capy note things from our chats", "Capy can save personal details you mention. Each note appears with Undo. Health, money and passwords are excluded.")}
       <div class="pref" style="display:block" id="membox"><span class="spinner"></span></div>
     </div>
@@ -1443,22 +2239,26 @@ function renderMorePrefs(p, shortcuts) {
       ${tog("briefing_auto", "Brief me the first time I open Capy each morning", "Weather, your teams, headlines on your topics, what you worked on yesterday and your reminders. Or just say “good morning” anytime")}
       <div class="pref"><div class="pref-copy"><label for="pref-briefing_time"><b>Briefing ready at</b></label><span class="muted" style="flex:1">A gentle toast at this time when you're at the PC (leave empty for none)</span></div>
         <input id="pref-briefing_time" data-pk="briefing_time" class="hkrec" style="width:120px" placeholder="07:30" value="${esc(p.briefing_time ?? "07:30")}"></div>
-      ${tog("nudges", "Nudges", "A toast when your team's game is about to start or ends, and when rain is coming at home. Quiet during Do not disturb, presentations and full screen")}
+      ${mac ? tog("activity_images", "Image ready notifications", "Show a private macOS notification when an image job finishes.")
+          + tog("activity_quiet_hours", "Quiet hours", "Mute image and followed-game notifications between 10 p.m. and 7 a.m. local time.")
+        : tog("nudges", "Nudges", "A toast when your team's game is about to start or ends, and when rain is coming at home. Quiet during Do not disturb, presentations and full screen")}
     </div>
     <div class="prefs">
-      ${tog("dnd", "Do not disturb", "No Capy Space pop-ups or notifications (also on automatically while you present, play a full-screen game or during Windows quiet hours). Also in the tray menu")}
+      ${tog("dnd", "Do not disturb", "Mute Capy Space notifications.")}
     </div>
     </details>
     </div></section>
     <section class="pref-group" id="prefs-voice" data-icon="mic" aria-labelledby="prefs-voice-title" hidden><h2 id="prefs-voice-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("mic")}</span>Voice &amp; meetings</h2>
     <div class="pref-body">
     <h3>Voice</h3><div class="prefs">
-      <div class="pref"><div class="pref-copy"><label for="pref-voice_name"><b>Spoken answers voice</b></label><span class="muted" style="flex:1">Natural voice made on this PC (Kokoro)</span></div>
+      <div class="pref"><div class="pref-copy"><label for="pref-voice_name"><b>Spoken answers voice</b></label><span class="muted" style="flex:1">Local text-to-speech voice (Kokoro)</span></div>
         <select id="pref-voice_name" data-pk="voice_name" class="hkrec" style="width:220px">${[["af_heart", "Heart (US, warm)"], ["af_bella", "Bella (US)"], ["af_nicole", "Nicole (US, soft)"], ["am_michael", "Michael (US)"], ["am_fenrir", "Fenrir (US, deep)"], ["bf_emma", "Emma (UK)"], ["bm_george", "George (UK)"]].map(([v, l]) => `<option value="${v}" ${(p.voice_name || "af_heart") === v ? "selected" : ""}>${l}</option>`).join("")}</select>
         <button class="btn" type="button" id="vtest">Test voice</button><span role="status" id="vtestStatus"></span></div>
-      ${tog("wake_word", "“Hey Capy” wake word", "Say “Hey Capy” (or “Hey Recall”) to start a voice conversation. Listens with Windows' offline recognizer; nothing is recorded or sent. Off in energy saver")}
+      ${tog("wake_word", "“Hey Capy” wake word", mac ? "Uses the Mac’s on-device speech recognizer while listening."
+        : "Say “Hey Capy” (or “Hey Recall”) to start a voice conversation using the offline recognizer. Off in energy saver.")}
     </div>
     <h3>Meeting notes</h3><div class="prefs">
+      ${windows ? `
       <div class="pref"><div class="pref-copy"><label for="pref-meetings_detect"><b>When a call starts</b></label><span class="muted" style="flex:1">Teams, Zoom, Meet in a browser, Slack, Discord… start using the microphone</span></div>
         <select id="pref-meetings_detect" data-pk="meetings_detect" class="hkrec" style="width:250px">
           ${[["ask", "Ask: “Take meeting notes?”"], ["auto", "Start notes automatically"], ["off", "Do nothing"]].map(([v, l]) => `<option value="${v}" ${p.meetings_detect === v ? "selected" : ""}>${l}</option>`).join("")}
@@ -1466,30 +2266,32 @@ function renderMorePrefs(p, shortcuts) {
       ${tog("meetings_detect_browsers", "Also ask for browser calls", "Google Meet, web Teams… in Edge, Chrome or Firefox. Off by default because browsers also use the microphone for dictation")}
       ${tog("meetings_autostop", "Stop when the call ends", "Notes started for a call stop by themselves once the app lets go of the microphone (manual recordings never stop by themselves)")}
       <div class="pref" style="align-items:flex-start"><label for="pref-meetings_detect_ignore"><b>Never ask for these apps<br><span class="muted" style="font-weight:400">one per line, e.g. Chrome, Discord</span></b></label>
-        <textarea id="pref-meetings_detect_ignore" data-pk="meetings_detect_ignore" data-list="1" rows="3" class="hkrec" style="width:340px">${lines(p.meetings_detect_ignore)}</textarea></div>
+        <textarea id="pref-meetings_detect_ignore" data-pk="meetings_detect_ignore" data-list="1" rows="3" class="hkrec" style="width:340px">${lines(p.meetings_detect_ignore)}</textarea></div>`
+      : '<div class="pref">Start recording from Meeting notes. Choose the microphone, system audio, or both.</div>'}
     </div>
     </div></section>
     <section class="pref-group" id="prefs-features" data-icon="capyplugins" aria-labelledby="prefs-features-title" hidden><h2 id="prefs-features-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("capyplugins")}</span>Features &amp; power</h2>
     <div class="pref-body">
     <div class="prefs">
-      ${tog("clicktodo", "Click to Do", "Hotkey overlay to act on anything on screen")}
+      ${windows ? tog("clicktodo", "Click to Do", "Hotkey overlay to act on anything on screen") : ""}
       ${tog("livecaptions", "Live captions", "Caption and translate audio")}
       ${tog("fileindex", "File search indexing", "Index documents and images in your folders")}
-      ${tog("clipboard_history", "Clipboard history", "Save copied text on this PC. Capy skips excluded apps, private windows, and recognized secrets.")}
+      ${tog("clipboard_history", "Clipboard history", "Save copied text on this device. Capy skips excluded apps, private windows, and recognized secrets.")}
       ${tog("clipboard_auto_paste", "Paste when selecting in the Clipboard picker", "Paste into the app you opened the picker from. When off, Enter copies and Alt+Enter pastes.")}
-      ${tog("clipboard_images", "Save copied images", "Save copied images in Clipboard history. Images may contain private details.")}
-      ${tog("clipboard_media", "Save formatting and file lists", "Keep supported text formatting and the paths of copied files in Clipboard history.")}
-      <div class="pref" style="align-items:flex-start"><label for="pref-files_roots"><b>Folders to index<br><span class="muted" style="font-weight:400">one per line; empty = Documents, Desktop, Downloads, Pictures, OneDrive</span></b></label>
+      ${windows || mac ? tog("clipboard_images", "Save copied images", "Save copied images in Clipboard history. Images may contain private details.") : ""}
+      ${windows ? tog("clipboard_media", "Save formatting and file lists", "Keep supported text formatting and the paths of copied files in Clipboard history.")
+        : mac ? tog("clipboard_media", "Save text formatting", "Keep supported formatting for copied text in Clipboard history.") : ""}
+      <div class="pref" style="align-items:flex-start"><label for="pref-files_roots"><b>Folders to index<br><span class="muted" style="font-weight:400">${mac ? "One full folder path per line. An empty list indexes no folders." : "One per line. Leave empty to use the default folders."}</span></b></label>
         <textarea id="pref-files_roots" data-pk="files_roots" data-list="1" rows="4" class="hkrec" style="width:340px" placeholder="${esc((p.files_roots_effective || []).join("\n"))}">${lines(p.files_roots)}</textarea></div>
     </div>
     <h3>Battery</h3><div class="prefs">
       ${tog("power_save", "Save battery", "On battery: file indexing and image descriptions wait for the charger, screen history checks half as often, and the search index catches up in small batches")}
-      ${tog("power_pause_history_on_saver", "Pause screen history in energy saver", "Like Windows Recall: no snapshots while energy saver is on or the battery is low")}
+      ${tog("power_pause_history_on_saver", "Pause screen history in energy saver", "Pause snapshots in Energy Saver or when the battery is low.")}
       <div class="pref"><label for="pref-power_low_percent"><b>Treat the battery as low at</b></label><span class="pref-measure"><input type="number" id="pref-power_low_percent" data-pk="power_low_percent" min="5" max="60" value="${p.power_low_percent ?? 20}" class="hkrec" style="width:80px"> %</span></div>
     </div>
-    <details class="pref-sub" id="prefs-power"><summary>Windows power modes</summary>
+    ${windows ? `<details class="pref-sub" id="prefs-power"><summary>Windows power modes</summary>
     <div class="prefs" id="pwrbox"><div class="pref"><span class="spinner"></span></div></div>
-    </details>
+    </details>` : ""}
     </div></section>
     <section class="pref-group" id="prefs-advanced" data-icon="settings" aria-labelledby="prefs-advanced-title" hidden><h2 id="prefs-advanced-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("settings")}</span>Advanced &amp; diagnostics</h2>
     <div class="pref-body">
@@ -1501,11 +2303,18 @@ function renderMorePrefs(p, shortcuts) {
     <details class="pref-sub" id="prefs-selfcheck"><summary>Self-check</summary>
     <div class="prefs" id="scbox"></div>
     </details>
+    <details class="pref-sub"><summary>Local model tuning</summary><div class="prefs">
+      <div class="pref"><label for="pref-llm_context_tokens"><b>llama.cpp context size</b></label>
+        <span class="pref-measure"><input id="pref-llm_context_tokens" data-pk="llm_context_tokens" type="number" min="4096" max="32768" value="${p.llm_context_tokens ?? 8192}" class="hkrec"> tokens</span></div>
+      <div class="pref"><label for="pref-llm_threads"><b>llama.cpp CPU threads</b></label>
+        <input id="pref-llm_threads" data-pk="llm_threads" type="number" min="0" max="128" value="${p.llm_threads ?? 0}" class="hkrec"></div>
+      <p class="muted">Use 0 for automatic CPU threads. Changes take effect after the Capy service restarts.</p>
+    </div></details>
     <details class="pref-sub" id="prefs-sim"><summary>Self-improvement (SIM)</summary>
     <div class="prefs">
       ${tog("sim_auto", "Improve answers by itself", "While plugged in and idle, Capy tests changes that could improve its answers.")}
       <div class="pref"><div class="pref-copy"><label for="pref-sim_proposer"><b>Who proposes fixes</b></label><span class="muted" style="flex:1">In Hybrid mode, Gemma drafts changes and Inkling reviews them.</span></div>
-        <select id="pref-sim_proposer" data-pk="sim_proposer" class="hkrec" style="width:230px">${[["hybrid", "Hybrid (Gemma + Inkling)"], ["gemma", "Gemma only (NPU, fast)"], ["inkling", "Inkling only (slow)"]].map(([v, l]) => `<option value="${v}" ${(p.sim_proposer || "hybrid") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+        <select id="pref-sim_proposer" data-pk="sim_proposer" class="hkrec" style="width:230px">${[["hybrid", "Hybrid (Gemma + Inkling)"], ["gemma", "Gemma only"], ["inkling", "Inkling only"]].map(([v, l]) => `<option value="${v}" ${(p.sim_proposer || "hybrid") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       <div class="pref"><div class="pref-copy"><label for="pref-sim_mode"><b>Keeping fixes</b></label><span class="muted" style="flex:1">Automatic applies fixes that pass quality and privacy checks. Suggest only waits for your approval.</span></div>
         <select id="pref-sim_mode" data-pk="sim_mode" class="hkrec" style="width:230px">${[["auto", "Automatic"], ["suggest", "Suggest only (I approve)"]].map(([v, l]) => `<option value="${v}" ${(p.sim_mode || "suggest") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       <div class="pref" style="display:block" id="simbox"><span class="spinner"></span></div>
@@ -1523,7 +2332,7 @@ function renderMorePrefs(p, shortcuts) {
   function mountDeviceChecks() {
     if (!devicePanel.open || !devicePanel.isConnected || !window.mountDeviceChecks) return;
     const host = devicePanel.querySelector("#deviceChecks");
-    window.mountDeviceChecks(host);
+    window.mountDeviceChecks(host, mac);
     if (document.activeElement === devicePanel.querySelector("summary")) {
       const heading = host.querySelector("h2, h3, h4");
       const start = [...host.querySelectorAll("button:enabled")].find(button => /^start\b/i.test(button.textContent.trim()));
@@ -1545,7 +2354,8 @@ function renderMorePrefs(p, shortcuts) {
     ["prefs-selfcheck", "scbox", renderSelfcheck], ["prefs-sim", "simbox", renderSim]
   ];
   for (const [id, contentId, render] of loaders) {
-    const panel = document.getElementById(id);
+    const panel = box.querySelector("#" + id);
+    if (!panel) continue; // Some sections, such as Windows power modes, are platform-specific.
     let loaded = false;
     panel.addEventListener("toggle", async () => {
       if (!panel.open || !panel.isConnected || loaded) return;
@@ -1696,14 +2506,37 @@ function renderMorePrefs(p, shortcuts) {
 
 async function renderPrefsHealth() {
   const el = $("#prefsHealth");
-  const h = await api("/api/health");
+  if (!el) return;
+  let h;
+  try { h = await api("/api/health"); }
+  catch {
+    if (!el.isConnected) return;
+    el.innerHTML = '<div class="pref"><span role="status">The local service is unavailable.</span><button class="btn" type="button">Try again</button></div>';
+    el.querySelector("button").onclick = renderPrefsHealth;
+    return;
+  }
   if (!el.isConnected) return;
   el.innerHTML = `<div class="pref" style="display:block">
       ${Object.entries(h.components).map(([k, v]) => `<div class="row" style="justify-content:space-between"><span>${esc(k.replace(/_/g, " "))}</span>
         <span style="color:${/running|loaded|plugged in/.test(v) ? "var(--ok)" : /turned off|first use|battery/.test(v) ? "var(--muted)" : "var(--rec)"}">${esc(v)}${h.restarts[k] ? ` · restarted ${h.restarts[k]}×` : ""}</span></div>`).join("")}
       <div class="muted" style="margin-top:8px">Up ${Math.round(h.uptime / 60)} min · storage: ${Object.entries(h.storage_mb).map(([k, v]) => `${esc(k)} ${v >= 1000 ? (v / 1000).toFixed(1) + " GB" : v + " MB"}`).join(" · ")}</div>
       ${h.recent_problems.length ? `<details style="margin-top:8px"><summary class="muted">Recent warnings (${h.recent_problems.length})</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(h.recent_problems.join("\n"))}</pre></details>` : ""}
+      <div class="chat-detail-actions"><button class="btn" type="button" id="copyCapyDiagnostics">Copy diagnostics</button><span role="status"></span></div>
     </div>`;
+  const copy = $("#copyCapyDiagnostics");
+  copy.onclick = async () => {
+    const snapshot = {
+      platform:h.platform, python:h.python, modelBackend:h.chat_backend,
+      screenCapture:h.screen_capture, deviceLock:h.device_lock, uptimeSeconds:h.uptime,
+      components:h.components, storageMB:h.storage_mb
+    };
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(snapshot, null, 2));
+      copy.nextElementSibling.textContent = "Diagnostics copied.";
+    } catch {
+      copy.nextElementSibling.textContent = "Couldn’t copy diagnostics.";
+    }
+  };
 }
 
 // ---------------------------------------------------------------- power modes (whole-PC limits; only Apply changes Windows)
@@ -1820,7 +2653,6 @@ async function showSimilar(path) {
     `<div class="acts"><button class="btn" data-open="${f.id}">Open</button><button class="btn" data-reveal="${f.id}">Show in folder</button></div></div>`).join("");
   const imgs = r.images.map((f) => `<div class="card" data-open="${f.id}"><img loading="lazy" src="/api/files/thumb/${f.id}" alt=""><div class="meta"><div class="title">${esc(f.name)}</div></div></div>`).join("");
   main.innerHTML = `<div class="hub"><h1 style="font-size:24px;margin:10px 0 4px">Files like ${esc(r.name)}</h1>
-    <p class="muted">${imgs && !docs ? "Pictures that look alike" : "Documents about the same things"} · found on this PC by meaning, not by name</p>
     ${docs ? `<div class="docs" style="margin-top:16px">${docs}</div>` : ""}${imgs ? `<div class="grid" style="margin-top:16px">${imgs}</div>` : ""}
     ${!docs && !imgs ? `<div class="empty">Nothing similar found in your indexed folders.</div>` : ""}</div>`;
 }
@@ -1841,7 +2673,7 @@ async function renderSelfcheck() {
       `<div class="row" style="gap:8px;flex-wrap:nowrap"><span style="width:8px;height:8px;border-radius:50%;background:${dot[x.status]};flex:none"></span><span style="flex:none">${esc(x.name)}</span><span class="muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(x.detail)}">${esc(x.detail)}</span></div>`).join("")}</div>` : ""}
     <div style="margin-top:12px"><b>Newer models</b> <span class="muted">${M ? `checked ${ago(M.time)}` : "not checked yet"} · searches only, nothing is downloaded</span>
       ${M && M.suggestions && M.suggestions.length ? `<ul style="margin:6px 0 0;padding-left:18px">${M.suggestions.map((s) =>
-        `<li>${esc(s.name)} <span class="muted">· ${esc(s.why)} · ${esc(s.source)}</span></li>`).join("")}</ul><div class="muted" style="margin-top:4px">Ask in chat if you'd like one of these set up.</div>`
+        `<li>${esc(s.name)} <span class="muted">· ${esc(s.why)} · ${esc(s.source)}</span></li>`).join("")}</ul>`
         : `<div class="muted" style="margin-top:4px">${M ? "You're up to date." : ""}</div>`}</div>
     <label class="row" style="margin-top:8px;color:var(--muted)"><input type="checkbox" id="scmodels" ${prefs.model_updates !== false ? "checked" : ""}> Look for newer models during the weekly check</label></div>`;
   $("#scrun").addEventListener("click", async () => {
@@ -1861,7 +2693,7 @@ async function renderBackup() {
   const mb = (b) => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : (b / 1e6).toFixed(1) + " MB";
   el.innerHTML = `<div class="pref" style="display:block">
     <div class="muted" style="margin-bottom:10px">Saves screen history, meeting notes and settings into one file, encrypted with a passphrase you choose (AES-256),
-      so you can restore it after reinstalling Windows or on a new PC. Keep the passphrase safe: without it the backup can't be opened by anyone, including you.</div>
+      You can restore it after reinstalling Capy Space or moving to a new device. Keep the passphrase safe: without it the backup can't be opened by anyone, including you.</div>
     <div class="row"><b style="min-width:120px">Save to</b><code style="flex:1;overflow:hidden;text-overflow:ellipsis">${esc(r.folder)}</code><button class="btn" id="bkfolder">Change…</button></div>
     <div class="row" style="margin-top:8px"><b style="min-width:120px">Passphrase</b>
       <input type="password" id="bkpw" class="hkrec" style="width:220px" placeholder="at least 8 characters" autocomplete="new-password">
@@ -1874,7 +2706,7 @@ async function renderBackup() {
       <span style="flex:1">${esc(new Date(b.created * 1000).toLocaleString())} · ${b.counts.snapshots ?? 0} snapshots, ${b.counts.meetings ?? 0} meetings · ${mb(b.size)}</span>
       <button class="btn" data-bkshow="${esc(b.path)}">Show</button><button class="btn" data-bkrestore="${esc(b.path)}">Restore…</button></div>`).join("")}</div>` : ""}
     <div class="row" style="margin-top:12px"><button class="btn" id="bkpick">Restore from another file…</button>
-      <span class="muted">Restoring adds what's missing here; nothing on this PC is deleted or overwritten.</span></div></div>`;
+      <span class="muted">Existing history stays in place. The restore prompt lets you choose whether to replace current settings.</span></div></div>`;
   const poll = () => {
     const timer = setInterval(async () => {
       if (!el.isConnected) { clearInterval(timer); return; }

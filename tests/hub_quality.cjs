@@ -43,6 +43,7 @@ async function home(page) {
   await pick("second.png");
   const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+XslkAAAAASUVORK5CYII=";
   await page.evaluate(pixel => images["second.png"].resolve(pixel), pixel);
+  await page.getByRole("dialog", {name:"Preview attachment"}).getByRole("button", {name:"Attach image"}).press("Enter");
   await textIs(page, "#attachmentStatus", "Image attached");
   await page.evaluate(() => images["first.png"].reject(Error("old decode")));
   assert.equal(await get(page,"hubimg").locator("img").getAttribute("src"), pixel);
@@ -53,11 +54,24 @@ async function home(page) {
   await textIs(page, "#attachmentStatus", "Couldn’t read");
   await pick("broken.png");
   await page.evaluate(pixel => images["broken.png"].resolve(pixel), pixel);
+  await page.getByRole("dialog", {name:"Preview attachment"}).getByRole("button", {name:"Attach image"}).press("Enter");
   await textIs(page, "#attachmentStatus", "Image attached");
   await get(page, "hubimg").getByRole("button").press("Space");
-  await page.getByRole("button", {name:"Answer options"}).press("Enter");
   await get(page,"hubscr").press("Enter");
-  await textIs(page, "#attachmentStatus", "Couldn’t capture");
+  await textIs(page, "#windowContextStatus", "Window context is unavailable");
+  await page.evaluate(() => {
+    const read = api;
+    window.api = (p, b) => p === "/api/context/window"
+      ? Promise.resolve({source:"fixture", app:"Preview", title:"Fixture.pdf"}) : read(p, b);
+  });
+  await get(page, "chooseWindowContext").press("Enter");
+  await textIs(page, "#windowContextStatus", "Preview · Fixture.pdf");
+  assert.equal(await get(page, "windowContextChip").isVisible(), false);
+  await get(page, "confirmWindowContext").press("Enter");
+  assert.ok(await get(page,"chatDetails").getByRole("button", {name:"Find a quote"}).isVisible());
+  assert.equal(await get(page,"chatDetails").getByRole("button", {name:"Draft a reply"}).isVisible(), false);
+  await get(page, "chatDetailsClose").press("Enter");
+  await get(page, "windowContextChip").getByRole("button", {name:"Remove window context"}).press("Enter");
   assert.equal(await q.inputValue(), "Fixture draft");
 
   await page.evaluate(() => {
@@ -82,6 +96,34 @@ async function home(page) {
   assert.equal(await page.evaluate(() => window.opened), "8");
   await meeting.locator(".name").evaluate(el => el.textContent = "SyntheticLongTitle".repeat(12));
   await checkLayout(page,".home-hub,#hubform,.recent button.doc");
+}
+
+async function temporaryAndBranches(page) {
+  await page.setViewportSize({width:1280,height:800});
+  await page.evaluate(() => showHome());
+  await page.evaluate(() => {
+    const original = fetch;
+    fetch = async (path, options) => {
+      if (path !== "/api/webchat") return original(path, options);
+      window.requestProbe = JSON.parse(options.body);
+      return new Response('{"t":"Verified reply"}\n');
+    };
+  });
+  await get(page, "chatTemporary").press("Enter");
+  assert.equal(await get(page, "chatArchiveOpen").isDisabled(), true);
+  await page.evaluate(() => handle("remember that this is disposable", "create"));
+  assert.equal(await page.evaluate(() => requestProbe.temporary), true);
+  assert.equal(await page.evaluate(() => requestProbe.web), false);
+  await textIs(page, "#chatAnnouncement", "reply is ready");
+  await get(page, "chatTemporary").press("Enter");
+  assert.equal(await page.locator(".msg.me").count(), 0);
+  await page.evaluate(async () => { await handle("first", "chat"); await handle("second", "chat"); });
+  await get(page, "chatDetailsTurn").selectOption("1");
+  await get(page, "chatDetailsBranch").press("Enter");
+  assert.equal(await page.locator(".msg.me").count(), 1);
+  await page.evaluate(() => handle("new branch", "chat"));
+  await get(page, "chatBranches").selectOption("0");
+  assert.equal(await page.locator(".msg.me").last().textContent(), "second");
 }
 
 async function conversation(page) {
@@ -137,6 +179,252 @@ async function conversation(page) {
   await undo.press("Enter"); await textIs(page, ".sres", "Restored to light");
   assert.equal(await page.evaluate(() => applyCount), 3);
   await checkLayout(page,"#conv,.msg.ai,.card.setting");
+
+  await page.evaluate(() => {
+    showHome();
+    window.showScoreboard = async () => {
+      setNav("capyplugins");
+      main.innerHTML = "<h1>Fixture Sports Scores</h1>";
+    };
+    fetch = async () => new Response(JSON.stringify({web:{kind:"scoreboard",outcome:"source_disabled"}}) + "\n" +
+      JSON.stringify({t:"Choose a league to get scores."}) + "\n");
+  });
+  await ask("NHL scores today");
+  await textIs(page, ".msg.ai", "Choose a league to get scores");
+  await page.getByRole("button", {name:"Choose leagues",exact:true}).press("Enter");
+  await page.getByRole("heading", {name:"Fixture Sports Scores"}).waitFor();
+}
+
+async function chatLifecycle(page) {
+  await page.evaluate(() => showHome(null, true));
+  await page.evaluate(() => {
+    window.requests = [];
+    window.fetch = async (_, {body, signal}) => {
+      const messages = JSON.parse(body).messages;
+      const prompt = messages.at(-1).content;
+      requests.push(prompt);
+      if (prompt === "Private fixture") {
+        return new Response('{"private_context":true}\n{"t":"Synthetic protected reply"}\n');
+      }
+      if (prompt === "Late fixture") {
+        return new Response(new ReadableStream({start(controller) {
+          window.finishLate = () => {
+            controller.enqueue(new TextEncoder().encode('{"private_context":true}\n{"t":"Late private reply"}\n'));
+            controller.close();
+          };
+        }}));
+      }
+      if (prompt === "Stop fixture" && requests.filter(q => q === prompt).length === 1) {
+        return new Response(new ReadableStream({start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"t":"Some text"}\n'));
+          signal.addEventListener("abort", () => controller.error(new DOMException("Stopped", "AbortError")), {once:true});
+        }}));
+      }
+      return new Response('{"t":"Public answer"}\n');
+    };
+  });
+  const q = get(page,"hubq");
+  const ask = async question => { await q.fill(question); await q.press("Enter"); };
+  await ask("Public fixture");
+  await textIs(page, ".msg.ai", "Public answer");
+  await ask("Private fixture");
+  await textIs(page, ".msg.ai", "Synthetic protected reply");
+  await ask("Late fixture");
+  await page.waitForFunction(() => !!window.finishLate);
+  await page.evaluate(() => { window.syncCapyChatAccess(false, true); finishLate(); });
+  assert.equal(await page.locator(".msg.ai").count(), 1);
+  assert.equal(await page.getByText("Synthetic protected reply").count(), 0);
+  assert.equal(await page.getByText("Late private reply").count(), 0);
+  await ask("Stop fixture");
+  await textIs(page, ".msg.ai", "Some text");
+  await get(page,"chatStop").click();
+  await textIs(page, ".msg.ai", "Reply stopped.");
+  if (!(await get(page,"chatDetails").isVisible())) await get(page,"chatDetailsToggle").click();
+  await get(page,"chatDetailsRegenerate").click();
+  await page.waitForFunction(() => requests.filter(q => q === "Stop fixture").length === 2);
+  assert.equal(await page.locator(".msg.me").count(), 2);
+  if (await get(page,"chatDetails").evaluate(el => el.matches(":modal"))) await page.keyboard.press("Escape");
+  await q.fill("Keep this draft");
+  await page.evaluate(() => showHome(null, true));
+  assert.equal(await q.inputValue(), "Keep this draft");
+  await get(page,"chatNew").click();
+  assert.equal(await page.locator(".msg.ai").count(), 0);
+  assert.equal(await q.inputValue(), "Keep this draft");
+}
+
+async function chatLayout(page) {
+  await page.setViewportSize({width:1200,height:640});
+  await page.evaluate(() => showHome());
+  const composer = get(page,"hubform"), question = get(page,"hubq");
+  const transcript = get(page,"chatTranscript"), latest = get(page,"chatLatest");
+  await page.evaluate(() => {
+    fetch = async (_, options) => {
+      const prompt = JSON.parse(options.body).messages.at(-1).content;
+      const lines = (text, count) => new TextEncoder().encode(JSON.stringify({
+        t: Array.from({length:count}, (_, index) => text + " " + (index + 1)).join("\n")
+      }) + "\n");
+      if (prompt === "Fixture reply 1") {
+        const web = {kind:"web", sources:[{title:"Fixture source", site:"Example", url:"https://example.invalid/source"}]};
+        return new Response(JSON.stringify({web}) + "\n" + new TextDecoder().decode(lines(prompt, 34)));
+      }
+      if (prompt !== "Streaming fixture") return new Response(lines(prompt, 34));
+      return new Response(new ReadableStream({
+        start(controller) {
+          window.addChatLines = text => controller.enqueue(lines(text, 34));
+          window.endChatReply = () => controller.close();
+        }
+      }));
+    };
+  });
+  const ask = async text => {
+    await question.fill(text);
+    await question.press("Enter");
+  };
+  const followsTail = async () => {
+    try {
+      await page.waitForFunction(() => {
+        const el = document.getElementById("chatTranscript");
+        return el && el.scrollHeight > el.clientHeight && el.scrollHeight - el.clientHeight - el.scrollTop <= 2;
+      }, undefined, {polling:30, timeout:6000});
+    } catch {
+      const sizes = await transcript.evaluate(el => ({
+        scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, scrollTop: el.scrollTop,
+        threadHeight: el.parentElement.clientHeight, viewport: innerHeight
+      }));
+      assert.fail("Conversation did not follow the latest reply: " + JSON.stringify(sizes));
+    }
+  };
+  const checkVisible = async () => {
+    const bounds = await composer.evaluate(form => {
+      const panel = form.parentElement.getBoundingClientRect();
+      const send = form.querySelector("[type=submit]").getBoundingClientRect();
+      const messages = document.getElementById("chatTranscript").getBoundingClientRect();
+      const header = document.querySelector(".content > header").getBoundingClientRect();
+      return {top:panel.top, left:panel.left,
+        bottom:panel.bottom, right:panel.right, width:innerWidth, height:innerHeight,
+        sendBottom:send.bottom, sendRight:send.right, messagesTop:messages.top,
+        messagesBottom:messages.bottom, messagesHeight:messages.height, headerBottom:header.bottom,
+        pageHeight:document.scrollingElement.scrollHeight};
+    });
+    assert.ok(bounds.top > 0 && bounds.bottom <= bounds.height && bounds.left >= 0 &&
+      bounds.right <= bounds.width && bounds.sendBottom <= bounds.bottom && bounds.sendRight <= bounds.right &&
+      bounds.messagesTop >= bounds.headerBottom && bounds.messagesBottom <= bounds.top &&
+      bounds.messagesHeight > 40 && bounds.pageHeight <= bounds.height + 2, JSON.stringify(bounds));
+  };
+
+  assert.equal(await transcript.isVisible(), false);
+  for (let turn = 1; turn <= 6; turn++) {
+    await ask("Fixture reply " + turn);
+    await textIs(page, ".msg.ai", "Fixture reply " + turn + " 34");
+    await followsTail();
+    await checkVisible();
+    assert.equal(await get(page,"chatDetails").getByRole("link", {name:"Fixture source"}).count(), turn === 1 ? 1 : 0);
+  }
+  assert.equal(await question.evaluate(el => document.activeElement === el), true);
+  const details = get(page,"chatDetails"), detailsButton = get(page,"chatDetailsToggle");
+  const picker = details.getByLabel("Answer to inspect");
+  assert.equal(await detailsButton.getAttribute("aria-expanded"), "true");
+  const sideBySide = await details.evaluate(panel => panel.getBoundingClientRect().left >
+    document.getElementById("chatTranscript").getBoundingClientRect().right);
+  assert.ok(sideBySide, "Conversation details should sit beside the transcript");
+  await details.getByRole("button", {name:"Close conversation details"}).click();
+  assert.equal(await details.isVisible(), false);
+  assert.equal(await detailsButton.textContent(), "Context & sources");
+  assert.equal(await detailsButton.evaluate(el => document.activeElement === el &&
+    el.getBoundingClientRect().bottom <= document.getElementById("chatTranscript").getBoundingClientRect().top), true);
+  await detailsButton.click();
+  assert.equal(await picker.inputValue(), "latest");
+  await picker.selectOption({label:"1. Fixture reply 1"});
+  await details.getByRole("link", {name:"Fixture source"}).waitFor();
+  assert.equal(await get(page,"chatDetailsNoSources").isVisible(), false);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {configurable:true, value:{
+      writeText: async text => { window.copiedAnswer = text; }
+    }});
+  });
+  await details.getByRole("button", {name:"Copy text"}).click();
+  await textIs(page, "#chatDetailsCopyStatus", "Answer text copied.");
+  assert.match(await page.evaluate(() => window.copiedAnswer), /^Fixture reply 1 1\n[\s\S]*Fixture reply 1 34$/);
+  await question.fill("Keep this draft while inspecting");
+  await details.getByRole("button", {name:"Jump to answer"}).click();
+  await latest.waitFor();
+  assert.equal(await page.locator("#m1").evaluate(el => document.activeElement === el &&
+    Math.abs(el.getBoundingClientRect().top - document.getElementById("chatTranscript").getBoundingClientRect().top - 8) < 2), true);
+  assert.equal(await question.inputValue(), "Keep this draft while inspecting");
+  await detailsButton.click();
+  await detailsButton.click();
+  assert.equal(await picker.inputValue(), "1");
+  await details.getByLabel("Answer mode").selectOption("chat");
+  assert.equal(await get(page,"compactMode").inputValue(), "chat");
+  await ask("Streaming fixture");
+  await page.waitForFunction(() => !!window.addChatLines);
+  await page.evaluate(() => addChatLines("Streaming first"));
+  await textIs(page, ".msg.ai", "Streaming first 34");
+  assert.equal(await picker.inputValue(), "1");
+  await picker.selectOption("latest");
+  assert.equal(await details.getByRole("link", {name:"Fixture source"}).count(), 0);
+  assert.equal(await get(page,"chatDetailsNoSources").isVisible(), true);
+  await followsTail();
+  await transcript.evaluate(el => { el.scrollTop = 120; });
+  await latest.waitFor();
+  await checkVisible();
+  await question.fill("Draft stays here");
+  const position = await transcript.evaluate(el => el.scrollTop);
+  await page.evaluate(() => { addChatLines("Streaming last"); endChatReply(); });
+  await textIs(page, ".msg.ai", "Streaming last 34");
+  assert.equal(await transcript.evaluate(el => el.scrollTop), position);
+  await latest.press("Enter");
+  await followsTail();
+  assert.equal(await latest.isVisible(), false);
+  assert.equal(await question.inputValue(), "Draft stays here");
+  assert.equal(await transcript.evaluate(el => document.activeElement === el), true);
+
+  await question.fill("");
+  for (const [width,height,overlay] of [
+    [1080,660,true], [760,520,true], [640,420,false], [320,360,true]
+  ]) {
+    await page.setViewportSize({width,height});
+    await page.evaluate(overlay => {
+      const narrow = matchMedia("(max-width:760px)").matches;
+      document.body.classList.toggle("overlay", overlay);
+      document.body.classList.toggle("nav-drawer", narrow);
+      document.querySelector(".side").style.display = narrow ? "none" : "";
+    }, overlay);
+    await followsTail();
+    await checkVisible();
+    await page.getByRole("button",{name:"Answer options"}).click();
+    await get(page,"answerOptions").waitFor();
+    const bounds = await get(page,"answerOptions").evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      return rect.top >= 0 && rect.left >= 0 && rect.bottom <= innerHeight + 1 && rect.right <= innerWidth + 1;
+    });
+    assert.ok(bounds, `Answer options overflowed at ${width} × ${height}`);
+    await page.keyboard.press("Escape");
+    await get(page,"answerOptions").waitFor({state:"hidden"});
+  }
+  await question.fill("Draft inside compact chat");
+  await detailsButton.click();
+  assert.equal(await details.evaluate(el => el.matches(":modal")), true);
+  await page.keyboard.press("Escape");
+  await details.waitFor({state:"hidden"});
+  assert.equal(await question.inputValue(), "Draft inside compact chat");
+  assert.equal(await detailsButton.getAttribute("aria-expanded"), "false");
+  assert.equal(await detailsButton.isVisible(), true);
+  await detailsButton.click();
+  await picker.selectOption({label:"1. Fixture reply 1"});
+  await details.getByRole("button", {name:"Jump to answer"}).click();
+  await details.waitFor({state:"hidden"});
+  assert.equal(await page.locator("#m1").evaluate(el => el === document.activeElement), true);
+  assert.equal(await question.inputValue(), "Draft inside compact chat");
+}
+
+async function macSettings(page) {
+  await page.evaluate(() => showPrefs());
+  const search = get(page, "prefSearch");
+  assert.equal(await search.isEnabled(), true);
+  assert.equal(await get(page, "prefs-power").count(), 0);
+  await search.fill("test microphone");
+  assert.ok(await get(page, "prefResults").getByText("Device checks", {exact:true}).isVisible());
 }
 
 async function settings(page) {
@@ -204,7 +492,7 @@ async function tools(page) {
     requireUnlock = () => new Promise(r => window.unlock = r);
     return openCapyUtility("capyfind");
   });
-  await page.getByRole("button",{name:"Unlock with Windows Hello"}).press("Enter");
+  await page.getByRole("button",{name:"Unlock Capy"}).press("Enter");
   await page.evaluate(() => showHome());
   await page.evaluate(() => unlock());
   await get(page,"hubq").waitFor();
@@ -268,19 +556,26 @@ async function jobs(page) {
     page.on("pageerror", err => errors.push(err.message));
     await page.route("**/*", r => {
       if (r.request().isNavigationRequest() && r.request().url() === url) {
-        return r.fulfill({contentType:"text/html", body:'<!doctype html><meta charset=utf-8><nav class="nav"><button class="brand-home">Home</button><button id="homeBtn">Home</button></nav><main id="main"></main>'});
+        const nav = '<nav class="nav"><button class="brand-home">Home</button><button id="homeBtn">Home</button></nav>';
+        const main = '<main id="main"></main>';
+        const shell = cfg.case === "chatLayout" ? '<div class="shell"><aside class="side">' + nav +
+          '</aside><div class="content"><header><div class="bar"><button id="shieldIndicator">Shield on</button></div></header>' +
+          main + '</div></div>' : nav + main;
+        return r.fulfill({contentType:"text/html", body:'<!doctype html><meta charset=utf-8>' + shell});
       }
       unexpected.push(r.request().url()); return r.abort();
     });
     await page.goto(url);
     await page.addStyleTag({content:cfg.css + fs.readFileSync(path.join(cfg.web,"liquid.css"),"utf8")});
-    await page.evaluate(() => {
+    await page.evaluate(platform => {
       window.$ = s => document.querySelector(s);
       window.main = $("main"); window.navRevision = 0;
       window.setNav = () => ++navRevision;
+      window.meetingRoute = () => null;
       window.icon = window.capy = () => "";
       window.esc = s => String(s ?? "").replace(/[&<>"']/g,c => "&#"+c.charCodeAt(0)+";");
       window.thinking = () => '<span class="spinner"></span>';
+      window.showShellDialog = dialog => dialog.showModal();
       window.showMeeting = window.showCapyFind = window.requireUnlock = window.genCard = window.showShieldSettings = () => {};
       window.writes = []; window.reads = [];
       window.api = async (p,b) => {
@@ -290,10 +585,10 @@ async function jobs(page) {
         reads.push(p);
         switch (p) {
           case "/api/hub/prefs": return {briefing_auto:false, hub_hotkey:"copilot"};
-          case "/api/prefs/all": return {interval_seconds:5,idle_pause_seconds:60,retention_days:14,lock_minutes:0};
+          case "/api/prefs/all": return {platform,interval_seconds:5,idle_pause_seconds:60,retention_days:14,lock_minutes:0};
           case "/api/status": return {lock:{locked:false}};
           case "/api/lock/status": return {locked:false};
-          case "/api/vision/screen": throw Error("synthetic capture failure");
+          case "/api/context/window": throw Error("synthetic window permission failure");
           case "/api/power": return {engine:"llamacpp",mode:"windows",effective:"windows",
             custom:{ac:{cpu_max:50},dc:{cpu_max:50}},npu_modes:["balanced"],
             presets:Object.fromEntries(["performance","balanced","efficiency","saver"].map(m => [m,{label:m}]))};
@@ -301,10 +596,13 @@ async function jobs(page) {
         }
       };
       window._fetch = window.fetch = async p => { throw Error("Unexpected fixture fetch " + p); };
-    });
-    if (cfg.case === "settings") await page.addStyleTag({path:path.join(cfg.web,"settings-workspace.css")});
+    }, cfg.case === "macSettings" ? "macos" : "windows");
+    for (const style of ["workspace.css", "navigation.css"]) {
+      await page.addStyleTag({path:path.join(cfg.web, style)});
+    }
+    if (["settings","macSettings"].includes(cfg.case)) await page.addStyleTag({path:path.join(cfg.web,"settings-workspace.css")});
     await page.addScriptTag({path:path.join(cfg.web,"hub.js")});
-    await ({home,conversation,settings,tools,jobs})[cfg.case](page);
+    await ({home,temporaryAndBranches,conversation,chatLifecycle,chatLayout,settings,macSettings,tools,jobs})[cfg.case](page);
     assert.deepEqual(errors, []);
     assert.deepEqual(unexpected, []);
   } finally { await browser.close(); }

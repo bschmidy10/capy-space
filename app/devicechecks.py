@@ -112,6 +112,13 @@ def _capture_mic(emit, stream, transcribe, *, clock=time.monotonic, wait=time.sl
 
 
 def _hello(emit):
+    if sys.platform == "darwin":
+        import capyplatform
+        emit("verifying")
+        result = capyplatform.current().unlock.verify("Verify your identity for the Capy Space device check")
+        return {"Verified": "passed", "Canceled": "cancelled", "DeviceBusy": "busy",
+                "NotConfiguredForUser": "unavailable", "DeviceNotPresent": "unavailable",
+                "DisabledByPolicy": "unavailable"}.get(result, "failed")
     from shieldspeech import _system_directory
     import shieldpolicy
     ps = _system_directory() / "WindowsPowerShell/v1.0/powershell.exe"
@@ -131,8 +138,9 @@ def _hello(emit):
 
 def _worker(kind):
     import shieldpolicy
-    from hello_session import _contain_verifier
-    _contain_verifier()  # Dedicated process only. Its native children die when it exits.
+    if os.name == "nt":
+        from hello_session import _contain_verifier
+        _contain_verifier()  # Dedicated process only. Its native children die when it exits.
     shieldpolicy.install()
     if os.read(0, 1) != b"G":
         return
@@ -165,7 +173,7 @@ def _native(kind, phase, alive):
         python = python.with_name("python.exe")  # A hidden console process with usable pipes.
     command = [str(python), "-I", "-B", str(Path(__file__).resolve()), "--worker", kind]
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                          creationflags=subprocess.CREATE_NO_WINDOW) as proc:
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as proc:
         events = queue.SimpleQueue()
 
         def read():

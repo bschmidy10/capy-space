@@ -2326,7 +2326,7 @@ def research_queries(q: str, llm) -> list[str]:
 def system_prompt(q: str, info: dict, voice: bool = False, deep: bool = False) -> str:
     now = datetime.now()
     has_card = bool(info.get("cards"))
-    s = (f"You are Capy, the calm, helpful capybara assistant in Capy Space, answering with the supplied source material. "
+    s = ("Answer using the supplied source material. "
          f"It is {now:%A %B %d, %Y}, "
          f"{now:%I:%M %p}".replace(" 0", " ") + " local time.\n"
          "Use ONLY the information below for anything that changes over time (scores, news, prices, weather, dates, who holds a job). "

@@ -23,6 +23,7 @@ import secrets
 import socket
 import stat
 import sqlite3
+import capydb
 import subprocess
 import sys
 import threading
@@ -50,6 +51,7 @@ import moment
 import history as historydb
 import foreground
 import meetings
+import workspaces
 import trustedlocal
 import shieldlocal
 import shieldpolicy
@@ -66,6 +68,7 @@ CONFIG_PATH = ROOT / "config.json"
 STATE_PATH = DATA / "state.json"
 TOKEN_PATH = DATA / "token.txt"
 WEB_DIR = Path(__file__).with_name("web")
+MAX_JSON_REQUEST = 32 * 1024 * 1024
 
 def source_fingerprint(directory):
     """Hash the names and exact bytes of the top-level runtime Python modules once at startup."""
@@ -113,6 +116,7 @@ DEFAULT_CONFIG = {
     "min_text_change": 0.08,           # fraction of words that must differ from the last frame
     "idle_pause_seconds": 300,         # stop capturing after this long without keyboard/mouse input
     "retention_days": 30,
+    "app_history_rules": [],
     "image_max_width": 1920,
     "image_quality": 60,
     "web_port": 18200,
@@ -148,6 +152,9 @@ DEFAULT_CONFIG = {
     "capy_learn": True,                   # …and notes durable things you mention in chats (always shown, with Undo)
     "briefing_auto": True,                # first time you open Capy Space in the morning: show the briefing
     "briefing_time": "07:30",             # a "your briefing is ready" toast at this time (when you're at the PC); "" = off
+    "activity_images": False,
+    "activity_quiet_hours": True,
+    "activity_games": [],
     "nudges": True,                       # toasts: your team's game starting / final score, rain coming at home
     "engine_watch": True,                 # once a day: tell me when GenieX ships the faster NPU engine (ggml-hexagon 2.0)
     "screen_aware": True,                 # "what's this error?" -> Capy reads the window you were using (not private ones)
@@ -162,8 +169,8 @@ DEFAULT_CONFIG = {
     "exclude_private": True,              # never record InPrivate / Incognito / Private Browsing windows
     "exclude_sites": [],                  # websites never recorded, e.g. ["mybank.com", "mail.google.com"]
     "redact_secrets": True,               # cover card numbers, IBANs, ID numbers, API keys, passwords before saving
-    "lock_with_hello": True,              # Windows Hello before showing history, meeting notes and file answers
-    "lock_minutes": 0,                    # zero lasts through the current unlocked Windows session
+    "lock_with_hello": True,              # device authentication before showing protected history and files
+    "lock_minutes": 0,                    # zero uses the platform session
     "power_save": True,                   # battery-aware: on battery, pause indexing and check the screen less often
     "power_pause_history_on_saver": True, # energy saver on (or battery low): pause screen history, like Windows Recall
     "power_low_percent": 20,              # battery % treated like energy saver
@@ -193,6 +200,7 @@ DEFAULT_CONFIG = {
 }
 if sys.platform == "darwin":
     DEFAULT_CONFIG["wake_word"] = False  # opt-in on a Mac: it keeps the microphone (and its menu-bar light) on
+    DEFAULT_CONFIG.update(clipboard_history=False, fileindex=False, files_roots=[])
     # On a Mac, exclude_processes also matches bundle ids (and app names). Password managers, the system's own
     # password and login windows, and Capy Space itself are never recorded.
     DEFAULT_CONFIG["exclude_processes"] = [
@@ -209,17 +217,34 @@ log = logging.getLogger("myrecall")
 
 def load_config() -> dict:
     cfg = dict(DEFAULT_CONFIG)
-    if CONFIG_PATH.exists():
+    try:
+        if CONFIG_PATH.is_symlink():
+            raise ValueError("Settings must be a local file")
         try:
             saved = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-            cfg.update(saved)
-            if "clipboard_images" not in saved:
-                # Older installations had a single opt-in for all non-text formats.
-                cfg["clipboard_images"] = saved.get("clipboard_media", False) is True
-        except Exception as e:  # keep running with defaults rather than dying
-            log.error("config.json unreadable, using defaults: %s", e)
-    else:
-        CONFIG_PATH.write_text(json.dumps(DEFAULT_CONFIG, indent=2), encoding="utf-8")
+        except FileNotFoundError:
+            with CONFIG_PATH.open("x", encoding="utf-8") as handle:
+                json.dump(cfg, handle, indent=2)
+            return cfg
+        if not isinstance(saved, dict):
+            raise ValueError("Settings must be an object")
+        for key in ("exclude_private", "redact_secrets", "screen_aware", "fileindex", "clipboard_history",
+                    "wake_word", "activity_images", "activity_quiet_hours", "lock_with_hello"):
+            if key in saved and type(saved[key]) is not bool:
+                raise ValueError(f"Invalid privacy setting: {key}")
+        for key in ("exclude_processes", "exclude_title_keywords", "exclude_sites", "files_roots", "activity_games"):
+            if key in saved and not (key == "files_roots" and saved[key] is None):
+                value = saved[key]
+                if not isinstance(value, list) or any(not isinstance(entry, str) for entry in value):
+                    raise ValueError(f"Invalid privacy setting: {key}")
+        cfg.update(saved)
+        if "clipboard_images" not in saved:
+            # Older installations had one opt-in for all non-text formats.
+            cfg["clipboard_images"] = saved.get("clipboard_media", False) is True
+    except (OSError, ValueError, RecursionError) as error:
+        log.error("config.json unavailable, collection paused: %s", error)
+        cfg.update(clipboard_history=False, screen_aware=False, fileindex=False, wake_word=False,
+                   meetings_detect="off", activity_images=False, activity_games=[], config_recovery_required=True)
     return cfg
 
 
@@ -228,12 +253,14 @@ class State:
 
     def __init__(self):
         self.lock = threading.Lock()
-        self.data = {"paused": False}
+        self.data = {"paused": sys.platform == "darwin"}
         if STATE_PATH.exists():
             try:
                 self.data.update(json.loads(STATE_PATH.read_text()))
+                if type(self.data["paused"]) is not bool:
+                    self.data["paused"] = True
             except Exception:
-                pass
+                self.data["paused"] = True
         self.last_capture = 0.0
         self.last_skip_reason = ""
         self.frames_today = 0
@@ -338,9 +365,7 @@ CREATE TRIGGER IF NOT EXISTS frames_ad AFTER DELETE ON frames BEGIN
 
 
 def db() -> sqlite3.Connection:
-    c = sqlite3.connect(DB_PATH, timeout=30, check_same_thread=False, factory=historydb.Connection)
-    c.row_factory = sqlite3.Row
-    return c
+    return capydb.connect(DB_PATH, rows=True, timeout=30, check_same_thread=False, factory=historydb.Connection)
 
 
 def init_db():
@@ -426,11 +451,16 @@ class Embedder:
         self.cfg = cfg
         self.url = f"http://127.0.0.1:{cfg['embed_port']}"
         self.proc = None
+        self._start_lock = threading.Lock()
 
     def start(self):
+        with self._start_lock:
+            self._start()
+
+    def _start(self):
         if self.cfg["embed_port"] != shieldlocal.EMBED:
             raise PermissionError("Embeddings require the installed embedding endpoint.")
-        if _port_open(self.cfg["embed_port"]):
+        if self.proc and self.proc.poll() is None or _port_open(self.cfg["embed_port"]):
             return
         exe = bin_dir(ROOT) / f"llama-server{EXE}"
         model = ROOT / self.cfg["embed_model"]
@@ -449,6 +479,8 @@ class Embedder:
 
     def embed(self, texts: list[str]) -> np.ndarray:
         import embedfmt
+        if sys.platform == "darwin" and not _port_open(self.cfg["embed_port"]):
+            self.start()
         body = json.dumps({"input": embedfmt.adapt(texts, self.cfg.get("embed_model", ""))}).encode()
         req = urllib.request.Request(self.url + "/v1/embeddings", body, {"Content-Type": "application/json"})
         with shieldlocal.open_model(req, timeout=120) as r:
@@ -538,7 +570,7 @@ def reembed_if_model_changed(cfg, embedder: "Embedder", stop: threading.Event):
             c.execute("UPDATE clips SET emb=NULL")
         VEC.invalidate()
         if fdb.exists():
-            with closing(sqlite3.connect(fdb)) as f, f:
+            with closing(capydb.connect(fdb)) as f, f:
                 f.execute("UPDATE chunks SET emb=NULL WHERE space='text'")
         import capymem
         with capymem._lock:
@@ -548,7 +580,7 @@ def reembed_if_model_changed(cfg, embedder: "Embedder", stop: threading.Event):
             capymem.save(v)
         mark.write_text(model, encoding="utf-8")
     # rebuild what's missing (also finishes an interrupted rebuild); wait until the model has loaded (503 until then)
-    for _ in range(90):
+    for _ in range(0 if sys.platform == "darwin" else 90):
         if stop.is_set():
             return
         try:
@@ -570,8 +602,7 @@ def reembed_if_model_changed(cfg, embedder: "Embedder", stop: threading.Event):
         log.info("memory re-embed: %s", e)
     if not fdb.exists():
         return
-    f = sqlite3.connect(fdb)
-    f.row_factory = sqlite3.Row
+    f = capydb.connect(fdb, rows=True)
     try:
         while not stop.is_set():
             if power.mode(cfg) == "saver":
@@ -640,7 +671,11 @@ def _words(t: str) -> set[str]:
     return set(re.findall(r"\w{3,}", t.lower()))
 
 
-def excluded(cfg, fg: dict) -> str | None:
+def excluded(cfg, fg: dict, *, capture=False) -> str | None:
+    if cfg.get("config_recovery_required"):
+        return "privacy settings are unavailable"
+    if capture and (not fg.get("hwnd") or not fg.get("app") or not fg.get("title")):
+        return "couldn't identify the window"
     names = {fg["app"].lower(), (fg.get("bundle") or "").lower()} - {""}
     if any(p.lower() in names for p in cfg["exclude_processes"]):
         return f"excluded app {fg['app']}"
@@ -651,15 +686,19 @@ def excluded(cfg, fg: dict) -> str | None:
             return f"excluded title keyword '{k}'"
     sites = cfg.get("exclude_sites") or []
     want_private = cfg.get("exclude_private", True)
-    if fg.get("hwnd") and (sites or want_private):
+    if fg.get("hwnd") and (sites or want_private or capture):
         import browser
-        b = browser.inspect(fg["hwnd"], fg["app"], fg["title"], need_url=bool(sites), need_private=want_private)
+        if capture:
+            b = browser.inspect(fg["hwnd"], fg["app"], fg["title"], need_url=True,
+                                need_private=want_private, fresh=True)
+        else:
+            b = browser.inspect(fg["hwnd"], fg["app"], fg["title"], need_url=bool(sites), need_private=want_private)
         fg["url"] = b["url"]
         if b["browser"] and want_private and b["private"]:
             return "private browsing window"
         if b["browser"] and want_private and b.get("private_unknown"):  # macOS: fail closed
             return f"can't confirm {fg['app']} isn't a private window"
-        if b["browser"] and sites and b.get("url_unknown"):  # macOS: fail closed
+        if b["browser"] and (sites or capture) and b.get("url_unknown"):
             return "couldn't read the website address"
         hit = browser.site_matches(b["host"], b["url"], sites)
         if hit:
@@ -696,37 +735,70 @@ def _request_mac_permissions():
 
 
 def capture_loop(cfg, state: State, stop: threading.Event):
-    c = db()
+    import screenctx
     last_small = None
     last_words: set[str] = set()
     last_title = None
-    with capyplatform.current().capture.open() as grabber:
+    last_window = None
+    last_grab = 0.0
+    unchanged = 0
+    app_grabs = {}
+    mac = sys.platform == "darwin"
+    with closing(db()) as c:
         while not stop.is_set():
             pm = power.mode(cfg)
             # battery-aware: half as many checks on battery (each one is a screenshot + compare, sometimes OCR)
-            stop.wait(cfg["interval_seconds"] * (2 if pm != "full" else 1))
+            rules = app_history_rules(cfg)
+            power_factor = 2 if pm != "full" else 1
+            interval = min([cfg["interval_seconds"], *(rule[0] for rule in rules.values())]) * power_factor
+            if stop.wait(interval):
+                break
             try:
-                if state.get("paused"):
+                if state.get("paused") or cfg.get("config_recovery_required"):
                     state.last_skip_reason = "paused"
                     continue
                 if pm == "saver" and cfg.get("power_pause_history_on_saver", True):
                     state.last_skip_reason = "energy saver"
                     continue
-                if idle_seconds() > cfg["idle_pause_seconds"]:
+                idle = idle_seconds()
+                if idle > cfg["idle_pause_seconds"]:
                     state.last_skip_reason = "idle"
                     continue
                 fg = foreground_window()
                 if not fg:
                     state.last_skip_reason = "no foreground window"
                     continue
-                reason = excluded(cfg, fg)
+                reason = excluded(cfg, fg, capture=True)
                 if reason:
                     state.last_skip_reason = reason
                     continue
-                img = grabber.grab_display_at(fg["cx"], fg["cy"])
+                window = (fg.get("app"), fg.get("hwnd"), fg.get("title"), fg.get("cx"), fg.get("cy"))
+                if window != last_window:
+                    unchanged = 0
+                # On battery, avoid every other screenshot of a stable Mac window
+                # during brief inactivity. A window change or new input resumes normal cadence.
+                now = time.monotonic()
+                app = fg["app"].lower()
+                app_interval = rules.get(app, (cfg["interval_seconds"], 0))[0] * power_factor
+                if rules and now - app_grabs.get(app, float("-inf")) < app_interval * 0.95:
+                    state.last_skip_reason = "app capture interval"
+                    continue
+                if mac and pm != "full" and idle >= app_interval and unchanged >= 3 and now - last_grab < 2 * app_interval:
+                    state.last_skip_reason = "no visual change"
+                    continue
+                img = screenctx.window_image(fg["hwnd"])
+                if img is None:
+                    state.last_skip_reason = "window capture unavailable"
+                    continue
+                if rules:
+                    if len(app_grabs) >= 200 and app not in app_grabs:
+                        app_grabs.pop(next(iter(app_grabs)))
+                    app_grabs[app] = now
+                last_window, last_grab = window, time.monotonic()
                 small = np.asarray(img.convert("L").resize((64, 40)), dtype=np.float32)
                 if (last_small is not None and fg["title"] == last_title
                         and float(np.abs(small - last_small).mean()) < cfg["min_change"]):
+                    unchanged += 1
                     state.last_skip_reason = "no visual change"
                     continue
                 lines = ocr_lines(img)
@@ -739,10 +811,17 @@ def capture_loop(cfg, state: State, stop: threading.Event):
                 words = _words(text)
                 union = words | last_words
                 if union and fg["title"] == last_title and len(words ^ last_words) / len(union) < cfg["min_text_change"]:
+                    unchanged += 1
                     last_small = small
                     state.last_skip_reason = "no text change"
                     continue
+                current = foreground_window()
+                if (state.get("paused") or not current or excluded(cfg, current, capture=True)
+                        or screenctx.source_identity(current) != screenctx.source_identity(fg)):
+                    state.last_skip_reason = "source changed"
+                    continue
                 save_frame(c, cfg, img, fg, text)
+                unchanged = 0
                 last_small, last_words, last_title = small, words, fg["title"]
                 state.last_capture = time.time()
                 state.last_skip_reason = ""
@@ -773,11 +852,28 @@ def save_frame(c, cfg, img: Image.Image, fg: dict, text: str):
     c.commit()
 
 
+def app_history_rules(cfg):
+    rules = {}
+    for entry in cfg.get("app_history_rules") or []:
+        match = re.fullmatch(r"([^|\r\n]{1,120})\|\s*([0-9]{1,2})\s*\|\s*([0-9]{1,4})", entry) if isinstance(entry, str) else None
+        if match and match[1].strip() and 1 <= int(match[2]) <= 60 and 1 <= int(match[3]) <= 3650:
+            rules[match[1].strip().lower()] = (int(match[2]), int(match[3]))
+    return rules
+
+
 def retention_loop(cfg, stop: threading.Event):
     with closing(db()) as c:
         while not stop.is_set():
             try:
-                n = delete_frames(c, "ts < ?", (time.time() - cfg["retention_days"] * 86400,))
+                now = time.time()
+                default = now - cfg["retention_days"] * 86400
+                rules = app_history_rules(cfg)
+                if rules:
+                    switches = "WHEN ? THEN ? " * len(rules)
+                    args = tuple(value for app, (_, days) in rules.items() for value in (app, now - days * 86400))
+                    n = delete_frames(c, f"ts < CASE lower(app) {switches} ELSE ? END", (*args, default))
+                else:
+                    n = delete_frames(c, "ts < ?", (default,))
                 if n:
                     log.info("retention: deleted %d frames", n)
                 clipstore.expire(c, time.time() - cfg["retention_days"] * 86400)
@@ -1018,9 +1114,7 @@ FILEVEC = FileVectors()
 
 
 def files_db():
-    c = sqlite3.connect(DATA / "files.db", timeout=30, check_same_thread=False)
-    c.row_factory = sqlite3.Row
-    return c
+    return capydb.connect(DATA / "files.db", rows=True, timeout=30, check_same_thread=False)
 
 
 def _highlight(text: str, q: str) -> str:
@@ -1168,6 +1262,13 @@ class HelloLock:
             return True
         return not self._unlocker().session_active()
 
+    def grant_id(self, cfg):
+        if self.locked(cfg):
+            return None
+        if not self.required(cfg):
+            return b"protection-disabled"
+        return self._unlocker().session_grant()
+
     def unlock(self, cfg) -> dict:
         if not self.required(cfg):
             return {"unlocked": True}
@@ -1213,8 +1314,10 @@ class HelloLock:
         minutes = int(cfg.get("lock_minutes", 0))
         locked = self.locked(cfg)
         remaining = max(0, round((self.until - time.monotonic()) / 60)) if minutes and not locked else None
+        method = self._unlocker().name
+        session = "macos_session" if method == "Touch ID" else "windows_session"
         return {"required": self.required(cfg), "locked": locked, "hello": self.available,
-                "duration": "timed" if minutes else "windows_session", "minutes_left": remaining}
+                "method": method, "duration": "timed" if minutes else session, "minutes_left": remaining}
 
 
 def quiet(cfg) -> str | None:
@@ -1232,11 +1335,11 @@ def quiet(cfg) -> str | None:
 
 LOCK = HelloLock()
 # also behind the lock: anything that erases or rewrites your data, and the live meeting transcript
-LOCKED_EXTRA = re.compile(r"^/api/(history/delete_all|delete|clips/clear|clips/\d+/delete|meetings/[0-9a-f]{12}/delete|"
+LOCKED_EXTRA = re.compile(r"^/api/(history/delete_all|delete|clips/clear|clips/\d+/delete|meetings/[0-9a-f]{12}/(delete|rename|renotes|segment|action)|"
                           r"memory/(add|delete)|sim/(approve|reject|revert|feedback|feedback/remove|run)|meetings/live)$")
 # preferences that weaken privacy: changing them needs Capy Space unlocked (and turning the lock off needs Hello again)
-SENSITIVE_PREFS = ("lock_with_hello", "lock_minutes", "exclude_processes", "exclude_title_keywords", "exclude_sites",
-                   "exclude_private", "redact_secrets", "retention_days", "web_brave_key", "screen_aware", "clipboard_history", "clipboard_media", "clipboard_images", "hub_style")
+SENSITIVE_PREFS = ("lock_with_hello", "lock_minutes", "exclude_processes", "exclude_title_keywords", "exclude_sites", "app_history_rules",
+                   "exclude_private", "redact_secrets", "retention_days", "web_brave_key", "screen_aware", "clipboard_history", "clipboard_media", "clipboard_images", "hub_style", "fileindex", "files_roots")
 MASK = "••••••••"
 LOCKED_PATHS = re.compile(r"^/(api/(timeline|search|frame/\d+(?:/question)?|ask|files|files/passages|files/answer|files/thumb/\d+|files/raw/\d+|"
                           r"backup/create|backup/restore|files/similar|clips|clips/(manager|clear)|clips/\d+/(action|delete|copy|copy-result|pin|image)|life/sources|life/answer|rewind|agent/start|sim/status|memory|memory/clear|"
@@ -1256,7 +1359,26 @@ def backup_ctx(cfg, grant_id=None) -> dict:
 
 
 def pick_path(mode: str) -> str | None:
-    """Native Windows folder/file picker (shown on top), via Windows PowerShell + WinForms."""
+    """Show the platform's native file or folder picker."""
+    if sys.platform == "darwin":
+        dialogs = {
+            "folder": 'chooseFolder({withPrompt: "Where should Capy Space save backups?"})',
+            "send-file": 'chooseFile({withPrompt: "Choose a file for Capy Send"})',
+            "file": 'chooseFile({withPrompt: "Choose a Capy Space backup", ofType: ["mrbak"]})',
+        }
+        script = "const app = Application.currentApplication(); app.includeStandardAdditions = true; "
+        script += f"app.{dialogs[mode]}.toString();"
+        try:
+            result = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", script],
+                                    capture_output=True, text=True, encoding="utf-8", timeout=600)
+        except subprocess.TimeoutExpired:
+            return None
+        if result.returncode == 0:
+            return result.stdout.removesuffix("\n") or None
+        if "(-128)" in result.stderr:
+            return None
+        raise ValueError("macOS could not open the Capy Space file picker.")
+
     ps = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
     if mode == "folder":
         dlg = ("$d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = 'Where should Capy Space save backups?'; "
@@ -1468,7 +1590,7 @@ def clip_capture_status(cfg, state):
     watcher = getattr(state, "clipboard_watcher", None)
     listening = getattr(watcher, "listening", False) is True
     history = cfg.get("clipboard_history", True) is True
-    paused = bool(state.get("paused"))
+    paused = IS_WINDOWS and bool(state.get("paused"))
     skipped = getattr(watcher, "skipped", "")
     if not history:
         reason = "Clipboard history is off."
@@ -1483,7 +1605,7 @@ def clip_capture_status(cfg, state):
 
 
 def clip_capture_source(cfg, state, kind):
-    if not cfg.get("clipboard_history", True) or state.get("paused"):
+    if not cfg.get("clipboard_history", True) or (IS_WINDOWS and state.get("paused")):
         return None
     if kind == "image" and not clip_images_enabled(cfg):
         return None
@@ -1897,7 +2019,8 @@ def agent_ctx(cfg, embedder, careful: bool = False) -> dict:
             "memory": lambda task: memory_block(cfg, task)}
 
 
-_PASSAGES: dict[str, list] = {}  # question -> passages shown, so the answer's [n] match what the user sees
+_PASSAGES = {}
+_passage_lock = threading.Lock()
 QUESTION_WORDS = set("""what when where which who whom whose why how does do did can could should would will has have had
 say says said tell according please there any much many long need needs my our your their is are was were""".split())
 PAGE_MARK = re.compile(r"\[p\. (\d+)\]")
@@ -2035,18 +2158,13 @@ def public_answer(cfg, q, previous=None, deep=False, force=False):
     import websearch
     if quick_private_route(q):
         return None
-    # A scoreboard question reads an existing public snapshot. Only the plugin's
-    # independently scheduled worker can request a feed from the provider.
+    # A recognized sports question sends only fixed ESPN league and date parameters.
     import scoreanswers
-    if scoreanswers.matches(q, previous):
-        import scorefeed
-        started = time.monotonic()
-        snapshot = scorefeed.snapshot()
-        if shieldpolicy.enabled() or snapshot.get("leagues"):
-            local = scoreanswers.answer(q, previous, snapshot)
-            if local:
-                return {**local, "kind": "scoreboard", "q": q, "research": False,
-                        "ms": round((time.monotonic() - started) * 1000), "work": []}
+    started = time.monotonic()
+    local = scoreanswers.live_answer(q, previous)
+    if local:
+        return {**local, "kind": "scoreboard", "q": q, "research": False,
+                "ms": round((time.monotonic() - started) * 1000), "work": []}
     req = websearch.resolve_request(q, previous)
     research = bool(websearch.RESEARCH_RE.search(q)) or (deep and force)
     try:
@@ -2239,6 +2357,7 @@ class EditSession:
             img.thumbnail((self.MAX_SIDE, self.MAX_SIDE), Image.LANCZOS)
         self.original = img
         self.history = [img]
+        self.history_labels = ["Original"]
         self.version = 1
         self.upscale_progress = None
         self.lock = threading.Lock()
@@ -2249,13 +2368,14 @@ class EditSession:
     def current(self) -> Image.Image:
         return self.history[-1]
 
-    def push(self, img: Image.Image):
+    def push(self, img: Image.Image, label="Edit"):
         self.history = (self.history + [img])[-12:]
+        self.history_labels = (self.history_labels + [label])[-12:]
         self.version += 1
 
     def state(self):
         return {"version": self.version, "can_undo": len(self.history) > 1,
-                "w": self.current.width, "h": self.current.height}
+                "w": self.current.width, "h": self.current.height, "history": list(self.history_labels)}
 
 
 EDITS: dict[str, EditSession] = {}
@@ -2301,7 +2421,7 @@ def edit_action(sid: str, action: str, body: bytes, qs: dict) -> dict:
         return {"job": job["id"], "description": desc}
     # History changes use this session's lock alone, even while another photo is running inference.
     from contextlib import nullcontext
-    model_lock = nullcontext() if action in ("undo", "reset") else _edit_lock
+    model_lock = nullcontext() if action in ("undo", "reset", "restore") else _edit_lock
     with s.lock, model_lock:
         check_version()
         cur = s.current
@@ -2324,7 +2444,7 @@ def edit_action(sid: str, action: str, body: bytes, qs: dict) -> dict:
                 progress(0)
                 try:
                     out, info = upscale.upscale(cur, scale=scale, mode=mode, progress=progress)
-                    s.push(out)
+                    s.push(out, "Upscale")
                 finally:
                     s.upscale_progress = None
         elif action == "adopt":
@@ -2334,30 +2454,37 @@ def edit_action(sid: str, action: str, body: bytes, qs: dict) -> dict:
             if not path.is_file():
                 raise ValueError("result not found")
             with Image.open(path) as im:
-                s.push(im.convert("RGB").resize(cur.size, Image.LANCZOS))
+                s.push(im.convert("RGB").resize(cur.size, Image.LANCZOS), "Restyle")
         elif action == "erase":
             mask = Image.open(io.BytesIO(body)).convert("L")
             out = pe.erase(cur.convert("RGB"), mask)
             if cur.mode == "RGBA":
                 out.putalpha(cur.getchannel("A"))
-            s.push(out)
+            s.push(out, "Erase selection")
         elif action == "removebg":
             out = pe.remove_background(cur.convert("RGB"))
             if cur.mode == "RGBA":
                 out.putalpha(ImageChops.multiply(out.getchannel("A"), cur.getchannel("A")))
-            s.push(out)
+            s.push(out, "Remove background")
         elif action == "blur":
             amount = float(qs.get("amount", ["0.6"])[0])
             out = pe.blur_background(cur.convert("RGB"), max(0.0, min(1.0, amount)))
             if cur.mode == "RGBA":
                 out.putalpha(cur.getchannel("A"))
-            s.push(out)
+            s.push(out, "Blur background")
         elif action == "undo":
             if len(s.history) > 1:
                 s.history.pop()
+                s.history_labels.pop()
                 s.version += 1
+        elif action == "restore":
+            index = json.loads(body or b"{}").get("index")
+            if type(index) is not int or not 0 <= index < len(s.history):
+                raise ValueError("Choose an available edit.")
+            s.push(s.history[index], "Restore " + s.history_labels[index][:48])
         elif action == "reset":
             s.history = [s.original]
+            s.history_labels = ["Original"]
             s.version += 1
         else:
             raise ValueError("unknown action")
@@ -2368,6 +2495,7 @@ def edit_action(sid: str, action: str, body: bytes, qs: dict) -> dict:
 # --------------------------------------------------------------------------- hub: helpers, triggers, chat
 
 HELPERS: dict[str, subprocess.Popen] = {}
+FILE_INDEX_THREAD: threading.Thread | None = None
 HELPER_SCRIPTS = {"clicktodo": "clicktodo.py", "livecaptions": "livecaptions.py", "fileindex": "fileindex.py", "clippicker": "clippicker.py"}
 HELPER_PORTS = {"clicktodo": 18201, "livecaptions": 18202}
 HELPER_LOCKS = {"clicktodo": 18201, "livecaptions": 18202, "fileindex": 18203, "clippicker": 18206}  # single-instance ports
@@ -2375,6 +2503,8 @@ HELPER_LOCKS = {"clicktodo": 18201, "livecaptions": 18202, "fileindex": 18203, "
 
 def helper_alive(name: str) -> bool:
     """True if our child is running, or another instance (e.g. left over after a crash) holds the helper's port."""
+    if name == "fileindex" and sys.platform == "darwin":
+        return FILE_INDEX_THREAD is not None and FILE_INDEX_THREAD.is_alive()
     p = HELPERS.get(name)
     if p and p.poll() is None:
         return True
@@ -2391,7 +2521,7 @@ HOTKEY_KEYS = ("hub_hotkey", "clicktodo_hotkey", "captions_hotkey", "files_hotke
 
 
 # Helpers that run on macOS / Linux today. The others are Win32 overlays and hotkeys (PORTING.md).
-PORTABLE_HELPERS = {"fileindex"}
+PORTABLE_HELPERS = {"fileindex"} if sys.platform != "darwin" else set()
 
 
 def helper_enabled(name: str, cfg: dict) -> bool:
@@ -2442,7 +2572,8 @@ def watchdog(cfg: dict, embedder, stop: threading.Event):
 
 PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "interval_seconds": (int, 1, 60), "idle_pause_seconds": (int, 30, 7200), "retention_days": (int, 1, 3650),
-    "exclude_processes": (list, None, None), "exclude_title_keywords": (list, None, None),
+    "llm_context_tokens": (int, 4096, 32768), "llm_threads": (int, 0, 128),
+    "exclude_processes": (list, None, None), "exclude_title_keywords": (list, None, None), "app_history_rules": (list, None, None),
     "clicktodo": (bool, None, None), "livecaptions": (bool, None, None), "fileindex": (bool, None, None),
     "files_roots": (list, None, None), "captions_translate_to": (str, None, None), "captions_source": (str, None, None),
     "meetings_detect": (str, None, None), "meetings_detect_ignore": (list, None, None), "meetings_autostop": (bool, None, None),
@@ -2456,6 +2587,7 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "capy_memory": (bool, None, None), "capy_learn": (bool, None, None),
     "briefing_auto": (bool, None, None), "briefing_time": (str, None, None), "nudges": (bool, None, None), "engine_watch": (bool, None, None),
     "screen_aware": (bool, None, None),
+    "activity_images": (bool, None, None), "activity_quiet_hours": (bool, None, None),
     "backup_folder": (str, None, None), "model_updates": (bool, None, None), "clipboard_history": (bool, None, None),
     "clipboard_media": (bool, None, None), "clipboard_images": (bool, None, None),
     "clipboard_auto_paste": (bool, None, None),
@@ -2473,8 +2605,11 @@ def get_prefs(cfg: dict) -> dict:
     out = {k: cfg.get(k) for k in PREF_KEYS}
     if out.get("web_brave_key"):
         out["web_brave_key"] = MASK  # never handed back to the page
-    out["files_roots_effective"] = cfg.get("files_roots") or fileindex.default_roots()
+    out["files_roots_effective"] = fileindex.configured_roots(cfg)
+    out["config_recovery_required"] = cfg.get("config_recovery_required", False)
     out["hub_styles"] = list(PREF_CHOICES["hub_style"])  # what this OS offers (no Active Overlay off Windows)
+    out["auth_method"] = LOCK._unlocker().name
+    out["platform"] = capyplatform.current().name
     return out
 
 
@@ -2517,8 +2652,12 @@ def _apply_prefs(cfg, body):
             v = bool(v)
         elif typ is list:
             v = [str(x).strip()[:200] for x in (v or []) if str(x).strip()][:200]
+            if k == "app_history_rules" and len(app_history_rules({k: v})) != len(v):
+                raise ValueError("Enter each app once as App name | seconds between checks | days to keep.")
             if k == "files_roots":
-                v = [p for p in v if Path(p).is_dir()] or None
+                v = [p for p in v if Path(p).is_dir()]
+                if not v and sys.platform != "darwin":
+                    v = None
         elif typ is str:
             v = str(v)[:400 if k == "backup_folder" else 80 if k in ("web_home_city", "web_brave_key") else 40].strip()
             if k in PREF_CHOICES and v not in PREF_CHOICES[k]:
@@ -2569,7 +2708,7 @@ def health(cfg: dict) -> dict:
         if n not in procs:
             procs[n] = "not started" if helper_enabled(n, cfg) else "turned off"
     procs["embeddings"] = "running" if _port_open(cfg["embed_port"]) else "stopped"
-    procs["npu_chat_model"] = "loaded" if _port_open(urllib.parse.urlparse(cfg["llm_url"]).port or 80) else "starts on first use"
+    procs["chat_model"] = "loaded" if _port_open(urllib.parse.urlparse(cfg["llm_url"]).port or 80) else "starts on first use"
     pw = power.describe(cfg)
     procs["power"] = ("plugged in" if pw["ac"] else f"on battery {pw['percent']}%") + (
         " · saving battery" if pw["mode"] != "full" else "" if pw["ac"] else " · battery-aware mode off")
@@ -2585,7 +2724,11 @@ def health(cfg: dict) -> dict:
     except OSError:
         pass
     return {"components": procs, "restarts": HEALTH["restarts"], "uptime": round(time.time() - HEALTH.get("started", time.time())),
-            "storage_mb": {k: round(v / 1e6, 1) for k, v in storage.items()}, "recent_problems": errors}
+            "storage_mb": {k: round(v / 1e6, 1) for k, v in storage.items()}, "recent_problems": errors,
+            "platform": capyplatform.current().name, "python": sys.version.split()[0],
+            "chat_backend": __import__("llmbackend").choose(cfg),
+            "screen_capture": "allowed" if CAPTURE_OS and capyplatform.current().capture.permitted() else "unavailable",
+            "device_lock": "locked" if LOCK.locked(cfg) else "unlocked"}
 
 
 _CAPTIONS = None
@@ -2648,20 +2791,23 @@ def hotkey_report(cfg: dict) -> dict:
     return {**{k: cfg.get(k) for k in HOTKEY_KEYS}, "failed": failed}
 
 
-CAPY_CORE = ("You are Capy, the assistant in Capy Space: a calm, friendly capybara who is genuinely, practically helpful, running "
-             "entirely on this PC. Lead with the answer, keep it clear, and when it helps, offer one useful next step. Warm and "
-             "unflappable, never syrupy; a light capybara touch now and then is fine, never at the cost of clarity. Don't open "
-             "with a greeting or introduce yourself unless the user greets you, and don't pad the end with offers.")
+CAPY_CORE = ("You are the assistant in Capy Space. Answer the question directly in plain language. "
+             "Use concrete details and structure only where they help. Omit stock openings, repeated summaries, "
+             "emojis, and closing offers unless the user asks for that style. State uncertainty plainly. "
+             "Only say an action succeeded when you have a result confirming it.")
 CAPY = (CAPY_CORE + " What you can do in Capy Space (suggest one only when the user asks what you can do or clearly needs a "
         "different tool): answer from the user's screen history, files, "
-        "meetings and clipboard (Ask my life / Files), live scores, news, weather and prices, take meeting notes, create and "
-        "edit images, change Windows settings, act on anything on screen (Click to Do), live captions, voice conversations "
-        "(\"Hey Capy\"), and do tasks in apps step by step with the user's approval (Do it for me).")
+        "meetings and clipboard, look up scores, news, weather, and prices, record meetings, create and edit images, "
+        "show live captions, and use voice chat. The desktop agent asks for approval before changes. "
+        "Windows also supports Click to Do and Windows Settings actions.")
 
 
 def stream_chat(cfg, messages: list, write, system: str | None = None, limit: int = 4000, deep: bool = False,
-                max_tokens: int = 900):
+                max_tokens: int = 900, ordinary_chat: bool = False):
     import llmbackend
+    if ordinary_chat:
+        context = min(8192, llmbackend.llama_context(cfg)) if llmbackend.choose(cfg) == "llamacpp" else 8192
+        messages = shieldlocal.recent_chat(messages[-12:], context, max_tokens)
     if deep and (deep_available() or _port_open(DEEP_PORT)):
         return stream_deep(messages, write, system, limit)
     if not llmbackend.local_url(cfg["llm_url"]):
@@ -2719,17 +2865,41 @@ def mem_now(cfg, q: str) -> str:
     return memory_block(cfg, q)
 
 
-def screen_answer(cfg, q: str, write, voice: bool = False) -> bool:
-    """Mini bar / voice: answer a "this / on my screen" question from the window you were using. False = not handled."""
+def screen_reply(cfg, q: str, *, source=None, voice=False):
+    """Answer with one verified window and Capy’s owned model process."""
     import screenctx
-    sc = screenctx.context(q, cfg, ocr, excluded)
+    import trustedlocal
+
+    grant = LOCK.grant_id(cfg)
+
+    def authorized():
+        return (cfg.get("screen_aware", True) and not cfg.get("config_recovery_required")
+                and grant is not None and LOCK.grant_id(cfg) == grant)
+
+    if not authorized():
+        return None, "Enable window context and unlock Capy before using the screen."
+    sc = screenctx.context(q, cfg, ocr_lines, excluded, source=source, grant=grant, authorized=authorized)
     if sc.get("none") or sc.get("private"):
-        write(sc.get("none") or "That window is one you keep private from Capy, so I didn't look at it.")
-        return True
-    parts = [{"type": "text", "text": q}] + ([{"type": "image_url", "image_url": {"url": sc["image"]}}] if sc.get("image") else [])
-    style = ("Reply out loud in one to three short spoken sentences, no lists or markdown." if voice else "Be concise and direct.")
-    stream_chat(cfg, [{"role": "user", "content": parts}], write, limit=12000, max_tokens=300 if voice else 600,
-                system=CAPY_CORE + " " + style + screenctx.system_prompt(sc) + memory_block(cfg, q))
+        return None, sc.get("none") or "This window is private or Capy couldn’t verify it."
+    parts = [{"type": "text", "text": screenctx.evidence(q, sc)}]
+    if sc.get("image"):
+        parts.append({"type": "image_url", "image_url": {"url": sc["image"]}})
+    style = "Reply in one to three spoken sentences." if voice else "Be concise and direct."
+    messages = [{"role": "system", "content": CAPY_CORE + " " + style + " " + screenctx.SYSTEM_GUIDANCE},
+                {"role": "user", "content": parts}]
+    try:
+        reply = trustedlocal.chat(cfg, ROOT, ensure_llm, lambda: _llm_proc, authorized, messages,
+                                  max_tokens=250 if voice else 600)
+    except (OSError, ValueError, KeyError, IndexError, RuntimeError, http.client.HTTPException):
+        return None, "Capy’s local model could not answer from the window. Check model setup and try again."
+    if not authorized():
+        return None, "Capy locked while the window answer was in progress."
+    return sc, reply
+
+
+def screen_answer(cfg, q: str, write, voice: bool = False) -> bool:
+    _, reply = screen_reply(cfg, q, voice=voice)
+    write(reply)
     return True
 
 
@@ -2813,7 +2983,8 @@ def memory_command(cfg, q: str) -> dict | None:
         if not lines:
             return {"reply": "I don't remember anything about you yet. Tell me things like “remember that I prefer metric units” "
                              "or “my team is the Lakers”, and I'll keep them here on this PC."}
-        return {"reply": "Here's what I remember (you can change it in Preferences → Capy's memory):\n" + "\n".join(f"- {x}" for x in lines)}
+        return {"reply": "Here's what I remember (you can change it in Preferences → Capy's memory):\n" + "\n".join(f"- {x}" for x in lines),
+                "private_context": True}
     if c["action"] == "forget":
         gone = capymem.forget_matching(c["what"])
         said = c["what"].lower()
@@ -3174,11 +3345,7 @@ def utility_context(cfg, embedder, stop=None):
     unlocked = lambda: not (stop and stop.is_set()) and not LOCK.locked(cfg)
 
     def grant_id():
-        if not unlocked():
-            return None
-        if not LOCK.required(cfg):
-            return b"protection-disabled"
-        return capyplatform.current().unlock.session_grant()
+        return None if stop and stop.is_set() else LOCK.grant_id(cfg)
 
     def private_vectors(texts):
         import embedfmt
@@ -3202,9 +3369,12 @@ def utility_context(cfg, embedder, stop=None):
 
 
 def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: threading.Event):
+    import chatarchive
     import devicechecks
+    import macselection
     utilities = utility_context(cfg, embedder, stop)
     device_checks = devicechecks.DeviceChecks(grant_id=utilities["grant_id"], stop=stop)
+    selections = macselection.Selections(DATA) if sys.platform == "darwin" else None
 
     class H(http.server.BaseHTTPRequestHandler):
         def _local_client(self, method):
@@ -3216,29 +3386,12 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
         def do_GET(self):
             if self.path.startswith("/shield/v1/"):
                 return self._local_client("GET")
-            path = urllib.parse.urlparse(self.path).path
-            if historydb.private_get(path) or path == "/api/clips" or path.startswith(("/api/clips/", "/api/edit/")):
-                return self._get(None)
-            if not path.startswith(("/api/", "/img/")) or path in (foreground.ACTIVITY_PATH, "/api/active-overlay/status", "/api/lock/status", "/api/device-checks/status"):
-                return self._get(None)
-            c = db()
-            try:
-                self._get(c)
-            finally:
-                c.close()
+            return self._get()
 
         def do_POST(self):
             if self.path.startswith("/shield/v1/"):
                 return self._local_client("POST")
-            if (self.path.partition("?")[0] in ("/api/attachments/ask", "/api/ask")
-                    or self.path.startswith(("/api/utilities/", "/api/active-overlay/", "/api/device-checks/", "/api/clips/", "/api/edit/"))
-                    or re.fullmatch(r"/api/frame/[0-9]{1,19}/question", self.path.partition("?")[0])):
-                return self._post(None)
-            c = db()
-            try:
-                self._post(c)
-            finally:
-                c.close()
+            return self._post()
 
         def log_message(self, *a):
             pass
@@ -3253,6 +3406,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Frame-Options", "DENY")
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("X-DNS-Prefetch-Control", "off")
             for k, v in (extra or {}).items():
@@ -3284,11 +3438,35 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
             given = (m.group(1) if m else None) or query_token or self.headers.get("X-MyRecall-Token")
             return bool(given and given.isascii() and secrets.compare_digest(given, token))
 
-        def _get(self, c):
+        def _native_shell(self):
+            supplied = self.headers.get("X-MyRecall-Token", "")
+            return (selections is not None and self.headers.get("Origin") is None
+                    and self.headers.get("Cookie") is None and self.headers.get("Sec-Fetch-Site") is None
+                    and supplied.isascii() and secrets.compare_digest(supplied, token))
+
+        def _get(self):
             u = urllib.parse.urlparse(self.path)
             qs = urllib.parse.parse_qs(u.query)
             if not self._authorized(qs, root_launch=u.path == "/"):
                 return self._send(403, b"Forbidden - open Capy Space with: myrecall.ps1 open", "text/plain")
+            if u.path in ("/api/native/status", "/api/native/quick-look"):
+                if not self._native_shell():
+                    return self._json({"error": "Use this command in the macOS app."}, 403)
+                if u.path.endswith("/status"):
+                    import imagegen
+                    recorder = meetings.REC
+                    with recorder.lock:
+                        recording, notes = bool(recorder.current), len(recorder.processing)
+                    return self._json({"paused": bool(state.get("paused")), "capture_available": capture_available(),
+                                       "recording": recording, "meeting_jobs": notes, "image_jobs": len(imagegen.active_jobs())})
+                try:
+                    with historydb.grant(utilities["grant_id"]):
+                        path = attachments.preview_file(qs.get("id", [""])[0], DATA, historydb.check)
+                        return self._json({"path": path})
+                except historydb.Locked:
+                    return self._json({"error": "Unlock Capy before previewing files."}, 423)
+                except (attachments.Rejected, OSError, ValueError):
+                    return self._json({"error": "This file is unavailable for Quick Look."}, 404)
             if u.path == "/api/active-overlay/status":
                 return self._json({**COMPANION.state(), "enabled": cfg.get("hub_style") == "active",
                                    "screen_aware": cfg.get("screen_aware", True), "locked": LOCK.locked(cfg)})
@@ -3300,6 +3478,11 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 if not utilities["unlocked"]():
                     return self._json({"state": "locked"}, 423)
                 return self._json(device_checks.status())
+            if u.path == "/api/chat-archive":
+                with foreground.http_request("GET", u.path):
+                    return self._archive(qs.get("id", [None])[0], None, qs.get("q", [""])[0])
+            if u.path == "/api/workspaces":
+                return self._workspaces()
             if (LOCKED_PATHS.match(u.path) or LOCKED_EXTRA.match(u.path)) and LOCK.locked(cfg):
                 return self._json({"locked": True, "error": "Capy Space is locked"}, 423)
             with foreground.http_request("GET", u.path):
@@ -3311,7 +3494,45 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                             return self._get_route(history, u, qs)
                     except historydb.Locked:
                         return self._json({"locked": True}, 423)
-                return self._get_route(c, u, qs)
+                return self._get_route(None, u, qs)
+
+        def _workspaces(self, body=None):
+            try:
+                with historydb.grant(utilities["grant_id"]):
+                    def frame(fid, ts):
+                        with closing(db()) as c:
+                            found = historydb.identity(c, fid)
+                        return found is not None and found[0] == ts
+                    return self._json(workspaces.update(DATA, decrypt, encrypt, historydb.check, body, frame=frame))
+            except historydb.Locked:
+                return self._json({"error": "Unlock Capy Space."}, 423)
+            except (OSError, ValueError, TypeError, KeyError):
+                return self._json({"error": "The workspace entry could not be read or saved."}, 400)
+
+        def _archive(self, chat_id, action, query=""):
+            try:
+                with historydb.grant(utilities["grant_id"]):
+                    if action is None:
+                        result = (chatarchive.get_chat(DATA, chat_id, decrypt, historydb.check) if chat_id is not None
+                                  else chatarchive.list_chats(DATA, decrypt, historydb.check, query))
+                    elif action.get("action") == "save":
+                        result = chatarchive.save_chat(DATA, action.get("title"), action.get("messages"),
+                                                       encrypt, historydb.check)
+                    elif action.get("action") == "delete":
+                        chatarchive.delete_chat(DATA, action.get("id"), historydb.check)
+                        result = {"ok": True}
+                    else:
+                        return self._json({"error": "Choose save or delete."}, 400)
+                    return self._json(result)
+            except historydb.Locked:
+                return self._json({"locked": True}, 423)
+            except FileNotFoundError:
+                return self._json({"error": "Saved chat is no longer available."}, 404)
+            except ValueError as error:
+                return self._json({"error": str(error)}, 400)
+            except Exception:
+                log.exception("saved chat")
+                return self._json({"error": "Capy couldn’t access saved chats."}, 500)
 
         def _clipboard(self, method, u, qs):
             origin = self.headers.get("Origin")
@@ -3347,8 +3568,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                             png = decrypt(row[0])
                             if not current():
                                 return self._json(locked, 423)
-                            return self._send(200, png, "image/png",
-                                              {"Cross-Origin-Resource-Policy": "same-origin", "X-Content-Type-Options": "nosniff"})
+                            return self._send(200, png, "image/png", {"Cross-Origin-Resource-Policy": "same-origin"})
                     return self._json(result) if current() else self._json(locked, 423)
 
                 match = re.fullmatch(r"/api/clips/([0-9]+)/(copy|copy-result|pin|delete|action)", u.path)
@@ -3447,11 +3667,32 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 return self._json({"error": "Clipboard item not found."}, 404)
             except (ValueError, UnicodeError, RecursionError):
                 return self._json({"error": "Invalid clipboard request."}, 400)
-            except (OSError, sqlite3.Error):
+            except (OSError, *capydb.errors()):
                 return self._json({"error": "Clipboard storage is unavailable."}, 503)
 
         def _get_route(self, c, u, qs):
             try:
+                if u.path == "/api/hub/launch-code":
+                    import launchcodes
+                    return self._json({"code": launchcodes.mint()})
+                if u.path == "/api/activity/follow":
+                    return self._json({"games": cfg.get("activity_games") or [], "available": sys.platform == "darwin"})
+                if u.path == "/api/context/window":
+                    if cfg.get("config_recovery_required"):
+                        return self._json({"reason": "Restore Capy’s privacy settings before using a window."})
+                    if not CAPTURE_OS or not cfg.get("screen_aware"):
+                        return self._json({"reason": "Window context is off. You can enable it in Privacy settings."})
+                    if sys.platform == "darwin" and not capture_available():
+                        return self._json({"reason": "Allow Screen Recording in Mac privacy settings and reopen Capy.",
+                                           "permission": "screen"})
+                    grant = LOCK.grant_id(cfg)
+                    if grant is None:
+                        return self._json({"reason": "Unlock Capy to choose a window.", "locked": True})
+                    import screenctx
+                    result = screenctx.source_preview(cfg, excluded, grant=grant)
+                    if LOCK.grant_id(cfg) != grant:
+                        return self._json({"reason": "Unlock Capy to choose a window.", "locked": True})
+                    return self._json(result)
                 if u.path == "/":
                     cookie = {"Set-Cookie": f"myrecall={token}; HttpOnly; SameSite=Strict; Path=/"}
                     # Keep other fields byte-for-byte. Browsers carry the fragment across the redirect.
@@ -3464,7 +3705,9 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     body = (WEB_DIR / "index.html").read_bytes()
                     return self._send(200, body, "text/html; charset=utf-8",
                                       {**cookie,
-                                       "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'"})
+                                       "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:; "
+                                       "style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; "
+                                       "base-uri 'none'; frame-ancestors 'none'"})
                 if u.path == "/api/power":  # power modes + live battery numbers
                     import powermodes
                     return self._json(powermodes.describe() | {"npu_running": (_llm_power[0] or "").rstrip("?") or None,
@@ -3508,14 +3751,15 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 if u.path == "/api/captions/state" and sys.platform == "darwin":
                     return self._json(mac_captions(cfg).state())
                 if u.path == "/api/status":
-                    n, oldest, newest, pending = historydb.rows(c, "stats")[0]
+                    with closing(db()) as history:
+                        n, oldest, newest, pending = historydb.rows(history, "stats")[0]
                     size = frame_storage_bytes(FRAMES)
                     ui_version = int(max(f.stat().st_mtime for f in WEB_DIR.glob("*")))
                     _, _, transparency_enabled = windows_appearance()
                     return self._json({"paused": state.get("paused"), "frames": n, "oldest": oldest, "newest": newest,
                                        "startup_fingerprint": STARTUP_FINGERPRINT, "native_files_at_startup": STARTUP_NATIVE_FILES,
                                        "policy_fingerprint": policy_fingerprint(cfg),
-                                       "ui_version": ui_version, "meeting": meetings.REC.status(), "power": power.describe(cfg),
+                                       "ui_version": ui_version, "platform": capyplatform.current().name, "meeting": meetings.REC.status(), "power": power.describe(cfg),
                                        "quiet": quiet(cfg), "dnd": bool(cfg.get("dnd")), "theme": cfg.get("theme", "auto"),
                                        "transparency_reduced": not transparency_enabled, "hub_style": cfg.get("hub_style", "overlay"),
                                        "selfcheck": selfcheck_summary(), "nudges": list(__import__("briefing").NUDGES),
@@ -3533,6 +3777,15 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                             raise ValueError
                     except (ValueError, OverflowError):
                         return self._json({"error": "Invalid timeline cursor."}, 400)
+                    app = qs.get("app", [""])[0][:120]
+                    days = qs.get("days", ["0"])[0]
+                    if days not in ("0", "1", "7", "30"):
+                        return self._json({"error": "Choose a valid history period."}, 400)
+                    if app or days != "0":
+                        args = [before, time.time() - int(days) * 86400 if days != "0" else 0, app, app, limit]
+                        return self._json([dict(row) for row in c.execute(
+                            "SELECT id,ts,app,title FROM frames WHERE ts < ? AND ts >= ? AND (?='' OR app=? COLLATE NOCASE) "
+                            "ORDER BY ts DESC,id DESC LIMIT ?", args)])
                     return self._json(historydb.timeline(c, before, limit, before_id))
                 if u.path == "/api/search":
                     q = qs.get("q", [""])[0].strip()
@@ -3570,11 +3823,18 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     return self._json(files_search(embedder, q) if q else {"files": [], "images": []})
                 if u.path == "/api/files/passages":  # Ask my files, step 1: the sources (shown while the answer streams)
                     q = qs.get("q", [""])[0].strip()[:500]
+                    grant = utilities["grant_id"]()
+                    if grant is None:
+                        return self._json({"locked": True}, 423)
                     ps = files_passages(embedder, q) if q else []
-                    _PASSAGES[q] = ps
-                    while len(_PASSAGES) > 20:
-                        _PASSAGES.pop(next(iter(_PASSAGES)))
-                    return self._json({"passages": ps})
+                    if utilities["grant_id"]() != grant:
+                        return self._json({"locked": True}, 423)
+                    receipt = secrets.token_urlsafe(18)
+                    with _passage_lock:
+                        _PASSAGES[receipt] = (q, grant, ps)
+                        while len(_PASSAGES) > 20:
+                            _PASSAGES.pop(next(iter(_PASSAGES)))
+                    return self._json({"passages": ps, "receipt": receipt})
                 if u.path == "/api/life/sources":  # Ask my life, step 1: numbered sources from everything
                     q = qs.get("q", [""])[0].strip()[:500]
                     grant = utilities["grant_id"]()
@@ -3641,6 +3901,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                         return self._json(rows)
                     if u.path == "/api/meetings/status":
                         return self._json(R.status())
+                    if u.path == "/api/meetings/inputs":
+                        return self._json(meetings.input_devices())
                     if u.path == "/api/meetings/live":
                         return self._json(R.live(int(qs.get("since", [0])[0])))
                     m = re.fullmatch(r"/api/meetings/([0-9a-f]{12})(\.md)?", u.path)
@@ -3657,16 +3919,22 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 if u.path.startswith("/api/create"):
                     import imagegen
                     if u.path == "/api/create/info":
-                        return self._json({"engines": imagegen.engines(), "styles": list(imagegen.STYLES)})
+                        return self._json(imagegen.capabilities())
                     if u.path == "/api/create/recent":
                         return self._json(imagegen.recent())
+                    if u.path == "/api/create/queue":
+                        return self._json(imagegen.active_jobs())
                     m = re.fullmatch(r"/api/create/job/([0-9a-f]{12})", u.path)
                     if m:
                         j = imagegen.JOBS.get(m.group(1))
                         return self._json(imagegen.public(j) if j else {"error": "unknown job"}, 200 if j else 404)
                     m = re.fullmatch(r"/api/create/img/([\w.\-]+\.png)", u.path)
                     if m and (imagegen.OUT_DIR / m.group(1)).is_file():
-                        return self._send(200, (imagegen.OUT_DIR / m.group(1)).read_bytes(), "image/png")
+                        path = imagegen.OUT_DIR / m.group(1)
+                        if qs.get("clean") == ["1"]:
+                            return self._send(200, imagegen.clean_png(path), "image/png",
+                                              {"Content-Disposition": 'attachment; filename="capy-image.png"'})
+                        return self._send(200, path.read_bytes(), "image/png")
                     return self._send(404, b"not found", "text/plain")
                 m = re.fullmatch(r"/api/edit/([0-9a-f]{16})/state", u.path)
                 if m:
@@ -3715,7 +3983,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 if m:
                     b = file_thumb(int(m.group(1)))
                     return self._send(200, b, "image/webp") if b else self._send(404, b"", "text/plain")
-                if u.path in ("/liquid.css", "/tools-workspace.css", "/plugins-workspace.css", "/settings-workspace.css", "/clipboard-workspace.css"):
+                if u.path in ("/liquid.css", "/tools-workspace.css", "/plugins-workspace.css", "/settings-workspace.css", "/clipboard-workspace.css", "/workspace.css", "/navigation.css"):
                     return self._send(200, (WEB_DIR / u.path[1:]).read_bytes(), "text/css; charset=utf-8")
                 if u.path in ("/app.js", "/hub.js", "/meetings.js", "/ui.js", "/features.js", "/toolsview.js", "/devicechecks.js") or u.path in capyutilities.ASSETS:
                     return self._send(200, (WEB_DIR / u.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
@@ -3753,7 +4021,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
             except (OSError, ValueError):
                 pass
 
-        def _post(self, c):
+        def _post(self):
             u = urllib.parse.urlparse(self.path)
             if not self._authorized({}):
                 return self._deny_post(403, b"Forbidden", "text/plain")
@@ -3765,7 +4033,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
             with foreground.http_request("POST", u.path):
                 if u.path.startswith("/api/clips/"):
                     return self._clipboard("POST", u, {})
-                return self._post_route(c, u)
+                return self._post_route(None, u)
 
         def _post_route(self, c, u):
             if u.path.startswith("/api/device-checks/"):
@@ -3781,6 +4049,9 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 return self._json(LOCK.unlock(cfg))
             if u.path == "/api/lock":
                 LOCK.lock()
+                if selections:
+                    selections.discard()
+                __import__("screenctx").revoke_sources()
                 return self._json({"locked": LOCK.required(cfg)})
             try:
                 n = int(self.headers.get("Content-Length") or 0)
@@ -3789,9 +4060,51 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 return self._json({"error": "Invalid content length."}, 400)
             if n < 0 or self.headers.get("Transfer-Encoding"):
                 return self._deny_post(400, b'{"error":"Expected a fixed content length."}', "application/json")
-            if u.path == "/api/attachments/ask":
-                return attachments.handle_post(self, n, grant_id=utilities["grant_id"], data=DATA, frames=FRAMES,
-                    history=db, decrypt=decrypt, chat=lambda messages, current: trustedlocal.chat(
+            if u.path == "/api/chat-archive":
+                if self.headers.get_content_type() != "application/json" or not 0 < n <= chatarchive.MAX_REQUEST:
+                    return self._deny_post(413, b'{"error":"Choose a smaller conversation."}', "application/json")
+                try:
+                    action = json.loads(self.rfile.read(n))
+                    if not isinstance(action, dict):
+                        raise ValueError()
+                except (UnicodeError, ValueError, RecursionError):
+                    return self._json({"error": "Invalid saved chat request."}, 400)
+                return self._archive(None, action)
+            if u.path == "/api/workspaces":
+                if not 0 < n <= 4096 or self.headers.get_content_type() != "application/json":
+                    return self._deny_post(400, b'{"error":"Invalid workspace request."}', "application/json")
+                try:
+                    body = json.loads(self.rfile.read(n))
+                except (ValueError, UnicodeError, RecursionError):
+                    body = None
+                return self._workspaces(body) if isinstance(body, dict) else self._json({"error": "Invalid workspace request."}, 400)
+            if u.path in ("/api/native/selection", "/api/attachments/discard-selection"):
+                native = u.path.startswith("/api/native/")
+                if not selections or (native and not self._native_shell()):
+                    return self._deny_post(403, b'{"error":"Use the macOS app."}', "application/json")
+                if self.headers.get_content_type() != "application/json" or not 0 < n <= (100_000 if native else 100):
+                    return self._deny_post(413, b'{"error":"Selection size is outside the limit."}', "application/json")
+                try:
+                    body = json.loads(self.rfile.read(n))
+                    if native:
+                        before = utilities["grant_id"]()
+                        if not before:
+                            return self._json({"error": "Unlock Capy, then use Services again."}, 423)
+                        receipt = selections.add(body, before)
+                        if utilities["grant_id"]() != before:
+                            selections.discard(receipt["id"])
+                            return self._json({"error": "Unlock Capy, then use Services again."}, 423)
+                        return self._json(receipt)
+                    selection_id = body.get("id") if isinstance(body, dict) else None
+                    if not isinstance(selection_id, str) or not re.fullmatch(r"[0-9a-f]{32}", selection_id):
+                        raise ValueError()
+                    selections.discard(selection_id)
+                    return self._json({"ok": True})
+                except (OSError, ValueError, RecursionError):
+                    return self._json({"error": "Choose supported text or up to four local files under 8 MB each."}, 400)
+            if u.path in ("/api/attachments/ask", "/api/attachments/compare"):
+                return attachments.handle_post(self, n, grant_id=utilities["grant_id"], data=DATA, frames=FRAMES, compare=u.path.endswith("/compare"),
+                    selections=selections, history=db, decrypt=decrypt, chat=lambda messages, current: trustedlocal.chat(
                         cfg, ROOT, ensure_llm, lambda: _llm_proc, current, messages, max_tokens=600))
             frame_question = re.fullmatch(r"/api/frame/([0-9]{1,19})/question", u.path)
             if frame_question:
@@ -3824,7 +4137,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     return self._json({"error": "This moment changed. Select the snapshot again."}, 409)
                 except moment.InvalidQuestion:
                     return self._json({"error": "Enter a question of up to 1,800 characters for this snapshot."}, 400)
-                except (ValueError, OSError, RuntimeError, KeyError, IndexError, TypeError, sqlite3.Error, http.client.HTTPException):
+                except (ValueError, OSError, RuntimeError, KeyError, IndexError, TypeError, *capydb.errors(), http.client.HTTPException):
                     return self._json({"error": "The saved evidence or Capy’s local model is unavailable."}, 503)
                 finally:
                     moment.SLOT.release()
@@ -3868,8 +4181,12 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                                 else:
                                     raise ValueError("All photo editors are busy. Try again when an edit finishes.")
                             EDITS[sid] = sess
-                        return self._json({"id": sid, "version": sess.version, "w": sess.current.width, "h": sess.current.height})
-                    m = re.fullmatch(r"/api/edit/([0-9a-f]{16})/(select|erase|removebg|blur|undo|reset|restyle|adopt|upscale)", u.path)
+                        result = {"id": sid, **sess.state()}
+                        if osenv.IS_MAC:
+                            import upscale
+                            result["upscale_modes"] = upscale.available_modes()
+                        return self._json(result)
+                    m = re.fullmatch(r"/api/edit/([0-9a-f]{16})/(select|erase|removebg|blur|undo|reset|restore|restyle|adopt|upscale)", u.path)
                     if m:
                         return self._json(edit_action(m.group(1), m.group(2), raw, qs))
                     return self._send(404, b"not found", "text/plain")
@@ -3895,6 +4212,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 except Exception as e:
                     log.exception("upscale")
                     return self._json({"error": str(e)}, 500)
+            if n > MAX_JSON_REQUEST:
+                return self._deny_post(413, b'{"error":"Request body is too large."}', "application/json")
             try:
                 body = json.loads(self.rfile.read(n)) if n else {}
                 if not isinstance(body, dict):
@@ -3919,6 +4238,10 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     state.set("paused", True)
                     return self._json({"paused": True})
                 if u.path == "/api/resume":
+                    if cfg.get("config_recovery_required"):
+                        return self._json({"error": "Restore your Capy settings and restart before resuming history."}, 409)
+                    if sys.platform == "darwin" and not capture_available():
+                        return self._json({"error": "Allow Screen Recording in Mac privacy settings first."}, 409)
                     state.set("paused", False)
                     return self._json({"paused": False})
                 if u.path == "/api/ask":
@@ -3945,9 +4268,10 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                         grant = utilities["grant_id"]()
                         if grant is None:
                             return self._json({"locked": True}, 423)
-                        src = cached_life_sources(c, q, grant)
-                        if src is None:
-                            src = life_sources(c, embedder, q)
+                        with historydb.grant(utilities["grant_id"], expected=grant), closing(db()) as history:
+                            src = cached_life_sources(history, q, grant)
+                            if src is None:
+                                src = life_sources(history, embedder, q)
                         if not src:
                             system, msgs = None, None
                         else:
@@ -4106,8 +4430,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                             emit({"grounding": {k: result[k] for k in ("outcome", "work")}})
                             write(result["answer"])
                         elif kind == "recall":
-                            with historydb.grant(utilities["grant_id"], expected=recall_grant):
-                                r = ask(c, cfg, embedder, q)
+                            with historydb.grant(utilities["grant_id"], expected=recall_grant), closing(db()) as history:
+                                r = ask(history, cfg, embedder, q)
                                 text = re.sub(r"\[#\d+\]", "", r.get("answer", "")).strip()
                                 historydb.check()
                                 write(text)
@@ -4159,7 +4483,21 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     return
                 if u.path == "/api/files/answer":  # Ask my files, step 2: streamed answer citing [n] = passage n
                     q = str(body.get("q", "")).strip()[:500]
-                    result = indexed_answer(cfg, embedder, q, bool(body.get("deep")), _PASSAGES.get(q))
+                    grant = utilities["grant_id"]()
+                    receipt = body.get("receipt")
+                    if grant is None:
+                        return self._json({"locked": True}, 423)
+                    passages = None
+                    if receipt is not None:
+                        with _passage_lock:
+                            saved = _PASSAGES.get(receipt) if isinstance(receipt, str) else None
+                            if saved is not None and saved[:2] == (q, grant):
+                                passages = _PASSAGES.pop(receipt)[2]
+                        if passages is None:
+                            return self._json({"error": "The cited passages expired."}, 409)
+                    result = indexed_answer(cfg, embedder, q, bool(body.get("deep")), passages)
+                    if utilities["grant_id"]() != grant:
+                        return self._json({"locked": True}, 423)
                     self.send_response(200)
                     self.send_header("X-Grounding", json.dumps({k: result[k] for k in ("outcome", "work")}))
                     self.send_header("Content-Type", "text/plain; charset=utf-8")
@@ -4192,6 +4530,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     has_image = isinstance(last, list) and any(p.get("type") == "image_url" for p in last)
                     q = (" ".join(p.get("text", "") for p in last if p.get("type") == "text") if isinstance(last, list) else str(last)).strip()[:1000]
                     force, deep = bool(body.get("web")), bool(body.get("deep"))
+                    scores_only = body.get("scores_only") is True
+                    temporary = body.get("temporary") is True
                     self.send_response(200)
                     self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
                     self.send_header("Cache-Control", "no-store")
@@ -4211,26 +4551,38 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     info = None
                     mc = None
                     try:
-                        mc = memory_command(cfg, q) if q and not has_image else None
+                        if temporary:
+                            work = stream_chat(cfg, msgs, write, deep=deep, ordinary_chat=True)
+                            if work:
+                                emit({"model_work": work})
+                            return
+                        if scores_only:
+                            import scoreanswers
+                            scores = scoreanswers.live_answer(q, body.get("previous_turn")) if not has_image else None
+                            if not scores:
+                                scores = {"answer": "Choose a league or game so Capy can refresh it from ESPN.",
+                                          "outcome": "clarify", "turn": None}
+                            info = scores  # No local model fallback or learning for a refresh.
+                            emit({"web": {"kind": "scoreboard", "instant": True, "q": q,
+                                          **{key: scores.get(key) for key in ("outcome", "turn", "freshness")}}})
+                            write(scores["answer"])
+                            return
+                        selected_source = body.get("window_source")
+                        mc = memory_command(cfg, q) if q and not has_image and selected_source is None else None
                         if mc:  # "remember that…", "my team is…", "forget…", "what do you remember about me?"
+                            if mc.get("private_context"):
+                                emit({"private_context": True})
                             if mc.get("saved"):
                                 emit({"memory": {"saved": [mc["saved"]]}})
                             write(mc["reply"])
                             return
                         import screenctx
-                        if q and not has_image and cfg.get("screen_aware", True) and \
-                                screenctx.is_screen_question(q, bool(body.get("fresh"))):  # "what's this error?" -> look at your window
+                        if q and not has_image and selected_source is not None:
                             mc = {"screen": True}
-                            sc = screenctx.context(q, cfg, ocr, excluded)
-                            if sc.get("none") or sc.get("private"):
-                                write(sc.get("none") or f"That window ({re.sub(r'(?i)[.]exe$', '', sc.get('app') or '')}) is one you "
-                                                         "keep private from Capy, so I didn't look at it.")
-                                return
-                            emit({"screen": {k: sc.get(k) for k in ("app", "title", "thumb", "ms")}})
-                            parts = [{"type": "text", "text": q}] + ([{"type": "image_url", "image_url": {"url": sc["image"]}}] if sc.get("image") else [])
-                            stream_chat(cfg, msgs[:-1] + [{"role": "user", "content": parts}], write, limit=12000, max_tokens=600,
-                                        system=CAPY + " Be concise and direct. " + f"Today is {datetime.now():%A %B %d, %Y}." +
-                                        screenctx.system_prompt(sc) + mem_now(cfg, q))
+                            sc, reply = screen_reply(cfg, q, source=selected_source)
+                            if sc:
+                                emit({"screen": {key: sc[key] for key in ("app", "title", "thumb", "ms")}})
+                            write(reply)
                             return
                         import briefing
                         if q and briefing.is_request(q):  # "good morning", "brief me", "what's my day"
@@ -4242,6 +4594,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                         if q and not has_image:
                             if quick_private_route(q) == "files":
                                 mc = {"files": True}
+                                emit({"private_context": True})
                                 result = indexed_answer(cfg, embedder, q, deep)
                                 emit({"grounding": {k: result[k] for k in ("outcome", "work")}})
                                 write(result["answer"])
@@ -4250,7 +4603,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                         if info:
                             research = info["research"]
                             emit({"web": {k: info.get(k) for k in
-                                  ("kind", "cards", "sources", "ms", "read", "turn", "q", "research", "outcome", "work")} |
+                                  ("kind", "cards", "sources", "ms", "read", "turn", "q", "research", "outcome", "work", "freshness")} |
                                   {"instant": bool(info.get("answer")) and not research}})
                             if info.get("need"):
                                 write(info["need"])
@@ -4262,9 +4615,12 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                                                system=websearch.system_prompt(q, info, deep=research),
                                                limit=4000, deep=deep, max_tokens=1400 if research else 260)
                         else:
-                            work = stream_chat(cfg, msgs, write, deep=deep,
+                            memory = memory_block(cfg, q)
+                            if memory:
+                                emit({"private_context": True})
+                            work = stream_chat(cfg, msgs, write, deep=deep, ordinary_chat=True,
                                                system=CAPY + " Be concise and direct. " + f"Today is {datetime.now():%A %B %d, %Y}." +
-                                               memory_block(cfg, q))
+                                               memory)
                         if work:
                             emit({"model_work": work})
                     except (ConnectionError, OSError):
@@ -4276,7 +4632,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                         except OSError:
                             pass
                     finally:
-                        if q and not info and not mc and not has_image and cfg.get("capy_memory", True) and cfg.get("capy_learn", True):
+                        if q and not temporary and not info and not mc and not has_image and cfg.get("capy_memory", True) and cfg.get("capy_learn", True):
                             try:  # anything durable you said about yourself -> a visible, undoable note (Gemma, NPU)
                                 import capymem
                                 learned = capymem.learn(q, lambda p: llm_once(cfg, p))
@@ -4286,7 +4642,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                                 pass
                             except Exception:
                                 log.exception("memory learn")
-                        if q:  # the encrypted question log SIM learns from (and what 👍 / 👎 refer to)
+                        if q and not temporary:  # the encrypted question log SIM learns from (and what 👍 / 👎 refer to)
                             try:
                                 import sim
                                 tid = sim.trace(q, (info or {}).get("kind") or "chat", (info or {}).get("intent"),
@@ -4362,6 +4718,28 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     import settings_agent
                     settings_agent.open_page(str(body.get("uri", "")))
                     return self._json({"ok": True})
+                if u.path == "/api/activity/follow":
+                    import scorefeed
+                    key = body.get("game")
+                    follow = body.get("follow")
+                    if (sys.platform != "darwin" or not isinstance(key, str)
+                            or not re.fullmatch(r"[a-z]{2,8}:[0-9]{1,20}", key) or type(follow) is not bool):
+                        return self._json({"error": "Choose a supported game to follow."}, 400)
+                    with _PREF_LOCK:
+                        games = list(cfg.get("activity_games") or [])
+                        if follow and key not in games:
+                            candidates = scorefeed.snapshot()["games"]
+                            if not any(f"{g['league']}:{g['id']}" == key and not g.get("completed")
+                                       for g in candidates):
+                                return self._json({"error": "This game is no longer available to follow."}, 409)
+                            if len(games) >= 12:
+                                return self._json({"error": "Unfollow a game before adding another."}, 409)
+                            games.append(key)
+                        if not follow and key in games:
+                            games.remove(key)
+                        if games != cfg.get("activity_games"):
+                            _persist_prefs(cfg, {"activity_games": games})
+                    return self._json({"games": games, "available": True})
                 if u.path == "/api/prefs/all":
                     if body.get("web_brave_key") == MASK:
                         body.pop("web_brave_key")  # unchanged (the page only ever sees it masked)
@@ -4379,23 +4757,6 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     except Exception as e:
                         log.exception("voice")
                         return self._json({"error": f"Microphone or speech model problem: {e}"}, 500)
-                if u.path == "/api/vision/screen":  # screenshot of the screen behind the hub, for "ask about my screen"
-                    import base64
-                    import hubwin
-                    h = hubwin.find_hub()
-                    if h and hubwin.is_overlay(h):
-                        h = None  # the overlay is invisible to screen capture: grab straight through it
-                    if h:
-                        hubwin.hide_hub()
-                        time.sleep(0.45)
-                    with capyplatform.current().capture.open() as grabber:
-                        img = grabber.grab_main()
-                    if h:
-                        threading.Thread(target=hubwin.show_hub, args=(cfg,), daemon=True).start()
-                    img.thumbnail((1600, 1600))
-                    buf = io.BytesIO()
-                    img.save(buf, "JPEG", quality=85)
-                    return self._json({"image": "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()})
                 if u.path == "/api/hub/inject":  # voice text from the Copilot key -> the open hub window
                     nav = body.get("nav") if body.get("nav") in ("meetings", "similar", "clipboard") else None
                     HUB_INBOX.append({"text": str(body.get("text", ""))[:1000], "voice": bool(body.get("voice")), "t": time.time(),
@@ -4406,7 +4767,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 if u.path == "/api/history/delete_all":
                     if body.get("confirm") != "DELETE":
                         return self._json({"error": "type DELETE to confirm"}, 400)
-                    return self._json({"deleted": delete_frames(c, "1=1")})
+                    with closing(db()) as history:
+                        return self._json({"deleted": delete_frames(history, "1=1")})
                 if u.path == "/api/shutdown":  # clean stop (used by the tray): helpers are terminated in main()
                     stop.set()
                     return self._json({"ok": True})
@@ -4416,7 +4778,11 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                         src = str(body.get("sources", "both"))
                         if src not in ("both", "mic", "system"):
                             return self._json({"error": "sources must be both, mic or system"}, 400)
-                        return self._json(R.start(src, str(body.get("title", ""))))
+                        microphone = body.get("microphone")
+                        try:
+                            return self._json(R.start(src, str(body.get("title", "")), **({"microphone": microphone} if microphone is not None else {})))
+                        except ValueError as exc:
+                            return self._json({"error": str(exc)}, 400)
                     if u.path == "/api/meetings/stop":
                         return self._json(R.stop())
                     if u.path == "/api/meetings/call":  # answer to "Take meeting notes?" (take / later / never)
@@ -4428,19 +4794,38 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                             ign = list(cfg.get("meetings_detect_ignore") or [])
                             set_prefs(cfg, {"meetings_detect_ignore": ign + [app] if app not in ign else ign})
                         return self._json(r)
-                    m = re.fullmatch(r"/api/meetings/([0-9a-f]{12})/(delete|rename|renotes|action|ask)", u.path)
+                    m = re.fullmatch(r"/api/meetings/([0-9a-f]{12})/(delete|rename|renotes|action|segment|ask)", u.path)
                     if not m:
                         return self._send(404, b"not found", "text/plain")
                     mid, act = m.groups()
                     if act == "delete":
-                        return self._json({"deleted": meetings.delete(mid)})
+                        with R.lock:
+                            return self._json({"deleted": meetings.delete(mid)})
                     if act == "renotes":
-                        if mid in R.processing or (R.current and R.current["id"] == mid):
+                        field = body.get("field", "all")
+                        if field not in ("all", "summary", "action_items"):
+                            return self._json({"error": "Choose which notes to regenerate."}, 400)
+                        if not R.queue_notes(mid, field):
                             return self._json({"error": "busy"}, 409)
-                        threading.Thread(target=R.process, args=(mid,), daemon=True).start()
                         return self._json({"ok": True})
                     with R.lock:  # small edits: read-modify-write under the recorder lock
                         mt = meetings.load(mid)
+                        if act != "ask" and (mid in R.processing or (R.current and R.current["id"] == mid)):
+                            return self._json({"error": "Wait until the recording and notes are finished."}, 409)
+                        if act == "segment":
+                            index, timestamp, speaker = body.get("i"), body.get("seconds"), body.get("speaker")
+                            revision = mt.get("transcript_revision", 0)
+                            if body.get("revision") != revision:
+                                return self._json({"error": "The transcript changed. Reopen it before editing."}, 409)
+                            if (type(index) is not int or not 0 <= index < len(mt["segments"])
+                                    or type(timestamp) not in (int, float) or not 0 <= timestamp <= mt.get("duration", 0) + 1
+                                    or not isinstance(speaker, str) or not 0 < len(speaker.strip()) <= 60):
+                                return self._json({"error": "Enter a valid speaker and time within the meeting."}, 400)
+                            mt["segments"][index].update(who=speaker.strip(), t=round(timestamp, 1))
+                            mt["segments"].sort(key=lambda segment: segment["t"])
+                            mt["transcript_revision"] = revision + 1
+                            meetings.save(mt)
+                            return self._json({"ok": True})
                         if act == "rename":
                             mt["title"] = str(body.get("title", "")).strip()[:120] or mt.get("title")
                             meetings.save(mt)
@@ -4518,9 +4903,10 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     import imagegen
                     try:
                         return self._json(imagegen.start_job(
-                            str(body.get("prompt", "")), str(body.get("engine", "fast")), str(body.get("style", "none")),
+                            str(body.get("prompt", "")), str(body.get("engine", "auto")), str(body.get("style", "none")),
                             str(body.get("negative", "")), body.get("steps"), float(body.get("guidance", 7.5)),
-                            int(body.get("seed", -1)), int(body.get("count", 1)), int(body.get("size", 1024))))
+                            int(body.get("seed", -1)), int(body.get("count", 1)), int(body.get("size", 1024)),
+                            preview=body.get("preview") is True, on_ac=body.get("on_ac") is True))
                     except ValueError as e:
                         return self._json({"error": str(e)}, 400)
                 if u.path == "/api/create/cancel":
@@ -4540,9 +4926,17 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 if u.path == "/api/files/open":
                     fc = files_db()
                     try:
-                        r = fc.execute("SELECT path FROM files WHERE id=?", (int(body.get("id", 0)),)).fetchone()
+                        r = fc.execute("SELECT path,mtime FROM files WHERE id=?", (int(body.get("id", 0)),)).fetchone()
                     finally:
                         fc.close()
+                    if r and "mtime" in body:
+                        try:
+                            file = Path(r["path"])
+                            shieldpolicy.require_local_storage_path(file)
+                            if file.stat().st_mtime != r["mtime"] or body["mtime"] != r["mtime"]:
+                                raise ValueError
+                        except (OSError, ValueError):
+                            return self._json({"error": "This file has changed since the passage was indexed."}, 409)
                     if r and shieldpolicy.enabled():
                         if not body.get("reveal"):
                             return self._json({"error": "Shield keeps the file inside Capy. Use Show in folder to locate a local file."}, 403)
@@ -4564,13 +4958,16 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     return self._json({"ok": True})
                 if u.path == "/api/delete":
                     if "id" in body:
-                        n = delete_frames(c, "id = ?", (int(body["id"]),))
+                        where, values = "id = ?", (int(body["id"]),)
                     elif "minutes" in body:
-                        n = delete_frames(c, "ts >= ?", (time.time() - float(body["minutes"]) * 60,))
+                        where, values = "ts >= ?", (time.time() - float(body["minutes"]) * 60,)
                     else:
                         return self._json({"error": "id or minutes required"}, 400)
-                    return self._json({"deleted": n})
+                    with closing(db()) as history:
+                        return self._json({"deleted": delete_frames(history, where, values)})
                 return self._send(404, b"not found", "text/plain")
+            except historydb.Locked:
+                return self._json({"locked": True}, 423)
             except PermissionError:
                 return self._json({"error": "This operation was denied. Check Shield and local access."}, 403)
             except Exception as e:
@@ -4583,10 +4980,30 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
 # --------------------------------------------------------------------------- main
 
 
+def stop_with_mac_host(pid, stop):
+    # Closing or crashing the menu-bar app ends its server and login grant.
+    while pid > 1 and os.getppid() == pid and not stop.wait(2):
+        pass
+    stop.set()
+
+
 def main():
+    global FILE_INDEX_THREAD
+    mac_host = os.getppid() if sys.platform == "darwin" and os.environ.get("CAPY_HOST") == "mac-app" else None
+    native_ready = mac_host and os.environ.pop("CAPY_READY_ON_STDOUT", "") == "1"
+    host_channel = None
     if sys.platform == "darwin":  # first: the Mac app hands the data key over on stdin (before any helper starts)
         import platform_macos
-        platform_macos.accept_handed_key()
+        if native_ready and os.environ.pop("CAPY_NATIVE_AUTH", "") == "1":
+            host_channel = platform_macos.start_host_channel()
+        platform_macos.accept_handed_key(host_channel.reader if host_channel else None)
+
+    def notify_host(message):
+        if host_channel is not None:
+            host_channel.send(message)
+        elif native_ready:
+            print(message, flush=True)
+
     shieldpolicy.install()
     if not IS_WINDOWS:  # stop cleanly (model servers, meeting notes) on SIGTERM / SIGINT, even when started with nohup &
         import signal
@@ -4607,21 +5024,33 @@ def main():
     if _port_open(cfg["web_port"]):
         print("Capy Space is already running.")
         return
-    if not TOKEN_PATH.exists():
+    if mac_host or not TOKEN_PATH.exists():
         TOKEN_PATH.write_text(secrets.token_urlsafe(24))
     if not IS_WINDOWS:
         os.chmod(TOKEN_PATH, 0o600)
     token = TOKEN_PATH.read_text().strip()
+    if sys.platform == "darwin":
+        notice = (lambda: notify_host("CAPY_MIGRATING_INDEXES")) if native_ready else None
+        capydb.configure(DATA, platform_macos.KeychainKeyStore().get_or_create(), announce_migration=notice)
     init_db()
     state = State()
     stop = threading.Event()
     embedder = Embedder(cfg)
-    embedder.start()
+    if sys.platform != "darwin":
+        embedder.start()
     threads = [
         threading.Thread(target=reembed_if_model_changed, args=(cfg, embedder, stop), name="reembed", daemon=True),
         threading.Thread(target=embed_worker, args=(cfg, embedder, stop), name="embed", daemon=True),
         threading.Thread(target=retention_loop, args=(cfg, stop), name="retention", daemon=True),
     ]
+    if sys.platform == "darwin":
+        import fileindex
+        FILE_INDEX_THREAD = threading.Thread(target=fileindex.run, args=(cfg, stop),
+                                             kwargs={"start_model": embedder.start}, name="fileindex", daemon=True)
+        threads.append(FILE_INDEX_THREAD)
+    if mac_host:
+        threads.append(threading.Thread(target=stop_with_mac_host, args=(mac_host, stop),
+                                        name="mac-host", daemon=True))
     class LocalHubServer(http.server.ThreadingHTTPServer):
         def server_bind(self):
             # A numeric loopback listener needs no reverse DNS.
@@ -4629,7 +5058,14 @@ def main():
             socketserver.TCPServer.server_bind(self)
             self.server_name, self.server_port = self.server_address[:2]
 
+        def get_request(self):
+            conn, peer = super().get_request()
+            conn.settimeout(15)  # Release request threads when a local client stops sending or reading.
+            return conn, peer
+
     srv = LocalHubServer(("127.0.0.1", cfg["web_port"]), make_handler(cfg, state, embedder, token, stop))
+    if native_ready:
+        notify_host("CAPY_READY " + token)
     threads.append(threading.Thread(target=srv.serve_forever, name="web", daemon=True))
     for t in threads:
         t.start()
@@ -4664,8 +5100,9 @@ def main():
         "file_answer": lambda q, deep: indexed_answer(cfg, embedder, q, deep),
         "memory_command": lambda q: memory_command(cfg, q), "memory_block": lambda q: memory_block(cfg, q),
         "briefing": lambda: __import__("briefing").build(cfg, briefing_ctx(cfg), intro=False),
-        "screen": lambda q, fresh: CAPTURE_OS and cfg.get("screen_aware", True) and __import__("screenctx").is_screen_question(q, fresh),
-        "screen_context": lambda q: __import__("screenctx").context(q, cfg, ocr, excluded)})
+        "screen": lambda q, fresh: CAPTURE_OS and not LOCK.locked(cfg) and cfg.get("screen_aware", True)
+            and __import__("screenctx").is_screen_question(q, fresh),
+        "screen_answer": lambda q: screen_reply(cfg, q, voice=True)[1]})
 
     def on_wake():  # "Hey Capy": start talking, and show the conversation in the Capy Space window
         if convo.CONVO.active.is_set():
@@ -4681,6 +5118,9 @@ def main():
     import websearch
     import scorefeed
     threading.Thread(target=scorefeed.run, args=(stop,), name="sports-plugin", daemon=True).start()
+    if sys.platform == "darwin":
+        import activity
+        threading.Thread(target=activity.watch, args=(cfg, stop, DATA), name="activity", daemon=True).start()
     threading.Thread(target=websearch.keep_fresh, args=(lambda: cfg, stop), name="web-fresh", daemon=True).start()
     import sim
     threading.Thread(target=sim.auto_loop, args=(lambda: cfg, lambda: sim_ctx(cfg, embedder), idle_seconds, lambda: power.status()["ac"], stop),
@@ -4707,7 +5147,8 @@ def main():
                     log.info("warm-up: %s", e)
                     return
         log.info("warm-up: the model was still loading after a minute")
-    threading.Thread(target=warm_llm, name="llm-warm", daemon=True).start()
+    if IS_WINDOWS:
+        threading.Thread(target=warm_llm, name="llm-warm", daemon=True).start()
 
     def power_loop():  # Capy power modes: battery step-down, watt budget, NPU clock mode
         import powermodes
@@ -4734,11 +5175,12 @@ def main():
     try:
         if CAPTURE_OS:
             if not IS_WINDOWS:
-                print(f"Capy Space is running: http://127.0.0.1:{cfg['web_port']}/?t={token}", flush=True)
-                _request_mac_permissions()
+                print(f"Capy Space is running on local port {cfg['web_port']}.", flush=True)
+                if not state.get("paused") and not cfg.get("config_recovery_required"):
+                    _request_mac_permissions()
             capture_loop(cfg, state, stop)  # OCR (WinRT) runs on the main thread
         else:  # headless on Linux: server and web UI only
-            print(f"Capy Space is running: http://127.0.0.1:{cfg['web_port']}/?t={token}", flush=True)
+            print(f"Capy Space is running on local port {cfg['web_port']}.", flush=True)
             while not stop.wait(3600):
                 pass
     except KeyboardInterrupt:
@@ -4770,4 +5212,5 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.modules.setdefault("myrecall", sys.modules[__name__])
     main()

@@ -4,6 +4,7 @@ from functools import lru_cache
 import logging
 import os
 import sqlite3
+import capydb
 import threading
 
 _log = logging.getLogger(__name__)
@@ -67,7 +68,7 @@ def _checkpoint(c, requested):
     try:
         c.execute("PRAGMA busy_timeout=0")
         busy = c.execute("PRAGMA main.wal_checkpoint(TRUNCATE)").fetchone()[0]
-    except sqlite3.Error as exc:
+    except capydb.errors() as exc:
         busy = True
         if getattr(exc, "sqlite_errorcode", None) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
             _log.warning("Clipboard WAL cleanup deferred (%s)", getattr(exc, "sqlite_errorname", "SQLite error"))

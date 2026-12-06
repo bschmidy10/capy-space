@@ -228,7 +228,7 @@ MEETINGS = r"""
       if(p.endsWith('/7/ask'))return ++asks===1 ? reply(r,{error:'fixture transcript unavailable'},503) : r.fulfill({body:'The indigo cover.'});
       return reply(r,p.endsWith('/7')?m:[m]);
     });
-    await tool('Meetings');await page.getByLabel('Search meetings',{exact:true}).fill('cover');
+    await tool('Meeting notes');await page.getByLabel('Search meetings',{exact:true}).fill('cover');
     await get('#mtitle').fill('Fixture cover review');await get('#mstart').press('Enter');
     await get('#mstop').press('Enter');await get('#mrec [role=status]').filter({hasText:/stop/i}).waitFor();
     await get('#mstop:enabled').press('Enter');await get('#mdetail').waitFor();
@@ -315,7 +315,7 @@ MEETING_RACES = r"""
       }
       return reply(r,[{id:42,title:'Late fixture',started:start,duration:3,words:0,status:'done'}]);
     });
-    await tool('Meetings');await live.promise;
+    await tool('Meeting notes');await live.promise;
     // Hold the server response past the old interval. No second poll may start.
     await page.waitForTimeout(1150);assert.equal(liveReads,1);
     await get('[data-mid="42"]').press('Enter');await detail.promise;
@@ -361,7 +361,7 @@ SOURCES_AND_SHORTCUTS = r"""
     let answerCalls=0;const launches=[];
     await page.route('**/api/life/sources?*',r=>reply(r,{sources:[{id:4,type:'screen',ts:items[3].ts,label:'Fixture cover',text:'Pick indigo.'}]}));
     await page.route('**/api/life/answer',r=>++answerCalls===1?reply(r,{error:'fixture'},503):r.fulfill({body:'Pick indigo [1].'}));
-    await tool('Ask my life');await get('#hubq').fill('Which cover?');await get('#hubq').press('Enter');
+    await tool('Ask about history');await get('#hubq').fill('Which cover?');await get('#hubq').press('Enter');
     await get('.msg.ai').getByText(/answer unavailable/i).waitFor();
     await get('#hubq').fill('Which cover?');await get('#hubq').press('Enter');
     await get('.msg.ai').last().locator('a[data-src]').press('Enter');
@@ -373,7 +373,7 @@ SOURCES_AND_SHORTCUTS = r"""
     await tool('Live captions');await tool('Click to Do');await tool('Camera effects');
     assert.deepEqual(launches,[{what:'captions'},{what:'clicktodo'},{uri:'ms-settings:camera'}]);
     await tool("What's new");await get('#wntour').press('Enter');await get('#tnext').press('Enter');
-    await get('#tskip').press('Enter');assert.equal(await get('.tour').count(),0);
+    await page.keyboard.press('Escape');await get('.tour-dialog').waitFor({state:'detached'});
 """
 
 

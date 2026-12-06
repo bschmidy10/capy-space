@@ -128,7 +128,7 @@ function capy(size = 40, state = "idle", orb = true) {
     ${orb ? `<rect x="${inset}" y="${inset}" width="${edge}" height="${edge}" rx="27" fill="${capyArt.midnight}"/>` : ""}
     ${compact ? capyArt.compact : capyArt.full}</svg></span>`;
 }
-const thinking = (label = "Capy is thinking…") => `<span class="capythink">${capy(24, "thinking")}<span>${label}</span><i></i><i></i><i></i></span>`;
+const thinking = (label = "Preparing a reply…") => `<span class="capythink">${capy(24, "thinking")}<span>${label}</span><i></i><i></i><i></i></span>`;
 
 const icon = (k, cls = "") => `<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[k] || ""}</svg>`;
 // gradient chip colours for the home tiles
@@ -141,10 +141,11 @@ const TILE_COLORS = {
   camera: ["#0ea5e9", "#14b8a6"], prefs: ["#475569", "#64748b"], rewind: ["#f97316", "#ec4899"], clipboard: ["#22c55e", "#0ea5e9"],
 };
 
-// ---------------------------------------------------------------- Windows Hello lock
+// ---------------------------------------------------------------- device lock
 // Any request the server refuses with 423 (locked) shows the unlock sheet, then is retried once.
 const _fetch = window.fetch.bind(window);
 let _unlocking = null;
+let capyUnlockMethod = /Macintosh/.test(globalThis.navigator?.userAgent || "") ? "Touch ID" : "Windows Hello";
 // The snapshot viewer also handles arrows and Escape on document. When another
 // modal is above it, leave those keys to the active dialog and its native controls.
 function keepDialogKeys(event) {
@@ -157,13 +158,15 @@ function showShellDialog(dialog) {
 function requireUnlock() {
   window.hideClipboard?.();
   if (_unlocking) return _unlocking;
+  const mac = capyUnlockMethod === "Touch ID";
+  const method = mac ? "Touch ID or Mac password" : capyUnlockMethod;
   _unlocking = new Promise((resolve, reject) => {
     const ov = document.createElement("dialog");
     ov.className = "lockov";
     ov.setAttribute("aria-labelledby", "unlockTitle");
     ov.innerHTML = `<div class="lockcard"><div class="lockic">${icon("lock")}</div><h2 id="unlockTitle">Capy Space is locked</h2>
-      <p>Your screen history, meeting notes and file answers are protected with Windows Hello.</p>
-      <button class="btn go" id="unlk">Unlock with Windows Hello</button>
+      <p>Unlock to view your saved history, meeting notes and file answers.</p>
+      <button class="btn go" id="unlk">Unlock with ${esc(method)}</button>
       <button class="btn" id="unlkx" autofocus>Not now</button><div class="muted" id="unlkmsg" role="status"></div></div>`;
     document.body.appendChild(ov);
     showShellDialog(ov);
@@ -177,13 +180,15 @@ function requireUnlock() {
     ov.addEventListener("cancel", event => { event.preventDefault(); done(false); });
     const go = async () => {
       const b = ov.querySelector("#unlk"), m = ov.querySelector("#unlkmsg");
-      b.disabled = true; m.innerHTML = `<span class="spinner"></span>Look at the camera, touch the fingerprint reader or enter your PIN…`;
+      b.disabled = true;
+      m.textContent = mac ? "Use Touch ID or enter your password in the macOS prompt…"
+        : "Look at the camera, touch the fingerprint reader or enter your PIN…";
       try {
         const r = await (await _fetch("/api/unlock", { method: "POST", headers: { "X-MyRecall": "1" } })).json();
         if (!ov.open) return;
         if (r.unlocked) { if (window.refreshStatus) refreshStatus(); return done(true); }
         m.textContent = r.result === "Canceled" ? "Cancelled." : `Not unlocked (${r.result || "unknown"}).`;
-      } catch (e) { m.textContent = "Couldn't ask Windows Hello: " + e.message; }
+      } catch (e) { m.textContent = "Couldn’t open the system unlock prompt: " + e.message; }
       b.disabled = false;
     };
     ov.querySelector("#unlk").addEventListener("click", go);
@@ -202,9 +207,43 @@ window.fetch = async (url, opts) => {
 };
 
 let navRevision = 0;
+const workspaceNames = {
+  home:"Ask Capy", timeline:"Screen history", files:"Files", clipboard:"Clipboard", tools:"All tools",
+  capyplugins:"Plugins", prefs:"Settings", capyshield:"Capy Shield", create:"Image Creator", meetings:"Meeting notes",
+  agent:"Do it for me", captions:"Live Captions", talk:"Voice", scoreboard:"Live scores", capysend:"Capy Send",
+  camera:"Camera", edit:"Image Editor", upscale:"Upscale", recall:"Ask about history", settings:"Device settings",
+  whatsnew:"What's new",
+};
+const workspaceBack = document.getElementById("workspaceBack");
+const workspaceForward = document.getElementById("workspaceForward");
+const workspaceTrail = [];
+let workspaceIndex = -1;
+function syncWorkspaceTrail() {
+  workspaceBack.disabled = workspaceIndex < 1;
+  workspaceForward.disabled = workspaceIndex >= workspaceTrail.length - 1;
+}
+function stepWorkspace(offset) {
+  const next = workspaceIndex + offset;
+  if (next < 0 || next >= workspaceTrail.length) return;
+  const used = document.activeElement;
+  workspaceIndex = next;
+  syncWorkspaceTrail();
+  openShellDestination(workspaceTrail[workspaceIndex]);
+  if (used.disabled) document.getElementById("main").focus();
+}
+workspaceBack.onclick = () => stepWorkspace(-1);
+workspaceForward.onclick = () => stepWorkspace(1);
 function setNav(id) {
   if (id === "capyfind" || id === "askfiles") id = "files";
   navRevision++;
+  document.getElementById("workspaceTitle").textContent = workspaceNames[id] || "Capy Space";
+  document.body.dataset.workspace = id;
+  if (Object.hasOwn(workspaceNames, id) && workspaceTrail[workspaceIndex] !== id) {
+    workspaceTrail.splice(workspaceIndex + 1, workspaceTrail.length, id);
+    if (workspaceTrail.length > 40) workspaceTrail.shift();
+    workspaceIndex = workspaceTrail.length - 1;
+    syncWorkspaceTrail();
+  }
   document.querySelectorAll(".nav [data-nav]").forEach(b => {
     const current = b.dataset.nav === id;
     b.classList.toggle("on", current);
@@ -216,7 +255,7 @@ function setNav(id) {
       (link.dataset.nav === "tools" && toolIsOpen));
   }
 }
-const drawerMQ = matchMedia("(max-width:720px)");
+const drawerMQ = matchMedia("(max-width:760px)");
 const sidebar = document.getElementById("appNav");
 const shell = sidebar.parentNode;
 const drawer = document.getElementById("navDrawer");
@@ -252,6 +291,7 @@ function setCollapsed(collapsed) {
   document.body.classList.toggle("side-collapsed", collapsed);
   sideCollapse.title = collapsed ? "Expand navigation" : "Collapse navigation";
   sideCollapse.setAttribute("aria-label", sideCollapse.title);
+  sideCollapse.setAttribute("aria-expanded", String(!collapsed));
 }
 setCollapsed(localStorage.mrSideCollapsed === "1");
 sideCollapse.onclick = () => {
@@ -274,20 +314,37 @@ for (const button of modeButtons) {
 modeSelect.onchange = () => modeButtons.find(button => button.dataset.mode === modeSelect.value)?.click();
 const picker = document.getElementById("toolPicker");
 const toolQuery = document.getElementById("toolQuery");
+const pickerResults = document.getElementById("toolPickerResults");
+window.capyRuntimePlatform = window.chrome?.webview?.platform || "";
+function supportsCapyTool(button) {
+  return !button.hasAttribute("data-windows-only") || !window.capyRuntimePlatform || window.capyRuntimePlatform === "windows";
+}
+function preferredTool(buttons, query) {
+  const name = query.trim().toLowerCase();
+  return buttons.find(button => (button.querySelector("strong") || button).textContent.trim().toLowerCase() === name) || buttons[0];
+}
 function matchesTool(button, category, words) {
+  if (!supportsCapyTool(button)) return false;
   const description = button.dataset.description || "";
   const searchable = [category, button.textContent, button.dataset.nav, button.dataset.keywords, description].join(" ").toLowerCase();
   return words.every(word => searchable.includes(word));
 }
 function filterTools() {
   const words = toolQuery.value.toLowerCase().match(/\S+/g) || [];
-  picker.querySelector(".tool-shortcuts").hidden = words.length > 0;
   let matches = 0;
+  const destinations = document.getElementById("workspaceDestinations");
+  const pages = Array.from(destinations.querySelectorAll("button"));
+  const pageIds = new Set(pages.map(page => page.dataset.launch));
+  for (const button of pages) {
+    button.hidden = !matchesTool(button, "pages navigation", words);
+    if (!button.hidden) matches++;
+  }
+  destinations.hidden = matches === 0;
   for (const group of picker.querySelectorAll(".tool-category")) {
     const category = group.querySelector("summary").textContent.toLowerCase();
     let count = 0;
     for (const b of group.querySelectorAll("button")) {
-      b.hidden = !matchesTool(b, category, words);
+      b.hidden = pageIds.has(b.dataset.nav) || !matchesTool(b, category, words);
       if (!b.hidden) count++;
     }
     group.hidden = !count;
@@ -295,7 +352,20 @@ function filterTools() {
     matches += count;
   }
   document.getElementById("noTools").hidden = matches > 0;
+  pickerResults.scrollTop = 0;
 }
+const commandTrigger = document.getElementById("commandTrigger");
+const commandOnMac = /Mac/.test(navigator.platform);
+commandTrigger.querySelector("kbd").textContent = commandOnMac ? "⇧⌘K" : "Ctrl+Shift+K";
+commandTrigger.setAttribute("aria-keyshortcuts", commandOnMac ? "Meta+Shift+K" : "Control+Shift+K");
+commandTrigger.onclick = openToolPicker;
+window.addEventListener("keydown", event => {
+  if (event.isComposing || event.defaultPrevented || event.altKey || !event.shiftKey ||
+      !(commandOnMac ? event.metaKey : event.ctrlKey) || event.key.toLowerCase() !== "k" ||
+      document.querySelector("dialog:modal:not(#navDrawer),.lockov")) return;
+  event.preventDefault();
+  openToolPicker();
+});
 function openToolPicker() {
   hideDrawer();
   if (picker.open) return;
@@ -304,24 +374,37 @@ function openToolPicker() {
 document.getElementById("toolPickerBtn").onclick = openToolPicker;
 document.getElementById("closeTools").onclick = () => picker.close();
 toolQuery.oninput = filterTools;
-toolQuery.onkeydown = e => {
-  if (e.isComposing) return;
-  if (e.key === "Escape") {
-    e.preventDefault();
-    e.stopPropagation();
+picker.addEventListener("keydown", event => {
+  if (event.isComposing) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
     picker.close();
     return;
   }
-  if (e.key === "Enter" && toolQuery.value.trim()) {
-    e.preventDefault(); picker.querySelector(".tool-category:not([hidden]) button:not([hidden])")?.click();
+  if (event.altKey || event.metaKey || event.ctrlKey) return;
+  const buttons = [...picker.querySelectorAll(
+    "#workspaceDestinations button, .tool-category[open] button"
+  )].filter(button => !button.hidden && !button.closest("[hidden]"));
+  const index = buttons.indexOf(document.activeElement);
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    const next = event.key === "ArrowDown" ? buttons[index + 1] : index < 0 ? buttons.at(-1) : buttons[index - 1];
+    if (next || index === 0) {
+      event.preventDefault();
+      (next || toolQuery).focus();
+    }
+  } else if (event.key === "Enter" && document.activeElement === toolQuery && toolQuery.value.trim()) {
+    event.preventDefault();
+    preferredTool(buttons, toolQuery.value)?.click();
   }
-};
+});
 picker.addEventListener("click", e => {
   if (e.target === picker) { const r=picker.getBoundingClientRect(); if (e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) picker.close(); return; }
   const b = e.target.closest("button");
   if (!b || b.id === "closeTools") return;
   if (b.dataset.launch) {
-    picker.querySelector(`#toolGroups [data-nav="${b.dataset.launch}"]`)?.click();
+    picker.close();
+    openShellDestination(b.dataset.launch);
     return;
   }
   picker.close();
@@ -345,8 +428,11 @@ document.querySelectorAll(".side [data-icon]").forEach(el => {
 document.querySelectorAll("[data-icon]").forEach((el) => el.insertAdjacentHTML("afterbegin", icon(el.dataset.icon)));
 function openShellDestination(id) {
   const go = {
+    home: () => goHome(), context: () => openWindowContext(), upscale: () => showUpscale(), edit: () => showEditor(),
+    whatsnew: () => showWhatsNew(),
     tools: () => showTools(), timeline: () => openTile("timeline"), recall: () => openTile("recall"), askfiles: () => openTile("askfiles"),
     files: () => openTile("files"), meetings: () => showMeetings(), clicktodo: () => openTile("clicktodo"),
+    create: () => showCreate(), scoreboard: () => showScoreboard(),
     captions: () => openTile("captions"), settings: () => openTile("settings"), camera: () => openTile("camera"),
     capyplugins: () => openTile("capyplugins"), capysend: () => openTile("capysend"), capyfind: () => openTile("capyfind"), capyshield: () => openTile("capyshield"),
     talk: () => showTalk(), prefs: () => showPrefs(), clipboard: () => showClipboard(), agent: () => showAgent(),
@@ -366,7 +452,7 @@ for (const container of [sidebar, picker, document.querySelector(".workspace-nav
   container.addEventListener("click", event => {
     if (event.detail !== 0 || !event.target.closest("[data-nav],.brand-home")) return;
     const before = navRevision;
-    requestAnimationFrame(() => {
+    queueMicrotask(() => {
       if (navRevision === before || document.querySelector("dialog:modal,.tour,.viewer.open")) return;
       const focused = document.activeElement;
       if (focused === document.body || focused === navTrigger || focused.id === "status" ||
@@ -411,24 +497,30 @@ forcedColors.addEventListener("change", syncTransparency);
 syncTransparency();
 const OVERLAY = new URLSearchParams(location.search).get("overlay") === "1" && !!window.chrome?.webview;
 if (OVERLAY) {
-  document.body.classList.add("overlay");
+  document.body.classList.add("overlay", "overlay-hidden");
   localStorage.mrOnboarded = "1";  // the overlay has its own WebView2 profile; the tour already ran in the window
   document.body.insertAdjacentHTML("afterbegin", '<div id="ovbg" aria-hidden="true"></div>');
   document.getElementById("dockBtn")?.remove();
   const hideOverlay = () => window.chrome.webview.postMessage("hide");
+  const hasNativeWindow = window.chrome.webview.platform === "macos";
   const bar = document.querySelector("header .bar");
   bar.insertAdjacentHTML("beforeend", `<span class="ovctl">
-    <button type="button" id="ovpop" title="Open as a normal window (for long jobs beside your apps)">${icon("upscale")}</button>
-    <button type="button" id="ovclose" title="Close (Esc)">✕</button></span>`);
+    <button type="button" id="ovpop" title="${hasNativeWindow ? "Switch between overlay and native window" : "Open as a normal window (for long jobs beside your apps)"}">${icon("upscale")}</button>
+    <button type="button" id="ovclose" aria-label="Close overlay" title="Close overlay (Esc)">✕</button></span>`);
   document.getElementById("ovclose").addEventListener("click", hideOverlay);
   document.getElementById("ovpop").addEventListener("click", () => {
+    if (hasNativeWindow) {
+      window.chrome.webview.postMessage("toggle-workspace");
+      return;
+    }
     const on = document.querySelector(".nav [data-nav].on")?.dataset.nav;
     fetch("/api/hub/popout", { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" },
       body: JSON.stringify({ view: ["tools", "prefs", "meetings", "files", "capysend", "capyfind", "capyshield", "capyplugins"].includes(on) ? on : "home" }) });
   });
   window.addEventListener("keydown", (e) => {  // capture phase: runs before pages close their own pop-ups
     if (e.key !== "Escape" || e.defaultPrevented) return;
-    const busy = document.querySelector(":popover-open, .tour, .viewer.open, dialog[open]") || (typeof viewing !== "undefined" && viewing);
+    const busy = document.querySelector(":popover-open, .tour, .viewer.open, dialog[open]:not(#chatDetails), #chatDetails:modal") ||
+      (typeof viewing !== "undefined" && viewing);
     if (!busy) { e.preventDefault(); hideOverlay(); }
   }, true);
   // The host sends a tiny pre-blurred copy of the screen ("prep" on Copilot key down, or with "show"). It is decoded
@@ -442,7 +534,9 @@ if (OVERLAY) {
     document.body.style.removeProperty("--ovtint");
   };
   const opaque = () => document.documentElement.dataset.transparency === "reduced";
-  new MutationObserver(() => { if (opaque()) clearBackdrop(); }).observe(document.documentElement,
+  new MutationObserver(() => {
+    if (opaque() && !document.body.classList.contains("native-backdrop")) clearBackdrop();
+  }).observe(document.documentElement,
     {attributes: true, attributeFilter: ["data-transparency"]});
   const tint = (lum) => {  // keep the backdrop light, but dark (or bright, in light mode) enough for text to read
     const light = document.documentElement.dataset.theme === "light" ||
@@ -470,24 +564,37 @@ if (OVERLAY) {
   };
   window.chrome.webview.addEventListener("message", async (e) => {
     const m = e.data || {};
+    if (hasNativeWindow && m.type === "service-selection" && m.selection) {
+      window.useInCapy?.({...m.selection, kind:"selection"});
+      return;
+    }
     if (!["prep", "show", "hide"].includes(m.type)) return;
     const revision = ++handoff;
-    if (m.type === "hide") { prep = null; clearBackdrop(); return; }
+    if (m.type === "hide") {
+      document.body.classList.add("overlay-hidden");
+      prep = null; clearBackdrop(); return;
+    }
     if (m.type === "prep") { prep = setBg(m.bg, m.lum); await prep; painted("prepped", revision); return; }
     const navigationAtShow = navRevision;
-    if (m.bg === "native") {  // macOS: the window itself blurs what's behind it (NSVisualEffectView); just tint
+    if (m.bg === "native") {  // macOS supplies the live blur; CSS handles tint and Reduce Transparency.
       clearBackdrop();
-      if (!opaque()) { tint(Number.isFinite(m.lum) ? m.lum : .2); document.body.classList.add("native-backdrop"); }
+      document.body.classList.add("native-backdrop");
     } else if (m.bg) await setBg(m.bg, m.lum);
     else if (prep) await prep;
     else if ("bg" in m) clearBackdrop();  // fresh show whose native capture was unavailable
     if (handoff !== revision) return;
     prep = null;
+    document.body.classList.remove("overlay-hidden");
+    refreshStatus();
     painted("ready", revision);
-    const open = { tools: () => showTools(), agent: () => showAgent(), capyplugins: () => openTile("capyplugins"), home: () => showHome(), prefs: () => showPrefs(), meetings: () => showMeetings(), files: () => openTile("files"), clipboard: () => showClipboard(), capysend: () => openTile("capysend"), capyfind: () => openTile("capyfind"), capyshield: () => openTile("capyshield") }[m.view];
+    if (navigationAtShow !== navRevision) return;
+    if (m.view === "context") {
+      openWindowContext();
+      return;
+    }
     const resumingHome = m.view === "home" && document.querySelector("#hubform") &&
       document.getElementById("homeBtn")?.getAttribute("aria-current") === "page";
-    if (open && !resumingHome && navigationAtShow === navRevision) { setNav(m.view); open(); }
+    if (!resumingHome) openShellDestination(m.view);
     (document.querySelector("#findQuery, #clq, #toolsSearch, #hubq") || document.querySelector("#q"))?.focus();
   });
   // Capy Space's own pop-up pages (e.g. a created image) open on top of the overlay instead of in a hidden window

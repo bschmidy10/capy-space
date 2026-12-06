@@ -27,8 +27,20 @@ class HubQualityTests(unittest.TestCase):
     def test_streaming_and_conversation_setting_receipts(self):
         self.exercise("conversation")
 
+    def test_temporary_chat_and_conversation_branches(self):
+        self.exercise("temporaryAndBranches")
+
+    def test_lock_discards_private_chat_and_late_replies(self):
+        self.exercise("chatLifecycle")
+
+    def test_long_chat_keeps_composer_visible_and_respects_scroll_position(self):
+        self.exercise("chatLayout")
+
     def test_preference_save_races_and_responsive_power(self):
         self.exercise("settings")
+
+    def test_macos_settings_load_without_windows_power_modes(self):
+        self.exercise("macSettings")
 
     def test_navigation_and_tool_retry(self):
         self.exercise("tools")
