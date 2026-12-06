@@ -32,7 +32,6 @@ async function exercise(page) {
     window.navRevision = 0;
     window.setNav = () => ++window.navRevision;
     window.showShieldSettings = () => { window.openedShield = true; };
-    window.isNativeMacApp = () => mac;
     window.hostMessages = [];
     if (mac) {
       window.capyRuntimePlatform = "macos";

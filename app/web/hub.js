@@ -881,7 +881,7 @@ function openTile(id) {
   if (id === "upscale") return showUpscale();
   if (id === "clicktodo") return api("/api/hub/trigger", { what: "clicktodo" });
   if (id === "captions") {
-    if (isNativeMacApp()) return window.chrome.webview.postMessage("toggle-captions");
+    if (window.chrome?.webview?.platform === "macos") return window.chrome.webview.postMessage("toggle-captions");
     return api("/api/hub/trigger", { what: "captions" });
   }
   if (id === "prefs") return showPrefs();
@@ -1989,13 +1989,14 @@ async function doCreateInline(q, msg) {
 async function showPrefs() {
   setNav("prefs");
   const revision = navRevision;
+  const nativeMac = window.chrome?.webview?.platform === "macos";
   const appBuild = window.chrome?.webview?.appBuild;
   const versionLabel = [appBuild?.version && `Version ${appBuild.version}`, appBuild?.build && `Build ${appBuild.build}`].filter(Boolean).join(" · ");
   main.innerHTML = `<section id="preferences" class="hub" aria-labelledby="prefsTitle">
     <div class="prefs-heading">
       <h1 id="prefsTitle">Settings</h1>
       <div class="prefs-heading-actions">
-      ${isNativeMacApp() ? `<div class="prefs-update"><button type="button" class="btn" id="prefUpdates">Check for Updates…</button>
+      ${nativeMac ? `<div class="prefs-update"><button type="button" class="btn" id="prefUpdates">Check for Updates…</button>
       ${versionLabel ? `<span class="prefs-build" id="prefAppVersion">${esc(versionLabel)}</span>` : ""}</div>` : ""}
       <button type="button" id="prefShield">
         <span class="shield-core" aria-hidden="true">${icon("capyshield")}</span>
@@ -2031,7 +2032,7 @@ async function showPrefs() {
   }
   if (revision !== navRevision) return;
   if (!p) {
-    const shortcuts = isNativeMacApp() ? `<h3>Keyboard shortcuts</h3>
+    const shortcuts = nativeMac ? `<h3>Keyboard shortcuts</h3>
       <div class="prefs"><div class="pref"><span>Check your global shortcut and double-tap Command.</span>
       <button type="button" class="btn" id="prefShortcutKey">Check shortcuts…</button></div></div>` : "";
     renderMorePrefs(settings, shortcuts);
