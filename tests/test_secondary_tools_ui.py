@@ -375,6 +375,7 @@ SOURCES_AND_SHORTCUTS = r"""
     for(const path of ['/api/hub/trigger','/api/settings/open']){
       await page.route('**'+path,r=>{launches.push(r.request().postDataJSON());return reply(r,{ok:true});});
     }
+    await page.evaluate(() => { window.capyRuntimePlatform = "windows"; });
     await tool('Live captions');await tool('Click to Do');await tool('Camera effects');
     assert.deepEqual(launches,[{what:'captions'},{what:'clicktodo'},{uri:'ms-settings:camera'}]);
     await tool("What's new");await get('#wntour').press('Enter');await get('#tnext').press('Enter');
