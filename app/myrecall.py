@@ -116,6 +116,7 @@ DEFAULT_CONFIG = {
     "min_text_change": 0.08,           # fraction of words that must differ from the last frame
     "idle_pause_seconds": 300,         # stop capturing after this long without keyboard/mouse input
     "input_free_recheck_seconds": 60,  # with no input since the last check, skip screenshots for up to this long
+    "llm_unload_on_battery_minutes": 15,  # on battery, free the chat model after this long unused (0 = keep it loaded)
     "retention_days": 30,
     "app_history_rules": [],
     "image_max_width": 1920,
@@ -1913,6 +1914,44 @@ def deep_idle_loop(stop: threading.Event):
             _deep["proc"] = None
 
 
+def llm_idle_unload(cfg, now: float | None = None) -> bool:
+    """On battery, stop the chat model server (llama.cpp) after llm_unload_on_battery_minutes without a question, to
+    free its memory and GPU (several GB on a Mac). It starts again on the next question, which then waits a few
+    seconds for the model to load. GenieX manages this itself (--keepalive). Only a server Capy started is stopped."""
+    global _llm_proc
+    minutes = cfg.get("llm_unload_on_battery_minutes", 15)
+    now = time.time() if now is None else now
+    if not minutes or _llm_engine[0] != "llamacpp" or now - _llm_last[0] < minutes * 60:
+        return False
+    proc = _llm_proc
+    if proc is None or proc.poll() is not None or power.mode(cfg) == "full":
+        return False
+    if not _llm_start_lock.acquire(blocking=False):  # a question is starting the server right now
+        return False
+    try:
+        if _llm_proc is not proc or time.time() - _llm_last[0] < minutes * 60:
+            return False
+        log.info("chat model idle for %d min on battery: unloading it (it reloads on the next question)", minutes)
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        _llm_proc = None
+        _llm_power[0] = _llm_engine[0] = None
+        return True
+    finally:
+        _llm_start_lock.release()
+
+
+def llm_idle_loop(cfg, stop: threading.Event):
+    while not stop.wait(60):
+        try:
+            llm_idle_unload(cfg)
+        except Exception:
+            log.exception("chat model idle unload")
+
+
 DEEP_WORDS = re.compile(r"\b(think (hard|carefully|deeply|it through)|deep think|step by step|take your time|prove|derive|"
                         r"design (a|an|the)|architecture|debug this|why exactly)\b", re.I)
 
@@ -2631,7 +2670,7 @@ def watchdog(cfg: dict, embedder, stop: threading.Event):
 
 
 PREF_KEYS = {  # what the Preferences page may change, and how to validate it
-    "interval_seconds": (int, 1, 60), "idle_pause_seconds": (int, 30, 7200), "input_free_recheck_seconds": (int, 0, 600), "retention_days": (int, 1, 3650),
+    "interval_seconds": (int, 1, 60), "idle_pause_seconds": (int, 30, 7200), "input_free_recheck_seconds": (int, 0, 600), "llm_unload_on_battery_minutes": (int, 0, 240), "retention_days": (int, 1, 3650),
     "llm_context_tokens": (int, 4096, 32768), "llm_threads": (int, 0, 128),
     "exclude_processes": (list, None, None), "exclude_title_keywords": (list, None, None), "app_history_rules": (list, None, None),
     "clicktodo": (bool, None, None), "livecaptions": (bool, None, None), "fileindex": (bool, None, None),
@@ -5243,6 +5282,7 @@ def main():
         if hubwin.overlay_on():  # start the overlay host hidden, so the first Copilot key press is instant
             threading.Thread(target=hubwin.overlay_cmd, args=("", cfg), daemon=True).start()
     threading.Thread(target=deep_idle_loop, args=(stop,), name="deep-idle", daemon=True).start()
+    threading.Thread(target=llm_idle_loop, args=(cfg, stop), name="llm-idle", daemon=True).start()
     threading.Thread(target=SELFCHECK.schedule, args=(cfg, embedder, selfcheck_ctx(), stop), name="selfcheck", daemon=True).start()
     HEALTH["started"] = time.time()
     log.info("Capy Space started on http://127.0.0.1:%d", cfg["web_port"])
