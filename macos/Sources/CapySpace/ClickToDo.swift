@@ -46,12 +46,17 @@ final class ClickToDo {
                 image = try await Self.capture(screen)
             } catch {
                 log?("Click to Do: capture failed: \(error.localizedDescription)")
-                onNeedsPermission?()
+                // Only send people to System Settings when the permission is really missing.
+                if CGPreflightScreenCaptureAccess() { NSSound.beep() } else { onNeedsPermission?() }
                 return
             }
-            let lines = await Task.detached(priority: .userInitiated) { Self.recognize(image) }.value
             let state = await client.request("/api/clicktodo/state", body: [:]) ?? [:]
-            present(image: image, lines: lines, on: screen, state: state)
+            // Freeze the screen right away; the boxes appear when text recognition finishes (a second or more
+            // on a large display), so the shortcut never seems to do nothing.
+            guard let view = present(image: image, on: screen, state: state) else { return }
+            let lines = await Task.detached(priority: .userInitiated) { Self.recognize(image) }.value
+            guard window?.contentView === view else { return }  // closed, or opened again, in the meantime
+            view.show(lines: lines)
         }
     }
 
@@ -66,7 +71,8 @@ final class ClickToDo {
         previousApp = nil
     }
 
-    private func present(image: CGImage, lines: [ScreenLine], on screen: NSScreen, state: [String: Any]) {
+    @discardableResult
+    private func present(image: CGImage, on screen: NSScreen, state: [String: Any]) -> ClickToDoView? {
         let window = ClickToDoWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.level = .statusBar  // above apps and the Dock, below the menus the action panel opens
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
@@ -74,7 +80,7 @@ final class ClickToDo {
         window.sharingType = .none
         window.backgroundColor = .black
         window.hasShadow = false
-        let view = ClickToDoView(frame: NSRect(origin: .zero, size: screen.frame.size), image: image, lines: lines,
+        let view = ClickToDoView(frame: NSRect(origin: .zero, size: screen.frame.size), image: image, lines: nil,
                                  client: client, shield: state["shield"] as? Bool ?? false,
                                  languages: state["langs"] as? [String] ?? ClickToDoView.defaultLanguages)
         view.onClose = { [weak self] in self?.close() }
@@ -97,6 +103,7 @@ final class ClickToDo {
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(view)
+        return view
     }
 
     // MARK: Capture and text recognition
@@ -165,8 +172,10 @@ final class ClickToDoView: NSView {
 
     private let image: CGImage
     private let picture: NSImage
-    private let lines: [ScreenLine]
-    private let blocks: [TextBlock]
+    private var lines: [ScreenLine]
+    private var blocks: [TextBlock]
+    /// Text recognition is still running: no boxes yet, but dragging a selection already works.
+    private var recognizing: Bool
     private let client: HubClient
     private let shield: Bool
     private let languages: [String]
@@ -177,14 +186,16 @@ final class ClickToDoView: NSView {
     var onClose: (() -> Void)?
     var onSearchCapy: ((String) -> Void)?
 
-    init(frame: NSRect, image: CGImage, lines: [ScreenLine], client: HubClient, shield: Bool, languages: [String]) {
+    /// `lines` nil: recognition is still running; call `show(lines:)` when it finishes.
+    init(frame: NSRect, image: CGImage, lines: [ScreenLine]?, client: HubClient, shield: Bool, languages: [String]) {
         self.image = image
-        self.lines = lines
+        self.lines = lines ?? []
+        recognizing = lines == nil
         self.client = client
         self.shield = shield
         self.languages = languages
         picture = NSImage(cgImage: image, size: frame.size)
-        blocks = ScreenText.blocks(lines)
+        blocks = ScreenText.blocks(lines ?? [])
         super.init(frame: frame)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self))
         setAccessibilityLabel("Click to Do. Click a box or drag around anything. Escape closes.")
@@ -206,6 +217,15 @@ final class ClickToDoView: NSView {
     }
 
     func stop() { panel?.stop() }
+
+    /// Text recognition finished: draw the boxes.
+    func show(lines: [ScreenLine]) {
+        self.lines = lines
+        blocks = ScreenText.blocks(lines)
+        recognizing = false
+        hover = nil
+        needsDisplay = true
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         picture.draw(in: bounds, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
@@ -236,7 +256,8 @@ final class ClickToDoView: NSView {
             accent.setStroke()
             path.stroke()
         } else {
-            drawHint(blocks.isEmpty ? "No text found. Drag around anything to select it. Esc closes."
+            drawHint(recognizing ? "Finding text… Esc closes."
+                     : blocks.isEmpty ? "No text found. Drag around anything to select it. Esc closes."
                                     : "Click a box or drag around anything. Esc closes.")
         }
     }
@@ -266,6 +287,7 @@ final class ClickToDoView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        guard !recognizing else { return }  // the selection's text isn't known yet
         panel?.stop()
         panel?.removeFromSuperview()
         panel = nil

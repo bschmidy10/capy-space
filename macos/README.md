@@ -190,6 +190,8 @@ run with Capy quit. Use repeated `--pid` options for the native app and its serv
 
 ## Not done yet
 
-- Click to Do, the mini bar and the Active Overlay (Windows-only helpers).
-- Notarized releases require the Apple Developer account items above. Local ad-hoc builds can lose macOS permission grants when rebuilt:
-  remove and re-add Capy Space in System Settings after `./build-app.sh`.
+- Click to Do, the mini bar, the Active Overlay and call detection shipped in 0.1.8 but still need a hands-on pass on
+  a real Mac.
+- Power modes (Windows power plans) have no Mac equivalent yet.
+- Local ad-hoc builds can lose macOS permission grants when rebuilt: remove and re-add Capy Space in System Settings
+  after `./build-app.sh`. Signed release builds keep them.

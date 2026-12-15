@@ -1,6 +1,6 @@
 # Capy Space
 
-A private AI assistant for Windows that runs on your PC. Capy remembers what you've seen on screen, answers
+A private AI assistant for Windows and Mac that runs on your computer. Capy remembers what you've seen on screen, answers
 questions about your files, meetings and clipboard, looks up live information when you ask for it, and can carry
 out tasks in your apps one approved step at a time. The models run locally; your history, files and screen never
 leave the machine.
@@ -77,9 +77,18 @@ are not set up by the installer yet; see [THIRD-PARTY.md](THIRD-PARTY.md).
 
 ## Use
 
+**Windows**
+
 - Open Capy with the **Copilot key**, **Ctrl+Alt+A** for the mini bar, the Start menu entry, or `.\myrecall.ps1 open`
 - `.\myrecall.ps1 start | stop | status`
 - Private data (history, files, meetings) is locked behind **Windows Hello**
+
+**Mac**
+
+- **⌥Space** opens Capy over your screen, **⌃⌥A** the mini bar, **⌃⌥Q** Click to Do, **⌃⌥V** the clipboard and
+  **⌃⌥L** live captions; or use the menu-bar icon
+- Updates arrive through **Check for Updates…** in the menu bar
+- Private data (history, files, meetings) is locked behind **Touch ID** or your Mac password
 
 ## Privacy
 

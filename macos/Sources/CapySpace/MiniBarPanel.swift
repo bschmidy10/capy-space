@@ -46,6 +46,8 @@ final class MiniBarPanel: NSObject, NSWindowDelegate {
     private var busy = false
     private var task: Task<Void, Never>?
     private var shot: String?
+    /// The screenshot being taken after the chip was turned on.
+    private var shotTask: Task<String?, Never>?
     private var useShot = false
     private var previousTurn: Any?
     private var lastQuestion = ""
@@ -178,13 +180,14 @@ final class MiniBarPanel: NSObject, NSWindowDelegate {
         previousTurn = nil
         lastQuestion = ""
         shot = nil
+        shotTask?.cancel()
+        shotTask = nil
         useShot = false
         isShown = true
         reset()
         place()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(entry)
-        captureScreen(for: presentation)
     }
 
     func hide() {
@@ -197,6 +200,8 @@ final class MiniBarPanel: NSObject, NSWindowDelegate {
         busy = false
         stopBob()
         shot = nil
+        shotTask?.cancel()
+        shotTask = nil
         panel.orderOut(nil)
     }
 
@@ -253,17 +258,17 @@ final class MiniBarPanel: NSObject, NSWindowDelegate {
 
     // MARK: "Ask about my screen"
 
-    /// A picture of the display with the pointer, taken as the bar opens (the bar itself is never in it). It is only
-    /// sent if you turn the chip on, and only when Capy already has Screen Recording: this never asks for it.
-    private func captureScreen(for shown: Int) {
-        guard CGPreflightScreenCaptureAccess() else { return }
+    /// A picture of the display with the pointer (the bar itself is never in it), taken only once you turn on "Ask
+    /// about my screen": nothing is captured just by opening the bar. Needs Screen Recording already: this never asks.
+    private func captureScreen(for shown: Int) -> Task<String?, Never>? {
+        guard CGPreflightScreenCaptureAccess() else { return nil }
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
-        guard let number = screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return }
+        guard let number = screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
         let displayID = CGDirectDisplayID(number.uint32Value)
-        Task { [weak self] in
+        return Task { [weak self] in
             guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
-                  let display = content.displays.first(where: { $0.displayID == displayID }) else { return }
+                  let display = content.displays.first(where: { $0.displayID == displayID }) else { return nil }
             let me = ProcessInfo.processInfo.processIdentifier
             let filter = SCContentFilter(display: display,
                                          excludingApplications: content.applications.filter { $0.processID == me },
@@ -275,23 +280,25 @@ final class MiniBarPanel: NSObject, NSWindowDelegate {
             configuration.showsCursor = false
             guard let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration),
                   let jpeg = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: 0.85])
-            else { return }
-            guard let self, self.isShown, self.presentation == shown else { return }
-            self.shot = "data:image/jpeg;base64," + jpeg.base64EncodedString()
-            self.updateChip()
+            else { return nil }
+            let picture = "data:image/jpeg;base64," + jpeg.base64EncodedString()
+            guard let self, self.isShown, self.presentation == shown, !Task.isCancelled else { return nil }
+            self.shot = picture
+            return picture
         }
     }
 
     private func updateChip() {
-        chip.isHidden = shot == nil
+        chip.isHidden = shot == nil && !CGPreflightScreenCaptureAccess()
         chip.title = (useShot ? "✓ " : "") + "Ask about my screen"
         chip.bezelColor = useShot ? .controlAccentColor : nil
         chip.setAccessibilityValue(useShot ? "on" : "off")
     }
 
     @objc private func toggleShot() {
-        guard shot != nil else { return }
+        guard shot != nil || CGPreflightScreenCaptureAccess() else { return }
         useShot.toggle()
+        if useShot, shot == nil, shotTask == nil { shotTask = captureScreen(for: presentation) }
         updateChip()
         panel.makeFirstResponder(entry)
     }
@@ -323,7 +330,13 @@ final class MiniBarPanel: NSObject, NSWindowDelegate {
         if let previousTurn { body["previous_turn"] = previousTurn }
         previousTurn = nil
         if useShot, let shot { body["image"] = shot }
-        task = Task { [weak self] in await self?.stream(body, generation: current) }
+        let pendingShot = useShot && shot == nil ? shotTask : nil  // turned on a moment ago: wait for the picture
+        let request = body
+        task = Task { [weak self] in
+            var payload = request
+            if let pendingShot, let picture = await pendingShot.value { payload["image"] = picture }
+            await self?.stream(payload, generation: current)
+        }
     }
 
     private func stream(_ body: [String: Any], generation current: Int) async {

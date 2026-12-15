@@ -2811,7 +2811,7 @@ async function renderBackup() {
       <input type="password" id="bkpw2" class="hkrec" style="width:220px" placeholder="type it again" autocomplete="new-password">
       <button class="btn go" id="bkgo" ${busy ? "disabled" : ""}>Back up now</button></div>
     <div id="bkmsg" class="muted" style="margin-top:8px">${busy ? `<span class="spinner"></span>${esc(j.kind === "restore" ? "Restoring" : "Backing up")}: ${esc(j.phase || "")} ${j.total ? `${j.done}/${j.total}` : ""}`
-      : j.state === "done" ? (j.kind === "restore" ? `Restored: ${j.added} added, ${j.skipped} already here.` : `Saved ${esc(j.path?.split("\\").pop() || "")} (${mb(j.size || 0)}).`)
+      : j.state === "done" ? (j.kind === "restore" ? `Restored: ${j.added} added, ${j.skipped} already here.` : `Saved ${esc(j.path?.split(/[\\/]/).pop() || "")} (${mb(j.size || 0)}).`)
       : j.state === "error" ? `<span style="color:var(--rec)">${esc(j.error)}</span>` : ""}</div>
     ${r.backups.length ? `<div style="margin-top:12px"><b>Backups in this folder</b>${r.backups.slice(0, 6).map((b) => `<div class="row" style="margin-top:6px">
       <span style="flex:1">${esc(new Date(b.created * 1000).toLocaleString())} · ${b.counts.snapshots ?? 0} snapshots, ${b.counts.meetings ?? 0} meetings · ${mb(b.size)}</span>
@@ -2841,7 +2841,7 @@ async function renderBackup() {
     catch (e) { $("#bkmsg").textContent = e.message; }
   });
   const restore = async (path) => {
-    const pw = prompt(`Passphrase for ${path.split("\\").pop()}:`); if (!pw) return;
+    const pw = prompt(`Passphrase for ${path.split(/[\\/]/).pop()}:`); if (!pw) return;
     const settings = confirm("Also restore the settings saved in this backup? (OK = yes, Cancel = keep this device’s settings)");
     try { await api("/api/backup/restore", { path, passphrase: pw, settings }); poll(); } catch (e) { $("#bkmsg").textContent = e.message; }
   };

@@ -2645,6 +2645,19 @@ def start_helper(name: str, cfg: dict):
 
 
 HEALTH: dict = {"restarts": {}, "last_restart": {}}
+
+
+def start_embedder(embedder) -> bool:
+    """Start the embedding server, or record why it can't start. Search by meaning stays off until it can; the hub,
+    chat and screen history keep working, and Preferences > Health shows the reason."""
+    try:
+        embedder.start()
+    except Exception as e:  # noqa: BLE001 - whatever stops the engine, the rest of Capy keeps running
+        HEALTH["embeddings_error"] = str(e) or e.__class__.__name__
+        log.error("embedding server not started: %s", HEALTH["embeddings_error"])
+        return False
+    HEALTH.pop("embeddings_error", None)
+    return True
 HUB_INBOX: list[dict] = []
 
 
@@ -2666,7 +2679,7 @@ def watchdog(cfg: dict, embedder, stop: threading.Event):
         if embedder.proc and embedder.proc.poll() is not None:
             log.warning("watchdog: embedding server exited - restarting")
             embedder.proc = None
-            embedder.start()
+            start_embedder(embedder)
             HEALTH["restarts"]["embeddings"] = HEALTH["restarts"].get("embeddings", 0) + 1
 
 
@@ -2810,7 +2823,8 @@ def health(cfg: dict) -> dict:
     for n in HELPER_SCRIPTS:
         if n not in procs:
             procs[n] = "not started" if helper_enabled(n, cfg) else "turned off"
-    procs["embeddings"] = "running" if _port_open(cfg["embed_port"]) else "stopped"
+    procs["embeddings"] = ("running" if _port_open(cfg["embed_port"])
+                           else f"stopped: {HEALTH['embeddings_error']}" if HEALTH.get("embeddings_error") else "stopped")
     procs["chat_model"] = "loaded" if _port_open(urllib.parse.urlparse(cfg["llm_url"]).port or 80) else "starts on first use"
     pw = power.describe(cfg)
     procs["power"] = ("plugged in" if pw["ac"] else f"on battery {pw['percent']}%") + (
@@ -3610,7 +3624,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
             u = urllib.parse.urlparse(self.path)
             qs = urllib.parse.parse_qs(u.query)
             if not self._authorized(qs, root_launch=u.path == "/"):
-                return self._send(403, b"Forbidden - open Capy Space with: myrecall.ps1 open", "text/plain")
+                return self._send(403, (b"Forbidden - open Capy Space from the menu bar" if sys.platform == "darwin" else b"Forbidden - open Capy Space with: myrecall.ps1 open"), "text/plain")
             if u.path in ("/api/native/status", "/api/native/quick-look"):
                 if not self._native_shell():
                     return self._json({"error": "Use this command in the macOS app."}, 403)
@@ -5169,6 +5183,35 @@ def stop_with_mac_host(pid, stop):
     stop.set()
 
 
+_SHUTDOWN_DEADLINE = threading.Event()
+_CHILDREN: dict = {}  # objects main() created that own child processes
+SHUTDOWN_GRACE_SECONDS = 10
+
+
+def stop_children():
+    """Ask every model server and helper this process started to exit. Safe to call more than once."""
+    procs = [_deep["proc"], WAKE.proc, _llm_proc, *HELPERS.values()]
+    embedder = _CHILDREN.get("embedder")
+    if embedder is not None:
+        procs.append(embedder.proc)
+    for p in procs:
+        try:
+            if p and p.poll() is None:
+                p.terminate()
+        except Exception:
+            pass
+
+
+def _exit_after_deadline():
+    """Started by the first SIGTERM/SIGINT: if the normal shutdown hasn't finished in time, stop the children and
+    end the process, so nothing (the Mac app, CI, launchd) waits on a server that can't unwind."""
+    time.sleep(SHUTDOWN_GRACE_SECONDS)
+    log.warning("shutdown took over %d s: stopping child processes and exiting", SHUTDOWN_GRACE_SECONDS)
+    stop_children()
+    logging.shutdown()
+    os._exit(0)
+
+
 def main():
     global FILE_INDEX_THREAD
     mac_host = os.getppid() if sys.platform == "darwin" and os.environ.get("CAPY_HOST") == "mac-app" else None
@@ -5191,6 +5234,11 @@ def main():
         import signal
 
         def _interrupt(signum, frame):
+            # The main thread only sees KeyboardInterrupt between bytecodes: blocked in a native call (a permission
+            # prompt, a screen capture, OCR) it may never see it. A deadline makes sure the process still ends.
+            if not _SHUTDOWN_DEADLINE.is_set():
+                _SHUTDOWN_DEADLINE.set()
+                threading.Thread(target=_exit_after_deadline, name="shutdown-deadline", daemon=True).start()
             raise KeyboardInterrupt
         signal.signal(signal.SIGTERM, _interrupt)
         signal.signal(signal.SIGINT, _interrupt)
@@ -5218,8 +5266,9 @@ def main():
     state = State()
     stop = threading.Event()
     embedder = Embedder(cfg)
+    _CHILDREN["embedder"] = embedder
     if sys.platform != "darwin":
-        embedder.start()
+        start_embedder(embedder)  # a missing or mismatched engine must not stop the hub from opening
     threads = [
         threading.Thread(target=reembed_if_model_changed, args=(cfg, embedder, stop), name="reembed", daemon=True),
         threading.Thread(target=embed_worker, args=(cfg, embedder, stop), name="embed", daemon=True),
@@ -5402,4 +5451,7 @@ def main():
 
 if __name__ == "__main__":
     sys.modules.setdefault("myrecall", sys.modules[__name__])
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:  # stopped while still starting up, before main()'s own cleanup was in place
+        stop_children()
