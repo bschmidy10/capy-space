@@ -1498,7 +1498,8 @@ def quick_route(q: str, previous=None, allow_web=True) -> str:
         return "meeting"
     if re.search(_Q, s) and re.search(_DOCS, s):
         return "files"
-    if re.search(r"\b(turn (on|off)|brightness|volume|mute|dark mode|light mode|bluetooth|wi-?fi|night light|too (bright|dim|loud|quiet)|"
+    # Settings answers name a Windows Settings page; elsewhere the question goes on to the other routes.
+    if IS_WINDOWS and re.search(r"\b(turn (on|off)|brightness|volume|mute|dark mode|light mode|bluetooth|wi-?fi|night light|too (bright|dim|loud|quiet)|"
                  r"power (mode|saving|saver)|battery saver|performance mode|max(imum)? performance|save (power|battery)|"
                  r"make the battery last)\b", s):
         return "settings"
@@ -2695,7 +2696,7 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
 PREF_CHOICES = {"meetings_detect": ("ask", "auto", "off"), "captions_source": ("system", "mic"), "theme": ("auto", "dark", "light"),
                 "hub_style": ("overlay", "active", "window"), "web_units": ("us", "metric"), "sim_proposer": ("hybrid", "gemma", "inkling"),
                 "sim_mode": ("auto", "suggest")}
-if not IS_WINDOWS:  # the Active Overlay companion is a Windows helper (pythonw.exe + Win32); not offered elsewhere
+if not (IS_WINDOWS or sys.platform == "darwin"):  # the companion is pythonw.exe on Windows, the menu-bar app on a Mac
     PREF_CHOICES["hub_style"] = ("overlay", "window")
 
 
@@ -2707,7 +2708,7 @@ def get_prefs(cfg: dict) -> dict:
         out["web_brave_key"] = MASK  # never handed back to the page
     out["files_roots_effective"] = fileindex.configured_roots(cfg)
     out["config_recovery_required"] = cfg.get("config_recovery_required", False)
-    out["hub_styles"] = list(PREF_CHOICES["hub_style"])  # what this OS offers (no Active Overlay off Windows)
+    out["hub_styles"] = list(PREF_CHOICES["hub_style"])  # what this OS offers (no Active Overlay on Linux)
     out["auth_method"] = LOCK._unlocker().name
     out["platform"] = capyplatform.current().name
     out["voice_pack_available"] = tts.available()
@@ -3374,9 +3375,21 @@ def _port_open(port: int) -> bool:
 # --------------------------------------------------------------------------- web server
 
 
+ACTIVE_OVERLAY_OS = IS_WINDOWS or sys.platform == "darwin"
+
+
+def active_context_module():
+    """Point-bound window context: UI Automation on Windows, the Accessibility API on a Mac."""
+    if IS_WINDOWS:
+        import activecontext
+        return activecontext
+    import activecontext_mac
+    return activecontext_mac
+
+
 def active_overlay_request(action, body, cfg, embedder, stop, grant_id):
-    if not IS_WINDOWS:
-        return {"error": "The Active Overlay is only available on Windows."}, 409
+    if not ACTIVE_OVERLAY_OS:
+        return {"error": "The Active Overlay is only available on Windows and macOS."}, 409
     if action == "toggle-mode":
         if body:
             raise ValueError("Mode switch takes no arguments")
@@ -3407,7 +3420,7 @@ def active_overlay_request(action, body, cfg, embedder, stop, grant_id):
         view = body.get("view", "home")
         if view not in ("home", "prefs", "agent"):
             raise ValueError("Invalid view")
-        if view != "home" and not hubwin.OVERLAY_EXE.exists():
+        if view != "home" and IS_WINDOWS and not hubwin.OVERLAY_EXE.exists():
             HUB_INBOX.append({"nav": view, "t": time.time()})
         threading.Thread(target=hubwin.show_hub, args=(cfg, view), daemon=True).start()
         return {"ok": True}, 200
@@ -3438,7 +3451,7 @@ def active_overlay_request(action, body, cfg, embedder, stop, grant_id):
         return (not stop.is_set() and cfg.get("hub_style") == "active" and cfg.get("screen_aware", True)
                 and COMPANION.state()["helper_pid"] == helper_pid and grant_id() == grant)
 
-    import activecontext
+    activecontext = active_context_module()
     policy = {"excluded": excluded, "locked": lambda: not available(), "helper_pid": helper_pid,
               "grant_id": grant_id}
     try:
@@ -5333,14 +5346,14 @@ def main():
                 restart_llm_for_power(cfg)
             except Exception as e:
                 log.info("power modes: %s", e)
-    if IS_WINDOWS:  # power plans (powercfg), the overlay and the Active Overlay are Windows-only for now
+    if ACTIVE_OVERLAY_OS and cfg.get("hub_style") == "active":
+        try:
+            COMPANION.open(ROOT)
+        except OSError:
+            log.exception("Active Overlay could not start")
+    if IS_WINDOWS:  # power plans (powercfg) and the overlay host are Windows-only for now
         threading.Thread(target=power_loop, name="power-modes", daemon=True).start()
         import hubwin
-        if cfg.get("hub_style") == "active":
-            try:
-                COMPANION.open(ROOT)
-            except OSError:
-                log.exception("Active Overlay could not start")
         if hubwin.overlay_on():  # start the overlay host hidden, so the first Copilot key press is instant
             threading.Thread(target=hubwin.overlay_cmd, args=("", cfg), daemon=True).start()
     threading.Thread(target=deep_idle_loop, args=(stop,), name="deep-idle", daemon=True).start()

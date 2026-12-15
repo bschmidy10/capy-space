@@ -305,3 +305,113 @@ def _pieces(text: str, size: int = 16):
             run = ""
     if run:
         yield run
+
+
+class PointedControl:
+    """One approved operation on the control the Active Overlay bound (agent._MacPointedAction). Semantic
+    Accessibility calls only: no synthetic clicks or keystrokes, nothing outside the original control."""
+
+    CLICK_ROLES = {"AXButton", "AXCheckBox", "AXMenuButton", "AXPopUpButton"}
+    SELECT_ROLES = {"AXRow", "AXOutlineRow", "AXCell", "AXRadioButton", "AXTab"}
+    EXPAND_ROLES = {"AXDisclosureTriangle", "AXOutlineRow"}
+    TEXT_ROLES = {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox"}
+
+    def __init__(self, ax=None, appkit=None, front_pid=None):
+        if ax is None:
+            import ApplicationServices as ax
+        self.AX = ax
+        self._appkit = appkit
+        self._front = front_pid
+
+    def get(self, element, name):
+        err, value = self.AX.AXUIElementCopyAttributeValue(element, name, None)
+        return value if err == 0 else None
+
+    def pid_of(self, element):
+        err, pid = self.AX.AXUIElementGetPid(element, None)
+        return int(pid) if err == 0 else None
+
+    def front_pid(self):
+        if self._front is not None:
+            return self._front()
+        import Quartz
+        import platform_macos
+        windows = Quartz.CGWindowListCopyWindowInfo(
+            Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements,
+            Quartz.kCGNullWindowID) or []
+        return platform_macos._front_pid(windows)
+
+    def bring_forward(self, pid):
+        """The target app back in front (it normally still is: the overlay panel never activates Capy)."""
+        if self.front_pid() == pid:
+            return True
+        appkit = self._appkit
+        if appkit is None:
+            import AppKit as appkit
+        running = appkit.NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+        if running is None:
+            return False
+        running.activateWithOptions_(appkit.NSApplicationActivateIgnoringOtherApps)
+        for _ in range(10):
+            time.sleep(0.1)
+            if self.front_pid() == pid:
+                return True
+        return False
+
+    def refusal(self, element, tool):
+        """None when the tool fits this control, else the fixed reason to show."""
+        role, subrole = str(self.get(element, "AXRole") or ""), str(self.get(element, "AXSubrole") or "")
+        if "AXSecureTextField" in (role, subrole):
+            return "The pointed control is private, hidden, or disabled."
+        if self.get(element, "AXEnabled") is False:
+            return "The pointed control is private, hidden, or disabled."
+        if role == "AXLink":
+            return "Links cannot be opened in a pointed session."
+        if tool == "click" and role not in self.CLICK_ROLES:
+            return "Click requires a pointed button or checkbox."
+        if tool == "select" and role not in self.SELECT_ROLES:
+            return "Select requires a pointed row, cell, tab or option."
+        if tool in ("expand", "collapse") and role not in self.EXPAND_ROLES:
+            return "The pointed item has no expandable content."
+        if tool == "type_text":
+            if role not in self.TEXT_ROLES:
+                return "Text replacement requires a pointed edit field."
+            settable = self.AX.AXUIElementIsAttributeSettable(element, "AXValue", None)
+            if not (isinstance(settable, tuple) and settable[0] == 0 and settable[1]):
+                return "The pointed edit field is read-only."
+        if tool == "scroll":
+            return "Scrolling a pointed control isn't available on a Mac yet."
+        return None
+
+    def operation(self, element, tool, args):
+        """(dispatch, verify or None). Call refusal() first."""
+        AX = self.AX
+        role = str(self.get(element, "AXRole") or "")
+        press = lambda: AX.AXUIElementPerformAction(element, "AXPress") == 0 or _raise()
+        if tool == "click":
+            if role == "AXCheckBox":
+                before = self.get(element, "AXValue")
+                return press, lambda: self.get(element, "AXValue") not in (before, None)
+            return press, None
+        if tool == "select":
+            if role in ("AXRadioButton", "AXTab"):
+                return press, lambda: self.get(element, "AXValue") in (1, True)
+            set_selected = lambda: AX.AXUIElementSetAttributeValue(element, "AXSelected", True) == 0 or _raise()
+            return set_selected, lambda: self.get(element, "AXSelected") is True or self.get(element, "AXSelected") == 1
+        if tool in ("expand", "collapse"):
+            want = tool == "expand"
+            if role == "AXOutlineRow":
+                change = lambda: AX.AXUIElementSetAttributeValue(element, "AXDisclosing", want) == 0 or _raise()
+                return change, lambda: bool(self.get(element, "AXDisclosing")) == want
+            if bool(self.get(element, "AXValue")) == want:
+                raise ValueError("The pointed item is already " + ("expanded." if want else "collapsed."))
+            return press, lambda: bool(self.get(element, "AXValue")) == want
+        if tool == "type_text":
+            text = args["text"]
+            put = lambda: AX.AXUIElementSetAttributeValue(element, "AXValue", text) == 0 or _raise()
+            return put, lambda: self.get(element, "AXValue") == text
+        raise ValueError("That operation is outside the pointed session.")
+
+
+def _raise():
+    raise OSError("The control refused the operation.")

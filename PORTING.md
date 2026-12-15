@@ -98,12 +98,20 @@ also tests the bundled runtime and packages the disk image.
   bar (`macos/Sources/CapySpace/CaptionPanel.swift`, ⌃⌥L, `mac_captions_hotkey`). Translation uses the local chat model.
 - **"Do it for me"**: `agent_mac.py` does the desktop half through the Accessibility API (windows, controls, AXPress,
   AXValue) and Quartz key events; `agent.py` keeps the plan, the approvals and the rails. Needs the Accessibility
-  permission. The pointed Active Overlay flow is Windows-only.
+  permission.
+- **Active Overlay**: the menu-bar app is the companion (`ActiveCompanion.swift`: the Capy that follows the pointer,
+  the target window by CGWindowList, the panel); `activemode.MacCompanion` tells it about changes over the control
+  socket. `activecontext_mac.py` binds the point, window number and process id with the same checks as
+  `activecontext.py`. Do it runs one approved Accessibility operation on that control (`agent._MacPointedAction`,
+  `agent_mac.PointedControl`): press, select, expand or collapse, or set a field's value; no scrolling yet.
+- **Mini bar**: the menu-bar app draws it (`macos/Sources/CapySpace/MiniBarPanel.swift`, ⌃⌥A,
+  `mac_minibar_hotkey`) and streams `/api/quick` like the Tk bar. The quick route never answers with a Windows
+  Settings page on a Mac. Explorer's right-click Summarize has no Finder twin yet; use Services › Ask Capy about this.
 - **Click to Do**: the menu-bar app does it natively (`macos/Sources/CapySpace/ClickToDo.swift`, ⌃⌥Q,
   `mac_clicktodo_hotkey`): ScreenCaptureKit freezes the screen, Vision finds the text, and the boxes, selection and
   action panel are AppKit. AI actions and "Add to calendar" go through `/api/clicktodo/action`; the prompts are shared
   with Windows in `clickactions.py`.
-- **Still Windows-only**: the mini bar, the Active Overlay, power plans, and clipboard
+- **Still Windows-only**: power plans, and clipboard
   file-list entries.
 
 ## Portable already

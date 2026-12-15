@@ -64,7 +64,7 @@ def call_notice(event: str, app: str) -> bool:
 
 
 def overlay_cmd(cmd: str, cfg: dict | None = None) -> bool:
-    """show [view] | toggle [view] | hide | quit | captions. Starts the app for show/toggle/captions when it isn't
+    """show [view] | toggle [view] | hide | quit | captions | companion. Starts the app for show/toggle/captions when it isn't
     running. True once the app took the command."""
     cmd = " ".join(cmd.split()) or "prep"
     verb, _, view = cmd.partition(" ")
@@ -72,7 +72,7 @@ def overlay_cmd(cmd: str, cfg: dict | None = None) -> bool:
         return False
     if _send(cmd):
         return True
-    if verb in ("hide", "quit", "prep"):
+    if verb in ("hide", "quit", "prep", "companion"):  # the companion lives in the app that runs this server
         return False
     try:  # not running: open the app, then hand it the command once it listens
         subprocess.Popen(["/usr/bin/open", "-g", "-b", BUNDLE_ID], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

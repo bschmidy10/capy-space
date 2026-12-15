@@ -396,14 +396,39 @@ class MacSettings(unittest.TestCase):
         with patch.object(myrecall, "total_ram", return_value=64 * 2**30):
             self.assertTrue(myrecall.deep_ram_ok())
 
-    def test_no_active_overlay_off_windows(self):
+    def test_no_active_overlay_on_linux(self):
         import myrecall
-        if sys.platform == "win32":
-            self.skipTest("Windows offers it")
+        if sys.platform in ("win32", "darwin"):
+            self.skipTest("Windows and macOS offer it")
         self.assertNotIn("active", myrecall.PREF_CHOICES["hub_style"])
         result, status = myrecall.active_overlay_request("toggle-mode", {}, {}, None, threading.Event(), None)
         self.assertEqual(409, status)
 
+
+    def test_active_overlay_asks_through_the_mac_context(self):
+        import activecontext_mac
+        import myrecall
+        cfg = {"hub_style": "active", "screen_aware": True}
+        body = {"question": "What is this?", "x": 1, "y": 2, "hwnd": 3, "pid": 4}
+        captured = {"target": {}, "verify": lambda: None}
+        with patch.object(myrecall, "ACTIVE_OVERLAY_OS", True), patch.object(myrecall, "IS_WINDOWS", False), \
+                patch.object(myrecall.COMPANION, "state", return_value={"helper_pid": 77}), \
+                patch.object(activecontext_mac, "capture", return_value=captured) as capture, \
+                patch.object(activecontext_mac, "question_messages", return_value=[]), \
+                patch.object(myrecall.trustedlocal, "chat", return_value="A send button."):
+            result, status = myrecall.active_overlay_request("ask", dict(body), cfg, None, threading.Event(), lambda: b"g")
+        self.assertEqual((200, {"answer": "A send button."}), (status, result))
+        self.assertEqual({"x": 1, "y": 2, "hwnd": 3, "pid": 4}, capture.call_args[0][1])
+        self.assertEqual(77, capture.call_args[1]["helper_pid"])
+        self.assertTrue(capture.call_args[1]["want_image"])
+
+    def test_mini_bar_settings_route_is_windows_only(self):
+        import myrecall
+        question = "turn on dark mode"
+        with patch.object(myrecall, "IS_WINDOWS", True):
+            self.assertEqual("settings", myrecall.quick_route(question, allow_web=False))
+        with patch.object(myrecall, "IS_WINDOWS", False):
+            self.assertNotEqual("settings", myrecall.quick_route(question, allow_web=False))
 
 class PortableBackup(unittest.TestCase):
     def test_same_record_format_as_windows(self):

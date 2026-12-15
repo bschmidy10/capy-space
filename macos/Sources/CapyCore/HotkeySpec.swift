@@ -59,6 +59,14 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
         return fromConfig(data: data, key: "mac_clicktodo_hotkey", fallback: defaultClickToDoSpec)
     }
 
+    /// The mini bar shortcut (minibar_hotkey, Ctrl+Alt+A, on Windows): `mac_minibar_hotkey` in config.json.
+    public static let defaultMinibarSpec = "ctrl+option+a"
+
+    /// Reads `mac_minibar_hotkey`; "off" (or "") turns it off. Invalid values fall back to the default.
+    public static func minibarFromConfig(data: Data?) -> HotkeySpec? {
+        fromConfig(data: data, key: "mac_minibar_hotkey", fallback: defaultMinibarSpec)
+    }
+
     /// Reads `mac_hotkey` from config.json; a missing, unreadable or invalid value falls back to the default.
     public static func fromConfig(data: Data?) -> HotkeySpec {
         fromConfig(data: data, key: "mac_hotkey", fallback: defaultSpec) ?? HotkeySpec(defaultSpec)!  // can't be off
