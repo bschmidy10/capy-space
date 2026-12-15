@@ -88,7 +88,10 @@ also tests the bundled runtime and packages the disk image.
   requiresOnDeviceRecognition) replaces Foundry Local's models for voice input, meeting notes, live captions and the
   wake word. Long sessions hand over to a fresh recognizer every 55 s (`RollingSession`).
 - **Meeting / system audio**: ScreenCaptureKit audio (`audio_mac.py`, needs Screen Recording, which capture already
-  uses). Call detection (Teams/Zoom/Meet starting a call) is still Windows-only: start notes from the hub.
+  uses). Call detection: `calls_mac.py` asks Core Audio which processes take microphone input (macOS 14+, by bundle
+  id; macOS 13 falls back to "a microphone is running" plus the running call apps), `meetings.CallWatcher` decides,
+  and the menu-bar app shows "Take meeting notes?" (`macos/Sources/CapySpace/CallPromptPanel.swift`) and the
+  started/ended notices.
 - **Wake word** ("Hey Capy"): `wake_mac.py` listener process on the on-device recognizer. Off by default on a Mac
   (`wake_word` in Preferences) because it keeps the microphone open.
 - **Live captions**: the caption engine runs in the server (`captions_mac.py`); the menu-bar app draws the caption
@@ -96,7 +99,7 @@ also tests the bundled runtime and packages the disk image.
 - **"Do it for me"**: `agent_mac.py` does the desktop half through the Accessibility API (windows, controls, AXPress,
   AXValue) and Quartz key events; `agent.py` keeps the plan, the approvals and the rails. Needs the Accessibility
   permission. The pointed Active Overlay flow is Windows-only.
-- **Still Windows-only**: Click to Do, the mini bar, the Active Overlay, call detection, power plans, and clipboard
+- **Still Windows-only**: Click to Do, the mini bar, the Active Overlay, power plans, and clipboard
   file-list entries.
 
 ## Portable already

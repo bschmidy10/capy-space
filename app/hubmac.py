@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import socket
 import subprocess
 import time
@@ -44,6 +45,22 @@ def notify_activity(kind):
     if kind in ("image-ready", "score-final"):
         return _send(kind)
     return False
+
+
+CALL_APP = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .&'+-]{0,39}")
+
+
+def call_prompt(app: str) -> bool:
+    """Show the menu-bar app's "Take meeting notes?" panel for a call in `app` (meetings.CallWatcher). True once the
+    app took it; False leaves the offer in /api/meetings/status for the hub to show."""
+    return CALL_APP.fullmatch(app or "") is not None and _send("callprompt " + app)
+
+
+def call_notice(event: str, app: str) -> bool:
+    """A macOS notification that notes for a call started ("started") or stopped ("ended") by themselves."""
+    if event not in ("started", "ended") or CALL_APP.fullmatch(app or "") is None:
+        return False
+    return _send(f"call{event} {app}")
 
 
 def overlay_cmd(cmd: str, cfg: dict | None = None) -> bool:

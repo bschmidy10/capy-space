@@ -35,16 +35,18 @@ SINGLE_PASS_WORDS = 3600  # fits Gemma's 8k context with room for the notes
 CHUNK_WORDS = 2800
 
 _cfg: dict = {}
-_enc = _dec = _ensure_llm = _prompt = _quiet = None
+_enc = _dec = _ensure_llm = _prompt = _quiet = _notify = None
 DIR: Path | None = None
 
 
-def configure(cfg: dict, encrypt, decrypt, data_dir: Path, ensure_llm, prompt=None, quiet=None):
+def configure(cfg: dict, encrypt, decrypt, data_dir: Path, ensure_llm, prompt=None, quiet=None, notify=None):
     """Called once by myrecall.main(); cfg is the live config dict (preference changes show up here).
-    prompt(app) shows the "Take meeting notes?" offer (Click to Do's helper owns the on-screen UI);
-    quiet() returns a reason not to pop anything up (Do not disturb, presenting, full screen) or None."""
-    global _cfg, _enc, _dec, _ensure_llm, _prompt, _quiet, DIR
-    _cfg, _enc, _dec, _ensure_llm, _prompt, _quiet = cfg, encrypt, decrypt, ensure_llm, prompt, quiet
+    prompt(app) shows the "Take meeting notes?" offer (Click to Do's helper on Windows, the menu-bar app on a Mac);
+    quiet() returns a reason not to pop anything up (Do not disturb, presenting, full screen) or None.
+    notify(event, app) tells the user notes started or stopped by themselves ("started" / "ended"). Windows leaves
+    it out: the tray reads the same events from /api/status."""
+    global _cfg, _enc, _dec, _ensure_llm, _prompt, _quiet, _notify, DIR
+    _cfg, _enc, _dec, _ensure_llm, _prompt, _quiet, _notify = cfg, encrypt, decrypt, ensure_llm, prompt, quiet, notify
     DIR = data_dir / "meetings"
     DIR.mkdir(parents=True, exist_ok=True)
 
@@ -516,6 +518,16 @@ REC = Recorder()
 # --------------------------------------------------------------------------- call detection ("Take meeting notes?")
 
 
+def mic_source():
+    """The module that answers "which apps use the microphone?": WASAPI sessions on Windows, Core Audio on a Mac."""
+    import sys
+    if sys.platform == "darwin":
+        import calls_mac
+        return calls_mac
+    import calls
+    return calls
+
+
 class CallWatcher:
     """Every 2 s: which call apps hold an active microphone session? Offer (or start) notes once per call, and
     stop notes that it started when the app lets go of the mic."""
@@ -535,7 +547,7 @@ class CallWatcher:
                 "mode": _cfg.get("meetings_detect", "ask") if _cfg else "ask"}
 
     def run(self, stop: threading.Event):
-        import calls
+        calls = mic_source()
         own = {os.getpid()}
         while not stop.wait(2):
             if shieldpolicy.enabled():
@@ -580,6 +592,7 @@ class CallWatcher:
                             self.gone_since = None
                             r = REC.stop()
                             self.ended = {"app": app, "id": r.get("id"), "t": now}
+                            self._tell("ended", app)
                 continue
             self.gone_since = None
             if mode == "off":
@@ -596,8 +609,10 @@ class CallWatcher:
                 log.info("call detected in %s: starting meeting notes", app)
                 try:
                     REC.start("both", f"{app} call", auto_app=app)
-                except PermissionError:
+                except (PermissionError, ValueError) as e:  # ValueError: a Mac audio permission is missing
+                    log.info("could not start notes for %s: %s", app, e)
                     continue
+                self._tell("started", app)
             else:
                 log.info("call detected in %s: offering meeting notes", app)
                 self.prompt = {"app": app, "t": now, "shown": False}
@@ -606,6 +621,13 @@ class CallWatcher:
                         self.prompt["shown"] = bool(_prompt(app))  # False: Click to Do is off; the tray notifies instead
                     except Exception as e:
                         log.warning("could not show the meeting prompt: %s", e)
+
+    def _tell(self, event: str, app: str):
+        if _notify and not (_quiet and _quiet()):
+            try:
+                _notify(event, app)
+            except Exception as e:
+                log.warning("could not show the %s notice: %s", event, e)
 
     def answer(self, app: str, choice: str) -> dict:
         """The prompt's buttons: take (start notes), later (not for this call), never (never for this app)."""
