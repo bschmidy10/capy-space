@@ -4901,7 +4901,10 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                         app, choice = str(body.get("app", ""))[:40], str(body.get("choice", ""))
                         if choice not in ("take", "later", "never") or not app:
                             return self._json({"error": "bad answer"}, 400)
-                        r = meetings.WATCH.answer(app, choice)
+                        try:
+                            r = meetings.WATCH.answer(app, choice)
+                        except ValueError as exc:  # a Mac audio permission is missing
+                            return self._json({"error": str(exc)}, 400)
                         if choice == "never":
                             ign = list(cfg.get("meetings_detect_ignore") or [])
                             set_prefs(cfg, {"meetings_detect_ignore": ign + [app] if app not in ign else ign})
@@ -5184,11 +5187,16 @@ def main():
     for name in HELPER_SCRIPTS:
         start_helper(name, cfg)
     threading.Thread(target=watchdog, args=(cfg, embedder, stop), name="watchdog", daemon=True).start()
-    meetings.configure(cfg, encrypt, decrypt, DATA, ensure_llm,
-                       prompt=lambda app: trigger_helper("clicktodo", "callprompt " + app), quiet=lambda: quiet(cfg))
+    if sys.platform == "darwin":  # the menu-bar app shows the offer and the notices (CallPromptPanel.swift)
+        import hubmac
+        meetings.configure(cfg, encrypt, decrypt, DATA, ensure_llm, prompt=hubmac.call_prompt,
+                           quiet=lambda: quiet(cfg), notify=hubmac.call_notice)
+    else:
+        meetings.configure(cfg, encrypt, decrypt, DATA, ensure_llm,
+                           prompt=lambda app: trigger_helper("clicktodo", "callprompt " + app), quiet=lambda: quiet(cfg))
     threading.Thread(target=meetings.REC.resume_unfinished, name="meeting-resume", daemon=True).start()
     threading.Thread(target=LOCK.check, name="hello-check", daemon=True).start()
-    if IS_WINDOWS:  # call detection (WASAPI) is Win32 for now (PORTING.md)
+    if IS_WINDOWS or sys.platform == "darwin":  # call detection: WASAPI sessions (calls.py) or Core Audio (calls_mac.py)
         threading.Thread(target=meetings.WATCH.run, args=(stop,), name="call-watch", daemon=True).start()
     if CAPTURE_OS:  # clipboard history: WM_CLIPBOARDUPDATE on Windows, NSPasteboard on macOS
         state.clipboard_watcher = make_clip_watcher(cfg, state)

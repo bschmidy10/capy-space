@@ -40,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var clipboardHotKey: GlobalHotKey?
     private var captionsHotKey: GlobalHotKey?
     private var captions: CaptionPanel?
+    private var callPrompt: CallPromptPanel?
     private var models: ModelSetup?
     private var modelsItem: NSMenuItem?
     private var imageModelsItem: NSMenuItem?
@@ -102,6 +103,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         self.client = client
         NSApp.servicesProvider = self
         captions = CaptionPanel(client: client)
+        let callPrompt = CallPromptPanel(client: client)
+        callPrompt.onTake = { [weak self] app in
+            self?.postActivity("Taking notes for your \(app) call. They stop when it ends.", view: "meetings", unique: true)
+        }
+        self.callPrompt = callPrompt
 
         let overlay = OverlayController(paths: paths, hub: hub, client: client)
         overlay.onAvailabilityChange = { [weak self] up in self?.availabilityChanged(up) }
@@ -184,10 +190,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         case .captions: captions?.toggle()
         case .imageReady: postActivity("A Capy image is ready", view: "create")
         case .scoreFinal: postActivity("A game you follow has a final score", view: "scoreboard")
+        case .callPrompt: if let app = command.app { callPrompt?.show(app: app) }
+        case .callStarted:
+            if let app = command.app {
+                postActivity("Taking notes for your \(app) call. They stop when it ends.", view: "meetings", unique: true)
+            }
+        case .callEnded:
+            callPrompt?.close()
+            if let app = command.app {
+                postActivity("Your \(app) call ended. Writing the notes on this Mac…", view: "meetings", unique: true)
+            }
         }
     }
 
-    private func postActivity(_ title: String, view: String) {
+    /// `unique`: a notice for each call, so a newer one doesn't replace an older one in Notification Center.
+    private func postActivity(_ title: String, view: String, unique: Bool = false) {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { allowed, _ in
             guard allowed else { return }
             DispatchQueue.main.async {
@@ -195,7 +212,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 content.title = "Capy Space"
                 content.body = title
                 content.userInfo = ["view": view]
-                let request = UNNotificationRequest(identifier: "capy-" + view, content: content, trigger: nil)
+                let identifier = "capy-" + view + (unique ? "-" + UUID().uuidString : "")
+                let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
                 UNUserNotificationCenter.current().add(request)
             }
         }
@@ -205,7 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                                            withCompletionHandler completionHandler: @escaping () -> Void) {
         let view = response.notification.request.content.userInfo["view"] as? String
         DispatchQueue.main.async { [weak self] in
-            if view == "create" || view == "scoreboard", let view { self?.overlay?.show(view: view) }
+            if view == "create" || view == "scoreboard" || view == "meetings", let view { self?.overlay?.show(view: view) }
             completionHandler()
         }
     }
@@ -217,6 +235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         statusPopover?.close()
         overlay?.hide(restoreFocus: true)
         captions?.hide()
+        callPrompt?.close()
         models?.cancel()
         control?.stop()
         // Give the server time to save meeting notes and stop its model servers.
