@@ -2368,12 +2368,12 @@ function renderMorePrefs(p, shortcuts) {
         : "Say “Hey Capy” (or “Hey Recall”) to start a voice conversation using the offline recognizer. Off in energy saver.")}
     </div>
     <h3>Meeting notes</h3><div class="prefs">
-      ${windows ? `
-      <div class="pref"><div class="pref-copy"><label for="pref-meetings_detect"><b>When a call starts</b></label><span class="muted" style="flex:1">Teams, Zoom, Meet in a browser, Slack, Discord… start using the microphone</span></div>
+      ${windows || mac ? `
+      <div class="pref"><div class="pref-copy"><label for="pref-meetings_detect"><b>When a call starts</b></label><span class="muted" style="flex:1">${mac ? "Zoom, Teams, FaceTime, Meet in a browser, Slack…" : "Teams, Zoom, Meet in a browser, Slack, Discord…"} start using the microphone</span></div>
         <select id="pref-meetings_detect" data-pk="meetings_detect" class="hkrec" style="width:250px">
           ${[["ask", "Ask: “Take meeting notes?”"], ["auto", "Start notes automatically"], ["off", "Do nothing"]].map(([v, l]) => `<option value="${v}" ${p.meetings_detect === v ? "selected" : ""}>${l}</option>`).join("")}
         </select></div>
-      ${tog("meetings_detect_browsers", "Also ask for browser calls", "Google Meet, web Teams… in Edge, Chrome or Firefox. Off by default because browsers also use the microphone for dictation")}
+      ${tog("meetings_detect_browsers", "Also ask for browser calls", `Google Meet, web Teams… in ${mac ? "Safari, Chrome or Firefox" : "Edge, Chrome or Firefox"}. Off by default because browsers also use the microphone for dictation`)}
       ${tog("meetings_autostop", "Stop when the call ends", "Notes started for a call stop by themselves once the app lets go of the microphone (manual recordings never stop by themselves)")}
       <div class="pref" style="align-items:flex-start"><label for="pref-meetings_detect_ignore"><b>Never ask for these apps<br><span class="muted" style="font-weight:400">one per line, e.g. Chrome, Discord</span></b></label>
         <textarea id="pref-meetings_detect_ignore" data-pk="meetings_detect_ignore" data-list="1" rows="3" class="hkrec" style="width:340px">${lines(p.meetings_detect_ignore)}</textarea></div>`

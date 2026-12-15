@@ -131,6 +131,20 @@ final class HotkeySpecTests: XCTestCase {
         XCTAssertNil(OverlayCommand(""))
         XCTAssertNil(OverlayCommand(String(repeating: "x", count: 100)))
     }
+
+    func testCallCommands() {
+        XCTAssertEqual(OverlayCommand("callprompt Zoom\n"), OverlayCommand(verb: .callPrompt, app: "Zoom"))
+        XCTAssertEqual(OverlayCommand("callprompt GoTo Meeting")?.app, "GoTo Meeting")
+        XCTAssertEqual(OverlayCommand("callended Teams")?.verb, .callEnded)
+        XCTAssertEqual(OverlayCommand("callstarted Amazon Chime")?.app, "Amazon Chime")
+        XCTAssertNil(OverlayCommand("callprompt"))
+        XCTAssertNil(OverlayCommand("callprompt  "))
+        XCTAssertNil(OverlayCommand("callprompt -Zoom"))
+        XCTAssertNil(OverlayCommand("callprompt Zoom\u{202E}"))
+        XCTAssertNil(OverlayCommand("callprompt Zoöm"))
+        XCTAssertNil(OverlayCommand("callprompt " + String(repeating: "a", count: 41)))
+        XCTAssertNil(OverlayCommand("show Zoom"))
+    }
 }
 
 final class CapyPathsTests: XCTestCase {
