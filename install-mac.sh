@@ -13,6 +13,10 @@
 #   --clean        rebuild the Python environment from scratch
 #   --yes          answer yes to the download questions
 #   --models-only  only download the models (the app does this; the folder comes from MYRECALL_ROOT)
+#   --image-models-only  download optional Z-Image weights for the bundled Metal renderer
+#   --light-image-models-only  download the smaller Z-Image variant
+#   --photo-models-only  download the optional photo search models
+#   --edit-models-only  download background removal and Fast upscaling
 # Nothing is downloaded without asking first, and your data and settings are never touched.
 set -euo pipefail
 
@@ -41,20 +45,38 @@ PHOTO_URL="$HF/embeddinggemma-2-GGUF/resolve/main/embeddinggemma-2-Q8_0.gguf"
 PHOTO_SHA="2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135"
 PHOTO_PROJ_URL="$HF/embeddinggemma-2-GGUF/resolve/main/mmproj-embeddinggemma-2-Q8_0.gguf"
 PHOTO_PROJ_SHA="0531309472a6bc6f4b146c3736eee7795ec9db1903c25490d3c937490cef6dd8"
+ZIMAGE_URL="https://huggingface.co/leejet/Z-Image-Turbo-GGUF/resolve/43551c7530658ace2def1eb8c15765eab41a60dd/z_image_turbo-Q4_0.gguf"
+ZIMAGE_SHA="2bc57986874c84f7ec6d02d9d7070a53b0029954a0e38a6e1342eb91095572f5"
+ZIMAGE_ENCODER_URL="https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/892322e1c0d25bf63f43c26df479b666d74e7a1b/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+ZIMAGE_ENCODER_SHA="3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"
+ZIMAGE_VAE_URL="https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/93fae7d/split_files/vae/ae.safetensors"
+ZIMAGE_VAE_SHA="afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38"
+ZIMAGE_LIGHT_URL="https://huggingface.co/leejet/Z-Image-Turbo-GGUF/resolve/c330b76a0dac018fe13e2800855ad66de432c03c/z_image_turbo-Q2_K.gguf"
+ZIMAGE_LIGHT_SHA="a9cf1b0368e24c2f9d542d2951c01f6f7fc85ed8c9ed39b5b37b15375508d58a"
+ZIMAGE_LIGHT_ENCODER_URL="https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/6ea010e28d9e9465c833c628ea6980ab173a1f12/Qwen3-4B-Instruct-2507-Q2_K.gguf"
+ZIMAGE_LIGHT_ENCODER_SHA="f7ed2f57713ad29e1a4ec093be0cdf3d7fd31e137e8fd4fc3edcfd04a5267862"
+QUALCOMM_MODELS="https://qaihub-public-assets.s3.us-west-2.amazonaws.com/qai-hub-models/models"
+QUALCOMM_VERSION="v0.68.0"
+U2NET_SHA="79cce1339502482f172e061e47e483552cb29a445151a6f1711bc6c76bcff4a0"
+REALESRGAN_FAST_SHA="f7d27addf8c41bf511cf89c4fcbc898becdb22c7cf945a02a01db729fe4251f8"
 
 BIN="$ROOT/bin"
 MODELS="$ROOT/models"
 CHAT_DIR="$HOME/.cache/geniex/models/local/capy-chat-vl"   # same layout as Windows: llmbackend finds it there
-CHECK=0; CLEAN=0; YES=0; MODELS_ONLY=0
+CHECK=0; CLEAN=0; YES=0; MODELS_ONLY=0; IMAGE_MODELS_ONLY=0; LIGHT=0; PHOTO_ONLY=0; EDIT_ONLY=0
 for a in "$@"; do
   case "$a" in
     --check) CHECK=1 ;; --clean) CLEAN=1 ;; --yes|-y) YES=1 ;; --models-only) MODELS_ONLY=1 ;;
+    --image-models-only) IMAGE_MODELS_ONLY=1 ;;
+    --light-image-models-only) IMAGE_MODELS_ONLY=1; LIGHT=1 ;;
+    --photo-models-only) PHOTO_ONLY=1 ;;
+    --edit-models-only) EDIT_ONLY=1 ;;
     *) echo "unknown option: $a"; exit 2 ;;
   esac
 done
 
 if [ "$(uname -s)" != "Darwin" ]; then echo "This installer is for macOS. On Windows use install.ps1."; exit 1; fi
-if [ "$MODELS_ONLY" = 0 ] && [ "$HERE" != "$ROOT" ]; then
+if [ "$MODELS_ONLY" = 0 ] && [ "$IMAGE_MODELS_ONLY" = 0 ] && [ "$PHOTO_ONLY" = 0 ] && [ "$EDIT_ONLY" = 0 ] && [ "$HERE" != "$ROOT" ]; then
   echo "Capy Space lives in: $ROOT"
   echo "This copy is in:     $HERE"
   echo "Clone (or move) the repository there first:  git clone <repo> \"$ROOT\""
@@ -64,23 +86,28 @@ ARCH="$(uname -m)"
 [ "$ARCH" = "arm64" ] || echo "Note: this is an Intel Mac. Capy runs, but llama.cpp uses the CPU (no Metal offload)."
 
 ask() { [ "$YES" = 1 ] && return 0; read -r -p "$1 [y/N] " r; [[ "$r" =~ ^([yY]|[yY][eE][sS])$ ]]; }
-size_bytes() { curl -sIL "$1" | awk 'tolower($1)=="content-length:"{n=$2} END{printf "%d", n}' | tr -d '\r'; }
+size_bytes() { curl -sIL --connect-timeout 8 --max-time 20 "$1" | awk 'tolower($1)=="content-length:"{n=$2+0} END{printf "%.0f", n}' || true; }
+file_sha() { shasum -a 256 "$1" | awk '{print $1}'; }
 # Downloads resume where they stopped (curl -C -) and retry on network errors. curl runs in the background so a
 # TERM (the app's Quit or Cancel) stops it too, instead of leaving it writing the .part file.
 CURL_PID=""
 trap '[ -n "$CURL_PID" ] && kill "$CURL_PID" 2>/dev/null; exit 143' TERM INT HUP
 PROGRESS=""   # --models-only: "label<TAB>bytes<TAB>file.part" for the menu-bar app's progress
 get_file() {  # url dest label sha256
-  local bytes got rc=0; bytes="$(size_bytes "$1")"; bytes="${bytes:-0}"
-  if ! ask "Download $3 ($(( bytes / 1048576 )) MB) from $1 ?"; then echo "  skipped $3"; return 1; fi
+  local bytes got partial=0 free remaining rc=0; bytes="$(size_bytes "$1")"; bytes="${bytes:-0}"
+  [ ! -f "$2.part" ] || partial="$(stat -f %z "$2.part")"
+  remaining=$(( bytes > partial ? bytes - partial : 0 ))
+  free="$(df -Pk "$(dirname "$2")" | awk 'NR==2 {printf "%.0f", $4 * 1024}')"
+  if [ "$remaining" -gt "${free:-0}" ]; then echo "Not enough disk space for $3."; return 1; fi
+  if ! ask "Download $3 ($(( remaining / 1048576 )) MB remaining, $(( ${free:-0} / 1048576 )) MB free) from $1 ?"; then echo "  skipped $3"; return 1; fi
   [ -n "$PROGRESS" ] && printf '%s\t%s\t%s\n' "$3" "$bytes" "$2.part" > "$PROGRESS"
   [ -f "$2.part" ] && echo "  resuming $3"
-  curl -L --fail -sS -A capy-installer -C - --retry 5 --retry-delay 5 --retry-all-errors -o "$2.part" "$1" &
+  curl -L --fail -sS --connect-timeout 15 --speed-limit 1024 --speed-time 90 -A capy-installer -C - --retry 5 --retry-delay 5 --retry-all-errors -o "$2.part" "$1" &
   CURL_PID=$!
   wait "$CURL_PID" || rc=$?
   CURL_PID=""
   [ -n "$PROGRESS" ] && rm -f "$PROGRESS"
-  got=""; [ -f "$2.part" ] && got="$(shasum -a 256 "$2.part" | awk '{print $1}')"
+  got=""; [ -f "$2.part" ] && got="$(file_sha "$2.part")"
   if [ "$got" = "$4" ]; then mv "$2.part" "$2"; return 0; fi
   if [ "$rc" != 0 ] && [ "$rc" != 33 ] && [ "$rc" != 36 ]; then  # 33/36: the server can't resume that file
     echo "  download stopped: $3 (curl error $rc). It picks up where it left off next time."
@@ -93,6 +120,86 @@ get_file() {  # url dest label sha256
 RAM_GB=$(( $(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1073741824 ))
 status() { printf "%-26s %s\n" "$1" "$2"; }
 
+install_onnx() {
+  local label="$1" stem="$2" folder="$3" digest="$4" extract_bytes="$5"
+  local pack="${stem}-onnx-w8a8" filename="${stem}_onnx/$stem"
+  local target="$folder/$pack" archive="$MODELS/.downloads/$pack.zip"
+  if [ -s "$target/$filename.onnx" ] && [ -s "$target/$filename.data" ]; then
+    status "$label" installed
+    return 0
+  fi
+  if [ "$CHECK" = 1 ]; then status "$label" missing; return 0; fi
+  if [ -e "$target" ]; then
+    echo "An incomplete model folder already exists at $target. Move it before retrying."
+    return 1
+  fi
+  mkdir -p "$folder" "$ROOT/data" "$(dirname "$archive")"
+  PROGRESS="$ROOT/data/setup-progress.tsv"
+  if [ -f "$archive" ] && [ "$(file_sha "$archive")" != "$digest" ]; then
+    echo "REFUSED $label: the local archive does not match its pinned checksum."
+    return 1
+  fi
+  [ -f "$archive" ] || get_file "$QUALCOMM_MODELS/$stem/releases/$QUALCOMM_VERSION/$pack.zip" "$archive" "$label" "$digest"
+  local free stage
+  free="$(df -Pk "$folder" | awk 'NR==2 {printf "%.0f", $4 * 1024}')"
+  if [ "$extract_bytes" -gt "${free:-0}" ]; then echo "Not enough disk space to unpack $label."; return 1; fi
+  stage="$(mktemp -d "$folder/.unpack.XXXXXX")"
+  if ! unzip -q "$archive" "$pack/$filename.onnx" "$pack/$filename.data" -d "$stage" ||
+     ! mv -n "$stage/$pack" "$folder/"; then
+    rm -rf "$stage"
+    return 1
+  fi
+  rm -rf "$stage"
+  if [ ! -s "$target/$filename.onnx" ] || [ ! -s "$target/$filename.data" ]; then return 1; fi
+  rm -f "$archive"
+  status "$label" installed
+}
+
+if [ "$EDIT_ONLY" = 1 ]; then
+  install_onnx "Background removal" u2net_segmentation "$MODELS/edit/U2Net-Segmentation" "$U2NET_SHA" 177000000
+  install_onnx "Fast upscaling" real_esrgan_general_x4v3 "$MODELS/real_esrgan_general_x4v3" "$REALESRGAN_FAST_SHA" 5000000
+  exit 0
+fi
+
+if [ "$IMAGE_MODELS_ONLY" = 1 ]; then
+  [ "$ARCH" = arm64 ] || { echo "This image renderer requires Apple silicon."; exit 1; }
+  model_dir="$MODELS/z-image"
+  weight=z_image_turbo-Q4_0.gguf; encoder=Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+  weight_url="$ZIMAGE_URL"; weight_sha="$ZIMAGE_SHA"; encoder_url="$ZIMAGE_ENCODER_URL"; encoder_sha="$ZIMAGE_ENCODER_SHA"
+  if [ "$LIGHT" = 1 ]; then
+    weight=z_image_turbo-Q2_K.gguf; encoder=Qwen3-4B-Instruct-2507-Q2_K.gguf
+    weight_url="$ZIMAGE_LIGHT_URL"; weight_sha="$ZIMAGE_LIGHT_SHA"
+    encoder_url="$ZIMAGE_LIGHT_ENCODER_URL"; encoder_sha="$ZIMAGE_LIGHT_ENCODER_SHA"
+  fi
+  if [ "$CHECK" = 1 ]; then
+    for name in "$weight" "$encoder" ae.safetensors; do
+      status "$name" "$([ -s "$model_dir/$name" ] && echo installed || echo missing)"
+    done
+    exit 0
+  fi
+  mkdir -p "$model_dir" "$ROOT/data"
+  PROGRESS="$ROOT/data/setup-progress.tsv"
+  [ -s "$model_dir/$weight" ] || get_file "$weight_url" "$model_dir/$weight" "Z-Image Turbo weights" "$weight_sha"
+  [ -s "$model_dir/$encoder" ] || get_file "$encoder_url" "$model_dir/$encoder" "Z-Image text encoder" "$encoder_sha"
+  [ -s "$model_dir/ae.safetensors" ] || get_file "$ZIMAGE_VAE_URL" "$model_dir/ae.safetensors" "Z-Image decoder" "$ZIMAGE_VAE_SHA"
+  echo "Image models ready."
+  exit 0
+fi
+
+if [ "$PHOTO_ONLY" = 1 ]; then
+  photo="$MODELS/embeddinggemma-2-Q8_0.gguf"
+  projector="$MODELS/mmproj-embeddinggemma-2-Q8_0.gguf"
+  if [ "$CHECK" = 1 ]; then
+    status "photo search" "$([ -s "$photo" ] && [ -s "$projector" ] && echo installed || echo missing)"
+    exit 0
+  fi
+  mkdir -p "$ROOT/data" "$MODELS"
+  PROGRESS="$ROOT/data/setup-progress.tsv"
+  [ -s "$photo" ] || get_file "$PHOTO_URL" "$photo" "photo search model" "$PHOTO_SHA"
+  [ -s "$projector" ] || get_file "$PHOTO_PROJ_URL" "$projector" "photo search projector" "$PHOTO_PROJ_SHA"
+  exit 0
+fi
+
 # 3.11 to 3.14: the Foundry Local SDK in requirements.txt has no build for 3.15 yet.
 SYS_PY=""; PY_OK=0
 for cand in python3.13 python3.12 python3.14 python3.11 python3; do
@@ -101,7 +208,40 @@ for cand in python3.13 python3.12 python3.14 python3.11 python3; do
 done
 EMBED="$MODELS/embeddinggemma-300M-Q8_0.gguf"
 CHAT="$CHAT_DIR/capy-chat-Q4_0.gguf"
+CHAT_PROJ="$CHAT_DIR/capy-chat-mmproj-Q8_0.gguf"
 PHOTO="$MODELS/embeddinggemma-2-Q8_0.gguf"; PHOTO_PROJ="$MODELS/mmproj-embeddinggemma-2-Q8_0.gguf"
+
+chat_models() {
+  local model_sha model_url proj_url proj_sha label have_chat=0
+  if [ -f "$CHAT" ]; then
+    [ ! -f "$CHAT_PROJ" ] || return 0
+    # Recovery only: the file name is shared by E2B and E4B. Match the already installed weights,
+    # even if they were moved from a Mac with a different amount of memory.
+    have_chat=1
+    model_sha="$(file_sha "$CHAT")" || return 1
+  elif [ "$RAM_GB" -gt 0 ] && [ "$RAM_GB" -le 8 ]; then
+    model_sha="$E2B_SHA"
+  else
+    model_sha="$E4B_SHA"
+  fi
+
+  case "$model_sha" in
+    "$E2B_SHA") model_url="$E2B_URL"; proj_url="$E2B_PROJ_URL"; proj_sha="$E2B_PROJ_SHA"; label="Gemma 4 E2B" ;;
+    "$E4B_SHA") model_url="$E4B_URL"; proj_url="$E4B_PROJ_URL"; proj_sha="$E4B_PROJ_SHA"; label="Gemma 4 E4B" ;;
+    *) echo "The installed chat model is custom. Use the vision projector that matches its weights."; return 1 ;;
+  esac
+
+  if [ "$have_chat" = 0 ] && [ -f "$CHAT_PROJ" ] && [ "$(file_sha "$CHAT_PROJ")" != "$proj_sha" ]; then
+    # Replace an incompatible projector before installing the matching chat weights.
+    get_file "$proj_url" "$CHAT_PROJ" "$label vision projector" "$proj_sha" || return 1
+  fi
+  if [ "$have_chat" = 0 ]; then
+    get_file "$model_url" "$CHAT" "chat model $label (Apache-2.0)" "$model_sha" || return 1
+  fi
+  if [ ! -f "$CHAT_PROJ" ]; then
+    get_file "$proj_url" "$CHAT_PROJ" "$label vision projector" "$proj_sha" || return 1
+  fi
+}
 
 models_section() {
   # --- models (same sources as install.ps1) --------------------------------------------------------------------------
@@ -114,17 +254,10 @@ models_section() {
       echo "  skipped: search by meaning stays off until the model is installed"
     fi
   fi
-  if [ ! -f "$CHAT" ]; then
-    if [ "$RAM_GB" -gt 0 ] && [ "$RAM_GB" -le 8 ]; then  # 8 GB Macs: the smaller model leaves room for everything else
-      get_file "$E2B_URL" "$CHAT" "chat model Gemma 4 E2B (Apache-2.0, for ${RAM_GB} GB Macs)" "$E2B_SHA" &&
-        { get_file "$E2B_PROJ_URL" "$CHAT_DIR/capy-chat-mmproj-Q8_0.gguf" "Gemma 4 E2B vision projector" "$E2B_PROJ_SHA" || true; }
-    else
-      get_file "$E4B_URL" "$CHAT" "chat model Gemma 4 E4B (Apache-2.0)" "$E4B_SHA" &&
-        { get_file "$E4B_PROJ_URL" "$CHAT_DIR/capy-chat-mmproj-Q8_0.gguf" "Gemma 4 E4B vision projector" "$E4B_PROJ_SHA" || true; }
-    fi
-  fi
-  if [ "$MODELS_ONLY" = 0 ] && { [ ! -f "$PHOTO" ] || [ ! -f "$PHOTO_PROJ" ]; }; then  # optional: not in the app's first run
-    if get_file "$PHOTO_URL" "$PHOTO" "optional photo search model EmbeddingGemma 2 (Apache-2.0)" "$PHOTO_SHA"; then
+  chat_models || true
+  if [ "$MODELS_ONLY" = 0 ]; then  # optional: not in the app's first run
+    [ -f "$PHOTO" ] || get_file "$PHOTO_URL" "$PHOTO" "optional photo search model EmbeddingGemma 2 (Apache-2.0)" "$PHOTO_SHA" || true
+    if [ -f "$PHOTO" ] && [ ! -f "$PHOTO_PROJ" ]; then
       get_file "$PHOTO_PROJ_URL" "$PHOTO_PROJ" "EmbeddingGemma 2 image projector" "$PHOTO_PROJ_SHA" || true
     fi
   fi
@@ -134,7 +267,7 @@ if [ "$MODELS_ONLY" = 1 ]; then
   echo "Capy Space model download · $(date)"
   mkdir -p "$ROOT/data"; PROGRESS="$ROOT/data/setup-progress.tsv"
   models_section
-  if [ -f "$EMBED" ] && [ -f "$CHAT" ]; then echo "Models ready."; exit 0; fi
+  if [ -f "$EMBED" ] && [ -f "$CHAT" ] && [ -f "$CHAT_PROJ" ]; then echo "Models ready."; exit 0; fi
   echo "Some models are still missing."; exit 1
 fi
 
@@ -144,6 +277,7 @@ status environment "$([ -x "$PY" ] && echo "ok ($VENV)" || echo 'missing (create
 status "llama.cpp (Metal)" "$([ -x "$BIN/llama-server" ] && echo ok || echo missing)"
 status "search model" "$([ -f "$EMBED" ] && echo ok || echo missing)"
 status "chat model" "$([ -f "$CHAT" ] && echo "ok ($(basename "$CHAT"))" || { [ "$RAM_GB" -gt 0 ] && [ "$RAM_GB" -le 8 ] && echo 'missing (Gemma 4 E2B, about 3.4 GB with its vision part)' || echo 'missing (Gemma 4 E4B, about 5.2 GB with its vision part)'; })"
+status "chat vision projector" "$([ -f "$CHAT_PROJ" ] && echo ok || echo missing)"
 status "photo search (optional)" "$([ -f "$PHOTO" ] && [ -f "$PHOTO_PROJ" ] && echo ok || echo 'not installed (825 MB, optional)')"
 [ "$CHECK" = 1 ] && exit 0
 

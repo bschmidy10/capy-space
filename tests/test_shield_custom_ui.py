@@ -84,7 +84,7 @@ const cfg = {browser: browserPath, assets:["shieldimage.js", "capyshield.js"].ma
             models: [{id: "m1", images: true}, {id: "m2", images: true}, {id: "text-only", images: false}]})),
           library: [{id: "agenda", label: "Agenda", request: "fixture preset"}]};
         if (action === "custom-redact") return {text: "Synthetic [redacted]", count: 1, method: "rules",
-          notice: body.smart ? "Private Gemma unavailable. Local rules applied." : ""};
+          notice: body.smart ? "On-device review unavailable. Local rules applied." : ""};
         if (action === "preview") return {endpoint:"https://destination.invalid/fixed", provider:"Fixture provider",
           model:"m1", token:"fixed-token", body:'{"input":"fixture preset"}', expires_in:90};
         if (action === "discard") return {discarded: true};
@@ -390,7 +390,7 @@ const cfg = {browser: browserPath, assets:["shieldimage.js", "capyshield.js"].ma
     await q("model").selectOption("m1");
     await q("prepare").click();
     assert.equal(await q("text").inputValue(), "Synthetic [redacted]");
-    assert.match(await q("prep-status").textContent(), /Private Gemma unavailable/);
+    assert.match(await q("prep-status").textContent(), /On-device review unavailable/);
     assert.deepEqual((await calls("custom-redact")).at(-1), {
       text:"Synthetic private address person@example.invalid", smart:true});
     await q("scan").selectOption("rules");

@@ -14,7 +14,247 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs"), path = require("node:path");
 const {chromium} = require("playwright");
 const [executablePath, web, scenario, proof] = process.argv.slice(2);
-const overlay = scenario === "overlay";
+const overlay = ["overlay", "mac-workspace", "axe-overlay", "overlay-conversation"].includes(scenario);
+const audit = scenario === "axe-window" || scenario === "axe-overlay";
+const axePath = () => process.env.CAPY_AXE_SOURCE || require.resolve("axe-core/axe.min.js");
+const scanAxe = page => page.evaluate(async () => {
+  const {violations} = await axe.run({
+    runOnly: {type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]},
+  });
+  return violations.map(({id, nodes}) => ({
+    id, nodes: nodes.map(({target, failureSummary}) => ({target, failureSummary})),
+  }));
+});
+
+async function checkMotionAndFeedback(page) {
+  const el = selector => page.locator(selector);
+  const animation = selector => el(selector).evaluate(e => getComputedStyle(e).animationName);
+  const command = el("#commandTrigger");
+
+  await page.emulateMedia({reducedMotion:"no-preference"});
+  await command.hover();
+  await page.mouse.down();
+  await page.waitForFunction(() => getComputedStyle(document.querySelector("#commandTrigger")).scale === "0.97");
+  await page.mouse.move(1, 1);
+  await page.mouse.up();
+
+  for (const reduced of ["no-preference", "reduce"]) {
+    const motion = reduced === "no-preference";
+    await page.emulateMedia({reducedMotion:reduced});
+    await command.press("Enter");
+    assert.equal(await animation("#toolPicker"), motion ? "surface-enter" : "none");
+    assert.equal(await el("#toolQuery").evaluate(e => e === document.activeElement), true);
+    await page.keyboard.press("Escape");
+    assert.equal(await el("#toolPicker").evaluate(e => e.open), false);
+    assert.equal(await command.evaluate(e => e === document.activeElement), true);
+    assert.equal(await el("#status .dot").evaluate(e => getComputedStyle(e, "::after").animationName),
+      motion ? "recording-pulse" : "none");
+
+    await page.evaluate(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(["fixture"], "note.txt", {type:"text/plain"}));
+      fixture.drag = (selector, type) => document.querySelector(selector).dispatchEvent(
+        new DragEvent(type, {bubbles:true, cancelable:true, dataTransfer:transfer}),
+      );
+      fixture.drag("#hubform", "dragenter");
+      fixture.drag("#hubq", "dragenter");
+      fixture.drag("#hubq", "dragleave");
+    });
+    assert.equal(await el(".composer-drop-hint").isVisible(), true);
+    assert.equal(await animation(".composer-drop-hint"), motion ? "surface-enter" : "none");
+    await page.evaluate(() => fixture.drag("#hubform", "dragleave"));
+    assert.equal(await el(".composer-drop-hint").isVisible(), false);
+    await page.evaluate(() => {
+      fixture.drag("#hubform", "dragenter");
+      fixture.drag("#hubq", "drop");
+    });
+    assert.equal(await el(".composer-drop-hint").isVisible(), false);
+    assert.match(await el("#attachmentStatus").textContent(), /Use Files/);
+
+    await page.evaluate(() => {
+      document.querySelector("#hubform").addEventListener("submit", () => {
+        const question = [...document.querySelectorAll("#conv .msg.me")].at(-1);
+        fixture.questionMotion = getComputedStyle(question).animationName;
+      }, {once:true});
+    });
+    await el("#hubq").fill("Tell me a joke.");
+    await el("#hubq").press("Enter");
+    await page.waitForFunction(() => !!fixture.reply);
+    assert.equal(await page.evaluate(() => fixture.questionMotion), motion ? "question-enter" : "none");
+    assert.equal(await el("#conv .msg.me").last().textContent(), "Tell me a joke.");
+    await page.evaluate(() => { fixture.reply(); fixture.reply = null; });
+    await el("#conv .msg.ai").last().getByText("A fixture reply.").waitFor();
+  }
+}
+
+async function checkDesignAccessibility(page, proof) {
+  await page.addScriptTag({path: axePath()});
+  const findings = [];
+  async function scan(label) {
+    const result = await scanAxe(page);
+    for (const violation of result) findings.push({label, ...violation});
+    if (proof && label.startsWith("Home")) {
+      const theme = label.split(" · ").at(-1);
+      await page.screenshot({path:path.join(proof,`${scenario}-${theme}.png`)});
+    }
+  }
+  const el = selector => page.locator(selector);
+  const dismiss = async selector => {
+    await page.keyboard.press("Escape");
+    await el(selector).waitFor({state:"hidden"});
+  };
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  for (const [theme, width] of [["light", 1280], ["dark", 320]]) {
+    await page.setViewportSize({width,height:740});
+    await page.emulateMedia({colorScheme:theme, reducedMotion:"reduce"});
+    await page.evaluate(value => applyTheme(value), theme);
+    if (overlay) {
+      await page.evaluate(value => {
+        // Model the least favorable desktop behind the transparent macOS WebView.
+        document.documentElement.style.backgroundColor = value === "dark" ? "#fff" : "#000";
+        fixture.receive({type:"show", view:"home", bg:"native"});
+      }, theme);
+      await el("body.native-backdrop:not(.overlay-hidden)").waitFor();
+    }
+    await el("#hubq").waitFor();
+    assert.ok(await fits(), `${scenario} ${theme} ${width}px`);
+    await scan(`Home · ${theme}`);
+    await el("#commandTrigger").press("Enter");
+    await scan(`Command palette · ${theme}`);
+    await dismiss("#toolPicker");
+    await el("#status").press("Enter");
+    await el("#sessionControls:popover-open").waitFor();
+    await scan(`Screen history controls · ${theme}`);
+    await dismiss("#sessionControls");
+    if (width < 760) {
+      const targetsFit = await el(".workspace-nav button:visible").evaluateAll(buttons => buttons.every(button => {
+        const target = button.getBoundingClientRect();
+        return target.width >= 24 && target.height >= 24;
+      }));
+      assert.ok(targetsFit, "Compact navigation targets must be at least 24px square");
+      const clipboardLabelLines = await el(".workspace-nav [data-nav=clipboard]").evaluate(button => {
+        const label = [...button.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        return range.getClientRects().length;
+      });
+      assert.equal(clipboardLabelLines, 1, "The Clipboard tab label must fit on one line");
+      await el(".nav-trigger").press("Enter");
+      await scan("Navigation drawer · dark");
+      await dismiss("#navDrawer");
+      await el("#hubscr").press("Enter");
+      await scan("Window context · dark");
+      await dismiss("#windowContextReview");
+    }
+    await el("#hubform [popovertarget=answerOptions]").press("Enter");
+    await el("#answerOptions:popover-open").waitFor();
+    await scan(`Answer options · ${theme}`);
+    await dismiss("#answerOptions");
+  }
+  // A 1280px window has a 640px CSS viewport at 200% page zoom.
+  await page.setViewportSize({width:640,height:400});
+  assert.ok(await fits(), "Home must reflow at 200% page zoom");
+  if (overlay) {
+    const cdp = await page.context().newCDPSession(page);
+    const setTransparency = value => cdp.send("Emulation.setEmulatedMedia", {
+      features:[{name:"prefers-reduced-transparency", value}, {name:"prefers-reduced-motion", value:"reduce"}],
+    });
+    await setTransparency("reduce");
+    await page.waitForFunction(() => document.documentElement.dataset.transparency === "reduced");
+    assert.equal(await el("#ovbg").evaluate(e=>getComputedStyle(e).backgroundImage),"none");
+    await setTransparency("no-preference");
+    await page.waitForFunction(() => !document.documentElement.dataset.transparency);
+    assert.equal(await el("body").evaluate(e=>e.classList.contains("native-backdrop")),true);
+    await cdp.detach();
+  }
+  if (proof) fs.writeFileSync(path.join(proof,`${scenario}.json`),JSON.stringify(findings,null,2)+"\n");
+  assert.deepEqual(findings, [], JSON.stringify(findings,null,2));
+}
+
+async function checkOverlayConversation(page, shot) {
+  const el = selector => page.locator(selector);
+  const focus = () => page.evaluate(() => document.activeElement.id);
+  const framing = () => el("#hubform").boundingBox();
+  const home = () => page.evaluate(() => fixture.receive({type:"show", view:"home", bg:"native"}));
+  await page.emulateMedia({colorScheme:"light", reducedMotion:"reduce"});
+  await page.setViewportSize({width:1512,height:940});
+  await home();
+  await el("#hubq").waitFor();
+  await page.addScriptTag({path: axePath()});
+  assert.equal(await focus(), "hubq");
+  assert.equal(await el("#workspaceTitle").isVisible(), false);
+  assert.equal(await el("body.side-collapsed").count(), 1);
+  assert.equal(await el(".home-shortcuts").count(), 0);
+  assert.equal(await el("#chatDetails").isVisible(), false);
+  assert.equal(await el("#chatDetailsToggle").isVisible(), false);
+  const initial = await framing();
+  await shot("overlay-composer-light");
+
+  await el("#hubscr").press("Enter");
+  await el("#confirmWindowContext").waitFor();
+  assert.equal(await focus(), "confirmWindowContext");
+  assert.equal(await el("#windowContextStatus").textContent(), "Preview · Release checklist.pdf");
+  assert.equal(await el("#windowContextChip").isVisible(), false);
+  assert.deepEqual(await scanAxe(page), [], "Window confirmation has accessibility violations");
+  await page.keyboard.press("Escape");
+  assert.equal(await focus(), "hubscr");
+  assert.equal(await el("body.overlay-hidden").count(), 0);
+  await el("#hubscr").press("Enter");
+  await el("#confirmWindowContext").waitFor();
+  await el("#confirmWindowContext").press("Enter");
+  await el("#windowContextChip").getByText("Included for the next message").waitFor();
+  assert.equal(await focus(), "hubq");
+  await el("#hubq").fill("Summarize this window.");
+  await el("#hubq").press("Enter");
+  await el("#conv .msg.ai").getByText("A fixture reply.").waitFor();
+  assert.equal(await page.evaluate(() => fixture.request.window_source), "window-fixture");
+  assert.equal(await el("#windowContextChip").isVisible(), false);
+  assert.equal(await focus(), "hubq");
+  const afterReply = await framing();
+  assert.equal(afterReply.x, initial.x);
+  assert.equal(afterReply.width, initial.width);
+  assert.ok(afterReply.y - initial.y < 200, "A short first reply should keep the composer near the starting position");
+  await shot("overlay-first-reply-light");
+
+  await el("#chatDetailsToggle").press("Enter");
+  await el("#chatDetailsDock").press("Space");
+  const sideBySide = () => el("#chatDetails").evaluate(panel => panel.open && !panel.matches(":modal") &&
+    panel.getBoundingClientRect().left > document.getElementById("hubform").getBoundingClientRect().right);
+  assert.equal(await sideBySide(), true);
+  assert.equal((await framing()).x, initial.x);
+  assert.equal((await framing()).width, initial.width);
+  await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});
+  await page.evaluate(() => applyTheme("dark"));
+  assert.deepEqual(await scanAxe(page), [], "Docked answer details have accessibility violations");
+  await shot("overlay-docked-dark");
+  await page.setViewportSize({width:1120,height:740});
+  await el("#chatDetails:modal").waitFor();
+  assert.equal(await focus(), "chatDetailsDock");
+  const panel = el("#chatDetails");
+  await page.keyboard.press("Escape");
+  await panel.waitFor({state:"hidden"});
+  assert.equal(await focus(), "chatDetailsToggle");
+  assert.equal((await framing()).width, initial.width);
+  await page.setViewportSize({width:1512,height:940});
+  await page.waitForFunction(() => {
+    const panel = document.getElementById("chatDetails");
+    return panel.open && !panel.matches(":modal");
+  });
+  assert.equal(await sideBySide(), true);
+  assert.equal(await focus(), "chatDetailsToggle");
+  await page.setViewportSize({width:320,height:460});
+  await panel.waitFor({state:"hidden"});
+  await page.getByRole("button", {name:"Actions for answer 1"}).click();
+  const actions = el("#answerActions1:popover-open");
+  const menu = await actions.boundingBox();
+  assert.ok(menu.x >= 0 && menu.x + menu.width <= 320 && menu.y >= 0 && menu.y + menu.height <= 460,
+    "Answer actions must fit at 320px");
+  assert.deepEqual(await scanAxe(page), [], "Compact answer actions have accessibility violations");
+  await page.keyboard.press("Escape");
+  await actions.waitFor({state:"hidden"});
+  assert.equal(await el("body.overlay-hidden").count(), 0);
+}
+
 // Chromium's computed tree includes native focus, modal isolation and live-region state.
 async function checkAccessibility(page, proof) {
   const cdp = await page.context().newCDPSession(page);
@@ -69,7 +309,7 @@ async function checkAccessibility(page, proof) {
   await el("#sideCollapse").press("Enter");
   await sample("Collapsed desktop rail");
   const rail = children(check("complementary","App navigation"));
-  for (const name of ["Home","History","Files","Clipboard","Tools","Plugins","Settings","Expand navigation"]) check("button",name,{},rail);
+  for (const name of ["Ask Capy","Screen history","Files","Clipboard","Tools","Settings","Expand navigation"]) check("button",name,{},rail);
   assert.equal(await el('#appNav [data-nav="files"] + button').getAttribute("data-nav"), "clipboard");
   await el('header [data-mode="ask"]').press("Enter");
   await sample("Ask mode");
@@ -87,11 +327,11 @@ async function checkAccessibility(page, proof) {
   assert.equal(check("combobox","Search mode").value.value,"Files");
   check("textbox","Search files",{focused:true});
   await el(".nav-trigger").press("Enter"); await sample("Navigation drawer");
-  modal("Navigation"); check("button","Home",{focused:true}); check("button","Tools"); check("button","Quick tool picker",{hasPopup:"dialog"});
+  modal("Navigation"); check("button","Ask Capy",{focused:true}); check("button","Tools"); check("button","Go to page or tool",{hasPopup:"dialog"});
   check("button","Close navigation");
   await el("#toolPickerBtn").press("Enter"); await el("#toolQuery").fill("nonexistentfixture");
-  await sample("Tool search without matches"); modal("Tools");check("heading","Tools",{level:2});
-  check("searchbox","Find a tool",{focused:true}); check("button","Close tools");
+  await sample("Tool search without matches"); modal("Go to page or tool");check("heading","Go to page or tool",{level:2});
+  check("searchbox","Search pages, tools, and actions",{focused:true}); check("button","Close command palette");
   check("StaticText","No matching tools.",{},children(check("status","",{live:"polite",atomic:true})));
   await page.keyboard.press("Escape"); await sample("Tools dismissed"); check("button","Open navigation",{focused:true});
   await el("#status").press("Enter"); await el("#menuBtn").press("Enter");
@@ -183,6 +423,31 @@ async function checkHistoryStatus(page, proof) {
   await overlap({paused:true},null);
   await expectState("Late paused response after disconnect","Offline","dot");
   await poll({skip_reason:"no visual change"}); await expectState("Recovered recording","History on","dot rec");
+  await page.evaluate(() => {
+    window.chrome ??= {};
+    window.chrome.webview = {platform:"macos", postMessage:value => fixture.host.push(value)};
+  });
+  await poll({capture_state:"permission", capture_available:false, paused:true, last_saved:1775224800});
+  await expectState("macOS permission blocked while paused","Access needed","dot");
+  await button.press("Enter");
+  const settings = page.getByRole("button",{name:"Open Screen Recording Settings"});
+  const saved = page.locator("#lastSavedCapture");
+  assert.ok(await settings.isVisible());
+  assert.ok(await page.locator("#toggle").isHidden());
+  assert.match(await saved.innerText(),/^Last saved /);
+  assert.match(await page.locator("#captureDetail").innerText(),/re-add it from Applications/);
+  await settings.click();
+  assert.equal(await page.evaluate(() => fixture.host.at(-1)),"open-privacy");
+  await poll({capture_state:"permission", capture_available:false, paused:false, last_saved:1775224800});
+  assert.ok(await page.locator("#toggle").isEnabled(),"Can still pause while recording access is denied");
+  const lastSaved = await saved.innerText();
+  await poll({capture_state:"idle", capture_available:true, paused:false, last_saved:1775224800});
+  assert.ok(await settings.isHidden());
+  assert.equal(await button.innerText(),"History idle");
+  assert.equal(await saved.innerText(),lastSaved);
+  assert.match(await page.locator("#captureDetail").innerText(),/resume when you use/);
+  await poll({capture_state:"unchanged", capture_available:true, paused:false, last_saved:1775224800});
+  assert.equal(await page.locator("#captureDetail").innerText(),"No screen changes to save.");
   await cdp.detach();
   if (proof) fs.writeFileSync(path.join(proof,"shell-history-status-tree.json"),JSON.stringify(evidence,null,2)+"\n");
 }
@@ -207,23 +472,42 @@ async function checkHistoryStatus(page, proof) {
       blocked.push(url.href);
       return route.abort();
     });
-    await page.addInitScript(({overlay,scenario}) => {
-      window.fixture = {writes:[], pending:[], host:[]};
+    await page.addInitScript(({overlay,scenario,audit}) => {
+      window.fixture = {writes:[], pending:[], host:[], jobReads:0, status:{}};
       if (overlay) {
-        window.chrome.webview = {postMessage:value => fixture.host.push(value),addEventListener:()=>{}};
+        window.chrome ??= {};
+        const bridge = Object.assign(new EventTarget(), {
+          platform:["mac-workspace","axe-overlay","overlay-conversation"].includes(scenario) ? "macos" : "windows",
+          postMessage:value => fixture.host.push(value),
+        });
+        window.chrome.webview = bridge;
+        fixture.receive = data => bridge.dispatchEvent(new MessageEvent("message", {data}));
       }
-      localStorage.mrBriefed = new Date().toLocaleDateString();
+      if (audit || scenario === "motion") localStorage.mrOnboarded = "1";
       const shield = {healthy:true,enabled:true};
       window.fetch = async (input, init={}) => {
         const pathname = new URL(input,location.href).pathname;
         if ((init.method || "GET") !== "GET") {
           fixture.writes.push(pathname);
+          if (scenario === "overlay-conversation" && pathname === "/api/webchat") {
+            fixture.request = JSON.parse(init.body);
+            return new Response('{"t":"A fixture reply."}\n');
+          }
+          if (scenario === "motion" && pathname === "/api/webchat") {
+            return new Promise(resolve => {
+              fixture.reply = () => resolve(new Response('{"t":"A fixture reply."}\n'));
+            });
+          }
           if (scenario === "tools-workspace" && pathname === "/api/hub/trigger") {
             (fixture.launches ||= []).push(JSON.parse(init.body));
             return Response.json({ok:fixture.launches.length > 1});
           }
           if (scenario === "tools-workspace" && pathname === "/api/utilities/plugins/status") {
             return Response.json({plugins:[],local_plugins:[],providers:[],protection:shield});
+          }
+          if (scenario === "workspace-restore" && pathname === "/api/pause") {
+            fixture.status.paused = true;
+            return Response.json({ok:true});
           }
           if (pathname === "/api/unlock") return new Promise(resolve => fixture.pending.push(value=>resolve(Response.json(value))));
           throw Error("Unexpected fixture write: " + pathname);
@@ -235,20 +519,62 @@ async function checkHistoryStatus(page, proof) {
             await new Promise(resolve=>{fixture.releaseStatus=resolve;});
           }
           if (status === null) throw new TypeError("Synthetic disconnection");
-          return Response.json({ui_version:1,lock:{locked:false},shield,frames:0,power:{},...status});
+          const method = scenario === "unlock" ? "Touch ID" : "Windows Hello";
+          const platform = window.chrome?.webview?.platform || "windows";
+          return Response.json({ui_version:1,platform,lock:{locked:false,method},shield,frames:0,power:{},...status});
+        }
+        if (scenario === "mac-workspace" && pathname === "/api/create/job/aabbccddeeff") {
+          if (++fixture.jobReads === 1) return Response.json({status:"queued", phase:"waiting for power", engine:"fast"});
+          return Response.json({status:"error", error:"Fixture render failed", prompt:"Synthetic prompt"});
         }
         const replies = {
           "/api/shield/status":shield,"/api/rewind":{frames:[]},"/api/hub/inbox":[],
-          "/api/meetings":[],"/api/create/recent":[],"/api/clips":[]};
+          "/api/hub/prefs":{briefing_auto:false},
+          "/api/context/window":scenario === "overlay-conversation"
+            ? {source:"window-fixture",app:"Preview",title:"Release checklist.pdf"} : {},
+          "/api/meetings":[],"/api/create/recent":[],"/api/create/info":{engines:{best:true},fast_supported:false},"/api/clips":[]};
         return Response.json(replies[pathname] || {});
       };
-    }, {overlay,scenario});
-    await page.goto("https://shell.invalid/?view=" + (["tools-workspace","quick-access"].includes(scenario) ? "tools" : "shell-fixture") + (overlay ? "&overlay=1":""));
+    }, {overlay,scenario,audit});
+    const view = audit || ["motion","overlay-conversation"].includes(scenario) ? "home" :
+      ["tools-workspace","quick-access","workspace-restore"].includes(scenario) ? "tools" : "shell-fixture";
+    await page.goto("https://shell.invalid/?view=" + view + (overlay ? "&overlay=1":""));
     const el = s=>page.locator(s), focus = ()=>page.evaluate(()=>document.activeElement.id || document.activeElement.className);
     const shot = async name=>{ if(proof) await page.screenshot({path:path.join(proof,name+".png")}); };
     const contained = selector=>page.evaluate(s=>document.querySelector(s).contains(document.activeElement), selector);
     const fits = ()=>page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth);
-    if (scenario === "quick-access") {
+    if (audit) {
+      await checkDesignAccessibility(page, proof);
+    } else if (scenario === "overlay-conversation") {
+      await checkOverlayConversation(page, shot);
+    } else if (scenario === "motion") {
+      await checkMotionAndFeedback(page);
+    } else if (scenario === "workspace-restore") {
+      const search = el("#toolsSearch"), query = el("#toolQuery");
+      await search.fill("image");
+      await el("#appNav [data-nav=home]").click();
+      await el("#hubq").waitFor();
+      await el("#workspaceBack").click();
+      await search.waitFor();
+      await page.waitForFunction(() => document.activeElement.id === "toolsSearch");
+      assert.equal(await search.inputValue(), "image");
+      await el("#workspaceForward").click();
+      await el("#hubq").waitFor();
+      await page.evaluate(() => dispatchEvent(new Event("capy-shield-protection")));
+      await el("#workspaceBack").click();
+      await search.waitFor();
+      assert.equal(await search.inputValue(), "");
+      await el("#commandTrigger").press("Enter");
+      await query.fill("stop screen capture");
+      await query.press("ArrowDown");
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.command), "pause");
+      await page.keyboard.press("Enter");
+      await el(".command-feedback").filter({hasText:"Screen history paused."}).waitFor();
+      assert.equal(await el("#toolPicker").isVisible(), false);
+      await el("#commandTrigger").press("Enter");
+      await query.press("Escape");
+      await page.waitForFunction(() => document.activeElement.id === "commandTrigger");
+    } else if (scenario === "quick-access") {
       const ws=el(".tools-workspace"), open=ws.getByRole("button",{name:"Customize quick access"});
       const panel=el("#quickAccessDialog"), slots=panel.locator("select");
       const ids=()=>ws.locator(".tools-feature").evaluateAll(items=>items.map(b=>b.dataset.feature));
@@ -269,8 +595,7 @@ async function checkHistoryStatus(page, proof) {
       assert.equal(await open.evaluate(b=>b===document.activeElement),true);
       assert.equal(await saved(),null); assert.deepEqual(await ids(),defaults);
       await choose();
-      await slots.nth(0).press("Home");
-      await slots.nth(0).press("ArrowDown"); await slots.nth(0).press("ArrowDown");
+      await slots.nth(0).selectOption("capysend");
       assert.equal(await slots.nth(0).inputValue(),"capysend");
       await slots.nth(1).selectOption("edit"); await slots.nth(2).selectOption("clipboard");
       const saveBox = await panel.getByRole("button",{name:"Save",exact:true}).boundingBox();
@@ -316,12 +641,27 @@ async function checkHistoryStatus(page, proof) {
       const search = el("#toolsSearch"), category = workspace.getByRole("combobox",{name:"Tool category"});
       const rail = el("#appNav"), compact = el(".workspace-nav");
       await workspace.waitFor();
-      await page.evaluate(()=>applyTheme("dark"));
+      assert.ok(await page.evaluate(() => {
+        applyTheme("light");
+        const entry = document.querySelector(".tools-entry");
+        const light = getComputedStyle(entry).color;
+        applyTheme("dark");
+        const dark = getComputedStyle(entry).color;
+        return light !== dark && dark === getComputedStyle(entry.closest(".tools-workspace")).color;
+      }), "Tool labels should use the new theme immediately");
       assert.equal(await rail.locator('[data-nav=tools]').getAttribute('aria-current'),'page');
       const total = await el("#toolGroups .tool-category button").count();
       assert.equal(await catalog.getByRole("button").count(),total);
-      assert.equal(await workspace.locator(".tools-group").count(),5);
-      assert.equal(await category.locator("option").count(),6);
+      assert.equal(await workspace.locator(".tools-group").count(),6);
+      assert.equal(await category.locator("option").count(),7);
+      assert.equal(await el("header #form").isVisible(),false);
+      await page.keyboard.press("Control+k");
+      assert.equal(await focus(),"toolsSearch");
+      const commandKeys = await page.evaluate(() => commandOnMac ? "Meta+Shift+k" : "Control+Shift+k");
+      await page.keyboard.press(commandKeys);
+      assert.equal(await focus(),"toolQuery");
+      await page.keyboard.press("Escape");
+      await el("#toolPicker").waitFor({state:"hidden"});
       await shot("tools-workspace-desktop");
       await search.fill("file name");
       assert.equal(await catalog.getByRole("button").count(),1);
@@ -347,7 +687,7 @@ async function checkHistoryStatus(page, proof) {
       await page.getByRole("heading",{name:"What's new",exact:true}).waitFor();
       assert.ok(await rail.locator('[data-nav=tools]').evaluate(b=>b.classList.contains("section-current")));
       await rail.locator('[data-nav=tools]').press("Enter"); await workspace.waitFor();
-      await rail.getByRole("button",{name:"Quick tool picker"}).press("Enter");
+      await rail.getByRole("button",{name:"Go to page or tool"}).press("Enter");
       assert.equal(await focus(),"toolQuery"); await page.keyboard.press("Escape");
       await el("#toolPicker").waitFor({state:"hidden"});
       await page.setViewportSize({width:320,height:720}); await compact.waitFor();
@@ -371,6 +711,10 @@ async function checkHistoryStatus(page, proof) {
       assert.ok(await fits());
       assert.deepEqual(await page.evaluate(()=>fixture.writes),["/api/hub/trigger","/api/hub/trigger","/api/utilities/plugins/status"]);
       await page.goto("https://shell.invalid/?view=prefs");await el("#preferences").waitFor();
+      await el("#prefSearch:enabled").waitFor();
+      assert.equal(await el("header #form").isVisible(),false);
+      await page.keyboard.press("Control+k");
+      assert.equal(await focus(),"prefSearch");
       assert.equal(await page.evaluate(()=>typeof window.mountDeviceChecks),"function");
       assert.deepEqual(await page.evaluate(()=>fixture.writes),[]);
       await compact.getByRole("button",{name:"Tools",exact:true}).press("Enter");await workspace.waitFor();
@@ -385,7 +729,7 @@ async function checkHistoryStatus(page, proof) {
       await page.keyboard.press("Enter"); assert.equal(await focus(),"main");
       await el("#sideCollapse").press("Enter");
       assert.equal(await el("#sideCollapse").getAttribute("aria-label"),"Expand navigation");
-      assert.equal(await page.getByRole("button",{name:"History",exact:true}).count(),1);
+      assert.equal(await page.locator("#appNav").getByRole("button",{name:"Screen history",exact:true}).count(),1);
       await el("#sideCollapse").press("Enter");
       await el("header [data-mode=ask]").press("Enter");
       assert.equal(await el("header [data-mode=ask]").getAttribute("aria-pressed"),"true");
@@ -393,6 +737,10 @@ async function checkHistoryStatus(page, proof) {
       assert.match(await el("#q").getAttribute("placeholder"),/Ask about/);
       await el("#toolPickerBtn").press("Enter"); assert.equal(await focus(),"toolQuery");
       await shot("shell-desktop-tools");
+      await el("#toolQuery").fill("clipboard");
+      assert.equal(await el("#toolPicker").getByRole("button",{name:"Clipboard",exact:true}).count(),1);
+      await el("#toolQuery").fill("filename");
+      assert.equal(await el("#toolPicker").getByRole("button",{name:"Files",exact:true}).count(),1);
       await el("#toolQuery").fill("nonexistent fixture tool");
       assert.equal(await el("#noTools").isVisible(),true);
       await page.keyboard.press("Escape"); await el("#toolPicker").waitFor({state:"hidden"});
@@ -403,12 +751,12 @@ async function checkHistoryStatus(page, proof) {
       await page.waitForFunction(()=>document.querySelector("#menuBtn").getAttribute("aria-expanded")==="false");
       assert.equal(await focus(),"status");
 
-      for (const [w,h] of [[820,720],[720,640],[360,640],[320,200]]) {
+      for (const [w,h] of [[820,720],[760,640],[360,640],[320,200]]) {
         await page.setViewportSize({width:w,height:h});
-        await page.waitForFunction(narrow=>document.body.classList.contains("nav-drawer")===narrow,w<=720);
+        await page.waitForFunction(narrow=>document.body.classList.contains("nav-drawer")===narrow,w<=760);
         assert.ok(await fits(),String(w));
-        assert.equal(await el(".nav-trigger").isVisible(),w<=720);
-        if (w>720) continue;
+        assert.equal(await el(".nav-trigger").isVisible(),w<=760);
+        if (w>760) continue;
         assert.equal(await el("#searchMode").isVisible(),true);
         const box=await el("#q").boundingBox(); assert.ok(box.width>=80,JSON.stringify(box));
         await el("#searchMode").selectOption("files");
@@ -470,6 +818,8 @@ async function checkHistoryStatus(page, proof) {
       await el("#q").focus();
       await page.evaluate(()=>{window.result=requireUnlock().then(()=>"unlocked",()=>"dismissed");});
       assert.equal(await el(".lockov").evaluate(d=>d.matches(":modal")),true);
+      assert.equal(await el("#unlk").textContent(),"Unlock with Touch ID or Mac password");
+      assert.match(await el("#unlkmsg").textContent(), /macOS prompt/);
       assert.equal(await focus(),"unlkx");
       await page.evaluate(()=>document.querySelector("#q").focus()); assert.ok(await contained(".lockov"));
       await page.evaluate(()=>fixture.pending.shift()({unlocked:false,result:"Canceled"}));
@@ -487,6 +837,33 @@ async function checkHistoryStatus(page, proof) {
       assert.equal(await el(".lockov:modal").count(),1);
       await page.evaluate(()=>fixture.pending.shift()({unlocked:true}));
       assert.equal(await page.evaluate(()=>second),true);assert.equal(await el(".lockov").count(),0);
+    } else if (scenario === "mac-workspace") {
+      await page.getByRole("button",{name:"Switch between overlay and native window"}).press("Enter");
+      assert.deepEqual(await page.evaluate(()=>fixture.host),["toggle-workspace"]);
+      await page.evaluate(()=>showTools());
+      const catalog = el(".tools-catalog");
+      await catalog.getByRole("button",{name:"Live captions",exact:true}).waitFor();
+      for (const name of ["Camera effects", "Click to Do", "Change Windows settings"]) {
+        assert.equal(await catalog.getByRole("button",{name,exact:true}).count(),0);
+      }
+      await el("#commandTrigger").press("Enter");
+      assert.equal(await el("#workspaceDestinations button:visible").count(),5);
+      assert.equal(await el("#toolPicker .tool-category:visible").count(),0);
+      await el("#toolQuery").fill("Windows settings");
+      await el("#noTools").waitFor();
+      await el("#toolQuery").fill("update");
+      await el("#toolQuery").press("Enter");
+      assert.deepEqual(await page.evaluate(()=>fixture.host),["toggle-workspace","check-for-updates"]);
+      await catalog.getByRole("button",{name:"Live captions",exact:true}).press("Enter");
+      assert.equal(await page.evaluate(()=>fixture.host.at(-1)),"toggle-captions");
+      await page.evaluate(() => fixture.receive({type:"show", view:"create", job:"aabbccddeeff", bg:"native"}));
+      await el("#cstatus").filter({hasText:"Waiting for power"}).waitFor();
+      const retry = el("#cretryDraft");
+      await retry.waitFor();
+      assert.equal(await el("#cprompt").inputValue(), "");
+      await retry.press("Enter");
+      assert.equal(await el("#cprompt").inputValue(), "Synthetic prompt");
+      assert.equal(await focus(), "cprompt");
     } else {
       await el("#q").focus();
       await page.evaluate(()=>{
@@ -502,7 +879,13 @@ async function checkHistoryStatus(page, proof) {
       assert.deepEqual(await page.evaluate(()=>fixture.host),[]);
       assert.deepEqual(await page.evaluate(()=>fixture.viewerKeys),[]);
     }
-    assert.deepEqual(await page.evaluate(()=>fixture.writes),scenario==="unlock"?Array(3).fill("/api/unlock"):scenario==="accessibility"?["/api/unlock"]:scenario==="tools-workspace"?["/api/utilities/plugins/status"]:[]);
+    const expectedWrites = {
+      unlock:Array(3).fill("/api/unlock"), accessibility:["/api/unlock"],
+      "tools-workspace":["/api/utilities/plugins/status"], motion:Array(2).fill("/api/webchat"),
+      "workspace-restore":["/api/pause"],
+      "overlay-conversation":["/api/webchat"],
+    };
+    assert.deepEqual(await page.evaluate(()=>fixture.writes), expectedWrites[scenario] || []);
     assert.deepEqual(errors,[]); assert.deepEqual(blocked,[]);
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
@@ -527,11 +910,19 @@ class WebShellTests(unittest.TestCase):
     def test_workspace_quick_access(self):
         self.exercise("quick-access")
 
+    def test_workspace_state_and_keyboard_commands(self):
+        self.exercise("workspace-restore")
+
     def test_tools_workspace(self):
         self.exercise("tools-workspace")
 
     def test_chromium_accessibility_tree(self):
         self.exercise("accessibility")
+
+    def test_axe_window_and_overlay(self):
+        for case in ("axe-window", "axe-overlay"):
+            with self.subTest(case=case):
+                self.exercise(case)
 
     def test_navigation_modes_focus_and_reflow(self):
         self.exercise("navigation")
@@ -539,11 +930,20 @@ class WebShellTests(unittest.TestCase):
     def test_contrast_reduced_motion_and_zoom(self):
         self.exercise("appearance")
 
+    def test_motion_and_immediate_interaction_feedback(self):
+        self.exercise("motion")
+
+    def test_overlay_first_prompt_window_review_and_docking(self):
+        self.exercise("overlay-conversation")
+
     def test_unlock_focus_and_late_completion(self):
         self.exercise("unlock")
 
     def test_overlay_image_preview_keyboard(self):
         self.exercise("overlay")
+
+    def test_mac_overlay_switches_to_native_window(self):
+        self.exercise("mac-workspace")
 
 
 if __name__ == "__main__":

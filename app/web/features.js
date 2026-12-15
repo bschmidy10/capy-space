@@ -1,5 +1,5 @@
 "use strict";
-// Phase 4: Ask my life (one cited answer from everything), AI clipboard, Rewind time-travel, onboarding + what's new.
+// Saved history, clipboard, meetings, voice, and help views.
 const TYPE_ICON = { screen: "timeline", file: "files", meeting: "meetings", clip: "clipboard" };
 const TYPE_NAME = { screen: "On screen", file: "File", meeting: "Meeting", clip: "Copied" };
 const when = (ts) => new Date(ts * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -25,6 +25,7 @@ async function doLifeInline(q, msg) {
     if (el) el.innerHTML = cite(text) + list() + `<div class="via">${esc(msg.via)}</div>`;
   });
   const used = new Set([...text.matchAll(/\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]/g)].flatMap((m) => m[1].split(/\s*,\s*/).map(Number)));
+  msg.evidence = src.filter((_, i) => used.has(i + 1));
   msg.content = text; msg.spoken = text.replace(/\[\d+\]/g, "");
   msg.html = cite(text.trim()) + (used.size ? `<div class="muted" style="margin-top:10px;font-size:12.5px">Sources</div>` + list(used) : "");
   renderConv();
@@ -34,11 +35,33 @@ document.addEventListener("click", (e) => {  // open a cited source: snapshot, f
   const m = a.closest(".msg"); const idx = m ? +m.id.slice(1) : -1;
   const s = lifeSources.get(hub.chat[idx])?.[+a.dataset.src]; if (!s) return;
   e.stopPropagation();
-  if (s.type === "screen") openViewer(s.id, s.ts);
-  else if (s.type === "file") api("/api/files/open", { id: s.id, page: s.page || 0 });
-  else if (s.type === "meeting") showMeeting(s.id);
-  else if (s.type === "clip") showClipboard("", s.id);
+  openLifeSource(s);
 }, true);
+async function openLifeSource(s) {
+  if (s.type === "screen") return openViewer(s.id, s.ts);
+  if (s.type === "file" && !s.text) return api("/api/files/open", {id:s.id, page:s.page || 0});
+  if (s.type === "file") {
+    const revision = navRevision;
+    if ((await api("/api/lock/status")).locked !== false || revision !== navRevision || $("#capySourcePassage")) return;
+    const dialog = document.createElement("dialog");
+    dialog.id = "capySourcePassage";
+    dialog.setAttribute("aria-label", "Cited file passage");
+    dialog.innerHTML = `<h2>${esc(s.label || "Cited passage")}</h2>
+      <p class="muted">${s.page ? `Page ${s.page} · ` : ""}${s.ts ? `Indexed file modified ${esc(fmtFull(s.ts))}` : "Indexed passage"}</p>
+      <blockquote style="white-space:pre-wrap;overflow-wrap:anywhere;max-width:65ch">${esc(s.text)}</blockquote>
+      <p role="status"></p><button class="btn" data-open-passage>Open file</button> <button class="btn" data-close-passage>Close</button>`;
+    dialog.querySelector("[data-close-passage]").onclick = () => dialog.close();
+    dialog.querySelector("[data-open-passage]").onclick = async () => {
+      try { await api("/api/files/open", {id:s.id, page:s.page || 0, ...(s.ts ? {mtime:s.ts} : {})}); }
+      catch { if (dialog.isConnected) dialog.querySelector("[role=status]").textContent = "This file may have changed since the passage was indexed."; }
+    };
+    dialog.addEventListener("close", () => dialog.remove(), {once:true});
+    document.body.append(dialog); showShellDialog(dialog);
+    return;
+  }
+  if (s.type === "meeting") return showMeeting(s.id, s.offset ?? null);
+  if (s.type === "clip") return showClipboard("", s.id);
+}
 document.addEventListener("keydown", e => {
   if (e.target.matches('.msg [data-src][role="button"]') && ["Enter"," "].includes(e.key)) {
     e.preventDefault(); e.target.click();
@@ -382,7 +405,7 @@ function showClipboard(q = "", focus = null) {
   function copy(row, plain = false) {
     if (!row) return;
     const format = plain ? ({files:"Full file paths as plain text", image:"Image description as plain text"})[row.kind] || "Plain text" : label(row);
-    change(row, "copy", {plain}, format + " from " + (row.app || "unknown app") + " copied to the Windows clipboard.");
+    change(row, "copy", {plain}, format + " from " + (row.app || "unknown app") + " copied to the clipboard.");
   }
   async function runAction(row, action) {
     transform?.abort();
@@ -399,7 +422,7 @@ function showClipboard(q = "", focus = null) {
       button.className = "btn sm go"; button.textContent = "Copy result"; out.append(button);
       button.onclick = () => {
         if (!request.signal.aborted && current()?.id === row.id) {
-          return change(row, "copy-result", {text:answer.trim()}, "Transformed text copied to the Windows clipboard.");
+          return change(row, "copy-result", {text:answer.trim()}, "Transformed text copied to the clipboard.");
         }
       };
     } catch { if (visible() && !request.signal.aborted) out.textContent = "Couldn’t finish this action. Try again."; }
@@ -535,7 +558,7 @@ async function showTalk(alreadyStarted = false) {
   setNav("talk");
   main.innerHTML = `<div class="hub talk"><div class="orb" id="orb"><div class="orbcore" id="tcapy">${capy(92, "listening", false)}</div></div>
     <h1 id="tstate" style="font-size:22px;text-align:center;margin:6px 0 2px">Starting…</h1>
-    <p class="muted" style="text-align:center">Talk naturally. Say “stop” or “goodbye” to end · ask about your files, history or meetings · “think hard” uses deep think · settings change only after you say yes</p>
+    <p class="muted" style="text-align:center">Say “stop” or “goodbye” to end the conversation.</p>
     <div id="tturns" class="tturns"></div>
     <div class="row" style="justify-content:center;margin-top:14px"><button class="btn danger" id="tend">End conversation</button><button class="btn" id="tback">Back to chat</button></div></div>`;
   const orb = $("#orb"), end = $("#tend"), back = $("#tback"), label = $("#tstate");
@@ -588,11 +611,11 @@ const STEP_ICON = { list_windows: "screen", read_window: "screen", focus_window:
 async function showAgent(task = "") {
   setNav("agent");
   main.innerHTML = `<div class="hub"><h1 style="font-size:24px;margin:10px 0 4px">Do it for me</h1>
-    <p class="muted">Describe a task. Capy Space works your apps through Windows UI Automation. Looking around happens on its own; anything that
+    <p class="muted">Describe a task. Capy can inspect your apps to plan the steps. Anything that
       changes something (opening, clicking, typing, renaming) waits for your <b>Approve</b>. It never types passwords or card numbers, never presses Esc,
       and stops after 30 steps.</p>
     <form class="ask" id="agform" style="margin-top:14px"><textarea id="agq" rows="2" placeholder="e.g. Open Notepad and write a shopping list: eggs, milk, bread · Rename my newest screenshots by what's in them">${esc(task)}</textarea>
-      <div class="askbar"><label class="muted" title="Inkling 2 Mini plans each step: smarter, but about a minute per step"><input type="checkbox" id="agcareful"> Careful mode (deep think, slower)</label><span class="row">
+      <div class="askbar"><label class="muted" title="Use Inkling 2 Mini to plan each step"><input type="checkbox" id="agcareful"> Use Deep Think for planning</label><span class="row">
       <button class="btn danger" type="button" id="agstop" hidden>Stop</button><button class="btn go" type="submit">Start</button></span></div></form>
     <div id="agsteps" class="docs" style="margin-top:14px"></div></div>`;
   const pane = $("#agsteps"), view = navRevision;
@@ -620,7 +643,7 @@ async function showAgent(task = "") {
       ? `<div class="mrec on"><b>${esc(p.question)}</b><div class="row" style="margin-top:8px"><input id="agans" class="hkrec" style="flex:1;width:auto"><button class="btn go" id="agsend">Answer</button><button class="btn" id="agno">Stop</button></div></div>`
       : `<div class="mrec on"><div class="muted" style="font-size:12px">Step ${s.steps.length} · ${esc(p.thought || "")}</div><b style="font-size:16px">${esc(p.describe)}</b>
          <div class="row" style="margin-top:10px"><button class="btn go" id="agyes">Approve</button><button class="btn" id="agskip">Skip</button><button class="btn danger" id="agno">Stop task</button></div></div>`;
-    const tail = live && !p ? `<div class="muted"><span class="spinner"></span>${s.state === "acting" ? "Doing it…" : "Thinking about the next step…"}</div>`
+    const tail = live && !p ? `<div class="muted"><span class="spinner"></span>${s.state === "acting" ? "Running the approved step…" : "Planning the next step…"}</div>`
       : s.outcome ? `<div class="manswer" role="status">${s.outcome === "verified" ? "✓ " : ""}${esc(s.summary)}</div>`
       : !live && s.state !== "idle" ? `<div class="muted" role="status">${esc(s.steps.at(-1)?.result || s.state)}</div>` : "";
     pane.innerHTML = steps + card + tail;
@@ -673,70 +696,94 @@ async function showAgent(task = "") {
 }
 
 // ---------------------------------------------------------------- onboarding tour + what's new
-const CHANGELOG = [
-  ["Phase 6", ["“Do it for me” agent: works your apps step by step, every change approved by you", "Use it by voice: “do it for me…”"]],
-  ["Phase 5", ["Natural on-device voice (Kokoro) for spoken answers", "Live two-way voice conversation you can interrupt, with agent mode", "“Hey Capy” wake word", "Deep think with Inkling 2 Mini for hard questions"]],
-  ["Phase 4", ["Ask my life: one answer from screen history, files, meetings and clipboard", "Search saved clipboard items, pin favorites, and copy them again", "Rewind: scrub through your day like a video", "This tour and What's new"]],
-  ["Phase 3", ["Mini ask bar over any app (Ctrl+Alt+A)", "Right-click any file: Summarize / Ask / Find similar", "myrecall: links for Win+R and Command Palette"]],
-  ["Phase 2", ["Encrypted backup & restore", "Weekly self-check and newer-model check"]],
-  ["Phase 1", ["Windows Hello lock", "Skips private browsing and chosen websites", "Blanks out passwords and card numbers", "One Files page", "Do not disturb", "Light theme"]],
+const UPDATE_KEY = "workspace-navigation";
+const RECENT_UPDATES = [
+  ["Navigation", ["Find a page or tool from the Go to menu. Use back and forward to revisit workspaces."]],
+  ["Window context", ["Review the current window’s name and choose Use window before sending a question."]],
+  ["Image Creator on Mac", ["Image generation retries on CPU when Metal can’t start."]],
 ];
 const TOUR = [
-  ["home", "Welcome to Capy Space", "Hi, I'm Capy - your calm, private helper, running on this PC's NPU. Your history, files and meetings never leave your device. Press the Copilot key or say “Hey Capy” anytime.", null],
-  ["chat", "Ask anything", "Type a question or use the microphone to dictate. Capy Space picks the right tool: chat, your files, your screen history, settings or images.", () => showHome()],
-  ["recall", "Ask my life", "“When did we discuss the budget?” One answer from everything you've seen, saved, copied or discussed, with sources.", () => openTile("recall")],
-  ["rewind", "Rewind", "Use the scrubber at the bottom of History to revisit a snapshot.", () => openTile("timeline")],
-  ["meetings", "Meeting notes", "When a call starts, Capy Space offers to take notes, then writes the summary and action items itself.", () => showMeetings()],
-  ["clipboard", "Clipboard", "Search your saved clips. Use the arrow keys to select one, then press Enter to copy it again.", () => showClipboard()],
-  ["prefs", "Your privacy", "Windows Hello lock, skipped private windows, blanked-out secrets, encrypted backups. All in Preferences & privacy.", () => showPrefs()],
+  ["Navigate Capy Space", "Use the sidebar or open Go to to find a page or tool.", null],
+  ["Ask Capy", "Type a question or use the microphone to dictate. Select Window to add an open window as a source.", () => showHome()],
+  ["Screen history", "Search saved snapshots or use Rewind to revisit a moment.", () => openTile("timeline")],
+  ["Meeting notes", "Start a recording to create a transcript, summary, and action items.", () => showMeetings()],
+  ["Clipboard", "Search or pin clips. Select a clip and press Enter to copy it.", () => showClipboard()],
+  ["Privacy controls", "Review device unlock, capture exclusions, and backups in Settings.", () => showPrefs()],
 ];
 function startTour(i = 0) {
-  document.querySelector(".tour")?.remove();
-  if (i >= TOUR.length) { localStorage.mrOnboarded = "1"; return; }
-  const [ic, title, text, go] = TOUR[i];
-  const el = document.createElement("div"); el.className = "tour";
-  el.innerHTML = `<div class="tourcard"><div class="lockic">${icon(ICON_PATHS[ic] ? ic : "home")}</div><div class="muted" style="font-size:12px">${i + 1} of ${TOUR.length}</div>
-    <h2>${esc(title)}</h2><p>${esc(text)}</p><div class="row" style="justify-content:center">
-    ${go ? `<button class="btn" id="ttry">Show me</button>` : ""}<button class="btn go" id="tnext">${i === TOUR.length - 1 ? "Done" : "Next"}</button>
-    <button class="btn" id="tskip">Skip tour</button></div></div>`;
-  document.body.appendChild(el);
-  el.querySelector("#tnext").addEventListener("click", () => startTour(i + 1));
-  el.querySelector("#tskip").addEventListener("click", () => { el.remove(); localStorage.mrOnboarded = "1"; });
-  el.querySelector("#ttry")?.addEventListener("click", () => { el.remove(); localStorage.mrOnboarded = "1"; go(); });
+  if (document.querySelector(".tour-dialog")) return;
+  const dialog = document.createElement("dialog");
+  dialog.className = "report-dialog tour-dialog";
+  dialog.setAttribute("aria-labelledby", "tourTitle");
+  dialog.innerHTML = '<h2 id="tourTitle" tabindex="-1"></h2><p id="tourStep"></p><div class="row">' +
+    '<button class="btn" type="button" id="tskip">Close</button>' +
+    '<button class="btn" type="button" id="ttry">Open page</button>' +
+    '<button class="btn primary" type="button" id="tnext">Next</button></div>';
+  document.body.appendChild(dialog);
+  const title = dialog.querySelector("#tourTitle"), description = dialog.querySelector("#tourStep");
+  const next = dialog.querySelector("#tnext"), open = dialog.querySelector("#ttry");
+  const display = () => {
+    const [name, text, go] = TOUR[i];
+    title.textContent = name;
+    description.textContent = text;
+    next.textContent = i === TOUR.length - 1 ? "Done" : "Next";
+    open.hidden = !go;
+    open.onclick = () => { dialog.close(); go?.(); };
+    title.focus();
+  };
+  next.onclick = () => { if (++i < TOUR.length) display(); else dialog.close(); };
+  dialog.querySelector("#tskip").onclick = () => dialog.close();
+  dialog.addEventListener("close", () => {
+    localStorage.mrOnboarded = "1";
+    dialog.remove();
+  }, {once:true});
+  display();
+  showShellDialog(dialog);
+  title.focus();
 }
 function showWhatsNew() {
-  setNav("whatsnew"); localStorage.mrSeen = CHANGELOG[0][0]; $("#wnBtn")?.classList.remove("dot-new");
-  main.innerHTML = `<div class="hub"><h1 style="font-size:24px;margin:10px 0 14px">What's new</h1>${CHANGELOG.map(([v, items]) =>
+  setNav("whatsnew"); localStorage.mrSeen = UPDATE_KEY; $("#wnBtn")?.classList.remove("dot-new");
+  main.innerHTML = `<div class="hub"><h1 style="font-size:24px;margin:10px 0 14px">What's new</h1>${RECENT_UPDATES.map(([v, items]) =>
     `<div class="pref" style="display:block;margin-bottom:10px"><b>${esc(v)}</b><ul style="margin:6px 0 0;padding-left:18px;line-height:1.7">${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("")}
-    <button class="btn go" id="wntour">Take the tour again</button></div>`;
+    <button class="btn go" id="wntour">Take the tour</button></div>`;
   $("#wntour").addEventListener("click", () => startTour(0));
 }
 function showReport() {
-  const page = document.querySelector(".nav [data-nav].on")?.dataset.nav || "home";
-  const el = document.createElement("div"); el.className = "tour";
-  el.innerHTML = `<div class="tourcard" style="text-align:left"><h2>Report a problem</h2>
-    <p>What happened, and what did you expect? It's saved on this PC with Capy Space's recent logs (no screenshots, nothing is sent).
-      Then ask Claude to “check my Capy Space reports”.</p>
-    <textarea id="rptext" class="hkrec" rows="5" style="width:100%" placeholder="e.g. Hey Capy didn't react the second time · the agent clicked the wrong button in Outlook"></textarea>
-    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="rpcancel">Cancel</button><button class="btn go" id="rpsave">Save report</button></div>
-    <div class="muted" id="rpmsg" role="status" style="margin-top:8px"></div></div>`;
-  document.body.appendChild(el);
-  el.querySelector("#rptext").focus();
-  el.querySelector("#rpcancel").addEventListener("click", () => el.remove());
-  el.querySelector("#rpsave").addEventListener("click", async () => {
-    const input = el.querySelector("#rptext"), save = el.querySelector("#rpsave"), feedback = el.querySelector("#rpmsg");
-    const t = input.value.trim(); if (!t) { input.focus(); return; }
+  const page = document.body.dataset.workspace || "home";
+  const dialog = document.createElement("dialog");
+  dialog.className = "report-dialog";
+  dialog.setAttribute("aria-labelledby", "reportTitle");
+  dialog.innerHTML = '<form><h2 id="reportTitle">Report a problem</h2>' +
+    '<p>Capy saves the report and recent logs on this device.</p>' +
+    '<label for="rptext">What happened?</label><textarea id="rptext" class="hkrec" rows="5" maxlength="4000" required></textarea>' +
+    '<p class="muted" id="rpmsg" role="status"></p><div class="row">' +
+    '<button class="btn" type="button" id="rpcancel">Close</button><button class="btn primary" id="rpsave">Save report</button></div></form>';
+  document.body.appendChild(dialog);
+  dialog.addEventListener("close", () => dialog.remove(), {once:true});
+  const input = dialog.querySelector("#rptext"), save = dialog.querySelector("#rpsave");
+  const feedback = dialog.querySelector("#rpmsg"), close = dialog.querySelector("#rpcancel");
+  close.onclick = () => dialog.close();
+  dialog.querySelector("form").onsubmit = async event => {
+    event.preventDefault();
+    const text = input.value.trim();
+    if (!text || save.disabled) { input.focus(); return; }
     save.disabled = true;
     try {
-      const r = await api("/api/report", {text:t, page});
-      feedback.textContent = "Saved: " + r.saved.split("\\").pop();
-      setTimeout(() => el.remove(), 1500);
-    } catch { save.disabled = false; feedback.textContent = "Couldn’t save this report. Try again."; }
-  });
+      const result = await api("/api/report", {text, page});
+      feedback.textContent = "Saved as " + result.saved.split(/[\\/]/).pop() + ".";
+      input.readOnly = true;
+      close.focus();
+    } catch {
+      save.disabled = false;
+      feedback.textContent = "Couldn’t save the report. Try again.";
+    }
+  };
+  showShellDialog(dialog);
+  input.focus();
 }
 $("#rpBtn")?.addEventListener("click", showReport);
 if ($("#wnBtn")) {
   $("#wnBtn").addEventListener("click", showWhatsNew);
-  if (localStorage.mrSeen !== CHANGELOG[0][0]) $("#wnBtn").classList.add("dot-new");
+  if (localStorage.mrSeen !== UPDATE_KEY) $("#wnBtn").classList.add("dot-new");
 }
 // The tour is available in Tools → Help and shortcuts.

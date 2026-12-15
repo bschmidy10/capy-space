@@ -10,12 +10,15 @@ from __future__ import annotations
 
 import os
 import threading
+from importlib.util import find_spec
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageFilter
 
-ROOT = Path(os.environ["LOCALAPPDATA"]) / "MyRecall"
+import osenv
+
+ROOT = osenv.data_root(Path(os.environ["LOCALAPPDATA"]) / "MyRecall")
 EDIT = ROOT / "models" / "edit"
 CACHE = ROOT / "models" / "npu-cache"
 MODELS = {
@@ -34,8 +37,25 @@ def _onnx_path(key: str) -> Path:
     files = [f for f in MODELS[key].rglob(name or "*.onnx") if not f.name.endswith("_ctx.onnx")] \
         if MODELS[key].is_dir() else []
     if not files:
+        if key == "u2net" and osenv.IS_MAC:
+            raise ValueError("Choose Download photo editing in Media setup… from the Capy Space menu.")
         raise ValueError("Photo editing isn't installed on this computer (its models are missing).")
     return files[0]
+
+
+def available_actions() -> list[str]:
+    if find_spec("onnxruntime") is None:
+        return []
+    actions = []
+    for action, models in (("erase", ("lama",)), ("select", ("sam_enc", "sam_dec")),
+                           ("removebg", ("u2net",)), ("blur", ("depth",))):
+        try:
+            for model in models:
+                _onnx_path(model)
+        except (ValueError, OSError):
+            continue
+        actions.append(action)
+    return actions
 
 
 def _session(key: str):

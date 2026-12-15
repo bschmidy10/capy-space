@@ -11,7 +11,6 @@ from __future__ import annotations
 import queue
 import sys
 import threading
-import time
 
 KEEP = 12  # finished lines kept for the panel
 
@@ -60,7 +59,7 @@ class CaptionService:
         self.partial = ""
         self.status = "off"
         self.version = 0
-        self.opened = 0.0
+        self._active = False
 
     def _get_engine(self):
         if self._engine is None:
@@ -72,25 +71,34 @@ class CaptionService:
 
     def start(self) -> dict:
         with self._lock:
-            self.lines, self.order, self.partial = {}, [], ""
-            self.opened = time.time()
+            self._drain(discard=True)
+            self._reset("Starting…")
+            self._active = True
             self._get_engine().start()
-        return self.state()
+            return self._state()
 
     def stop(self) -> dict:
         with self._lock:
             if self._engine is not None:
                 self._engine.stop()
-            self.lines, self.order, self.partial = {}, [], ""  # nothing lingers once the panel closes
-        return self.state()
+            self._active = False
+            self._reset("off")
+            return self._state()
 
-    def _drain(self):
+    def _reset(self, status):
+        self.lines, self.order, self.partial = {}, [], ""
+        self.status = status
+        self.version += 1
+
+    def _drain(self, *, discard=False):
         changed = False
         while True:
             try:
                 ev = self.ui_q.get_nowait()
             except queue.Empty:
                 break
+            if discard:
+                continue
             kind = ev[0]
             if kind == "status":
                 self.status = str(ev[1])
@@ -114,9 +122,12 @@ class CaptionService:
         if changed:
             self.version += 1
 
+    def _state(self) -> dict:
+        self._drain(discard=not self._active)
+        return {"version": self.version, "live": self.status == "live", "status": self.status,
+                **render(self.cfg, self.status, [self.lines[s] for s in self.order], self.partial)}
+
     def state(self) -> dict:
         """What the panel shows: a header and the last two lines, already translated where that's on."""
         with self._lock:
-            self._drain()
-            return {"version": self.version, "live": self.status == "live", "status": self.status,
-                    **render(self.cfg, self.status, [self.lines[s] for s in self.order], self.partial)}
+            return self._state()

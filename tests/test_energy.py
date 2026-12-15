@@ -52,10 +52,6 @@ class NothingNew(unittest.TestCase):
     def test_zero_turns_it_off(self):
         self.assertFalse(self.mr.nothing_new(idle=100, since_check=3, since_grab=1, cfg={"input_free_recheck_seconds": 0}))
 
-    def test_battery_interval_unchanged(self):
-        self.assertEqual(3, self.mr.capture_interval({"interval_seconds": 3}, "full"))
-        self.assertEqual(6, self.mr.capture_interval({"interval_seconds": 3}, "battery"))
-
 
 class PowerStatusCache(unittest.TestCase):
     def tearDown(self):

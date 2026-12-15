@@ -124,11 +124,11 @@ class Unlocker(ABC):
 
     @abstractmethod
     def session_active(self) -> bool:
-        """A prior session_unlock() is still valid (no prompt). Ends when the OS session locks or ends."""
+        """A prior session_unlock() currently permits access. Never prompts."""
 
     @abstractmethod
     def session_unlock(self) -> str:
-        """Prompt and, on VERIFIED, start a session that lasts until the OS locks or session_revoke()."""
+        """Verify device ownership and start a grant for the current OS session."""
 
     @abstractmethod
     def session_revoke(self) -> None:

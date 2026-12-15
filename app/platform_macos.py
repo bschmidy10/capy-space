@@ -6,8 +6,8 @@
 * Encryption: AES-256-GCM. One random 256-bit key lives in the login Keychain as a generic password (see
   KeychainKeyStore for exactly what that protects against). Each profile gets its own
   subkey via HKDF, and the profile is bound as associated data, the same separation DPAPI entropy gives on Windows.
-* Unlock: LocalAuthentication with LAPolicyDeviceOwnerAuthentication, i.e. Touch ID with the account password as
-  the fallback, like Windows Hello with its PIN. A session lasts until the screen locks or the user switches away.
+* Unlock: LocalAuthentication with LAPolicyDeviceOwnerAuthentication, including Touch ID and the Mac password.
+  Authentication lasts for the running app and macOS login, and access pauses whenever the login is inactive.
 
 Native frameworks come from PyObjC (requirements-macos.txt) and are imported only when used, so this module
 imports anywhere and its pure parts are unit tested on any OS.
@@ -64,7 +64,7 @@ _CONTENT_REFRESH = 30  # seconds between SCShareableContent queries
 def capture_scale(points_wide, native_scale, max_width=None):
     """Pixels per point to capture at. Full Retina resolution unless max_width asks for less, and never below one
     pixel per point, so text stays as sharp as the display draws it for OCR. A 1512-point MacBook display at
-    max_width 1920 is captured 1920 pixels wide instead of 3024: 2.5x fewer pixels to copy, compare and read."""
+    max_width 1920 is captured 1920 pixels wide instead of 3024 (likewise for a window): 2.5x fewer pixels to copy, compare and read."""
     if not max_width or points_wide <= 0:
         return native_scale
     return max(1.0, min(native_scale, max_width / points_wide)) if native_scale >= 1 else native_scale
@@ -90,13 +90,11 @@ def _is_capy(app) -> bool:
 
 
 class _SckGrabber(cp.Grabber):
-    max_width = None  # screen history sets this (image_max_width): no need for every Retina pixel there
-
     def __init__(self, capture):
         self._capture = capture
 
     def grab_display_at(self, x, y):
-        return self._capture.grab(point=(x, y), max_width=self.max_width)
+        return self._capture.grab(point=(x, y))
 
     def grab_main(self):
         return self._capture.grab(point=None)
@@ -131,7 +129,7 @@ class MacCapture(cp.ScreenCapture):
             self._content, self._content_at = content, time.monotonic()
         return self._content
 
-    def grab(self, point, max_width=None):
+    def grab(self, point):
         import Quartz
         import ScreenCaptureKit as SCK
 
@@ -150,8 +148,7 @@ class MacCapture(cp.ScreenCapture):
         content_filter = SCK.SCContentFilter.alloc().initWithDisplay_excludingApplications_exceptingWindows_(
             display, own, [])
         mode = Quartz.CGDisplayCopyDisplayMode(display.displayID())
-        native = (Quartz.CGDisplayModeGetPixelWidth(mode) / Quartz.CGDisplayModeGetWidth(mode)) if mode else 1
-        scale = capture_scale(display.width(), native, max_width)
+        scale = (Quartz.CGDisplayModeGetPixelWidth(mode) / Quartz.CGDisplayModeGetWidth(mode)) if mode else 1
         config = SCK.SCStreamConfiguration.alloc().init()
         config.setWidth_(int(display.width() * scale))
         config.setHeight_(int(display.height() * scale))
@@ -166,8 +163,9 @@ class MacCapture(cp.ScreenCapture):
     def window_text(self, window):
         return window_text(window.get("pid") or 0)
 
-    def grab_window(self, window_id):
-        """One window's own pixels, even when another window (Capy's panel) covers it. None if it's gone."""
+    def grab_window(self, window_id, max_width=None):
+        """One window's own pixels, even when another window (Capy's panel) covers it. None if it's gone.
+        max_width (screen history passes image_max_width) caps the capture, never below one pixel per point."""
         import ScreenCaptureKit as SCK
 
         win = next((w for w in self._shareable().windows() if int(w.windowID()) == int(window_id)), None)
@@ -177,8 +175,9 @@ class MacCapture(cp.ScreenCapture):
         if win is None or _is_capy(win.owningApplication()):
             return None
         content_filter = SCK.SCContentFilter.alloc().initWithDesktopIndependentWindow_(win)
-        scale = float(content_filter.pointPixelScale()) if hasattr(content_filter, "pointPixelScale") else 2.0
+        native = float(content_filter.pointPixelScale()) if hasattr(content_filter, "pointPixelScale") else 2.0
         frame = win.frame()
+        scale = capture_scale(frame.size.width, native, max_width)
         if frame.size.width < 50 or frame.size.height < 50:
             return None
         config = SCK.SCStreamConfiguration.alloc().init()
@@ -241,6 +240,28 @@ def _front_window(pid, windows, name, exe, bundle=""):
         "cx": int(x + w / 2),  # global display points, the space grab_display_at uses
         "cy": int(y + h / 2),
     }
+
+
+def context_window_matches(expected):
+    """Confirm the selected window is still the top normal window of the same app."""
+    import Quartz
+
+    if not _login_session()[1]:
+        return False
+    windows = Quartz.CGWindowListCopyWindowInfo(
+        Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements,
+        Quartz.kCGNullWindowID) or []
+    pid = expected.get("pid")
+    front = _front_pid(windows)
+    if front != pid:
+        import AppKit
+        app = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(front) if front else None
+        if app is None or app.bundleIdentifier() != "io.github.bschmidy10.capyspace":
+            return False
+    win = next((w for w in windows if w.get("kCGWindowOwnerPID") == pid
+                and w.get("kCGWindowLayer", 0) == 0), None)
+    return bool(win and win.get("kCGWindowNumber") == expected.get("hwnd")
+                and win.get("kCGWindowName") == expected.get("title"))
 
 
 # --------------------------------------------------------------------------- window text (Accessibility API)
@@ -542,6 +563,23 @@ class KeychainAesGcm(cp.DataProtector):
 
 # --------------------------------------------------------------------------- unlock (Touch ID)
 
+_HOST_AUTH = None
+_UNLOCK_REASON = "unlock Capy Space to see your screen history, meeting notes and files"
+_HOST_PURPOSES = {
+    _UNLOCK_REASON: "unlock",
+    "Confirm with Touch ID to turn off Capy Space protection": "protection",
+    "Verify your identity for the Capy Space device check": "device-check",
+}
+
+
+def start_host_channel():
+    from mac_host import HostChannel
+
+    global _HOST_AUTH
+    _HOST_AUTH = HostChannel.open()
+    return _HOST_AUTH
+
+
 # LAError codes -> the shared result vocabulary
 _LA_RESULTS = {
     -1: cp.RETRIES_EXHAUSTED,   # authenticationFailed
@@ -564,25 +602,43 @@ def la_result(success, error) -> str:
     return _LA_RESULTS.get(int(error.code()) if error is not None else 0, cp.ERROR)
 
 
-def _screen_locked() -> bool:
+def _login_session() -> tuple[int | None, bool]:
     import Quartz
+    import Security
+
+    # PyObjC can expose callerSecuritySession as a signed -1.
+    status, uid_session, flags = Security.SessionGetInfo(Security.callerSecuritySession & 0xffffffff, None, None)
+    if status or uid_session in (0, 0xffffffff) or not flags & Security.sessionHasGraphicAccess:
+        return None, False
     info = Quartz.CGSessionCopyCurrentDictionary()
-    if not info:  # no GUI session (started over SSH, or before login): never treat that as unlocked
-        return True
-    return bool(info.get("CGSSessionScreenIsLocked")) or not info.get("kCGSSessionOnConsoleKey", True)
+    active = bool(info and info.get(Quartz.kCGSessionUserIDKey) == os.getuid()
+                  and info.get(Quartz.kCGSessionLoginDoneKey) and info.get(Quartz.kCGSessionOnConsoleKey)
+                  and not info.get("CGSSessionScreenIsLocked"))
+    return uid_session, active
 
 
 class TouchId(cp.Unlocker):
     """Touch ID, falling back to the account password (as Hello falls back to the PIN).
 
-    The session is held by this process (Capy Space's server); it ends when the screen locks, the user switches
-    away (fast user switching) or session_revoke() is called."""
+    Authentication lasts for this Capy process and macOS login. A locked or
+    inactive desktop suspends access and retires the current attachment grant."""
     name = "Touch ID"
 
-    def __init__(self, screen_locked=_screen_locked):
-        self._screen_locked = screen_locked
+    def __init__(self, login_session=_login_session):
+        self._login_session = login_session
+        self._host_pid = os.getppid() if os.environ.get("CAPY_HOST") == "mac-app" else None
+        self._login: int | None = None
         self._grant: bytes | None = None
+        self._revision = 0
         self._lock = threading.Lock()
+
+    def _console(self):
+        if self._host_pid is not None and (self._host_pid <= 1 or os.getppid() != self._host_pid):
+            return None, False
+        try:
+            return self._login_session()
+        except Exception:
+            return None, False
 
     @staticmethod
     def _policy():
@@ -598,6 +654,15 @@ class TouchId(cp.Unlocker):
             return cp.DEVICE_NOT_PRESENT
 
     def verify(self, message):
+        if self._host_pid is not None:
+            purpose = _HOST_PURPOSES.get(message)
+            console = self._console()
+            if _HOST_AUTH is None or purpose is None or not console[1]:
+                return cp.ERROR
+            result = _HOST_AUTH.authenticate(purpose, _VERIFY_WAIT)
+            if result == 0:
+                return cp.VERIFIED if self._console() == console else cp.CANCELED
+            return _LA_RESULTS.get(result, cp.ERROR)
         LA, policy = self._policy()
         ctx = LA.LAContext.alloc().init()
         try:
@@ -610,8 +675,17 @@ class TouchId(cp.Unlocker):
 
     def session_grant(self):
         with self._lock:
-            if self._grant is not None and self._screen_locked():
+            if self._login is None:
+                return None
+            login, active = self._console()
+            if login != self._login:
+                self._login = None
                 self._grant = None
+                self._revision += 1
+            elif not active:
+                self._grant = None
+            elif self._grant is None:
+                self._grant = secrets.token_bytes(16)
             return self._grant
 
     def session_active(self):
@@ -620,13 +694,25 @@ class TouchId(cp.Unlocker):
     def session_unlock(self):
         if self.session_active():
             return cp.VERIFIED
-        result = self.verify("unlock Capy Space to see your screen history, meeting notes and files")
         with self._lock:
-            self._grant = secrets.token_bytes(16) if result == cp.VERIFIED else None
-        return result
+            login, active = self._console()
+            if login is None or not active:
+                return cp.CANCELED
+            revision = self._revision
+        result = self.verify(_UNLOCK_REASON)
+        if result != cp.VERIFIED:
+            return result
+        with self._lock:
+            if revision != self._revision or self._console() != (login, True):
+                return cp.CANCELED
+            self._login = login
+            self._grant = secrets.token_bytes(16)
+            return cp.VERIFIED
 
     def session_revoke(self):
         with self._lock:
+            self._revision += 1
+            self._login = None
             self._grant = None
 
 

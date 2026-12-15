@@ -7,11 +7,13 @@ import Foundation
 public struct OverlayCommand: Equatable, Sendable {
     public enum Verb: String, Sendable {
         case show, toggle, hide, prep, quit, captions
+        case imageReady = "image-ready"
+        case scoreFinal = "score-final"
     }
 
     public static let views: Set<String> = [
-        "home", "prefs", "meetings", "files", "clipboard", "tools", "agent",
-        "capyplugins", "capyshield", "capysend", "capyfind",
+        "home", "context", "prefs", "meetings", "files", "clipboard", "tools", "agent",
+        "capyplugins", "capyshield", "capysend", "capyfind", "timeline", "create", "scoreboard",
     ]
     public static let maxLength = 64
 

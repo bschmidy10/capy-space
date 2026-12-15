@@ -1,4 +1,5 @@
-"""Local Sports Scores subscriptions. Only the independent scheduler dispatches HTTP."""
+"""ESPN scoreboards for explicit questions and scheduled league subscriptions."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta, timezone
 import http.client
@@ -9,6 +10,7 @@ from pathlib import Path
 import re
 import secrets
 import sqlite3
+import threading
 import time
 
 import shieldpolicy
@@ -23,10 +25,14 @@ _POLL = 10
 _MAX_GAMES = 100
 _MAX_CACHE = 192 * 1024
 _LEAGUES = tuple(shieldpolicy._SCORE_SPORTS)
+_LIVE_LEAGUES = (*_LEAGUES, *shieldpolicy._EXTRA_LIVE_SCORES)
+_FINAL_STATUSES = frozenset(("STATUS_FINAL", "STATUS_FINAL_OVERTIME", "STATUS_FINAL_SHOOTOUT"))
 _FAILURE = "Could not verify a fresh ESPN scoreboard."
 _STORAGE_ERRORS = (OSError, sqlite3.Error, ValueError, TypeError, KeyError, OverflowError, RecursionError)
 _SOURCE_ERRORS = _STORAGE_ERRORS + (AttributeError, http.client.HTTPException)
 _LOG = logging.getLogger("scorefeed")
+_LIVE_QUERIES = threading.BoundedSemaphore(2)
+HISTORICAL_DAYS = 30
 _RECORD = re.compile(r"[0-9]{1,3}(?:-[0-9]{1,3}){1,2}")
 _SCHEMA = """CREATE TABLE IF NOT EXISTS score_pages (
     league TEXT NOT NULL REFERENCES subscriptions(league) ON DELETE CASCADE,
@@ -138,8 +144,10 @@ def _instant(value):
 def _games(raw, league, source_day):
     doc = json.loads(raw)
     sources = doc["leagues"]
+    route = shieldpolicy._EXTRA_LIVE_SCORES.get(league)
+    slug = route[1] if route else league
     if (not isinstance(sources, list) or len(sources) != 1 or sources[0]["abbreviation"].lower() != league
-            or sources[0].get("slug", league).lower() != league):
+            or sources[0].get("slug", "" if route else slug).lower() != slug):
         raise ValueError("Unexpected scoreboard league.")
     if "day" in doc and doc["day"].get("date") != source_day.isoformat():
         raise ValueError("Unexpected scoreboard date.")
@@ -167,8 +175,11 @@ def _games(raw, league, source_day):
         if teams["home"]["id"] == teams["away"]["id"]:
             raise ValueError("Invalid scoreboard matchup.")
         detail = _clean(kind.get("shortDetail") or kind["name"], 100)
+        is_final_status = kind.get("name") in _FINAL_STATUSES or (
+            league == "mls" and kind.get("name") == "STATUS_FULL_TIME"
+        )
         final = (state == "post" and kind.get("completed") is True
-                 and kind.get("name") in ("STATUS_FINAL", "STATUS_FINAL_OVERTIME", "STATUS_FINAL_SHOOTOUT")
+                 and is_final_status
                  and all(side["score"] is not None for side in teams.values()))
         period = status.get("period")
         overtime = league == "nhl" and (
@@ -199,7 +210,7 @@ def final_outcome(game, league):
     if None in scores:
         return None
     diff = int(scores[0]) - int(scores[1])
-    if diff == 0 and league != "nfl":
+    if diff == 0 and league not in ("nfl", "mls"):
         return "conflict"
     for side, won in ((home, diff > 0), (away, diff < 0)):
         flag = side.get("winner")
@@ -378,7 +389,7 @@ def _load_games(row):
         return None
 
 
-def _public_game(game, league, source_day, at, stale):
+def _public_game(game, league, source_day, at, stale, *, live=False):
     local_day = _instant(game["date"]).astimezone().date()
     result = {key: game[key] for key in ("id", "date", "state", "completed", "detail")}
     for side in ("home", "away"):
@@ -387,7 +398,7 @@ def _public_game(game, league, source_day, at, stale):
     if game.get("result_conflict") is True:
         result["result_conflict"] = True
     result.update(league=league, local_date=local_day.isoformat(), source="ESPN",
-                  source_url="https://" + shieldpolicy._SCORE_HOST + shieldpolicy._score_path(league, source_day),
+                  source_url="https://" + shieldpolicy._SCORE_HOST + shieldpolicy._score_path(league, source_day, live=live),
                   fetched_at=at, stale=stale)
     return checked_game(result, league)
 
@@ -461,6 +472,51 @@ def status():
 
 def snapshot():
     return _read(True)
+
+
+def live_snapshot(leagues, day, *, today=None):
+    """Read only new provider responses. Keep scheduled subscriptions and their cache out of the chat path."""
+    today = today or date.today()
+    if (type(day) is not date or not -HISTORICAL_DAYS <= (day - today).days <= 1 or not leagues
+            or len(leagues) > len(_LEAGUES) or len(set(leagues)) != len(leagues)
+            or any(lg not in _LIVE_LEAGUES for lg in leagues)):
+        raise ValueError("Choose supported leagues and a date in the last 30 days through tomorrow.")
+    result = {"leagues": list(leagues), "healthy": True, "feeds": {}, "games": [], "today": today.isoformat(),
+              "live": True}
+    if not _LIVE_QUERIES.acquire(blocking=False):
+        return {**result, "busy": True}
+    stop = threading.Event()
+    # ESPN pages use league calendar dates. The adjoining dates account for timezone boundaries.
+    dates = [day + timedelta(days=offset) for offset in (0, -1, 1)]
+
+    def fetch(item):
+        league, source_day = item
+        try:
+            raw = shieldpolicy._fetch_live_scoreboard(league, source_day, stop)
+            games = _games(raw, league, source_day)
+            now = time.time()
+            full_page = league in shieldpolicy._EXTRA_LIVE_SCORES and len(games) == _MAX_GAMES
+            return league, now, [_public_game(g, league, source_day, now, False, live=True) for g in games], full_page
+        except _SOURCE_ERRORS:
+            return league, None, [], False
+
+    try:
+        by_league = {league: [] for league in leagues}
+        with ThreadPoolExecutor(max_workers=5, thread_name_prefix="live-scores") as workers:
+            for league, when, games, full_page in workers.map(fetch, ((lg, page) for page in dates for lg in leagues)):
+                by_league[league].append((when, full_page))
+                result["games"].extend(games)
+        for league, pages in by_league.items():
+            timestamps = [when for when, _ in pages if when is not None]
+            complete = len(timestamps) == len(dates) and not any(full for _, full in pages)
+            result["feeds"][league] = {"stale": False, "error": None if complete else _FAILURE,
+                                       "fetched_at": max(timestamps, default=None),
+                                       "start_date": day.isoformat() if complete else None,
+                                       "end_date": day.isoformat() if complete else None}
+        return result
+    finally:
+        stop.set()
+        _LIVE_QUERIES.release()
 
 
 def _claim(league, day):

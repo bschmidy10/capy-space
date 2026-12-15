@@ -9,7 +9,7 @@ index. status {} is read-only. browse {path?} lists local folders for the root p
 reveal {path} selects a verified indexed item in Windows Explorer. resume {} re-arms only
 previously enabled live updates on opening the view. stop() cancels background workers.
 apply {roots: [absolute local directory,...], live: bool} replaces the entire scope.
-refresh {} starts a rescan. Apply an empty list to clear. Live workers use Windows subtree change notifications and timed fallback scans.
+refresh {} starts a rescan. Apply an empty list to clear. Live workers use native change notifications with timed fallback scans.
 """
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ import re
 import sqlite3
 import stat
 import struct
+import sys
 import threading
 import time
 
@@ -747,9 +748,15 @@ class _Index:
                 for root in config["roots"]:
                     check()
                     try:
-                        if os.name != "nt":
+                        if os.name == "nt":
+                            watches[root] = _Watch(root, self.data)
+                        elif sys.platform == "darwin":
+                            from findwatch_mac import MacFindWatch
+                            path = _local_path(root)
+                            with _safe_directory(path, self.data) as identity:
+                                watches[root] = MacFindWatch(path, identity)
+                        else:
                             raise OSError
-                        watches[root] = _Watch(root, self.data)
                     except (OSError, ValueError):
                         fallback.add(root)
             next_fallback = time.monotonic() + _INTERVAL
@@ -760,7 +767,7 @@ class _Index:
                     check()
                     self.phase, self.scanned = "scanning", 0
                     if watches:
-                        self.monitor = "mixed" if fallback else "windows"
+                        self.monitor = "mixed" if fallback else "macos" if sys.platform == "darwin" else "windows"
                     else:
                         self.monitor = "timer" if fallback else "off"
                 self._publish(pending, check, config, backend)

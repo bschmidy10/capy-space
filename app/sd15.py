@@ -7,15 +7,15 @@ Sampler: DPM-Solver++(2M) over "leading" timesteps (max 951, inside the UNet's q
 from __future__ import annotations
 
 import json
-import os
 import threading
 import time
 from pathlib import Path
+from osenv import profile_root
 
 import numpy as np
 from PIL import Image
 
-ROOT = Path(os.environ["LOCALAPPDATA"]) / "MyRecall"
+ROOT = profile_root()
 PKG = ROOT / "models" / "sd15" / "stable_diffusion_v1_5-precompiled_qnn_onnx-w8a16-qualcomm_snapdragon_x_elite"
 TOKENIZER = ROOT / "models" / "clip-tokenizer" / "tokenizer.json"
 BOS, EOS, MAXLEN = 49406, 49407, 77
