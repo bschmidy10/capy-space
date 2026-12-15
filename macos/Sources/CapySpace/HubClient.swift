@@ -13,6 +13,8 @@ private final class HubSessionDelegate: NSObject, URLSessionTaskDelegate, @unche
 final class HubClient {
     private let origin: HubOrigin
     private let session: URLSession
+    /// Model answers can pause longer than `session`'s 5 s idle limit while the model loads.
+    private let streamSession: URLSession
 
     private let token: () -> String?
 
@@ -24,6 +26,9 @@ final class HubClient {
         configuration.httpShouldSetCookies = false
         configuration.timeoutIntervalForRequest = 5
         session = URLSession(configuration: configuration, delegate: HubSessionDelegate(), delegateQueue: nil)
+        let streaming = configuration.copy() as! URLSessionConfiguration
+        streaming.timeoutIntervalForRequest = 300
+        streamSession = URLSession(configuration: streaming, delegate: HubSessionDelegate(), delegateQueue: nil)
     }
 
     /// POST (with a body) or GET (without) one API path; the completion runs on the main queue with the JSON reply.
@@ -52,6 +57,48 @@ final class HubClient {
     func request(_ path: String, body: [String: Any]? = nil, includeErrors: Bool = false) async -> [String: Any]? {
         await withCheckedContinuation { resume in
             call(path, body: body, includeErrors: includeErrors) { resume.resume(returning: $0) }
+        }
+    }
+
+    /// POST a body and hand over a plain-text reply as it streams in (Click to Do's AI actions). `onText` runs on the
+    /// main actor with each new piece; the result is nil when the reply finished, else the error to show. A JSON
+    /// error reply ({"error": ...}) comes back as that message.
+    func stream(_ path: String, body: [String: Any], onText: @escaping @MainActor (String) -> Void) async -> String? {
+        guard path.hasPrefix("/api/"), let token = token(),
+              let url = URL(string: "http://127.0.0.1:\(origin.port)\(path)") else { return "Capy Space isn’t running." }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 300  // the first answer can wait for the model to load
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(token, forHTTPHeaderField: "X-MyRecall-Token")
+        request.setValue("1", forHTTPHeaderField: "X-MyRecall")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        do {
+            let (bytes, response) = try await streamSession.bytes(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard (200..<300).contains(status) else {
+                var data = Data()
+                for try await byte in bytes { data.append(byte) }
+                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+                return json?["error"] as? String ?? "Capy Space couldn’t do that (\(status))."
+            }
+            var pending = ""
+            var last = Date()
+            for try await character in bytes.characters {
+                pending.append(character)
+                if Date().timeIntervalSince(last) > 0.05 {
+                    let piece = pending
+                    pending = ""
+                    last = Date()
+                    onText(piece)
+                }
+            }
+            if !pending.isEmpty { onText(pending) }
+            return nil
+        } catch is CancellationError {
+            return nil
+        } catch {
+            return error.localizedDescription
         }
     }
 

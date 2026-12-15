@@ -99,7 +99,11 @@ also tests the bundled runtime and packages the disk image.
 - **"Do it for me"**: `agent_mac.py` does the desktop half through the Accessibility API (windows, controls, AXPress,
   AXValue) and Quartz key events; `agent.py` keeps the plan, the approvals and the rails. Needs the Accessibility
   permission. The pointed Active Overlay flow is Windows-only.
-- **Still Windows-only**: Click to Do, the mini bar, the Active Overlay, power plans, and clipboard
+- **Click to Do**: the menu-bar app does it natively (`macos/Sources/CapySpace/ClickToDo.swift`, ⌃⌥Q,
+  `mac_clicktodo_hotkey`): ScreenCaptureKit freezes the screen, Vision finds the text, and the boxes, selection and
+  action panel are AppKit. AI actions and "Add to calendar" go through `/api/clicktodo/action`; the prompts are shared
+  with Windows in `clickactions.py`.
+- **Still Windows-only**: the mini bar, the Active Overlay, power plans, and clipboard
   file-list entries.
 
 ## Portable already
@@ -143,7 +147,7 @@ Done on macOS since: data paths (`osenv`), bundle-id exclusions, private-browsin
 | "Do it for me" agent (`agent.py`) | UI Automation + SendInput | same | Accessibility API + CGEvent (`agent_mac.py`) | AT-SPI + xdotool/ydotool | AccessibilityService |
 | System audio for meetings (`wasapi_loopback.py`) | WASAPI loopback | same | ScreenCaptureKit audio (`audio_mac.py`) | PipeWire monitor | not allowed for other apps |
 | Wake word (`wakeword.ps1`) | Windows offline speech recognizer | same | on-device SFSpeechRecognizer (`wake_mac.py`) | openWakeWord | openWakeWord |
-| Live captions, Click to Do (`livecaptions.py`, `clicktodo.py`) | Win32 overlays | same | captions: NSPanel in the menu-bar app (`captions_mac.py`); Click to Do: not yet | layer-shell / X11 | overlay permission |
+| Live captions, Click to Do (`livecaptions.py`, `clicktodo.py`) | Win32 overlays | same | captions: NSPanel in the menu-bar app (`captions_mac.py`); Click to Do: AppKit overlay + Vision (`ClickToDo.swift`) | layer-shell / X11 | overlay permission |
 | Command Palette extension (`cmdpal/`) | Windows only | x64 build | Spotlight/Raycast extension | KRunner / Ulauncher | n/a |
 | Shortcuts, `capy:` links (`myrecall.ps1`) | Start menu, registry | same | `.app` bundle, URL scheme in Info.plist (`macos/`) | `.desktop` file, `x-scheme-handler` | intent filter |
 | Python env (`install.ps1`, `requirements.txt`) | ARM64 wheels | x64 wheels (simpler) | arm64 (`install-mac.sh`; Windows-only packages have `sys_platform` markers) | manylinux | (not Python: Kotlin) |
