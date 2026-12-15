@@ -43,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var minibarHotKey: GlobalHotKey?
     private var minibarSpec: HotkeySpec?
     private var minibar: MiniBarPanel?
+    private var companion: ActiveCompanion?
     private var models: ModelSetup?
     private var modelsItem: NSMenuItem?
     private var imageModelsItem: NSMenuItem?
@@ -108,6 +109,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         captions = CaptionPanel(client: client)
         let minibar = MiniBarPanel(client: client)
         self.minibar = minibar
+        let companion = ActiveCompanion(client: client)
+        self.companion = companion
 
         let overlay = OverlayController(paths: paths, hub: hub, client: client)
         overlay.onAvailabilityChange = { [weak self] up in self?.availabilityChanged(up) }
@@ -135,6 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             guard let client else { return }
             client.call("/api/hub/inject", body: ["text": question]) { _ in self?.overlay?.show(view: "home") }
         }
+        companion.openHub = { [weak self] view in self?.overlay?.show(view: view) }
         self.models = models
         buildStatusItem()
         supervisor.start()
@@ -151,7 +155,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         self.control = control
 
         hotKey = GlobalHotKey(hotkeySpec) { [weak self] in
-            MainActor.assumeIsolated { self?.overlay?.toggle() }
+            MainActor.assumeIsolated {
+                // With Active Overlay on, the Capy shortcut opens its panel about the window under the pointer.
+                if let companion = self?.companion, companion.isEnabled { companion.togglePanel() } else { self?.overlay?.toggle() }
+            }
         }
         if hotKey == nil {
             hotkeyTaken = true
@@ -201,6 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         case .hide, .quit: overlay.hide(restoreFocus: true)
         case .prep: break
         case .captions: captions?.toggle()
+        case .companion: companion?.refresh()
         case .imageReady: postActivity("A Capy image is ready", view: "create")
         case .scoreFinal: postActivity("A game you follow has a final score", view: "scoreboard")
         }
@@ -237,6 +245,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         overlay?.hide(restoreFocus: true)
         captions?.hide()
         minibar?.hide()
+        companion?.dismiss()
         models?.cancel()
         control?.stop()
         // Give the server time to save meeting notes and stop its model servers.
@@ -458,6 +467,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     private func availabilityChanged(_ up: Bool) {
         if up { supervisor?.markRunning() }
+        companion?.refresh()
         pauseItem?.isEnabled = up
         if !hotkeyTaken && !(models?.isRunning ?? false), up || supervisor?.status == .starting {
             stateItem?.title = up ? "Ready (\(hotkeySpec))" : "Waiting for the Capy Space service…"

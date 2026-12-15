@@ -2306,7 +2306,7 @@ function renderMorePrefs(p, shortcuts) {
     <div class="prefs">
       <div class="pref"><div class="pref-copy"><label for="pref-theme"><b>Theme</b></label><span class="muted" style="flex:1">Automatic follows your system appearance</span></div>
         <select id="pref-theme" data-pk="theme" class="hkrec" style="width:200px">${[["auto", "Automatic"], ["dark", "Dark"], ["light", "Light"]].map(([v, l]) => `<option value="${v}" ${(p.theme || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-      <div class="pref"><div class="pref-copy"><label for="pref-hub_style"><b>Window mode</b></label><span class="muted" style="flex:1">${windows ? "Hold your Capy shortcut to switch Active Overlay on or off." : "Choose a full-screen overlay or a resizable window."}</span></div>
+      <div class="pref"><div class="pref-copy"><label for="pref-hub_style"><b>Window mode</b></label><span class="muted" style="flex:1">${windows ? "Hold your Capy shortcut to switch Active Overlay on or off." : (p.hub_styles || []).includes("active") ? "Full-screen glass, a resizable window, or Active Overlay, a small Capy that follows your pointer and answers about the window under it." : "Choose a full-screen overlay or a resizable window."}</span></div>
         <select id="pref-hub_style" data-pk="hub_style" data-applied="${esc(p.hub_style || "overlay")}" class="hkrec" style="width:200px">${[["overlay", "Full-screen glass"], ["active", "Active Overlay"], ["window", "Window"]].filter(([v]) => !p.hub_styles || p.hub_styles.includes(v)).map(([v, l]) => `<option value="${v}" ${(p.hub_style || "overlay") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
     </div>
     ${shortcuts}

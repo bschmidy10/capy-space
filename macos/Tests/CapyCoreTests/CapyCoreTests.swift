@@ -130,6 +130,8 @@ final class HotkeySpecTests: XCTestCase {
         XCTAssertEqual(OverlayCommand("toggle clipboard"), OverlayCommand(verb: .toggle, view: "clipboard"))
         XCTAssertEqual(OverlayCommand("captions")?.verb, .captions)
         XCTAssertNil(OverlayCommand("captions home"))
+        XCTAssertEqual(OverlayCommand("companion")?.verb, .companion)
+        XCTAssertNil(OverlayCommand("companion home"))
         XCTAssertEqual(OverlayCommand("hide"), OverlayCommand(verb: .hide))
         XCTAssertNil(OverlayCommand("hide prefs"))
         XCTAssertNil(OverlayCommand("show https://example.com"))

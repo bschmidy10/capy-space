@@ -1,5 +1,6 @@
 """Lifecycle and hotkey messages for the optional cursor companion."""
 import os
+import sys
 import secrets
 import subprocess
 import threading
@@ -54,4 +55,51 @@ class Companion:
                 process.terminate()
 
 
-COMPANION = Companion()
+
+class MacCompanion:
+    """On a Mac the companion is the menu-bar app that runs this server (macos/.../ActiveCompanion.swift), so there
+    is no helper to spawn or register: the helper is this process's parent. The app is told over its control
+    socket that something changed, then reads /api/active-overlay/status as the Windows helper does."""
+
+    def __init__(self, notify=None, parent=os.getppid):
+        self._lock = threading.Lock()
+        self._sequence = 0
+        self._command = "idle"
+        self._open = False
+        self._notify = notify
+        self._parent = parent
+
+    def _tell_app(self):
+        notify = self._notify
+        if notify is None:
+            import hubmac
+            notify = lambda: hubmac.overlay_cmd("companion")
+        threading.Thread(target=notify, daemon=True).start()
+
+    def open(self, root=None, command="idle"):
+        if command not in ("idle", "prompt", "toggle"):
+            raise ValueError("Unknown companion command.")
+        with self._lock:
+            self._open = True
+            self._sequence += 1
+            self._command = command
+        self._tell_app()
+
+    def register(self, secret, pid):
+        raise PermissionError("The Mac companion is the menu-bar app; it doesn't register.")
+
+    def state(self):
+        with self._lock:
+            parent = self._parent() if self._open else 0
+            return {"helper_pid": parent if parent > 1 else 0, "command": self._command,
+                    "command_id": self._sequence}
+
+    def close(self):
+        with self._lock:
+            self._open = False
+            self._command = "idle"
+            self._sequence += 1
+        self._tell_app()
+
+
+COMPANION = MacCompanion() if sys.platform == "darwin" else Companion()
