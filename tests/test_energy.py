@@ -103,5 +103,60 @@ class ForegroundTracker(unittest.TestCase):
         self.assertEqual(2, len(calls))  # stale: looks once more
 
 
+class WakeVoiceGate(unittest.TestCase):
+    def test_rms(self):
+        import wake_mac
+        from array import array
+        self.assertEqual(0.0, wake_mac.rms(b""))
+        self.assertAlmostEqual(1000.0, wake_mac.rms(array("h", [1000, -1000] * 800).tobytes()))
+
+    def test_quiet_room_stays_closed_and_speech_opens(self):
+        import wake_mac
+        gate = wake_mac.VoiceGate()
+        self.assertFalse(any(gate.voice(80) for _ in range(50)))
+        self.assertTrue(gate.voice(1500))
+
+    def test_noisy_room_raises_the_bar(self):
+        import wake_mac
+        gate = wake_mac.VoiceGate()
+        for _ in range(200):
+            gate.voice(190)  # a fan, just under the minimum
+        self.assertFalse(gate.voice(400))
+        self.assertTrue(gate.voice(900))
+
+
+class ChatModelIdleUnload(unittest.TestCase):
+    def setUp(self):
+        import myrecall
+        self.mr = myrecall
+        self.proc = type("P", (), {"terminated": False, "poll": lambda self: None,
+                                   "terminate": lambda self: setattr(self, "terminated", True),
+                                   "wait": lambda self, timeout=None: 0, "kill": lambda self: None})()
+        self.enterContext(patch.object(myrecall, "_llm_proc", self.proc))
+        self.enterContext(patch.object(myrecall, "_llm_engine", ["llamacpp"]))
+        self.enterContext(patch.object(myrecall, "_llm_power", [None]))
+        self.enterContext(patch.object(myrecall, "_llm_last", [0.0]))
+
+    def unload(self, mode, idle_minutes, cfg=None):
+        self.mr._llm_last[0] = 10_000 - idle_minutes * 60
+        with patch.object(self.mr.power, "mode", return_value=mode), patch.object(self.mr.time, "time", return_value=10_000):
+            return self.mr.llm_idle_unload(cfg or {}, now=10_000)
+
+    def test_unloads_after_15_idle_minutes_on_battery(self):
+        self.assertTrue(self.unload("battery", 16))
+        self.assertTrue(self.proc.terminated)
+        self.assertIsNone(self.mr._llm_proc)
+
+    def test_keeps_it_when_plugged_in_recent_or_turned_off(self):
+        self.assertFalse(self.unload("full", 60))
+        self.assertFalse(self.unload("battery", 5))
+        self.assertFalse(self.unload("battery", 60, {"llm_unload_on_battery_minutes": 0}))
+        self.assertFalse(self.proc.terminated)
+
+    def test_leaves_geniex_alone(self):
+        self.mr._llm_engine[0] = "geniex"
+        self.assertFalse(self.unload("battery", 60))
+
+
 if __name__ == "__main__":
     unittest.main()
