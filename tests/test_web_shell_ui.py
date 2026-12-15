@@ -484,6 +484,10 @@ async function checkHistoryStatus(page, proof) {
         fixture.receive = data => bridge.dispatchEvent(new MessageEvent("message", {data}));
       }
       if (audit || scenario === "motion") localStorage.mrOnboarded = "1";
+      // These fixtures answer /api/status as Windows. Make the browser agree, or on a Mac runner the tool catalog
+      // drawn before that reply hides the Windows-only tools while #toolGroups still lists them.
+      if (["tools-workspace","quick-access","workspace-restore"].includes(scenario))
+        Object.defineProperty(Navigator.prototype, "platform", {get:() => "Win32"});
       const shield = {healthy:true,enabled:true};
       window.fetch = async (input, init={}) => {
         const pathname = new URL(input,location.href).pathname;
