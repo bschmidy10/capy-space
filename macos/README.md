@@ -130,6 +130,10 @@ variables in the `macos-release` environment (Settings → Environments), not at
 | `MACOS_TEAM_ID` | variable | The 10-character Team ID under Membership details. |
 | `MACOS_SPARKLE_PUBLIC_KEY` / `MACOS_SPARKLE_PRIVATE_KEY` | variable / secret | Not from Apple: made once with Sparkle's `generate_keys`, below. |
 
+After downloading the `.p12` and `.p8`, `bash tools/mac-release-setup.sh --p12 PATH --p8 PATH` checks both with
+Apple, makes the Sparkle key below (kept in your login Keychain), limits `macos-release` to `v*` tags, and stores
+every value above. It needs the GitHub CLI signed in as an admin of the repository.
+
 Keep using the same Developer ID certificate (or a renewal from the same team) and the same bundle ID. macOS keys
 Screen Recording, Accessibility, Microphone and the Keychain data key to the app's designated requirement (bundle
 ID + team), so updates signed that way keep every permission. Moving from the earlier self-signed or ad hoc builds
