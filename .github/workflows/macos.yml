@@ -168,6 +168,7 @@ jobs:
           CAPY_IMAGE_ENGINE_CACHE: ${{ runner.temp }}/capy-image-engine
         run: ./bundle-runtime.sh
       - name: Smoke test the bundled app
+        timeout-minutes: 20
         working-directory: macos
         run: |
           RES="$PWD/build/Capy Space.app/Contents/Resources"
@@ -182,7 +183,16 @@ jobs:
           pid=$!
           for i in $(seq 90); do nc -z 127.0.0.1 18200 && break; sleep 1; done
           if nc -z 127.0.0.1 18200; then echo "server answered"; else tail -60 "$root/server.log"; kill $pid || true; exit 1; fi
-          kill $pid; wait $pid || true
+          # Stop it as the app does: SIGTERM, then SIGKILL if it hasn't exited after a grace period
+          # (ServiceSupervisor waits 12 s). A SIGTERM during startup could otherwise leave this step waiting forever.
+          kill $pid
+          for i in $(seq 20); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+          if kill -0 $pid 2>/dev/null; then
+            echo "::warning::The server didn't exit within 20 s of SIGTERM; stopping it with SIGKILL as the app would."
+            tail -40 "$root/server.log"; tail -40 "$root/data/myrecall.log" 2>/dev/null || true
+            kill -9 $pid
+          fi
+          wait $pid || true
           if [[ "${CAPY_NOTARIZE:-0}" == 1 ]]; then
             # Releases run Python with the hardened runtime: check the callbacks and frameworks the server relies on.
             py="$(cd "$RES/python/bin" && pwd -P)/$(readlink "$RES/python/bin/python3" || echo python3)"
