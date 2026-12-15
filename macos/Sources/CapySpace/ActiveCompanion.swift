@@ -51,6 +51,10 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
     private var candidate: (x: Int, y: Int, window: Int, pid: Int, app: String)?
     private var busy = false
     private var generation = 0
+    /// The Do it task this panel started, while it runs.
+    private var runID: String?
+    private var pending: [String: Any]?
+    private var pollTimer: Timer?
 
     init(client: HubClient) {
         self.client = client
@@ -163,7 +167,7 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
         if first || nowLocked != locked || nowAware != aware {
             locked = nowLocked
             aware = nowAware
-            if mode == .panel { renderIdle() }
+            if mode == .panel && runID == nil && !busy { renderIdle() }
         }
         if let serial = status["command_id"] as? Int, serial != lastCommand {
             let command = status["command"] as? String
@@ -191,6 +195,12 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
             statusTimer?.invalidate()
             statusTimer = nil
             stopFollowing()
+            if let run = runID { stopRun(run) }
+            runID = nil
+            pending = nil
+            pollTimer?.invalidate()
+            pollTimer = nil
+            busy = false
             generation += 1
             mode = .hidden
             target = nil
@@ -289,6 +299,11 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
 
     func dismiss() {
         guard mode == .panel else { return }
+        if let run = runID { stopRun(run) }
+        runID = nil
+        pending = nil
+        pollTimer?.invalidate()
+        pollTimer = nil
         generation += 1
         busy = false
         target = nil
@@ -302,7 +317,7 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
         let shown = generation
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, self.mode == .panel, self.generation == shown, !self.busy,
+                guard let self, self.mode == .panel, self.generation == shown, !self.busy, self.runID == nil,
                       !self.panel.isKeyWindow else { return }
                 self.dismiss()
             }
@@ -317,12 +332,16 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
             show(header: "Screen context is off", message: "Turn on screen context in Settings to ask about windows.",
                  input: false, actions: [("Open Settings", #selector(settingsPressed), true)])
         } else if let target {
-            show(header: "About \(target.app)", message: "", input: true,
-                 actions: [("Ask", #selector(askPressed), true), ("Open Capy Space", #selector(hubPressed), false)])
+            show(header: "About \(target.app)", message: "", input: true, actions: questionActions)
         } else {
             show(header: "No window here", message: "Press Esc, point at an app's window and open Capy again.",
                  input: false, actions: [("Open Capy Space", #selector(hubPressed), false)])
         }
+    }
+
+    private var questionActions: [(String, Selector, Bool)] {
+        [("Ask", #selector(askPressed), true), ("Do it", #selector(doItPressed), false),
+         ("Open Capy Space", #selector(hubPressed), false)]
     }
 
     private func show(header text: String, message body: String, input: Bool,
@@ -371,32 +390,48 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
 
     // MARK: Actions
 
-    @objc private func askPressed() {
-        guard mode == .panel, !busy, !locked, aware, let target else { return }
+    @objc private func askPressed() { send(.ask) }
+    @objc private func doItPressed() { send(.act) }
+
+    private enum Kind: String { case ask, act }
+
+    private func send(_ kind: Kind) {
+        guard mode == .panel, !busy, runID == nil, !locked, aware, let target else { return }
         let question = entry.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty else {
-            show(header: "About \(target.app)", message: "Type a question first.", input: true,
-                 actions: [("Ask", #selector(askPressed), true), ("Open Capy Space", #selector(hubPressed), false)])
+            show(header: "About \(target.app)", message: "Type a question first.", input: true, actions: questionActions)
             return
         }
         guard question.count <= 2000 else {
             show(header: "About \(target.app)", message: "Keep the question within 2,000 characters.", input: true,
-                 actions: [("Ask", #selector(askPressed), true), ("Open Capy Space", #selector(hubPressed), false)])
+                 actions: questionActions)
             return
         }
         busy = true
         generation += 1
         let current = generation
-        show(header: "About \(target.app)", message: "Waiting for Capy to answer…", input: true, actions: [])
+        show(header: "About \(target.app)",
+             message: kind == .ask ? "Waiting for Capy to answer…" : "Starting the task…", input: true, actions: [])
         let body: [String: Any] = ["question": question, "x": target.x, "y": target.y,
                                    "hwnd": target.window, "pid": target.pid]
-        client.call("/api/active-overlay/ask", body: body, includeErrors: true, patient: true) { [weak self] reply in
-            guard let self, self.generation == current, self.mode == .panel else { return }
+        client.call("/api/active-overlay/" + kind.rawValue, body: body, includeErrors: true, patient: true) { [weak self] reply in
+            guard let self else { return }
+            guard self.generation == current, self.mode == .panel else {
+                // Closed while starting: don't leave a task running that nobody can see.
+                if kind == .act, let run = reply?["run_id"] as? String { self.stopRun(run) }
+                return
+            }
             self.busy = false
             if reply?["locked"] as? Bool == true {
                 self.locked = true
                 self.target = nil
                 self.renderIdle()
+                return
+            }
+            if kind == .act, let run = reply?["run_id"] as? String, !run.isEmpty {
+                self.runID = run
+                self.entry.stringValue = ""
+                self.applyAgent(reply ?? [:])
                 return
             }
             let answer = reply?["answer"] as? String
@@ -405,11 +440,95 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
                 ?? "Capy Space could not be reached."
             self.entry.stringValue = ""
             self.show(header: "About \(target.app)", message: text, input: true,
-                      actions: [("Ask", #selector(self.askPressed), true),
-                                ("Copy answer", #selector(self.copyPressed), false),
-                                ("Open Capy Space", #selector(self.hubPressed), false)])
+                      actions: self.questionActions + [("Copy answer", #selector(self.copyPressed), false)])
             self.panel.makeFirstResponder(self.entry)
         }
+    }
+
+    // MARK: Do it
+
+    /// The agent's state for our run: a step to approve, progress, or the end of the task.
+    private func applyAgent(_ data: [String: Any]) {
+        guard let run = runID, mode == .panel else { return }
+        let app = target?.app ?? "this window"
+        let state = data["state"] as? String ?? ""
+        if data["run_id"] as? String != run {
+            endRun("This overlay task is no longer active.")
+        } else if data["outcome"] as? String != nil || !["thinking", "waiting", "acting"].contains(state) {
+            endRun(data["summary"] as? String ?? "This task has ended.")
+        } else if let step = data["pending"] as? [String: Any], let id = step["id"] as? String, !id.isEmpty {
+            if pending?["id"] as? String == id {  // same card: leave the buttons alone while they're being clicked
+                schedulePoll()
+                return
+            }
+            pending = step
+            let text = step["describe"] as? String ?? step["question"] as? String ?? "Review this step in the full app."
+            show(header: "Do it in \(app)", message: text, input: false,
+                 actions: [("Approve", #selector(approvePressed), true), ("Skip", #selector(skipPressed), false),
+                           ("Stop", #selector(stopPressed), false)])
+            schedulePoll()
+        } else {
+            pending = nil
+            let text = ["thinking": "Planning the next step…", "waiting": "Waiting for the agent…",
+                        "acting": "Performing the approved step…"][state] ?? "Waiting for the agent…"
+            if message.stringValue != text || buttons.arrangedSubviews.count != 1 {
+                show(header: "Do it in \(app)", message: text, input: false, actions: [("Stop", #selector(stopPressed), false)])
+            }
+            schedulePoll()
+        }
+    }
+
+    private func endRun(_ summary: String) {
+        pollTimer?.invalidate()
+        pollTimer = nil
+        runID = nil
+        pending = nil
+        busy = false
+        let app = target?.app ?? "this window"
+        show(header: "Do it in \(app)", message: summary, input: target != nil,
+             actions: target != nil ? questionActions : [("Open Capy Space", #selector(hubPressed), false)])
+    }
+
+    private func schedulePoll() {
+        pollTimer?.invalidate()
+        let current = generation
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.7, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.generation == current, self.runID != nil, !self.busy else { return }
+                self.client.call("/api/agent/status") { [weak self] reply in
+                    guard let self, self.generation == current, self.runID != nil, !self.busy else { return }
+                    if let reply { self.applyAgent(reply) } else { self.schedulePoll() }
+                }
+            }
+        }
+    }
+
+    @objc private func approvePressed() { decide(true) }
+    @objc private func skipPressed() { decide(false) }
+
+    private func decide(_ approve: Bool) {
+        guard let run = runID, let id = pending?["id"] as? String, !busy else { return }
+        busy = true
+        pending = nil
+        let current = generation
+        show(header: header.stringValue, message: approve ? "Performing the approved step…" : "Skipping…", input: false,
+             actions: [])
+        client.call("/api/agent/decide", body: ["run_id": run, "decision_id": id, "approve": approve],
+                    includeErrors: true, patient: true) { [weak self] reply in
+            guard let self, self.generation == current else { return }
+            self.busy = false
+            if let reply, reply["run_id"] != nil { self.applyAgent(reply) } else { self.schedulePoll() }
+        }
+    }
+
+    @objc private func stopPressed() {
+        guard let run = runID else { return }
+        stopRun(run)
+        endRun("Task stopped.")
+    }
+
+    private func stopRun(_ run: String) {
+        client.call("/api/agent/stop", body: ["run_id": run], includeErrors: true)
     }
 
     @objc private func copyPressed() {

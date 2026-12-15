@@ -376,7 +376,7 @@ class AgentRun:
 
     def __init__(self, task: str, ctx: dict):
         self.task = task.strip()[:1000]
-        self._pointed = (_PointedAction(ctx) if any(key in ctx for key in
+        self._pointed = ((_MacPointedAction if MAC else _PointedAction)(ctx) if any(key in ctx for key in
                          ("active_mode", "active_context", "active_target", "active_think")) else None)
         self.ctx = {"locked": ctx.get("locked")} if self._pointed else ctx
         self.run_id = uuid.uuid4().hex
@@ -1283,6 +1283,7 @@ def _with_pointed_uia(action):
 
 class _PointedAction:
     """One explicit ACT on a server-captured UIA control, using its own thread's COM interface."""
+    SOURCE = "uia"
 
     def __init__(self, ctx):
         cap = ctx.get("active_context")
@@ -1298,7 +1299,7 @@ class _PointedAction:
         self.observation = text[:1600] if type(text) is str else ""
         self.mode = ctx.get("active_mode")
         self.reason = ""
-        self.valid = (cap.get("source") == "uia" and type(text) is str and set(self.identity) == {"x", "y", "hwnd", "pid"}
+        self.valid = (cap.get("source") == self.SOURCE and type(text) is str and set(self.identity) == {"x", "y", "hwnd", "pid"}
                       and all(type(v) is int for v in self.identity.values()) and self.identity["hwnd"] > 0
                       and self.identity["pid"] > 0 and all(map(callable, (self.verify, self.resolve, self.locked, self.think))))
 
@@ -1514,6 +1515,67 @@ class _PointedAction:
             run._finish("refused", reason)
         finally:
             self.release()
+
+
+class _MacPointedAction(_PointedAction):
+    """The same explicit ACT on the Mac, on the control activecontext_mac bound through the Accessibility API."""
+    SOURCE = "ax"
+
+    def __init__(self, ctx, control=None):
+        super().__init__(ctx)
+        self.control = control
+
+    def _bound(self, run, control, revision):
+        _desktop_permission(revision)
+        self.check()
+        pid = self.identity["pid"]
+        if run.stopped or control.front_pid() != pid:
+            raise _PointedRefusal(_POINTED_UNAVAILABLE)
+        try:
+            element = self.resolve()
+        except Exception:
+            raise _PointedRefusal(_POINTED_UNAVAILABLE) from None
+        if element is None or control.pid_of(element) != pid:
+            raise _PointedRefusal(_POINTED_UNAVAILABLE)
+        _desktop_permission(revision)
+        return element
+
+    def _dispatch(self, run, tool, args, revision):
+        if self.control is None:
+            import agent_mac
+            self.control = agent_mac.PointedControl()
+        control = self.control
+        _desktop_permission(revision)
+        self.check()
+        if run.stopped:
+            raise _PointedRefusal(_POINTED_UNAVAILABLE)
+        if not control.bring_forward(self.identity["pid"]):
+            raise _PointedRefusal("Could not restore the original target foreground.")
+        element = self._bound(run, control, revision)
+        problem = control.refusal(element, tool)
+        if problem:
+            raise _PointedRefusal(problem)
+        try:
+            dispatch, observed = control.operation(element, tool, args)
+        except ValueError as exc:
+            raise _PointedRefusal(str(exc)) from None
+        if self._bound(run, control, revision) != element:
+            raise _PointedRefusal(_POINTED_UNAVAILABLE)
+        try:
+            dispatch()
+        except Exception:
+            return False, "The control did not confirm dispatch. Its effect is unknown."
+        if observed is None:
+            return False, "The pointed button was invoked. Its effect could not be verified."
+        try:
+            time.sleep(0.2)
+            # Read back from the original control only; a changed field no longer matches the captured line.
+            matched = control.front_pid() == self.identity["pid"] and observed()
+        except Exception:
+            matched = False
+        if matched:
+            return True, "Observed the approved " + tool + " result on the original control."
+        return False, "Dispatched the approved " + tool + " operation. Its result could not be verified."
 
 
 CURRENT: AgentRun | None = None

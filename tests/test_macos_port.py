@@ -416,9 +416,6 @@ class MacSettings(unittest.TestCase):
                 patch.object(activecontext_mac, "capture", return_value=captured) as capture, \
                 patch.object(activecontext_mac, "question_messages", return_value=[]), \
                 patch.object(myrecall.trustedlocal, "chat", return_value="A send button."):
-            result, status = myrecall.active_overlay_request("act", dict(body), cfg, None, threading.Event(), lambda: b"g")
-            self.assertEqual(409, status)
-            capture.assert_not_called()
             result, status = myrecall.active_overlay_request("ask", dict(body), cfg, None, threading.Event(), lambda: b"g")
         self.assertEqual((200, {"answer": "A send button."}), (status, result))
         self.assertEqual({"x": 1, "y": 2, "hwnd": 3, "pid": 4}, capture.call_args[0][1])

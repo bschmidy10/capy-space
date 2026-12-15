@@ -3322,8 +3322,6 @@ def active_overlay_request(action, body, cfg, embedder, stop, grant_id):
         return {"error": "Unknown companion action."}, 404
     if not cfg.get("screen_aware", True):
         return {"error": "Screen awareness is off in Settings."}, 403
-    if action == "act" and not IS_WINDOWS:
-        return {"error": "Do it from the Active Overlay isn't on the Mac yet. Use Ask, or Do it in the full app."}, 409
     if action == "act" and shieldpolicy.enabled():
         return {"error": "Shield is on. You can ask about this window. Desktop changes are blocked."}, 403
     question = body.get("question")
