@@ -107,7 +107,9 @@ class MicrophoneTests(unittest.TestCase):
     def test_hello_uses_new_verification_and_only_static_results(self):
         import shieldspeech
         import shieldpolicy
-        with patch.object(shieldspeech, "_system_directory", return_value=Path("fixture")), \
+        with patch.object(dc.sys, "platform", "win32"), \
+             patch.object(dc.subprocess, "CREATE_NO_WINDOW", getattr(dc.subprocess, "CREATE_NO_WINDOW", 0), create=True), \
+             patch.object(shieldspeech, "_system_directory", return_value=Path("fixture")), \
              patch.object(shieldpolicy, "require_local_path"), patch.object(dc.subprocess, "run") as run:
             for native, expected in [(b"Verified", "passed"), (b"Canceled", "cancelled"),
                                      (b"DeviceBusy", "busy"), (b"NotConfiguredForUser", "unavailable"),
@@ -120,6 +122,17 @@ class MicrophoneTests(unittest.TestCase):
                 self.assertEqual(command[-3:], [str(Path(dc.__file__).with_name("hello.ps1")), "verify",
                                                  "Verify your identity for the Capy Space device check"])
             self.assertEqual(run.call_count, 5)
+
+    def test_mac_hello_uses_device_verification_for_the_check(self):
+        import capyplatform
+        platform = Mock()
+        platform.unlock.verify.return_value = "Verified"
+        phases = []
+        with patch.object(dc.sys, "platform", "darwin"), patch.object(capyplatform, "current", return_value=platform):
+            self.assertEqual(dc._hello(phases.append), "passed")
+        self.assertEqual(phases, ["verifying"])
+        platform.unlock.verify.assert_called_once()
+        platform.unlock.session_unlock.assert_not_called()
 
 
 class SessionTests(unittest.TestCase):

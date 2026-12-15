@@ -1,12 +1,11 @@
 /* Settings uses the shell's theme and transparency preferences. */
 #preferences {
-  --prefs-edge: var(--space-rim, var(--line));
-  --prefs-glass: var(--space-glass, var(--panel));
+  --prefs-edge: var(--line);
   --prefs-solid: var(--space-glass-raised, var(--panel));
-  max-width: 1120px;
+  max-width: var(--workspace-width);
   min-width: 0;
   container-type: inline-size;
-  padding-block: clamp(12px, 3.5vh, 36px) 28px;
+  padding-block: var(--workspace-top) 28px;
 }
 #preferences [hidden] { display: none !important; }
 #preferences :is(button, input, select, textarea, summary, h2):focus-visible {
@@ -14,28 +13,26 @@
   outline-offset: 2px;
 }
 #preferences .prefs-heading {
-  display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap;
-  gap: 12px; margin: 0 0 20px;
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 12px; margin: 0 0 16px;
 }
-#preferences .pref-home {
-  appearance: none; border: 0; background: transparent; color: var(--text2);
-  padding: 3px 2px; margin-bottom: 5px; cursor: pointer; font: inherit; font-size: .84rem;
-}
-#preferences .pref-home span { margin-right: .22em; }
-#preferences #prefsTitle { margin: 0; font-size: clamp(2rem, 5cqw, 3rem); line-height: 1.1; letter-spacing: -.045em; }
+#preferences #prefsTitle { margin: 0; }
+#preferences .prefs-heading-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#preferences .prefs-update { display: grid; gap: 4px; }
+#preferences .prefs-build { color: var(--text2); font-size: .78rem; font-variant-numeric: tabular-nums; }
+#preferences .pref-warning { color: var(--warn); }
 #preferences #prefShield {
   display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0;
-  padding: 8px 12px 8px 8px; text-align: left; border-radius: 14px;
-  border: 1px solid var(--prefs-edge); color: var(--text); background: var(--prefs-glass);
-  box-shadow: var(--space-shadow); font: inherit; cursor: pointer;
+  padding: 6px 9px; text-align: start; border-radius: 8px;
+  border: 1px solid var(--prefs-edge); color: var(--text); background: var(--panel); font: inherit; cursor: pointer;
 }
 #preferences .shield-core, #preferences .section-glyph {
   flex: none; display: grid; place-items: center; color: var(--accent);
-  border: 1px solid var(--prefs-edge); background: var(--active-fill); border-radius: 11px;
+  background: transparent;
 }
-#preferences .shield-core { width: 36px; height: 36px; }
+#preferences .shield-core { width: 24px; height: 24px; }
 #preferences #prefShield > span:last-child { color: var(--text2); }
-#preferences #prefShield[data-state="on"] .shield-core { color: light-dark(#256455, #93d9bc); }
+#preferences #prefShield[data-state="on"] .shield-core { color: var(--protected-ink); }
 #preferences #prefShield small { font-size: .78rem; color: var(--text2); }
 #preferences .pref-searchbar {
   display: flex; gap: 10px; align-items: center; margin-bottom: 18px; min-height: 44px;
@@ -51,7 +48,7 @@
 #preferences .settings-layout { display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; align-items: start; }
 #preferences .pref-directory, #preferences #prefGroups { min-width: 0; }
 #preferences .pref-directory { display: grid; gap: 14px; }
-#preferences #prefSections, #preferences .pref-jumps { display: none; }
+#preferences #prefSections { display: none; }
 #preferences .pref-mobile-section {
   display: flex; gap: 10px; align-items: center; color: var(--text2); font-size: .9rem;
 }
@@ -61,8 +58,8 @@
 }
 #preferences :is(.pref-group, #prefResults) {
   padding: clamp(13px, 2.5cqw, 28px);
-  border: 1px solid var(--prefs-edge); border-radius: 18px;
-  background-color: var(--prefs-glass); background-image: var(--space-sheen); box-shadow: var(--space-shadow);
+  border: 1px solid var(--prefs-edge); border-radius: var(--surface-radius);
+  background: var(--panel);
 }
 #preferences .pref-group > h2, #preferences .pref-results-heading h2 {
   display: flex; gap: 11px; align-items: center; margin: 0; color: var(--text);
@@ -134,7 +131,7 @@
   #preferences .pref-directory { position: sticky; top: 12px; }
   #preferences .pref-mobile-section { display: none; }
   #preferences #prefSections { display: grid; gap: 3px; }
-  #preferences #prefSections button, #preferences .pref-jumps button {
+  #preferences #prefSections button {
     display: flex; align-items: center; gap: 9px; min-width: 0; width: 100%;
     padding: 10px 9px; border: 1px solid transparent; border-radius: 9px; background: transparent;
     color: var(--text2); text-align: left; font: inherit; font-size: .91rem; cursor: pointer;
@@ -143,10 +140,7 @@
     color: var(--text); background: var(--active-fill); border-color: var(--prefs-edge); font-weight: 600;
   }
   #preferences #prefSections button[aria-current="page"] .ico { color: var(--accent); }
-  #preferences :is(#prefSections, .pref-jumps) button:hover { background: var(--hover); color: var(--text); }
-  #preferences .pref-jumps { display: grid; border-top: 1px solid var(--line); padding-top: 14px; }
-  #preferences .pref-jumps h2 { font-size: .82rem; line-height: 1.3; margin: 0 9px 5px; color: var(--text2); }
-  #preferences .pref-jumps button { padding-block: 6px; }
+  #preferences #prefSections button:hover { background: var(--hover); color: var(--text); }
 }
 @container (max-width: 520px) {
   #preferences .pref:not(.pref-switch) > .pref-copy { flex-basis: 100%; }
@@ -156,7 +150,7 @@
 @container (max-width: 390px) {
   #preferences .prefs-heading { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 6px; }
   #preferences #prefShield { max-width: 53cqw; gap: 6px; font-size: .9rem; }
-  #preferences .shield-core { width: 27px; height: 29px; }
+  #preferences .shield-core { width: 22px; height: 24px; }
   #preferences #prefShield > span:last-child { display: none; }
   #preferences .pref:has(> .pref-measure) { display: grid; grid-template-columns: minmax(0,1fr) auto; }
 }

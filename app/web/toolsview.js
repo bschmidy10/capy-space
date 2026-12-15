@@ -1,6 +1,7 @@
 "use strict";
 
 const quickAccessKey = "capy.tools.quick-access.v1";
+const defaultQuickAccess = new Map([["files", "Find files"], ["create", "Create image"], ["meetings", "Meetings"]]);
 let unsavedQuickAccess;
 
 function showTools() {
@@ -9,7 +10,7 @@ function showTools() {
   const entries = [];
   const sections = Array.from(document.querySelectorAll("#toolGroups .tool-category"), group => {
     const title = group.querySelector("summary").textContent.trim();
-    const items = Array.from(group.querySelectorAll("button"), source => {
+    const items = Array.from(group.querySelectorAll("button")).filter(supportsCapyTool).map(source => {
       const id = source.dataset.nav || source.dataset.utility || source.dataset.toolId;
       const entry = {source, id, title:source.textContent.trim(), category:title, index:entries.length};
       entries.push(entry);
@@ -28,7 +29,10 @@ function showTools() {
     </div>
     <p class="tools-count" role="status"></p>
     <div class="tools-feedback"><span role="status"></span><button type="button" hidden>Try again</button></div>
-    <div class="tools-featured" role="group" aria-label="Quick access"></div>
+    <section class="tools-quick-access" aria-labelledby="toolsQuickAccessTitle">
+      <h2 id="toolsQuickAccessTitle">Quick access</h2>
+      <div class="tools-featured"></div>
+    </section>
     <dialog id="quickAccessDialog" aria-labelledby="quickAccessTitle">
       <form><h2 id="quickAccessTitle">Customize quick access</h2>
         <div class="tools-slots"></div>
@@ -42,17 +46,15 @@ function showTools() {
   const root = main.querySelector(".tools-workspace");
   const find = selector => root.querySelector(selector);
   const search = find("#toolsSearch"), category = find("select"), featured = find(".tools-featured");
+  const quickAccessSection = find(".tools-quick-access");
   const feedback = find(".tools-feedback span"), retry = find(".tools-feedback button");
   const alive = () => root.isConnected && navRevision === revision;
-  const arrow = '<span class="tools-arrow" aria-hidden="true">↗</span>';
   let attempt = 0;
   const pending = new Set();
 
   const available = entry => entry.id && entry.source.isConnected && !entry.source.disabled;
   const byId = new Map(entries.filter(available).map(entry => [entry.id,entry]));
-  const featuredNames = new Map(Array.from(document.querySelectorAll("#toolPicker [data-launch]"),
-    shortcut => [shortcut.dataset.launch, shortcut.textContent.trim()]));
-  const defaults = Array.from(featuredNames.keys()).filter(id => byId.has(id)).slice(0,3);
+  const defaults = [...defaultQuickAccess.keys()].filter(id => byId.has(id));
   function readQuickAccess() {
     try {
       const saved = unsavedQuickAccess ?? localStorage.getItem(quickAccessKey);
@@ -68,16 +70,15 @@ function showTools() {
     } catch { return defaults; }
   }
   let quickAccess = readQuickAccess();
-  function card(entry, shortcut = false) {
+  function toolButton(entry, shortcut = false) {
     const {source, index} = entry;
     const mark = icon(source.dataset.icon);
-    const title = esc(shortcut ? (featuredNames.get(entry.id) || entry.title) : entry.title);
+    const title = esc(shortcut ? (defaultQuickAccess.get(entry.id) || entry.title) : entry.title);
     const description = esc(source.dataset.description || "");
     const id = (shortcut ? "toolsFeature" : "toolsEntry") + index;
     const name = `aria-labelledby="${id}Name" aria-describedby="${id}Hint"`;
-    return shortcut ? `<button type="button" class="tools-feature" data-entry="${index}" data-feature="${esc(entry.id)}" ${name}>
-      <span class="tools-art" aria-hidden="true"><i></i><i></i>${mark}</span>${arrow}
-      <span class="tools-feature-copy"><strong id="${id}Name">${title}</strong><small id="${id}Hint">${description}</small></span>
+    return shortcut ? `<button type="button" class="tools-feature" data-entry="${index}" data-feature="${esc(entry.id)}">
+      ${mark}<span>${title}</span>
     </button>` : `<button type="button" class="tools-entry" data-entry="${index}" ${name}>
       <span class="tools-entry-mark" aria-hidden="true">${mark}</span>
       <span class="tools-entry-copy"><strong id="${id}Name">${title}</strong><small id="${id}Hint">${description}</small></span>
@@ -86,13 +87,13 @@ function showTools() {
   for (const section of sections) category.add(new Option(section.title, section.title));
   function renderQuickAccess() {
     featured.innerHTML = quickAccess.filter(id => byId.has(id) && available(byId.get(id)))
-      .map(id => card(byId.get(id), true)).join("");
+      .map(id => toolButton(byId.get(id), true)).join("");
   }
   renderQuickAccess();
   const catalog = find(".tools-catalog");
   catalog.innerHTML = sections.map((section, i) => `<section class="tools-group" aria-labelledby="toolsGroup${i}">
     <h2 id="toolsGroup${i}">${esc(section.title)}</h2>
-    <div>${section.items.map(entry => card(entry)).join("")}</div></section>`).join("");
+    <div>${section.items.map(entry => toolButton(entry)).join("")}</div></section>`).join("");
   const customize = find(".tools-customize"), dialog = find("#quickAccessDialog");
   customize.disabled = !byId.size;
   const slots = Array.from({length:3}, (_,i) => {
@@ -144,7 +145,7 @@ function showTools() {
     feedback.textContent = message;
   };
   if (!entries.length) {
-    find(".tools-filters").hidden = featured.hidden = true;
+    find(".tools-filters").hidden = quickAccessSection.hidden = true;
     feedback.textContent = "The tool catalog is unavailable.";
     retry.hidden = false;
     retry.onclick = () => { showTools(); document.querySelector("#toolsTitle")?.focus(); };
@@ -165,7 +166,7 @@ function showTools() {
       section.hidden = !visible;
       count += visible;
     }
-    featured.hidden = filtering || !featured.childElementCount;
+    quickAccessSection.hidden = filtering || !featured.childElementCount;
     find(".tools-empty").hidden = count !== 0;
     find(".tools-count").textContent = !filtering ? "" : count ? count + (count === 1 ? " tool" : " tools") : "No results";
     feedback.textContent = "";
@@ -179,7 +180,8 @@ function showTools() {
     if (event.key === "ArrowDown" && first) {
       event.preventDefault(); first.focus();
     } else if (event.key === "Enter" && first && search.value.trim()) {
-      event.preventDefault(); first.click();
+      const matches = [...catalog.querySelectorAll(".tools-group:not([hidden]) .tools-entry:not([hidden])")];
+      event.preventDefault(); preferredTool(matches, search.value)?.click();
     } else if (event.key === "Escape" && search.value) {
       event.preventDefault(); search.value = ""; filter();
     }

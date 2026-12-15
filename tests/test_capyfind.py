@@ -495,6 +495,7 @@ class FindTests(unittest.TestCase):
 
     def test_resume_persisted_live_only_after_reopen_and_unlock(self):
         self.enterContext(patch.object(find, "_WATCH_TICK", .05))
+        self.enterContext(patch.object(find, "_INTERVAL", .15))
         self.apply(self.root, live=True)
         self.wait()
         find.stop()

@@ -1,6 +1,7 @@
 # macOS platform layer (app/platform_macos.py). Install on top of the portable packages from requirements.txt
 # (the winrt-* and onnxruntime-qnn pins there are Windows-only and are skipped on a Mac).
 cryptography==51.0.0
+sqlcipher3==0.6.2
 pyobjc-core==13.1
 pyobjc-framework-Cocoa==13.1
 pyobjc-framework-Quartz==13.1

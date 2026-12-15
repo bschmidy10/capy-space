@@ -116,7 +116,7 @@ def _native_capture(source, endpoint, allowed, ready, on_chunk):
         raise OSError(f"Native audio endpoint failed{detail} (capture {result}).")
 
 
-def run_caption_capture(source, *, permitted, on_chunk, revision=None):
+def run_caption_capture(source, *, permitted, on_chunk, revision=None, microphone=None):
     """Capture until the original caption/meeting owner or Shield-off revision expires."""
     if source not in ("mic", "system", "loopback") or not callable(permitted) or not callable(on_chunk):
         raise ValueError("Choose a capture source and supply the recording callbacks.")
@@ -133,7 +133,13 @@ def run_caption_capture(source, *, permitted, on_chunk, revision=None):
     staged = _staged()
     if source == "mic":
         import sounddevice as sd
-        endpoint = _microphone(sd, {}) if staged else None
+        options = {}
+        if microphone is not None:
+            index, name = microphone
+            if sd.query_devices(index, kind="input")["name"] != name:
+                raise ValueError("The selected microphone changed. Choose it again.")
+            options["device"] = index
+        endpoint = _microphone(sd, options) if staged else None
         if not endpoint:
             # The configured input may be MME, DirectSound or ASIO. Preserve that exact host.
             done = threading.Event()
@@ -150,7 +156,7 @@ def run_caption_capture(source, *, permitted, on_chunk, revision=None):
 
             if allowed():
                 with sd.InputStream(samplerate=16000, channels=1, dtype="int16", blocksize=1600,
-                                    callback=receive, finished_callback=done.set):
+                                    callback=receive, finished_callback=done.set, **options):
                     while allowed() and not done.wait(0.05):
                         pass
             if errors:

@@ -21,17 +21,16 @@ from __future__ import annotations
 import ctypes
 import json
 import logging
-import os
 import subprocess
 import sys
 import threading
 import time
 import uuid
 from ctypes import wintypes as wt
-from pathlib import Path
+from osenv import profile_root
 
 log = logging.getLogger("powermodes")
-STATE = Path(os.environ["LOCALAPPDATA"]) / "MyRecall" / "data" / "power_modes.json"
+STATE = profile_root() / "data" / "power_modes.json"
 CAPY_PLAN = "c4b7e1a0-ca9b-4e5d-9a11-0c4b7e1aca9b"
 BALANCED = "381b4222-f694-41f0-9685-ff5bb260df2e"
 OVERLAYS = {"efficiency": "961cc777-2547-4f9d-8174-7d86181b8a7a", "balanced": "00000000-0000-0000-0000-000000000000",

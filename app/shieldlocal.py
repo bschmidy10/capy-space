@@ -110,6 +110,24 @@ def messages(history, limit=None, *, roles=("user", "assistant")):
     return result
 
 
+def recent_chat(history, context, answer_tokens):
+    """Bound conversation history while retaining the latest question and its image."""
+    budget = max(0, (context - answer_tokens - 2400) * 2)
+    kept = []
+    for entry in reversed(messages(history, 4000)):
+        content = entry["content"]
+        parts = content if isinstance(content, list) else [{"type": "text", "text": content}]
+        size = sum(len(p["text"].encode("utf-8", errors="replace")) if p["type"] == "text" else 3000
+                   for p in parts) + 24
+        if kept and size > budget:
+            break
+        kept.append(entry)
+        budget -= size
+    while len(kept) > 1 and kept[-1]["role"] == "assistant":
+        kept.pop()
+    return kept[::-1]
+
+
 def _body(port, raw):
     source = json.loads(raw)
     if not isinstance(source, dict):

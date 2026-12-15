@@ -1,5 +1,6 @@
 """Platform layer: selection, and the OS-independent parts of the macOS implementation (runs on any OS)."""
 import importlib.util
+import os
 import sys
 import types
 import unittest
@@ -11,6 +12,26 @@ sys.path.insert(0, str(APP))
 
 import capyplatform as cp  # noqa: E402
 import platform_macos as mac  # noqa: E402
+
+
+class MacBatterySource(unittest.TestCase):
+    def test_discharging_takes_priority_over_the_ac_header(self):
+        from types import SimpleNamespace
+        import power
+        report = "Now drawing from 'AC Power'\n -InternalBattery-0 (id=4)\t100%; discharging; present: true\n"
+        with patch.object(power.subprocess, "run", side_effect=[
+            SimpleNamespace(stdout=report), SimpleNamespace(stdout="lowpowermode 0\n")
+        ]):
+            self.assertEqual(power._mac_status(), {"ac": False, "percent":100, "saver":False, "battery":True})
+
+    def test_charged_on_ac_stays_in_full_power(self):
+        from types import SimpleNamespace
+        import power
+        report = "Now drawing from 'AC Power'\n -InternalBattery-0 (id=4)\t99%; charged; present: true\n"
+        with patch.object(power.subprocess, "run", side_effect=[
+            SimpleNamespace(stdout=report), SimpleNamespace(stdout="lowpowermode 0\n")
+        ]):
+            self.assertTrue(power._mac_status()["ac"])
 
 HAVE_CRYPTOGRAPHY = importlib.util.find_spec("cryptography") is not None
 
@@ -112,16 +133,17 @@ class KeychainEncryption(unittest.TestCase):
 class TouchIdSession(unittest.TestCase):
     def setUp(self):
         self.screen_locked = False
+        self.login = 42
         self.answer = cp.VERIFIED
         self.prompts = 0
-        self.unlock = mac.TouchId(screen_locked=lambda: self.screen_locked)
+        self.unlock = mac.TouchId(login_session=lambda: (self.login, not self.screen_locked))
         self.unlock.verify = self.verify
 
     def verify(self, message):
         self.prompts += 1
         return self.answer
 
-    def test_session_lasts_until_the_screen_locks(self):
+    def test_screen_lock_suspends_access_until_the_same_login_resumes(self):
         self.assertFalse(self.unlock.session_active())
         self.assertEqual(cp.VERIFIED, self.unlock.session_unlock())
         grant = self.unlock.session_grant()
@@ -130,10 +152,62 @@ class TouchIdSession(unittest.TestCase):
         self.assertEqual(1, self.prompts)
         self.screen_locked = True
         self.assertFalse(self.unlock.session_active())
+        self.assertEqual(cp.CANCELED, self.unlock.session_unlock())
         self.screen_locked = False
-        self.assertFalse(self.unlock.session_active())  # the grant does not come back after the screen unlocks
-        self.unlock.session_unlock()
+        self.assertTrue(self.unlock.session_active())
         self.assertNotEqual(grant, self.unlock.session_grant())
+        self.assertEqual(cp.VERIFIED, self.unlock.session_unlock())
+        self.assertEqual(1, self.prompts)
+
+    def test_logout_and_process_restart_require_a_new_prompt(self):
+        self.unlock.session_unlock()
+        self.login = None
+        self.assertIsNone(self.unlock.session_grant())
+        self.login = 43
+        self.assertFalse(self.unlock.session_active())
+        self.assertEqual(cp.VERIFIED, self.unlock.session_unlock())
+        restarted = mac.TouchId(login_session=lambda: (self.login, True))
+        restarted.verify = self.verify
+        self.assertFalse(restarted.session_active())
+        self.assertEqual(cp.VERIFIED, restarted.session_unlock())
+        self.assertEqual(3, self.prompts)
+
+    def test_host_exit_revokes_access_even_if_its_server_is_alive(self):
+        with patch.dict(os.environ, CAPY_HOST="mac-app"), patch.object(mac.os, "getppid", return_value=70) as parent:
+            hosted = mac.TouchId(login_session=lambda: (self.login, True))
+            hosted.verify = self.verify
+            self.assertEqual(cp.VERIFIED, hosted.session_unlock())
+            parent.return_value = 1
+            self.assertIsNone(hosted.session_grant())
+            self.assertEqual(cp.CANCELED, hosted.session_unlock())
+            self.assertEqual(1, self.prompts)
+
+    def test_verification_does_not_restore_a_revoked_grant(self):
+        def verify_and_lock(_):
+            self.unlock.session_revoke()
+            return cp.VERIFIED
+        self.unlock.verify = verify_and_lock
+        self.assertEqual(cp.CANCELED, self.unlock.session_unlock())
+        self.assertIsNone(self.unlock.session_grant())
+
+    def test_mac_login_requires_the_active_console_user(self):
+        console = {"kCGSSessionUserIDKey": 501, "kCGSessionLoginDoneKey": True,
+                   "kCGSSessionOnConsoleKey": True}
+        quartz = types.SimpleNamespace(CGSessionCopyCurrentDictionary=lambda: console,
+                                      kCGSessionUserIDKey="kCGSSessionUserIDKey",
+                                      kCGSessionLoginDoneKey="kCGSessionLoginDoneKey",
+                                      kCGSessionOnConsoleKey="kCGSSessionOnConsoleKey")
+        security = types.SimpleNamespace(callerSecuritySession=-1, sessionHasGraphicAccess=16,
+                                         SessionGetInfo=lambda *_: (0, 42, 16))
+        with patch.dict(sys.modules, Quartz=quartz, Security=security), patch.object(mac.os, "getuid", return_value=501, create=True):
+            self.assertEqual((42, True), mac._login_session())
+            console["CGSSessionScreenIsLocked"] = True
+            self.assertEqual((42, False), mac._login_session())
+            console["CGSSessionScreenIsLocked"] = False
+            console["kCGSSessionUserIDKey"] += 1
+            self.assertEqual((42, False), mac._login_session())
+            security.SessionGetInfo = lambda *_: (-1, None, None)
+            self.assertEqual((None, False), mac._login_session())
 
     def test_revoke_and_failed_prompt_leave_no_grant(self):
         self.unlock.session_unlock()

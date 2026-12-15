@@ -31,6 +31,7 @@ async function exercise(browser) {
     window.main = document.querySelector('main');
     window.navRevision = 0;
     window.setNav = () => { ++navRevision; };
+    window.mountWorkspaceFilters = () => {};  // saved filters live in app.js, which this fixture doesn't load
     window.esc = s => String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
     window.openCapyUtility = id => { if (id !== 'capyplugins') throw Error(id); return showCapyPlugins(); };
     window.mountShieldClient = () => {};

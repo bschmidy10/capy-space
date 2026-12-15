@@ -53,6 +53,13 @@ rm -rf "$RES/python"
 tar -xzf "$work/python.tar.gz" -C "$work"
 mv "$work/python" "$RES/python"
 PY="$RES/python/bin/python3"
+# The bundled CPython uses the verified macOS 3.13 SQLCipher wheel selected by pip.
+cat > "$work/sqlcipher.txt" <<'EOF'
+sqlcipher3==0.6.2 \
+  --hash=sha256:8e1ff6079603dfd955d57c26dad5eab14f6baacdc643d8753dd651913ba789cf \
+  --hash=sha256:8093773cd59b2a205d2cdb21383a93f7725126497032c269983ed89a89993631
+EOF
+"$PY" -m pip install -q --only-binary=:all: --no-deps --require-hashes -r "$work/sqlcipher.txt"
 "$PY" -m pip install -q --no-cache-dir --disable-pip-version-check -r "$REPO/requirements.txt" -r "$REPO/requirements-macos.txt"
 
 # --- Capy Space's code
@@ -77,6 +84,19 @@ mkdir -p "$RES/capy/bin"
 cp -R "$(dirname "$server")"/. "$RES/capy/bin"/
 echo "$LLAMA_TAG" > "$RES/capy/bin/LLAMA_VERSION"
 
+# Keep diffusion in its own directory so its ggml runtime cannot collide with llama.cpp.
+if [[ -n "${CAPY_IMAGE_ENGINE_CACHE:-}" ]]; then
+  cache="$CAPY_IMAGE_ENGINE_CACHE"
+  if [[ ! -x "$cache/sd-cli" ]] || ! (cd "$cache" && shasum -a 256 -c SHA256SUMS); then
+    bash build-image-engine.sh "$cache"
+    (cd "$cache" && shasum -a 256 sd-cli LICENSE REVISION > SHA256SUMS)
+  fi
+  mkdir -p "$RES/capy/bin/diffusion"
+  cp "$cache/sd-cli" "$cache/LICENSE" "$cache/REVISION" "$RES/capy/bin/diffusion/"
+else
+  bash build-image-engine.sh "$RES/capy/bin/diffusion"
+fi
+
 # --- byte-compile Python's own files now; at run time the app sends new caches to the data folder
 # (PYTHONPYCACHEPREFIX), so the signed bundle never changes
 "$PY" -m compileall -q -j 0 "$RES/python/lib" >/dev/null || true
@@ -84,12 +104,18 @@ echo "$LLAMA_TAG" > "$RES/capy/bin/LLAMA_VERSION"
 # --- sign: every Mach-O inside first (ad-hoc, no hardened runtime: they're separate processes and plug-ins of
 # Python), then the app itself as build-app.sh does.
 echo "Signing…"
+timestamp=--timestamp=none
+nested_options=(--timestamp=none)
+if [[ "${CAPY_NOTARIZE:-0}" == "1" ]]; then
+  timestamp=--timestamp
+  nested_options=(--timestamp --options runtime)
+fi
 while IFS= read -r -d '' f; do
   if file -b "$f" | grep -q 'Mach-O'; then
-    codesign --force --sign "${CODESIGN_IDENTITY:--}" --timestamp=none "$f"
+    codesign --force --sign "${CODESIGN_IDENTITY:--}" "${nested_options[@]}" "$f"
   fi
 done < <(find "$RES/python" "$RES/capy/bin" -type f -print0)
-codesign --force --options runtime --timestamp=none --entitlements Resources/CapySpace.entitlements \
+codesign --force "$timestamp" --options runtime --entitlements Resources/CapySpace.entitlements \
   --sign "${CODESIGN_IDENTITY:--}" "$APP"
 codesign --verify --deep --strict "$APP"
 du -sh "$APP"

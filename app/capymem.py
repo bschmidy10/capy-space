@@ -19,12 +19,12 @@ import os
 import re
 import threading
 import time
-from pathlib import Path
+from osenv import profile_root
 
 import numpy as np
 
 log = logging.getLogger("capymem")
-PATH = Path(os.environ["LOCALAPPDATA"]) / "MyRecall" / "data" / "capy_memory.dat"
+PATH = profile_root() / "data" / "capy_memory.dat"
 EMBED = None  # set by Capy Space: texts -> unit vectors (local nomic embedder)
 _lock = threading.RLock()
 _cache: dict = {}

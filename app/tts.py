@@ -6,17 +6,16 @@ Speaker.stop() cuts it off at once (barge-in). wav_bytes(text) returns audio for
 from __future__ import annotations
 
 import io
-import os
 import queue
 import re
 import threading
 import time
 import wave
-from pathlib import Path
+from osenv import profile_root
 
 import numpy as np
 
-ROOT = Path(os.environ["LOCALAPPDATA"]) / "MyRecall"
+ROOT = profile_root()
 MODEL = ROOT / "models" / "kokoro" / "kokoro-v1.0.onnx"
 VOICES = ROOT / "models" / "kokoro" / "voices-v1.0.bin"
 _k = None
