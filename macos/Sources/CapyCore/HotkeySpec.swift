@@ -48,6 +48,17 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
         fromConfig(data: data, key: "mac_captions_hotkey", fallback: defaultCaptionsSpec)
     }
 
+    /// The Click to Do shortcut (clicktodo_hotkey on Windows): `mac_clicktodo_hotkey` in config.json.
+    public static let defaultClickToDoSpec = "ctrl+option+q"
+
+    /// Reads `mac_clicktodo_hotkey`; "off" (or "") turns it off, and so does Click to Do being off in Preferences
+    /// (`clicktodo`: false). Invalid values fall back to the default.
+    public static func clickToDoFromConfig(data: Data?) -> HotkeySpec? {
+        let object = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+        if object?["clicktodo"] as? Bool == false { return nil }
+        return fromConfig(data: data, key: "mac_clicktodo_hotkey", fallback: defaultClickToDoSpec)
+    }
+
     /// Reads `mac_hotkey` from config.json; a missing, unreadable or invalid value falls back to the default.
     public static func fromConfig(data: Data?) -> HotkeySpec {
         fromConfig(data: data, key: "mac_hotkey", fallback: defaultSpec) ?? HotkeySpec(defaultSpec)!  // can't be off

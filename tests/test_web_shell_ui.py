@@ -843,9 +843,10 @@ async function checkHistoryStatus(page, proof) {
       await page.evaluate(()=>showTools());
       const catalog = el(".tools-catalog");
       await catalog.getByRole("button",{name:"Live captions",exact:true}).waitFor();
-      for (const name of ["Camera effects", "Click to Do", "Change Windows settings"]) {
+      for (const name of ["Camera effects", "Change Windows settings"]) {
         assert.equal(await catalog.getByRole("button",{name,exact:true}).count(),0);
       }
+      assert.equal(await catalog.getByRole("button",{name:"Click to Do",exact:true}).count(),1);
       await el("#commandTrigger").press("Enter");
       assert.equal(await el("#workspaceDestinations button:visible").count(),5);
       assert.equal(await el("#toolPicker .tool-category:visible").count(),0);

@@ -41,6 +41,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var captionsHotKey: GlobalHotKey?
     private var captions: CaptionPanel?
     private var callPrompt: CallPromptPanel?
+    private var clickToDo: ClickToDo?
+    private var clickToDoHotKey: GlobalHotKey?
+    private var clickToDoItem: NSMenuItem?
     private var models: ModelSetup?
     private var modelsItem: NSMenuItem?
     private var imageModelsItem: NSMenuItem?
@@ -108,6 +111,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             self?.postActivity("Taking notes for your \(app) call. They stop when it ends.", view: "meetings", unique: true)
         }
         self.callPrompt = callPrompt
+        let clickToDo = ClickToDo(client: client)
+        clickToDo.onNeedsPermission = { [weak self] in self?.clickToDoNeedsPermission() }
+        clickToDo.onSearchCapy = { [weak self] query in
+            self?.client?.inject(question: query) { _ in self?.overlay?.show(view: "home") }
+        }
+        self.clickToDo = clickToDo
 
         let overlay = OverlayController(paths: paths, hub: hub, client: client)
         overlay.onAvailabilityChange = { [weak self] up in self?.availabilityChanged(up) }
@@ -172,6 +181,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             if captionsHotKey == nil { overlay.log("captions hotkey \(captionsSpec) unavailable") }
         }
 
+        if let clickSpec = HotkeySpec.clickToDoFromConfig(data: try? Data(contentsOf: paths.config)) {
+            clickToDoHotKey = GlobalHotKey(clickSpec) { [weak self] in
+                MainActor.assumeIsolated { self?.openClickToDo() }
+            }
+            if clickToDoHotKey == nil { overlay.log("Click to Do hotkey \(clickSpec) unavailable") }
+            if let item = clickToDoItem, clickSpec.key.count == 1 {
+                item.keyEquivalent = clickSpec.key
+                item.keyEquivalentModifierMask = modifierMask(clickSpec)
+            }
+        } else {
+            clickToDoItem?.isHidden = true
+        }
+        clickToDo.log = { [weak overlay] message in overlay?.log(message) }
+
         overlay.boot()
         let links = queuedLinks
         queuedLinks = []
@@ -190,6 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         case .captions: captions?.toggle()
         case .imageReady: postActivity("A Capy image is ready", view: "create")
         case .scoreFinal: postActivity("A game you follow has a final score", view: "scoreboard")
+        case .clickToDo: openClickToDo()
         case .callPrompt: if let app = command.app { callPrompt?.show(app: app) }
         case .callStarted:
             if let app = command.app {
@@ -236,6 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         overlay?.hide(restoreFocus: true)
         captions?.hide()
         callPrompt?.close()
+        clickToDo?.close()
         models?.cancel()
         control?.stop()
         // Give the server time to save meeting notes and stop its model servers.
@@ -361,6 +386,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         openItem = open
         windowModeItem = add(menu, "Open as Window", #selector(toggleWorkspace))
+        clickToDoItem = add(menu, "Click to Do", #selector(openClickToDo))
         add(menu, "Settings", #selector(openPrefs))
         updatesItem = add(menu, "Check for Updates…", #selector(checkForUpdates))
         menu.addItem(.separator())
@@ -581,7 +607,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let primary = hotKey == nil ? "Unavailable" : "Ready"
         let alert = NSAlert()
         alert.messageText = "Capy Space keyboard shortcuts"
-        alert.informativeText = "\(hotkeySpec) — \(primary)\nDouble-tap ⌘ — \(command.rawValue)"
+        let clickSpec = HotkeySpec.clickToDoFromConfig(data: try? Data(contentsOf: paths.config))
+        let click = clickSpec.map { "\n\($0) Click to Do — " + (clickToDoHotKey == nil ? "Unavailable" : "Ready") } ?? ""
+        alert.informativeText = "\(hotkeySpec) — \(primary)\nDouble-tap ⌘ — \(command.rawValue)" + click
         alert.addButton(withTitle: "Done")
         if command == .needsPermission {
             alert.addButton(withTitle: "Open Input Monitoring")
@@ -638,6 +666,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     @objc private func downloadModels() { models?.offer() }
     @objc private func downloadImageModels() { models?.offerMedia() }
     @objc private func toggleWorkspace() { overlay?.toggleWorkspace() }
+
+    /// Click to Do over the screen with the pointer; the Capy Space panel steps aside first so it isn't in the way.
+    @objc private func openClickToDo() {
+        guard let clickToDo else { return }
+        if clickToDo.isShown { clickToDo.close(); return }
+        if overlay?.isShown == true {
+            overlay?.hide(restoreFocus: true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.clickToDo?.open() }
+        } else {
+            clickToDo.open()
+        }
+    }
+
+    private func clickToDoNeedsPermission() {
+        let alert = NSAlert()
+        alert.messageText = "Click to Do needs Screen Recording"
+        alert.informativeText = "Allow Capy Space under System Settings → Privacy & Security → Screen & System Audio Recording, then try again."
+        alert.addButton(withTitle: "Open Settings")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn { openPrivacySettings() }
+    }
     @objc private func zoomIn() { overlay?.changeZoom(by: 1) }
     @objc private func zoomOut() { overlay?.changeZoom(by: -1) }
     @objc private func resetZoom() { overlay?.resetZoom() }

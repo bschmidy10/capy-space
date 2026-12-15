@@ -395,8 +395,10 @@ function isNativeMacApp() {
   return window.chrome?.webview?.platform === "macos";
 }
 function supportsCapyTool(button) {
-  return !button.hasAttribute("data-windows-only") ||
-    (window.capyRuntimePlatform ? window.capyRuntimePlatform === "windows" : !commandOnMac);
+  const platform = window.capyRuntimePlatform || (commandOnMac ? "macos" : "windows");
+  if (button.hasAttribute("data-windows-only")) return platform === "windows";
+  if (button.hasAttribute("data-desktop-only")) return platform === "windows" || platform === "macos";  // Click to Do
+  return true;
 }
 function preferredTool(buttons, query) {
   const name = query.trim().toLowerCase();

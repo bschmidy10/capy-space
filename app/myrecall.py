@@ -2799,6 +2799,53 @@ def trigger_helper(name: str, command: str) -> bool:
         return False
 
 
+def clicktodo_action(handler, cfg: dict, body: dict):
+    """One Click to Do action for the Mac overlay. Text actions stream plain text; "Calendar" answers JSON after
+    opening the event in the calendar app, where the user reviews it before saving."""
+    import clickactions
+    import tempfile
+    action = str(body.get("action", ""))
+    image = str(body.get("image") or "")
+    image = image if image.startswith("data:image/") and len(image) < 4_000_000 else None
+    try:
+        system, content, max_tokens = clickactions.request(action, str(body.get("text", "")), str(body.get("question", "")),
+                                                           str(body.get("language", "")), image)
+    except ValueError as exc:
+        return handler._json({"error": str(exc)}, 400)
+    if action == "Calendar":
+        if shieldpolicy.enabled():
+            return handler._json({"error": "Capy Shield blocks sharing this selection with another app."}, 403)
+        parts: list[str] = []
+        stream_chat(cfg, [{"role": "user", "content": content}], parts.append, system=system, limit=20000,
+                    max_tokens=max_tokens)
+        try:
+            ev = clickactions.parse_event("".join(parts))
+            path = Path(tempfile.gettempdir()) / f"capy-event-{int(time.time())}.ics"
+            path.write_text(clickactions.make_ics(ev), encoding="utf-8", newline="")
+            shieldpolicy.require_unprotected()
+            capyplatform.open_path(str(path))
+        except PermissionError as exc:
+            return handler._json({"error": str(exc)}, 403)
+        except (ValueError, TypeError, OSError) as exc:
+            return handler._json({"error": f"Couldn't read an event from that text ({exc})."}, 422)
+        return handler._json({"title": str(ev.get("title") or "Event")})
+    handler.send_response(200)
+    handler.send_header("Content-Type", "text/plain; charset=utf-8")
+    handler.send_header("Cache-Control", "no-store")
+    handler.end_headers()
+
+    def write(t):
+        handler.wfile.write(t.encode("utf-8"))
+        handler.wfile.flush()
+    try:
+        stream_chat(cfg, [{"role": "user", "content": content}], write, system=system, limit=20000, max_tokens=max_tokens)
+    except (BrokenPipeError, ConnectionResetError):
+        pass  # the overlay closed
+    except Exception as exc:
+        log.warning("click to do: %s", exc)
+        write(f"\n\nModel error: {exc}")
+
+
 def save_prefs(cfg: dict, prefs: dict) -> dict:
     changed = {}
     for k in HOTKEY_KEYS:
@@ -4948,8 +4995,15 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 if u.path == "/api/selfcheck/run":
                     threading.Thread(target=SELFCHECK.run, args=(cfg, embedder, selfcheck_ctx()), daemon=True).start()
                     return self._json({"started": True})
+                if u.path == "/api/clicktodo/state":  # the Mac overlay, as it opens: may it hand things to other apps?
+                    return self._json({"shield": shieldpolicy.enabled(), "langs": __import__("clickactions").LANGS})
+                if u.path == "/api/clicktodo/action":  # the Mac overlay's AI actions (Windows runs them in clicktodo.py)
+                    return clicktodo_action(self, cfg, body)
                 if u.path == "/api/hub/trigger":
                     what = str(body.get("what"))
+                    if what == "clicktodo" and sys.platform == "darwin":
+                        import hubmac
+                        return self._json({"ok": cfg.get("clicktodo", True) and hubmac.overlay_cmd("clicktodo")})
                     ok = (trigger_helper("clicktodo", "clicktodo") if what == "clicktodo" else
                           trigger_helper("livecaptions", "toggle") if what == "captions" else False)
                     return self._json({"ok": ok})

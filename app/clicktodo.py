@@ -37,6 +37,7 @@ from tkinter import filedialog
 
 sys.path.insert(0, os.path.dirname(__file__))
 import myrecall as mr  # noqa: E402  (shares config, DPI awareness, LLM autostart)
+from clickactions import LANGS, PROMPTS, calendar_prompt, make_ics, resolve_dates  # noqa: E402,F401
 import nativeglass
 import hubwin  # noqa: E402  (Copilot key + hub window)
 
@@ -190,17 +191,6 @@ def copy_image(img: Image.Image):
 # --------------------------------------------------------------------------- LLM
 
 
-PROMPTS = {
-    "Summarize": "Summarize the following text in 3-5 short bullet points. Output only the bullets.",
-    "Explain": "Explain the following text in plain, simple language for a non-expert. Be concise.",
-    "Rewrite: more formal": "Rewrite the following text to be more formal and professional. Output only the rewritten text.",
-    "Rewrite: more casual": "Rewrite the following text to be more casual and friendly. Output only the rewritten text.",
-    "Rewrite: shorter": "Rewrite the following text to be about half as long, keeping the key points. Output only the rewritten text.",
-    "Rewrite: fix grammar": "Fix spelling and grammar in the following text without changing its meaning. Output only the corrected text.",
-}
-LANGS = ["English", "Spanish", "French", "German", "Italian", "Portuguese", "Japanese", "Chinese", "Korean"]
-
-
 def _data_url(img: Image.Image, max_side=1024) -> str:
     import base64
     im = img.convert("RGB")
@@ -239,52 +229,6 @@ def stream_llm(cfg, system: str, user: str, out: queue.Queue, max_tokens=700, im
         out.put(("done", None))
     except Exception as e:
         out.put(("err", f"LLM error: {e}"))
-
-
-WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
-
-
-def resolve_dates(text: str, now: datetime | None = None) -> str:
-    """Rewrite 'today', 'tomorrow', '(this|next) <weekday>' into explicit dates the model can copy."""
-    now = now or datetime.now()
-
-    def wd(m):
-        target = [w[:3] for w in WEEKDAYS].index(m.group(2).lower()[:3])
-        ahead = (target - now.weekday()) % 7 or 7  # always a future day
-        d = now + timedelta(days=ahead)
-        return f"{d:%A %Y-%m-%d}"
-
-    text = re.sub(r"\btoday\b", f"{now:%A %Y-%m-%d}", text, flags=re.I)
-    text = re.sub(r"\btomorrow\b", f"{now + timedelta(days=1):%A %Y-%m-%d}", text, flags=re.I)
-    # leave weekdays alone when an explicit date follows (e.g. "Friday Dec 4")
-    return re.sub(r"\b(next |this |on )?(mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(?:day|sday|nesday|rsday|urday)?\b"
-                  r"(?!,?\s+(?:\d|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))", wd, text, flags=re.I)
-
-
-def calendar_prompt() -> str:
-    """Small models can't do date math, so hand them a lookup table of the coming days."""
-    now = datetime.now()
-    days = "\n".join(
-        f"- {(now + timedelta(days=i)):%A %Y-%m-%d}" + (" (today)" if i == 0 else " (tomorrow)" if i == 1 else "")
-        for i in range(15))
-    return ("Extract one calendar event from the text. Current time: " + now.strftime("%A %Y-%m-%d %H:%M") + ".\n"
-            "Use this table to turn weekday names into dates. 'This <weekday>' or just '<weekday>' means the first "
-            "matching day after today; 'next <weekday>' means the same unless that day is tomorrow.\n" + days + "\n"
-            'Reply with ONLY a JSON object: {"title": str, "start": "YYYY-MM-DDTHH:MM", '
-            '"end": "YYYY-MM-DDTHH:MM" or null, "location": str or null, "notes": str or null}.')
-
-
-def make_ics(ev: dict) -> str:
-    def ts(s):
-        return datetime.fromisoformat(s).strftime("%Y%m%dT%H%M%S")
-    start = ev.get("start") or datetime.now().replace(minute=0, second=0, microsecond=0).isoformat()
-    end = ev.get("end") or (datetime.fromisoformat(start) + timedelta(hours=1)).isoformat()
-    esc = lambda s: str(s or "").replace("\\", "\\\\").replace(",", "\\,").replace(";", "\\;").replace("\n", "\\n")
-    return "\r\n".join([
-        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//MyRecall//Click to Do//EN", "BEGIN:VEVENT",
-        f"UID:{int(time.time() * 1000)}@myrecall", f"DTSTAMP:{datetime.now().strftime('%Y%m%dT%H%M%S')}",
-        f"DTSTART:{ts(start)}", f"DTEND:{ts(end)}", f"SUMMARY:{esc(ev.get('title') or 'Event')}",
-        f"LOCATION:{esc(ev.get('location'))}", f"DESCRIPTION:{esc(ev.get('notes'))}", "END:VEVENT", "END:VCALENDAR", ""])
 
 
 # --------------------------------------------------------------------------- UI
