@@ -80,27 +80,27 @@ class PowerStatusCache(unittest.TestCase):
 
 
 class ForegroundTracker(unittest.TestCase):
-    def test_idle_skips_the_window_list(self):
-        calls = []
+    def run_tracker(self, calls, seconds=0.1):
         stop = threading.Event()
+        timer = threading.Timer(seconds, stop.set)
+        timer.start()
 
         def fg():
             calls.append(1)
-            if len(calls) >= 1:
-                stop.set()
-            return {"title": "Doc", "app": "Pages"}
-        screenctx.LAST.clear()
+            return {"title": "Doc", "app": "Pages", "hwnd": 1}
         with patch.object(screenctx, "TRACK_SECONDS", 0.01):
-            screenctx.tracker(fg, stop, idle_seconds=lambda: 100)  # first look happens: nothing remembered yet
-        self.assertEqual(1, len(calls))
-        stop2 = threading.Event()
-        timer = threading.Timer(0.1, stop2.set)
-        timer.start()
-        with patch.object(screenctx, "TRACK_SECONDS", 0.01):
-            screenctx.tracker(fg, stop2, idle_seconds=lambda: 100)
+            screenctx.tracker(fg, stop, idle_seconds=lambda: 100)
         timer.join()
-        self.assertEqual(1, len(calls))  # idle: never asked again
-        screenctx.LAST.clear()
+
+    def test_idle_skips_the_window_list_while_fresh(self):
+        calls = []
+        screenctx.LAST = {}
+        self.addCleanup(setattr, screenctx, "LAST", {})
+        self.run_tracker(calls)
+        self.assertEqual(1, len(calls))  # first look happens, then idle: not asked again while it's fresh
+        screenctx.LAST = {**screenctx.LAST, "ts": 0}
+        self.run_tracker(calls)
+        self.assertEqual(2, len(calls))  # stale: looks once more
 
 
 if __name__ == "__main__":

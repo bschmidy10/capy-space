@@ -65,8 +65,9 @@ def tracker(foreground_window, stop: threading.Event, idle_seconds=None):
     global LAST
     while not stop.wait(TRACK_SECONDS):
         try:
-            if idle_seconds is not None and LAST and idle_seconds() > 2:
-                continue
+            if (idle_seconds is not None and LAST and time.monotonic() - LAST.get("ts", 0) < SOURCE_AGE / 3
+                    and idle_seconds() > 2):
+                continue  # still look every SOURCE_AGE / 3, so the remembered window never goes stale
             fg = foreground_window()
             if not fg or not fg.get("title"):
                 LAST = {}
