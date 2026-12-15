@@ -28,5 +28,11 @@ app="$mount_path/Capy Space.app"
 app_id="io.github.bschmidy10.capyspace"
 [[ "$(/usr/bin/plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" == "$app_id" ]]
 /usr/bin/codesign --verify --deep --strict -R="$developer_id and identifier \"$app_id\"" "$app"
+# The app carries its own ticket, so the copy in Applications opens offline without "Open Anyway".
+/usr/bin/xcrun stapler validate "$app"
 /usr/sbin/spctl --assess --type execute --verbose=2 "$app"
+# Updates keep macOS permissions only while the designated requirement stays the same: bundle ID and team.
+requirement="$(/usr/bin/codesign --display --requirements - "$app" 2>&1)"
+grep -Eq "^designated => identifier \"$app_id\" " <<< "$requirement"
+grep -Eq "^designated => .*certificate leaf\[subject\.OU\] = \"?$team\"?" <<< "$requirement"
 echo "Verified Capy Space distribution disk image."
