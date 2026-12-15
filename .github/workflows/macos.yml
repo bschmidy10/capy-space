@@ -183,6 +183,18 @@ jobs:
           for i in $(seq 90); do nc -z 127.0.0.1 18200 && break; sleep 1; done
           if nc -z 127.0.0.1 18200; then echo "server answered"; else tail -60 "$root/server.log"; kill $pid || true; exit 1; fi
           kill $pid; wait $pid || true
+          if [[ "${CAPY_NOTARIZE:-0}" == 1 ]]; then
+            # Releases run Python with the hardened runtime: check the callbacks and frameworks the server relies on.
+            py="$(cd "$RES/python/bin" && pwd -P)/$(readlink "$RES/python/bin/python3" || echo python3)"
+            codesign --display --verbose=2 "$py" 2>&1 | grep -q 'flags=.*runtime'
+            codesign --display --entitlements - --xml "$py" | grep -q com.apple.security.device.audio-input
+            PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 "$RES/python/bin/python3" -I -c '
+          import ctypes
+          assert ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int)(lambda x: x + 1)(41) == 42
+          import objc, AVFoundation, ScreenCaptureKit, Vision, Security
+          print("Hardened Python runs ctypes callbacks and loads PyObjC")
+          '
+          fi
           # Nothing may be written inside the signed app.
           codesign --verify --deep --strict "build/Capy Space.app"
           if find "build/Capy Space.app" -newer "$root/stamp" | grep -q .; then
@@ -193,6 +205,14 @@ jobs:
         with:
           path: ${{ runner.temp }}/capy-image-engine
           key: ${{ steps.renderer-cache.outputs.cache-primary-key }}
+      - name: Notarize and staple the app
+        if: env.CAPY_NOTARIZE == '1'
+        working-directory: macos
+        env:
+          NOTARY_KEY: ${{ secrets.MACOS_NOTARY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: bash notarize.sh "build/Capy Space.app"
       - name: Disk image
         working-directory: macos
         run: ./make-dmg.sh
@@ -205,14 +225,9 @@ jobs:
           NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
           DEVELOPER_TEAM_ID: ${{ vars.MACOS_TEAM_ID }}
         run: |
-          umask 077
-          key="$(mktemp "$RUNNER_TEMP/capy-notary.XXXXXX")"
-          trap 'rm -f "$key"' EXIT
-          printf '%s' "$NOTARY_KEY" | base64 --decode > "$key"
           dmg="build/Capy-Space-macOS.dmg"
           codesign --force --timestamp --sign "$CODESIGN_IDENTITY" "$dmg"
-          xcrun notarytool submit "$dmg" --key "$key" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --wait --timeout 20m
-          xcrun stapler staple "$dmg"
+          bash notarize.sh "$dmg"
           bash verify-release.sh "$dmg" "$DEVELOPER_TEAM_ID"
       - name: Sign and verify the updater feed
         id: verify

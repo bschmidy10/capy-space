@@ -103,12 +103,38 @@ For distribution, limit the `macos-release` environment to protected version tag
 available. Add `MACOS_SIGNING_P12` and `MACOS_SIGNING_P12_PASSWORD` for the Developer ID Application certificate. Set
 `MACOS_NOTARY_P8` to the base64-encoded App Store Connect team key and configure its `MACOS_NOTARY_KEY_ID`
 and `MACOS_NOTARY_ISSUER_ID`. Set `MACOS_TEAM_ID` in that environment to your Apple Developer team ID.
-The release workflow timestamps, notarizes and staples the disk image, then checks the image and bundled app
-against that team before publishing. To verify a downloaded disk image, run:
+The release workflow signs every executable with the hardened runtime, notarizes and staples the app, puts it in
+the disk image, then notarizes and staples the image too. It checks the image and the bundled app against that team
+before publishing. Because the app carries its own ticket, the copy in Applications opens on first launch without
+**Open Anyway**, even offline. The bundled Python gets the hardened-runtime exceptions in
+`Resources/CapyPython.entitlements` (ctypes/PyObjC callbacks, microphone, Apple events), and the release smoke test
+checks them. If Apple rejects a submission, `notarize.sh` prints Apple's log, which names each file that failed.
+To verify a downloaded disk image, run:
 
 ```bash
 bash macos/verify-release.sh /path/to/Capy-Space-macOS.dmg YOUR_TEAM_ID
 ```
+
+### What the Apple Developer account provides
+
+All of these come from one paid Apple Developer Program membership (individual is fine). Put the secrets and
+variables in the `macos-release` environment (Settings → Environments), not at repository level.
+
+| Name | Kind | Where it comes from |
+| --- | --- | --- |
+| `MACOS_SIGNING_P12` | secret | A **Developer ID Application** certificate (Certificates, Identifiers & Profiles → Certificates → +). Export it with its private key from Keychain Access as a `.p12`, then `base64 -i cert.p12 \| pbcopy`. |
+| `MACOS_SIGNING_P12_PASSWORD` | secret | The password you chose when exporting the `.p12`. |
+| `MACOS_NOTARY_P8` | secret | App Store Connect → Users and Access → Integrations → **Team Keys** → +, with the Developer role. Download the `.p8` (only offered once), then `base64 -i AuthKey_XXXX.p8 \| pbcopy`. |
+| `MACOS_NOTARY_KEY_ID` | secret | The Key ID shown beside that key. |
+| `MACOS_NOTARY_ISSUER_ID` | secret | The Issuer ID shown above the team keys list. |
+| `MACOS_TEAM_ID` | variable | The 10-character Team ID under Membership details. |
+| `MACOS_SPARKLE_PUBLIC_KEY` / `MACOS_SPARKLE_PRIVATE_KEY` | variable / secret | Not from Apple: made once with Sparkle's `generate_keys`, below. |
+
+Keep using the same Developer ID certificate (or a renewal from the same team) and the same bundle ID. macOS keys
+Screen Recording, Accessibility, Microphone and the Keychain data key to the app's designated requirement (bundle
+ID + team), so updates signed that way keep every permission. Moving from the earlier self-signed or ad hoc builds
+to the first Developer ID build asks for those permissions once more. Those earlier builds don't include the
+updater, so people install the first notarized release by hand; later releases arrive through **Check for Updates…**.
 
 ### Built-in app updates
 
@@ -149,5 +175,5 @@ run with Capy quit. Use repeated `--pid` options for the native app and its serv
 ## Not done yet
 
 - Click to Do, the mini bar and the Active Overlay (Windows-only helpers).
-- Notarization requires the Developer ID and Apple notary credentials above. Local ad-hoc builds can lose macOS permission grants when rebuilt:
+- Notarized releases require the Apple Developer account items above. Local ad-hoc builds can lose macOS permission grants when rebuilt:
   remove and re-add Capy Space in System Settings after `./build-app.sh`.
