@@ -44,6 +44,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var clickToDo: ClickToDo?
     private var clickToDoHotKey: GlobalHotKey?
     private var clickToDoItem: NSMenuItem?
+    private var minibarHotKey: GlobalHotKey?
+    private var minibarSpec: HotkeySpec?
+    private var minibar: MiniBarPanel?
+    private var companion: ActiveCompanion?
     private var models: ModelSetup?
     private var modelsItem: NSMenuItem?
     private var imageModelsItem: NSMenuItem?
@@ -66,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var statusPopover: StatusPopover?
     private var selectionRequest = 0
     private var openItem: NSMenuItem?
+    private var minibarItem: NSMenuItem?
     private var stateItem: NSMenuItem?
     private var pauseItem: NSMenuItem?
     private var paused = false
@@ -117,6 +122,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             self?.client?.inject(question: query) { _ in self?.overlay?.show(view: "home") }
         }
         self.clickToDo = clickToDo
+        let minibar = MiniBarPanel(client: client)
+        self.minibar = minibar
+        let companion = ActiveCompanion(client: client)
+        self.companion = companion
 
         let overlay = OverlayController(paths: paths, hub: hub, client: client)
         overlay.onAvailabilityChange = { [weak self] up in self?.availabilityChanged(up) }
@@ -139,6 +148,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         overlay.onCheckForUpdates = { [weak self] in self?.checkForUpdates(nil) }
         overlay.onCheckShortcuts = { [weak self] in self?.checkShortcuts() }
         overlay.onToggleCaptions = { [weak self] in self?.captions?.toggle() }
+        // "Open in Capy Space" from the mini bar: the question goes to the hub's inbox, then the hub opens.
+        minibar.openInCapy = { [weak self, weak client] question in
+            guard let client else { return }
+            client.call("/api/hub/inject", body: ["text": question]) { _ in self?.overlay?.show(view: "home") }
+        }
+        companion.openHub = { [weak self] view in self?.overlay?.show(view: view) }
         self.models = models
         buildStatusItem()
         supervisor.start()
@@ -155,7 +170,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         self.control = control
 
         hotKey = GlobalHotKey(hotkeySpec) { [weak self] in
-            MainActor.assumeIsolated { self?.overlay?.toggle() }
+            MainActor.assumeIsolated {
+                // With Active Overlay on, the Capy shortcut opens its panel about the window under the pointer.
+                if let companion = self?.companion, companion.isEnabled { companion.togglePanel() } else { self?.overlay?.toggle() }
+            }
         }
         if hotKey == nil {
             hotkeyTaken = true
@@ -172,6 +190,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 MainActor.assumeIsolated { self?.overlay?.toggle(view: "clipboard") }
             }
             if clipboardHotKey == nil { overlay.log("clipboard hotkey \(clipboardSpec) unavailable") }
+        }
+
+        if let spec = HotkeySpec.minibarFromConfig(data: try? Data(contentsOf: paths.config)) {
+            minibarHotKey = GlobalHotKey(spec) { [weak self] in
+                MainActor.assumeIsolated { self?.toggleMinibar() }
+            }
+            if minibarHotKey == nil { overlay.log("mini bar hotkey \(spec) unavailable") } else { minibarSpec = spec }
+            refreshMinibarItem()
         }
 
         if let captionsSpec = HotkeySpec.captionsFromConfig(data: try? Data(contentsOf: paths.config)) {
@@ -211,6 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         case .hide, .quit: overlay.hide(restoreFocus: true)
         case .prep: break
         case .captions: captions?.toggle()
+        case .companion: companion?.refresh()
         case .imageReady: postActivity("A Capy image is ready", view: "create")
         case .scoreFinal: postActivity("A game you follow has a final score", view: "scoreboard")
         case .clickToDo: openClickToDo()
@@ -261,6 +288,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         captions?.hide()
         callPrompt?.close()
         clickToDo?.close()
+        minibar?.hide()
+        companion?.dismiss()
         models?.cancel()
         control?.stop()
         // Give the server time to save meeting notes and stop its model servers.
@@ -385,6 +414,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             open.keyEquivalentModifierMask = modifierMask(hotkeySpec)
         }
         openItem = open
+        minibarItem = add(menu, "Ask Capy…", #selector(toggleMinibar))
+        refreshMinibarItem()
         windowModeItem = add(menu, "Open as Window", #selector(toggleWorkspace))
         clickToDoItem = add(menu, "Click to Do", #selector(openClickToDo))
         add(menu, "Settings", #selector(openPrefs))
@@ -481,6 +512,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     private func availabilityChanged(_ up: Bool) {
         if up { supervisor?.markRunning() }
+        companion?.refresh()
         pauseItem?.isEnabled = up
         if !hotkeyTaken && !(models?.isRunning ?? false), up || supervisor?.status == .starting {
             stateItem?.title = up ? "Ready (\(hotkeySpec))" : "Waiting for the Capy Space service…"
@@ -552,6 +584,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     @objc private func openHome() { showCapy() }
 
+    @objc private func toggleMinibar() {
+        statusPopover?.close()
+        minibar?.toggle()
+    }
+
+    /// Shows the mini bar's shortcut beside its menu item once the shortcut is registered.
+    private func refreshMinibarItem() {
+        guard let item = minibarItem else { return }
+        guard let spec = minibarSpec, spec.modifiers != 0, !(spec.key.hasPrefix("f") && spec.key.count > 1) else {
+            item.keyEquivalent = ""
+            return
+        }
+        item.keyEquivalent = spec.key == "space" ? " " : spec.key
+        item.keyEquivalentModifierMask = modifierMask(spec)
+    }
+
     @objc private func checkForUpdates(_ sender: Any?) {
         overlay?.hide(restoreFocus: false)
         NSApp.activate(ignoringOtherApps: true)
@@ -609,7 +657,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         alert.messageText = "Capy Space keyboard shortcuts"
         let clickSpec = HotkeySpec.clickToDoFromConfig(data: try? Data(contentsOf: paths.config))
         let click = clickSpec.map { "\n\($0) Click to Do — " + (clickToDoHotKey == nil ? "Unavailable" : "Ready") } ?? ""
-        alert.informativeText = "\(hotkeySpec) — \(primary)\nDouble-tap ⌘ — \(command.rawValue)" + click
+        let ask = minibarSpec.map { "\n\($0) — Ask Capy (mini bar)" } ?? ""
+        alert.informativeText = "\(hotkeySpec) — \(primary)\(ask)\nDouble-tap ⌘ — \(command.rawValue)" + click
         alert.addButton(withTitle: "Done")
         if command == .needsPermission {
             alert.addButton(withTitle: "Open Input Monitoring")

@@ -9,6 +9,8 @@ import Foundation
 public struct OverlayCommand: Equatable, Sendable {
     public enum Verb: String, Sendable {
         case show, toggle, hide, prep, quit, captions
+        /// The Active Overlay's state changed: read /api/active-overlay/status.
+        case companion
         case imageReady = "image-ready"
         case scoreFinal = "score-final"
         case callPrompt = "callprompt"

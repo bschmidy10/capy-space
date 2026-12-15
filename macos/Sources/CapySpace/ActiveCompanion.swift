@@ -1,0 +1,565 @@
+import AppKit
+import CapyCore
+
+/// The Capy that trails the pointer. It can be clicked (that opens the panel) but never takes focus.
+private final class SpriteView: NSView {
+    var onClick: (() -> Void)?
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) { onClick?() }
+    override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
+}
+
+/// The Active Overlay on the Mac, the counterpart of app/activeoverlay.py: when Preferences › Window mode is Active
+/// Overlay, a small Capy follows the pointer, and the Capy shortcut (or a click on the Capy) opens a compact panel
+/// beside it about the window under the pointer. Ask sends the point, that window's number and its app's process id
+/// to /api/active-overlay/ask; the server checks the window is still in front at that point, reads only the control
+/// there (Accessibility) and, for Ask, a picture of that window, then answers with the local model.
+///
+/// The panel never activates Capy, so the app you point at stays the active app throughout. The server tells this
+/// companion that something changed through the control socket ("companion"), and it polls
+/// /api/active-overlay/status while on, to follow locking and Settings.
+@MainActor
+final class ActiveCompanion: NSObject, NSWindowDelegate {
+    private enum Mode { case hidden, follow, panel }
+
+    private static let spriteSize: CGFloat = 44
+    private static let panelWidth: CGFloat = 380
+
+    private let client: HubClient
+    private let sprite: NSPanel
+    private let panel: MiniBarWindow
+    private let glass = NSVisualEffectView()
+    private let header = NSTextField(labelWithString: "")
+    private let message = NSTextField(wrappingLabelWithString: "")
+    private let entry = NSTextField()
+    private let buttons = NSStackView()
+    private let stack = NSStackView()
+
+    /// Opens a view of the full hub (set by the app delegate).
+    var openHub: ((String) -> Void)?
+
+    private(set) var isEnabled = false
+    private var mode = Mode.hidden
+    private var locked = true
+    private var aware = false
+    private var lastCommand: Int?
+    private var follow = CompanionFollow()
+    private var followTimer: Timer?
+    private var statusTimer: Timer?
+    private var statusInFlight = false
+    private var target: (x: Int, y: Int, window: Int, pid: Int, app: String)?
+    private var candidate: (x: Int, y: Int, window: Int, pid: Int, app: String)?
+    private var busy = false
+    private var generation = 0
+    /// The Do it task this panel started, while it runs.
+    private var runID: String?
+    private var pending: [String: Any]?
+    private var pollTimer: Timer?
+
+    init(client: HubClient) {
+        self.client = client
+        let size = Self.spriteSize
+        sprite = NSPanel(contentRect: NSRect(x: 0, y: 0, width: size, height: size),
+                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel = MiniBarWindow(contentRect: NSRect(x: 0, y: 0, width: Self.panelWidth, height: 120),
+                              styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        super.init()
+
+        for window in [sprite, panel] as [NSPanel] {
+            window.isFloatingPanel = true
+            window.level = .statusBar
+            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+            window.hidesOnDeactivate = false
+            window.isReleasedWhenClosed = false
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.hasShadow = true
+            window.animationBehavior = .none
+            window.sharingType = .none  // never in screenshots, screen sharing or Capy's own screen history
+        }
+        sprite.title = "Capy Space · Active Overlay"
+        sprite.becomesKeyOnlyIfNeeded = true
+        let spriteView = SpriteView(frame: NSRect(x: 0, y: 0, width: size, height: size))
+        spriteView.onClick = { [weak self] in self?.openPanel() }
+        let disc = NSVisualEffectView(frame: spriteView.bounds)
+        disc.material = .hudWindow
+        disc.blendingMode = .behindWindow
+        disc.state = .active
+        disc.wantsLayer = true
+        disc.layer?.cornerRadius = size / 2
+        disc.layer?.masksToBounds = true
+        disc.autoresizingMask = [.width, .height]
+        let icon = NSImageView(frame: spriteView.bounds.insetBy(dx: 7, dy: 7))
+        icon.image = NSApp.applicationIconImage
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        spriteView.addSubview(disc)
+        spriteView.addSubview(icon)
+        spriteView.setAccessibilityRole(.button)
+        spriteView.setAccessibilityLabel("Ask Capy about this window")
+        sprite.contentView = spriteView
+
+        panel.title = "Capy Space · Active Overlay"
+        panel.delegate = self
+        panel.onCancel = { [weak self] in self?.dismiss() }
+        glass.material = .hudWindow
+        glass.blendingMode = .behindWindow
+        glass.state = .active
+        glass.wantsLayer = true
+        glass.layer?.cornerRadius = 14
+        glass.layer?.masksToBounds = true
+
+        header.font = .systemFont(ofSize: 11, weight: .medium)
+        header.textColor = .secondaryLabelColor
+        header.lineBreakMode = .byTruncatingTail
+        message.font = .systemFont(ofSize: 13)
+        message.isSelectable = true
+        message.maximumNumberOfLines = 14
+        entry.placeholderString = "Ask about this window"
+        entry.font = .systemFont(ofSize: 14)
+        entry.bezelStyle = .roundedBezel
+        entry.target = self
+        entry.action = #selector(askPressed)
+        entry.setAccessibilityLabel("Question about this window")
+        buttons.orientation = .horizontal
+        buttons.spacing = 6
+
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        stack.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
+        for view in [header, message, entry, buttons] { stack.addArrangedSubview(view) }
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        glass.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: glass.leadingAnchor),
+            stack.topAnchor.constraint(equalTo: glass.topAnchor),
+            stack.widthAnchor.constraint(equalToConstant: Self.panelWidth),
+            header.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28),
+            message.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28),
+            entry.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28),
+        ])
+        panel.contentView = glass
+    }
+
+    // MARK: State from the server
+
+    /// Read the status now (on launch, when the server says something changed, and when it comes back).
+    func refresh() {
+        guard !statusInFlight else { return }
+        statusInFlight = true
+        client.call("/api/active-overlay/status") { [weak self] reply in
+            guard let self else { return }
+            self.statusInFlight = false
+            self.apply(reply)
+        }
+    }
+
+    private func apply(_ status: [String: Any]?) {
+        let me = Int(ProcessInfo.processInfo.processIdentifier)
+        guard let status, status["enabled"] as? Bool == true, status["helper_pid"] as? Int == me else {
+            setEnabled(false)
+            return
+        }
+        let nowLocked = status["locked"] as? Bool != false
+        let nowAware = status["screen_aware"] as? Bool == true
+        let first = !isEnabled
+        setEnabled(true)
+        if first || nowLocked != locked || nowAware != aware {
+            locked = nowLocked
+            aware = nowAware
+            if mode == .panel && runID == nil && !busy { renderIdle() }
+        }
+        if let serial = status["command_id"] as? Int, serial != lastCommand {
+            let command = status["command"] as? String
+            let initial = lastCommand == nil
+            lastCommand = serial
+            if !initial && (command == "prompt" || command == "toggle") {
+                if command == "toggle" && mode == .panel { dismiss() } else { openPanel() }
+            }
+        }
+    }
+
+    private func setEnabled(_ on: Bool) {
+        guard on != isEnabled else { return }
+        isEnabled = on
+        if on {
+            mode = .follow
+            follow = CompanionFollow()
+            startFollowing()
+            let timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refresh() }
+            }
+            timer.tolerance = 0.3
+            statusTimer = timer
+        } else {
+            statusTimer?.invalidate()
+            statusTimer = nil
+            stopFollowing()
+            if let run = runID { stopRun(run) }
+            runID = nil
+            pending = nil
+            pollTimer?.invalidate()
+            pollTimer = nil
+            busy = false
+            generation += 1
+            mode = .hidden
+            target = nil
+            sprite.orderOut(nil)
+            panel.orderOut(nil)
+        }
+    }
+
+    // MARK: Following the pointer
+
+    private func startFollowing() {
+        followTimer?.invalidate()
+        let timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.track() }
+        }
+        timer.tolerance = 0.01
+        followTimer = timer
+        track()
+    }
+
+    private func stopFollowing() {
+        followTimer?.invalidate()
+        followTimer = nil
+    }
+
+    private func track() {
+        guard mode == .follow else { return }
+        let mouse = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) else {
+            sprite.orderOut(nil)
+            return
+        }
+        let (origin, holding) = follow.place(point: mouse, area: screen.visibleFrame, size: Self.spriteSize,
+                                             now: ProcessInfo.processInfo.systemUptime)
+        if !holding && !sprite.frame.contains(mouse) {
+            candidate = windowAt(mouse)
+        }
+        if sprite.frame.origin != origin || !sprite.isVisible {
+            sprite.setFrameOrigin(origin)
+            sprite.orderFrontRegardless()
+        }
+    }
+
+    /// The front-most normal window under the point that isn't Capy's own: window ids and process ids need no
+    /// Screen Recording permission (titles would, and aren't read).
+    private func windowAt(_ point: NSPoint) -> (x: Int, y: Int, window: Int, pid: Int, app: String)? {
+        let mainHeight = NSScreen.screens.first?.frame.height ?? 0
+        let q = CompanionLayout.quartzPoint(point, mainScreenHeight: mainHeight)
+        let me = Int(ProcessInfo.processInfo.processIdentifier)
+        let skip: Set<String> = ["Window Server", "Dock", "Control Center", "Notification Center", "SystemUIServer"]
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] else { return nil }
+        for info in list {
+            guard info[kCGWindowLayer as String] as? Int == 0,
+                  let pid = info[kCGWindowOwnerPID as String] as? Int, pid != me,
+                  !skip.contains(info[kCGWindowOwnerName as String] as? String ?? ""),
+                  let number = info[kCGWindowNumber as String] as? Int,
+                  let boundsInfo = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: boundsInfo as CFDictionary),
+                  bounds.contains(q) else { continue }
+            let app = NSRunningApplication(processIdentifier: pid_t(pid))?.localizedName
+                ?? info[kCGWindowOwnerName as String] as? String ?? "this app"
+            return (Int(q.x.rounded(.down)), Int(q.y.rounded(.down)), number, pid, app)
+        }
+        return nil
+    }
+
+    // MARK: The panel
+
+    /// The Capy shortcut while Active Overlay is on.
+    func togglePanel() {
+        guard isEnabled else { return }
+        if mode == .panel { dismiss() } else { openPanel() }
+    }
+
+    func openPanel() {
+        guard isEnabled else { return }
+        if mode == .panel {
+            panel.makeKeyAndOrderFront(nil)
+            return
+        }
+        if mode == .follow, !sprite.frame.contains(NSEvent.mouseLocation) {
+            candidate = windowAt(NSEvent.mouseLocation)
+        }
+        stopFollowing()
+        mode = .panel
+        generation += 1
+        busy = false
+        target = locked || !aware ? nil : candidate
+        entry.stringValue = ""
+        renderIdle()
+        placePanel()
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(entry)
+    }
+
+    func dismiss() {
+        guard mode == .panel else { return }
+        if let run = runID { stopRun(run) }
+        runID = nil
+        pending = nil
+        pollTimer?.invalidate()
+        pollTimer = nil
+        generation += 1
+        busy = false
+        target = nil
+        panel.orderOut(nil)
+        mode = isEnabled ? .follow : .hidden
+        follow = CompanionFollow()
+        if isEnabled { startFollowing() }
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        let shown = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.mode == .panel, self.generation == shown, !self.busy, self.runID == nil,
+                      !self.panel.isKeyWindow else { return }
+                self.dismiss()
+            }
+        }
+    }
+
+    private func renderIdle() {
+        if locked {
+            show(header: "Capy Space is locked", message: "Unlock to ask about the window under the pointer.",
+                 input: false, actions: [("Unlock with Touch ID", #selector(unlockPressed), true)])
+        } else if !aware {
+            show(header: "Screen context is off", message: "Turn on screen context in Settings to ask about windows.",
+                 input: false, actions: [("Open Settings", #selector(settingsPressed), true)])
+        } else if let target {
+            show(header: "About \(target.app)", message: "", input: true, actions: questionActions)
+        } else {
+            show(header: "No window here", message: "Press Esc, point at an app's window and open Capy again.",
+                 input: false, actions: [("Open Capy Space", #selector(hubPressed), false)])
+        }
+    }
+
+    private var questionActions: [(String, Selector, Bool)] {
+        [("Ask", #selector(askPressed), true), ("Do it", #selector(doItPressed), false),
+         ("Open Capy Space", #selector(hubPressed), false)]
+    }
+
+    private func show(header text: String, message body: String, input: Bool,
+                      actions: [(String, Selector, Bool)]) {
+        header.stringValue = text
+        message.stringValue = body
+        message.isHidden = body.isEmpty
+        entry.isHidden = !input
+        entry.isEnabled = input && !busy
+        for view in buttons.arrangedSubviews {
+            buttons.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+        for (title, action, primary) in actions {
+            let button = NSButton(title: title, target: self, action: action)
+            button.bezelStyle = .push
+            button.isEnabled = !busy
+            if primary { button.bezelColor = .controlAccentColor }
+            buttons.addArrangedSubview(button)
+        }
+        fitPanel()
+    }
+
+    private func placePanel() {
+        let anchor = mode == .panel && sprite.isVisible ? NSPoint(x: sprite.frame.midX, y: sprite.frame.midY)
+                                                         : NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { NSMouseInRect(anchor, $0.frame, false) } ?? NSScreen.main
+        let area = screen?.visibleFrame ?? .zero
+        glass.layoutSubtreeIfNeeded()
+        let size = CGSize(width: Self.panelWidth, height: ceil(stack.fittingSize.height))
+        let origin = CompanionLayout.anchored(point: anchor, area: area, size: size, gap: Self.spriteSize / 2 + 6)
+        panel.setFrame(NSRect(origin: origin, size: size), display: true)
+    }
+
+    /// Keep the top edge where it is while the answer grows.
+    private func fitPanel() {
+        guard panel.isVisible else { return }
+        glass.layoutSubtreeIfNeeded()
+        let height = ceil(stack.fittingSize.height)
+        var frame = panel.frame
+        let top = frame.maxY
+        frame.size.height = height
+        frame.origin.y = max((panel.screen?.visibleFrame.minY ?? 0), top - height)
+        panel.setFrame(frame, display: true)
+    }
+
+    // MARK: Actions
+
+    @objc private func askPressed() { send(.ask) }
+    @objc private func doItPressed() { send(.act) }
+
+    private enum Kind: String { case ask, act }
+
+    private func send(_ kind: Kind) {
+        guard mode == .panel, !busy, runID == nil, !locked, aware, let target else { return }
+        let question = entry.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty else {
+            show(header: "About \(target.app)", message: "Type a question first.", input: true, actions: questionActions)
+            return
+        }
+        guard question.count <= 2000 else {
+            show(header: "About \(target.app)", message: "Keep the question within 2,000 characters.", input: true,
+                 actions: questionActions)
+            return
+        }
+        busy = true
+        generation += 1
+        let current = generation
+        show(header: "About \(target.app)",
+             message: kind == .ask ? "Waiting for Capy to answer…" : "Starting the task…", input: true, actions: [])
+        let body: [String: Any] = ["question": question, "x": target.x, "y": target.y,
+                                   "hwnd": target.window, "pid": target.pid]
+        client.call("/api/active-overlay/" + kind.rawValue, body: body, includeErrors: true, patient: true) { [weak self] reply in
+            guard let self else { return }
+            guard self.generation == current, self.mode == .panel else {
+                // Closed while starting: don't leave a task running that nobody can see.
+                if kind == .act, let run = reply?["run_id"] as? String { self.stopRun(run) }
+                return
+            }
+            self.busy = false
+            if reply?["locked"] as? Bool == true {
+                self.locked = true
+                self.target = nil
+                self.renderIdle()
+                return
+            }
+            if kind == .act, let run = reply?["run_id"] as? String, !run.isEmpty {
+                self.runID = run
+                self.entry.stringValue = ""
+                self.applyAgent(reply ?? [:])
+                return
+            }
+            let answer = reply?["answer"] as? String
+            let text = answer.map(QuickAnswer.clean)
+                ?? reply?["error"] as? String
+                ?? "Capy Space could not be reached."
+            self.entry.stringValue = ""
+            self.show(header: "About \(target.app)", message: text, input: true,
+                      actions: self.questionActions + [("Copy answer", #selector(self.copyPressed), false)])
+            self.panel.makeFirstResponder(self.entry)
+        }
+    }
+
+    // MARK: Do it
+
+    /// The agent's state for our run: a step to approve, progress, or the end of the task.
+    private func applyAgent(_ data: [String: Any]) {
+        guard let run = runID, mode == .panel else { return }
+        let app = target?.app ?? "this window"
+        let state = data["state"] as? String ?? ""
+        if data["run_id"] as? String != run {
+            endRun("This overlay task is no longer active.")
+        } else if data["outcome"] as? String != nil || !["thinking", "waiting", "acting"].contains(state) {
+            endRun(data["summary"] as? String ?? "This task has ended.")
+        } else if let step = data["pending"] as? [String: Any], let id = step["id"] as? String, !id.isEmpty {
+            if pending?["id"] as? String == id {  // same card: leave the buttons alone while they're being clicked
+                schedulePoll()
+                return
+            }
+            pending = step
+            let text = step["describe"] as? String ?? step["question"] as? String ?? "Review this step in the full app."
+            show(header: "Do it in \(app)", message: text, input: false,
+                 actions: [("Approve", #selector(approvePressed), true), ("Skip", #selector(skipPressed), false),
+                           ("Stop", #selector(stopPressed), false)])
+            schedulePoll()
+        } else {
+            pending = nil
+            let text = ["thinking": "Planning the next step…", "waiting": "Waiting for the agent…",
+                        "acting": "Performing the approved step…"][state] ?? "Waiting for the agent…"
+            if message.stringValue != text || buttons.arrangedSubviews.count != 1 {
+                show(header: "Do it in \(app)", message: text, input: false, actions: [("Stop", #selector(stopPressed), false)])
+            }
+            schedulePoll()
+        }
+    }
+
+    private func endRun(_ summary: String) {
+        pollTimer?.invalidate()
+        pollTimer = nil
+        runID = nil
+        pending = nil
+        busy = false
+        let app = target?.app ?? "this window"
+        show(header: "Do it in \(app)", message: summary, input: target != nil,
+             actions: target != nil ? questionActions : [("Open Capy Space", #selector(hubPressed), false)])
+    }
+
+    private func schedulePoll() {
+        pollTimer?.invalidate()
+        let current = generation
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.7, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.generation == current, self.runID != nil, !self.busy else { return }
+                self.client.call("/api/agent/status") { [weak self] reply in
+                    guard let self, self.generation == current, self.runID != nil, !self.busy else { return }
+                    if let reply { self.applyAgent(reply) } else { self.schedulePoll() }
+                }
+            }
+        }
+    }
+
+    @objc private func approvePressed() { decide(true) }
+    @objc private func skipPressed() { decide(false) }
+
+    private func decide(_ approve: Bool) {
+        guard let run = runID, let id = pending?["id"] as? String, !busy else { return }
+        busy = true
+        pending = nil
+        let current = generation
+        show(header: header.stringValue, message: approve ? "Performing the approved step…" : "Skipping…", input: false,
+             actions: [])
+        client.call("/api/agent/decide", body: ["run_id": run, "decision_id": id, "approve": approve],
+                    includeErrors: true, patient: true) { [weak self] reply in
+            guard let self, self.generation == current else { return }
+            self.busy = false
+            if let reply, reply["run_id"] != nil { self.applyAgent(reply) } else { self.schedulePoll() }
+        }
+    }
+
+    @objc private func stopPressed() {
+        guard let run = runID else { return }
+        stopRun(run)
+        endRun("Task stopped.")
+    }
+
+    private func stopRun(_ run: String) {
+        client.call("/api/agent/stop", body: ["run_id": run], includeErrors: true)
+    }
+
+    @objc private func copyPressed() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(message.stringValue, forType: .string)
+    }
+
+    @objc private func unlockPressed() {
+        let current = generation
+        busy = true
+        renderIdle()
+        client.call("/api/unlock", body: [:], patient: true) { [weak self] reply in
+            guard let self else { return }
+            self.busy = false
+            guard self.generation == current, self.mode == .panel else { return }
+            if reply?["unlocked"] as? Bool == true {
+                self.locked = false
+                self.target = self.aware ? self.candidate : nil
+            }
+            self.renderIdle()
+            self.refresh()
+        }
+    }
+
+    @objc private func settingsPressed() {
+        dismiss()
+        openHub?("prefs")
+    }
+
+    @objc private func hubPressed() {
+        dismiss()
+        openHub?("home")
+    }
+}
