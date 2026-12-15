@@ -96,7 +96,10 @@ also tests the bundled runtime and packages the disk image.
 - **"Do it for me"**: `agent_mac.py` does the desktop half through the Accessibility API (windows, controls, AXPress,
   AXValue) and Quartz key events; `agent.py` keeps the plan, the approvals and the rails. Needs the Accessibility
   permission. The pointed Active Overlay flow is Windows-only.
-- **Still Windows-only**: Click to Do, the mini bar, the Active Overlay, call detection, power plans, and clipboard
+- **Mini bar**: the menu-bar app draws it (`macos/Sources/CapySpace/MiniBarPanel.swift`, ⌃⌥A,
+  `mac_minibar_hotkey`) and streams `/api/quick` like the Tk bar. The quick route never answers with a Windows
+  Settings page on a Mac. Explorer's right-click Summarize has no Finder twin yet; use Services › Ask Capy about this.
+- **Still Windows-only**: Click to Do, the Active Overlay, call detection, power plans, and clipboard
   file-list entries.
 
 ## Portable already

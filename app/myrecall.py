@@ -1478,7 +1478,8 @@ def quick_route(q: str, previous=None, allow_web=True) -> str:
         return "meeting"
     if re.search(_Q, s) and re.search(_DOCS, s):
         return "files"
-    if re.search(r"\b(turn (on|off)|brightness|volume|mute|dark mode|light mode|bluetooth|wi-?fi|night light|too (bright|dim|loud|quiet)|"
+    # Settings answers name a Windows Settings page; elsewhere the question goes on to the other routes.
+    if IS_WINDOWS and re.search(r"\b(turn (on|off)|brightness|volume|mute|dark mode|light mode|bluetooth|wi-?fi|night light|too (bright|dim|loud|quiet)|"
                  r"power (mode|saving|saver)|battery saver|performance mode|max(imum)? performance|save (power|battery)|"
                  r"make the battery last)\b", s):
         return "settings"

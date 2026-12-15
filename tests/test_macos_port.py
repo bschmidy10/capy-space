@@ -405,6 +405,14 @@ class MacSettings(unittest.TestCase):
         self.assertEqual(409, status)
 
 
+    def test_mini_bar_settings_route_is_windows_only(self):
+        import myrecall
+        question = "turn on dark mode"
+        with patch.object(myrecall, "IS_WINDOWS", True):
+            self.assertEqual("settings", myrecall.quick_route(question, allow_web=False))
+        with patch.object(myrecall, "IS_WINDOWS", False):
+            self.assertNotEqual("settings", myrecall.quick_route(question, allow_web=False))
+
 class PortableBackup(unittest.TestCase):
     def test_same_record_format_as_windows(self):
         if backup._bc is not None:
