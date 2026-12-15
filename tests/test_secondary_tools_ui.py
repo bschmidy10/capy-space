@@ -207,7 +207,8 @@ EDIT_ISOLATION = r"""
     const poll=deferred();
     await page.route('**/api/create/job/fixture',async r=>{poll.resolve();await finished.promise;
       return reply(r,{status:'done',images:[{name:'restyled-fixture'}],seconds:1});});
-    await tool('Edit photo');await get('#edfile').setInputFiles(fixtureImage);await get('#edrestyle').click();
+    await tool('Edit photo');await get('#edfile').setInputFiles(fixtureImage);
+    await page.getByText('Restyle photo',{exact:true}).click();await get('#edrestyle').click();
     await jobStarted.promise;await poll.promise;
     await tool('Edit photo');await get('#edfile').setInputFiles(fixtureImage);await get('#edrmbg').waitFor();
     const delivered=page.waitForResponse(r=>r.url().endsWith('/api/create/job/fixture'));
@@ -228,7 +229,7 @@ MEETINGS = r"""
       if(p.endsWith('/7/ask'))return ++asks===1 ? reply(r,{error:'fixture transcript unavailable'},503) : r.fulfill({body:'The indigo cover.'});
       return reply(r,p.endsWith('/7')?m:[m]);
     });
-    await tool('Meetings');await page.getByLabel('Search meetings',{exact:true}).fill('cover');
+    await tool('Meeting notes');await page.getByLabel('Search meetings',{exact:true}).fill('cover');
     await get('#mtitle').fill('Fixture cover review');await get('#mstart').press('Enter');
     await get('#mstop').press('Enter');await get('#mrec [role=status]').filter({hasText:/stop/i}).waitFor();
     await get('#mstop:enabled').press('Enter');await get('#mdetail').waitFor();
@@ -275,7 +276,10 @@ CANCEL = r"""
     });
     await tool('Create image');await get('#cprompt').fill('Synthetic cover');
     for (const target of ['fast','best']){
-      if(target==='best')await get('[data-ceng=best]').click();
+      if(target==='best'){
+        await page.getByText('Image options',{exact:true}).click();
+        await get('[data-ceng=best]').click();
+      }
       await get('#cgo').press('Enter');await get('#ccancel').waitFor();
       if(target==='fast'){await tool('Edit photo');await tool('Create image');await get('#cgo:disabled').waitFor();}
       await get('#ccancel').press('Enter');
@@ -293,6 +297,7 @@ CANCEL = r"""
       return r.fulfill({contentType:'image/png',body:fixtureImage.buffer});
     });
     await tool('Edit photo');await get('#edfile').setInputFiles(fixtureImage);
+    await page.getByText('Restyle photo',{exact:true}).click();
     await get('#edrestyle').press('Enter');await get('#edcancel').waitFor();await get('#edcancel').press('Enter');
     await get('#edinfo').getByText(/Restyle cancelled/).waitFor();assert.equal(await get('#edcancel').isVisible(),false);
     await get('#edrmbg').press('Enter');await get('#edundo:enabled').waitFor();
@@ -315,7 +320,7 @@ MEETING_RACES = r"""
       }
       return reply(r,[{id:42,title:'Late fixture',started:start,duration:3,words:0,status:'done'}]);
     });
-    await tool('Meetings');await live.promise;
+    await tool('Meeting notes');await live.promise;
     // Hold the server response past the old interval. No second poll may start.
     await page.waitForTimeout(1150);assert.equal(liveReads,1);
     await get('[data-mid="42"]').press('Enter');await detail.promise;
@@ -361,7 +366,7 @@ SOURCES_AND_SHORTCUTS = r"""
     let answerCalls=0;const launches=[];
     await page.route('**/api/life/sources?*',r=>reply(r,{sources:[{id:4,type:'screen',ts:items[3].ts,label:'Fixture cover',text:'Pick indigo.'}]}));
     await page.route('**/api/life/answer',r=>++answerCalls===1?reply(r,{error:'fixture'},503):r.fulfill({body:'Pick indigo [1].'}));
-    await tool('Ask my life');await get('#hubq').fill('Which cover?');await get('#hubq').press('Enter');
+    await tool('Ask about history');await get('#hubq').fill('Which cover?');await get('#hubq').press('Enter');
     await get('.msg.ai').getByText(/answer unavailable/i).waitFor();
     await get('#hubq').fill('Which cover?');await get('#hubq').press('Enter');
     await get('.msg.ai').last().locator('a[data-src]').press('Enter');
@@ -370,10 +375,11 @@ SOURCES_AND_SHORTCUTS = r"""
     for(const path of ['/api/hub/trigger','/api/settings/open']){
       await page.route('**'+path,r=>{launches.push(r.request().postDataJSON());return reply(r,{ok:true});});
     }
+    await page.evaluate(() => { window.capyRuntimePlatform = "windows"; });
     await tool('Live captions');await tool('Click to Do');await tool('Camera effects');
     assert.deepEqual(launches,[{what:'captions'},{what:'clicktodo'},{uri:'ms-settings:camera'}]);
     await tool("What's new");await get('#wntour').press('Enter');await get('#tnext').press('Enter');
-    await get('#tskip').press('Enter');assert.equal(await get('.tour').count(),0);
+    await page.keyboard.press('Escape');await get('.tour-dialog').waitFor({state:'detached'});
 """
 
 

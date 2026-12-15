@@ -218,7 +218,7 @@ _LITERAL_MOVE = re.compile(r"(?:please[ \t]+)?move[ \t]+" + _MOVE_OPERAND + r"[ 
 
 
 def _literal_move(task):
-    """Two complete drive paths only. Multiword paths must be quoted."""
+    """Two complete local paths. Multiword paths must be quoted."""
     if len(task) > 1000:
         return None
     match = _LITERAL_MOVE.fullmatch(task.strip())
@@ -226,11 +226,18 @@ def _literal_move(task):
         return None
     src, folder = match[1] or match[2], match[3] or match[4]
     for value in (src, folder):
-        if not re.fullmatch(r'[A-Za-z]:[\\/][^:*?"<>|%\x00-\x1f]+', value):
-            return None
-        parts = re.split(r"[\\/]", value[3:].rstrip("\\/"))
-        if any(not p or p.endswith((" ", ".")) or Path(p).is_reserved() for p in parts):
-            return None
+        if os.name == "nt":
+            if not re.fullmatch(r'[A-Za-z]:[\\/][^:*?"<>|%\x00-\x1f]+', value):
+                return None
+            parts = re.split(r"[\\/]", value[3:].rstrip("\\/"))
+            if any(not p or p.endswith((" ", ".")) or Path(p).is_reserved() for p in parts):
+                return None
+        else:
+            if not re.fullmatch(r'/[^\\:*?"<>|%\x00-\x1f]+', value):
+                return None
+            parts = value[1:].rstrip("/").split("/")
+            if any(not p or p in (".", "..") or p.endswith(" ") for p in parts):
+                return None
     if src.endswith(("\\", "/")):
         return None
     return src, folder
@@ -569,7 +576,8 @@ class AgentRun:
             if self.goal in ("file_field", "file_answer") and not self._model_planning:
                 source = Path(self.subject[0] if self.goal == "file_answer" else self.subject[-1])
                 shieldpolicy.require_local_path(source)
-                if (source.is_absolute() and re.fullmatch(r"[a-z]:", source.drive, re.I)
+                local_root = re.fullmatch(r"[a-z]:", source.drive, re.I) if os.name == "nt" else source.anchor == "/"
+                if (local_root and source.is_absolute() and ".." not in source.parts
                         and source.resolve().is_relative_to(Path(os.environ["USERPROFILE"]).resolve())):
                     direct_call = {"tool": "read_file", "args": {"path": str(source)}}
             if self.goal == "score" and "web_search" in self._external_actions and shieldpolicy.enabled():

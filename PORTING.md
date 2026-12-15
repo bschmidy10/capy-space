@@ -19,6 +19,30 @@ so engines are interchangeable.
 | macOS (Apple Silicon) | llama.cpp with Metal | fastest of all non-NPU options |
 | Linux | llama.cpp (Vulkan/CUDA/CPU) | |
 
+### Model choices for the desktop app
+
+Use one Gemma 4 baseline across platforms and choose the runtime and optional model by hardware.
+
+| Hardware | Daily model | Candidate to qualify separately |
+|---|---|---|
+| Apple Silicon laptop with 16 GB or more | Gemma 4 E4B GGUF with its matching vision projector, llama.cpp Metal | Gemma 4 12B on machines with at least 32 GB unified memory. Compare latency, memory pressure and battery draw before offering it as an optional quality choice. |
+| Apple Silicon with 8 GB, and CPU-only Windows | Gemma 4 E2B for constrained machines | E4B when the machine meets the interactive latency target and has enough memory left for other apps. |
+| Windows on Snapdragon X | Gemma 4 E4B with GenieX on battery and Capy's existing llama.cpp performance path on AC | Qualify any replacement on the NPU before changing the default, including screenshot questions. |
+| Windows with a discrete GPU | Gemma 4 E4B with CUDA or Vulkan as the portable starting point | Gemma 4 12B or 26B A4B where weights, vision buffers and context fit the available VRAM with room for the desktop. |
+
+Use the same embedding model until a migration has been qualified. Changing the chat model does not require changing
+the search index. Keep the vision projector matched to the selected GGUF. Sports scores continue to use provider data.
+
+Run `python qualification/model_bench.py --port 18181 --model MODEL_ID --label E4B-metal` against each local
+OpenAI-style endpoint. Run from a freshly restarted engine for a cold first sample, then compare the warm medians.
+Record model revision, quantization, runtime build, context size, memory pressure, AC or battery, and screen capture
+state. Repeat with a synthetic screenshot, a cited file answer and a real multi-turn transcript before promoting a
+candidate. For battery, compare equal intervals with Capy quit, idle, capturing, indexing, and actively answering.
+
+Official references: [Gemma 4 model card](https://github.com/google-gemma/docs/blob/main/docs/models/gemma-4/model-card.md),
+[Qualcomm's E4B package](https://aihub.qualcomm.com/models/gemma_4_e4b_it), and
+[llama.cpp build documentation](https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md).
+
 Config: `llm_backend` = `auto` (default) | `geniex` | `llamacpp`; `llm_gguf` / `llm_mmproj` point at the model files
 when there's no GenieX cache (any non-Snapdragon PC); `llm_fast_cpu: false` keeps Snapdragon on the NPU always.
 
@@ -27,7 +51,8 @@ when there's no GenieX cache (any non-Snapdragon PC); `llm_fast_cpu: false` keep
 Install: the disk image on the GitHub release (Python, code and llama.cpp run from inside the signed app; it
 downloads the models on first launch), or clone to `~/Library/Application Support/MyRecall`, run `./install-mac.sh`. It sets up Python, llama.cpp
 (Metal) and the models, builds `Capy Space.app` (menu bar) and opens it; the app starts and supervises the server.
-Verified on Linux (server, unit tests); first run on a real Mac still to do.
+Verified on an Apple Silicon MacBook Pro with native overlay, document lock, and local chat tests. The Mac CI build
+also tests the bundled runtime and packages the disk image.
 
 - **Menu-bar app** (`macos/`): ⌥Space shows the hub as a full-screen panel over a live blur of the desktop
   (NSVisualEffectView; the page gets `bg: "native"` and only adds a tint), ⌃⌥V opens the clipboard
@@ -46,12 +71,14 @@ Verified on Linux (server, unit tests); first run on a real Mac still to do.
   otherwise the window title (`browser.py`).
 - **"What's on my screen"**: `screenctx` grabs the window you were using (ScreenCaptureKit, even under the panel) and
   reads its text with the Accessibility API (`platform_macos.window_text`), falling back to Vision OCR.
-- **Clipboard history**: `app/clipboard_mac.py` polls NSPasteboard's changeCount; text only. Copies marked
+- **Clipboard history**: `app/clipboard_mac.py` polls NSPasteboard's changeCount. Text works by default, and
+  users can opt in to supported images and HTML formatting. Copies marked
   `org.nspasteboard.ConcealedType` / `TransientType` (password managers) are never stored; restores are marked
   transient.
 - **Encryption at rest**: one implementation, `platform_macos.KeychainAesGcm` (Security.framework, key never on a
   command line); `nativestorage.try_dpapi` routes to it on macOS. `app/keystore.py` (key file) is Linux only.
-- **Touch ID**: `LOCK` uses the platform layer's `TouchId` (password fallback); the session ends when the screen locks.
+- **Touch ID**: `LOCK` uses the platform layer's `TouchId` with the Mac password as a fallback. Access pauses on
+  the locked or inactive desktop. The same macOS login can resume access until Capy quits or the login ends.
 - **Backups**: same PBKDF2 + AES-GCM record format via `cryptography`. A backup holds decrypted records sealed with
   the passphrase, and restore re-encrypts them with this device's key, so a Mac backup restores on Windows and back.
   (The data folder itself does not move: its records are sealed with a per-device key.)
@@ -69,8 +96,8 @@ Verified on Linux (server, unit tests); first run on a real Mac still to do.
 - **"Do it for me"**: `agent_mac.py` does the desktop half through the Accessibility API (windows, controls, AXPress,
   AXValue) and Quartz key events; `agent.py` keeps the plan, the approvals and the rails. Needs the Accessibility
   permission. The pointed Active Overlay flow is Windows-only.
-- **Still Windows-only**: Click to Do, the mini bar, the Active Overlay, call detection, power plans, rich-text/image
-  clipboard entries.
+- **Still Windows-only**: Click to Do, the mini bar, the Active Overlay, call detection, power plans, and clipboard
+  file-list entries.
 
 ## Portable already
 
@@ -90,7 +117,7 @@ Win32, DPAPI, Windows OCR or Windows Hello directly.
 | Screen capture | `ScreenCapture` (`open()` -> `grab_display_at`/`grab_main`, `foreground_window`, `idle_seconds`, `permitted`) | mss + Win32 (unchanged) | ScreenCaptureKit `SCScreenshotManager` (macOS 14+), NSWorkspace + CGWindowList, CGEventSource; Capy's own windows are excluded |
 | Screen text | `TextRecognizer.lines(img)` | capy_vision.dll, else Windows.Media.Ocr (unchanged) | Vision `VNRecognizeTextRequest` (accurate), per-word boxes |
 | Encryption at rest | `DataProtector.protect/unprotect(data, profile)` with `HISTORY` / `MEMORY_AND_SIM` | DPAPI, same flags and entropy (unchanged) | AES-256-GCM; one 256-bit key in the login Keychain (encrypted with your login password; trusted to the Python that created it, so other scripts using that same Python can read it), an HKDF subkey per profile, profile bound as associated data. Envelope: `CSK1` + 12-byte nonce + ciphertext and tag |
-| Unlock | `Unlocker` (`check`, `verify`, `session_unlock/active/revoke/grant`) | hello.ps1 + hello_session broker (unchanged) | LocalAuthentication `DeviceOwnerAuthentication` (Touch ID, password fallback); the session ends when the screen locks or the user switches away |
+| Unlock | `Unlocker` (`check`, `verify`, `session_unlock/active/revoke/grant`) | hello.ps1 + hello_session broker (unchanged) | LocalAuthentication `DeviceOwnerAuthentication` (Touch ID, password fallback). The in-memory grant is bound to Capy and the macOS login and suspended off the unlocked desktop. |
 
 macOS Python packages: `requirements-macos.txt`. Unit tests for the OS-independent parts: `tests/test_capyplatform.py`.
 Done on macOS since: data paths (`osenv`), bundle-id exclusions, private-browsing detection, `screenctx.py`

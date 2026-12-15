@@ -709,7 +709,7 @@ class SimEvaluation(unittest.TestCase):
             h.headers = {"Host": "localhost", "X-MyRecall": "1", "X-MyRecall-Token": "fixture",
                          "Content-Length": str(len(data))}
             h.send_response, h.send_header, h.end_headers = Mock(), Mock(), Mock()
-            (h._get if body is None else h._post)(None)
+            (h._get if body is None else h._post)()
             return h.send_response.call_args.args[0], json.loads(h.wfile.getvalue())
         tid = sim.trace("private fixture", "fixture", None, "answer", 1)
         self.assertEqual(200, request("feedback", {"trace": tid, "note": "submitted"})[0])

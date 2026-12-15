@@ -52,6 +52,11 @@ public struct HubOrigin: Equatable, Sendable {
         return URL(string: "\(prefix)?t=\(token)&overlay=1&view=home")
     }
 
+    public func startupURL(code: String) -> URL? {
+        guard CapyPaths.isValidToken(code), code.count <= 64 else { return nil }
+        return URL(string: "\(prefix)?c=\(code)&overlay=1&view=home")
+    }
+
     /// Images the hub opens in a new window (created, edited and upscaled images, thumbnails). They are shown in the
     /// page's own lightbox instead of a second window.
     public func isLightboxImage(_ url: String) -> Bool {

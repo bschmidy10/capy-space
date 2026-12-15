@@ -153,6 +153,7 @@ class CallerTests(unittest.TestCase):
             rec.add("Speaker", 0, "late fixture", owner=track.owner, revision=track.revision)
             self.assertEqual(rec.current["segments"], [])
 
+    @unittest.skipUnless(sys.platform == "win32", "requires Windows WASAPI bindings")
     def test_loopback_fallback_compares_fixed_tone_and_revocation(self):
         from wasapi_loopback import LoopbackRecorder
         legacy = LoopbackRecorder()

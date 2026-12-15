@@ -8,6 +8,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+import threading
 from unittest.mock import patch
 
 import numpy as np
@@ -107,14 +108,14 @@ class Reindex(unittest.TestCase):
             mark = d / "image_model.txt"
             with patch.object(imagesearch, "MARK", mark), patch.object(fileindex, "wait_for_power"), \
                     patch.object(fileindex, "write_status"):
-                made = fileindex.refresh_image_vectors(c, {}, Fake())
-                again = fileindex.refresh_image_vectors(c, {}, Fake())
+                made = fileindex.refresh_image_vectors(c, {}, Fake(), threading.Event())
+                again = fileindex.refresh_image_vectors(c, {}, Fake(), threading.Event())
             self.assertEqual(mark.read_text(), imagesearch.NAME)
             rows = c.execute("SELECT file_id, emb FROM chunks WHERE space='image' ORDER BY file_id").fetchall()
             self.assertEqual([r["file_id"] for r in rows], [1, 2, 3])
             self.assertTrue(all(np.frombuffer(r["emb"], np.float32).any() for r in rows[:2]))  # new vectors, not the old zeros
             self.assertIsNone(rows[2]["emb"])  # unreadable file: placeholder, not retried forever
-            self.assertEqual((made, again, Fake.calls), (3, 0, 1))
+            self.assertEqual((made, again, Fake.calls), (2, 0, 1))  # the unreadable photo gets a placeholder, not a vector
             c.close()
 
 

@@ -16,13 +16,18 @@ import shieldpolicy
 
 import ctypes
 import html
+import io
+from itertools import islice
 import json
 import logging
 import os
 import re
 import sqlite3
+import capydb
+import stat
 import sys
 import time
+import threading
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -48,6 +53,9 @@ CLOUD_ONLY = 0x400000 | 0x40000 | 0x1000  # RECALL_ON_DATA_ACCESS | RECALL_ON_OP
 HIDDEN_SYSTEM = 0x2 | 0x4
 CHUNK, OVERLAP, MAX_CHUNKS = 1200, 200, 250  # 250 chunks ~ 250 KB of text, enough for long PDFs
 INDEX_VERSION = 3  # v2: PDF page markers "[p. N]" and more chunks per file; v3: OCR for scanned PDF pages
+OFFICE_PART_LIMIT = 4 * 1024 * 1024
+OFFICE_TOTAL_LIMIT = 12 * 1024 * 1024
+OFFICE_MAX_PARTS = 256
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -70,10 +78,15 @@ def default_roots() -> list[str]:
     return [str(p) for p in roots if _accessible(p) and p.exists()]
 
 
+def configured_roots(cfg):
+    roots = cfg.get("files_roots")
+    if roots == [] and sys.platform == "darwin":
+        return []
+    return roots or default_roots()
+
+
 def files_db() -> sqlite3.Connection:
-    c = sqlite3.connect(FILES_DB, timeout=30, check_same_thread=False)
-    c.row_factory = sqlite3.Row
-    return c
+    return capydb.connect(FILES_DB, rows=True, timeout=30, check_same_thread=False)
 
 
 def init_files_db():
@@ -105,6 +118,37 @@ def _xml_text(xml: bytes, tag: str) -> str:
     s = re.sub(r"</(w|a):p>", "\n", s)
     parts = re.findall(rf"<{tag}(?:\s[^>]*)?>([^<]*)</{tag}>", s)
     return html.unescape(" ".join(parts)) if parts else ""
+
+
+def _office_text(p: Path | io.BytesIO, ext: str) -> str:
+    tag, separator = {".docx": ("w:t", "\n"), ".pptx": ("a:t", "\n\n"), ".xlsx": ("t", " ")}[ext]
+    with zipfile.ZipFile(p) as archive:
+        if ext == ".docx":
+            parts = [part for part in archive.infolist()
+                     if re.fullmatch(r"word/(document|header\d*|footer\d*|footnotes)\.xml", part.filename)]
+        elif ext == ".pptx":
+            slides = [(int(match[1]), part) for part in archive.infolist()
+                      if (match := re.fullmatch(r"ppt/slides/slide(\d+)\.xml", part.filename))]
+            parts = [part for _, part in sorted(slides, key=lambda slide: slide[0])]
+        else:
+            parts = [part for part in archive.infolist()
+                     if re.fullmatch(r"xl/(sharedStrings|worksheets/sheet\d+)\.xml", part.filename)]
+            parts.sort(key=lambda part: part.filename != "xl/sharedStrings.xml")
+        remaining = OFFICE_TOTAL_LIMIT
+        out = []
+        for part in parts[:OFFICE_MAX_PARTS]:
+            if not remaining:
+                break
+            # Use a bounded read of the actual expanded content. The ZIP metadata is untrusted.
+            with archive.open(part) as member:
+                raw = member.read(min(remaining, OFFICE_PART_LIMIT))
+            remaining -= len(raw)
+            if part.filename.startswith("xl/worksheets/"):
+                cells = re.finditer(r"<v>([^<]*)</v>", raw.decode("utf-8", "ignore"))
+                out.append(" ".join(cell[1] for cell in islice(cells, 5000)))
+            else:
+                out.append(_xml_text(raw, tag))
+    return separator.join(out)
 
 
 def extract_text(p: Path) -> str:
@@ -139,21 +183,7 @@ def extract_text(p: Path) -> str:
             log.info("read %d scanned page(s) of %s with OCR", scanned, p.name)
         return "\n".join(out)
     if ext in (".docx", ".pptx", ".xlsx"):
-        with zipfile.ZipFile(p) as z:
-            names = z.namelist()
-            if ext == ".docx":
-                return "\n".join(_xml_text(z.read(n), "w:t") for n in names
-                                 if re.fullmatch(r"word/(document|header\d*|footer\d*|footnotes)\.xml", n))
-            if ext == ".pptx":
-                slides = sorted((n for n in names if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
-                                key=lambda n: int(re.findall(r"\d+", n)[-1]))
-                return "\n\n".join(_xml_text(z.read(n), "a:t") for n in slides)
-            if ext == ".xlsx":
-                txt = _xml_text(z.read("xl/sharedStrings.xml"), "t") if "xl/sharedStrings.xml" in names else ""
-                for n in names:
-                    if n.startswith("xl/worksheets/sheet"):
-                        txt += " " + " ".join(re.findall(r"<v>([^<]*)</v>", z.read(n).decode("utf-8", "ignore"))[:5000])
-                return txt
+        return _office_text(p, ext)
     return ""
 
 
@@ -276,11 +306,13 @@ def scan(roots: list[str], max_mb: int):
         if not _accessible(root):
             continue
         for dirpath, dirnames, filenames in os.walk(root):
-            shieldpolicy.require_local_path(dirpath)
-            if SKIP_DIRS.search(dirpath + "\\"):
+            normalized_dir = dirpath.replace("/", "\\") + "\\"
+            if not _accessible(dirpath) or SKIP_DIRS.search(normalized_dir):
                 dirnames[:] = []
                 continue
-            dirnames[:] = [d for d in dirnames if not d.startswith(".") and _accessible(os.path.join(dirpath, d))]
+            dirnames[:] = [d for d in dirnames if not d.startswith(".")
+                           and not SKIP_DIRS.search(normalized_dir + d + "\\")
+                           and _accessible(os.path.join(dirpath, d))]
             for fn in filenames:
                 p = os.path.join(dirpath, fn)
                 try:
@@ -289,7 +321,7 @@ def scan(roots: list[str], max_mb: int):
                 except OSError:
                     continue
                 attrs = getattr(st, "st_file_attributes", 0)
-                if attrs & CLOUD_ONLY or attrs & HIDDEN_SYSTEM or st.st_size > max_mb * 1_000_000:
+                if not stat.S_ISREG(st.st_mode) or attrs & (CLOUD_ONLY | HIDDEN_SYSTEM) or st.st_size > max_mb * 1_000_000:
                     continue
                 yield p, st.st_size, st.st_mtime
 
@@ -340,7 +372,7 @@ def index_file(c, cfg, vision, path: str, size: int, mtime: float):
     c.commit()
 
 
-def refresh_image_vectors(c, cfg, vision, batch: int = 8) -> int:
+def refresh_image_vectors(c, cfg, vision, stop, batch: int = 8) -> int:
     """Photo vectors from different models can't be compared: when the photo model changes, drop the old ones
     (all at once) and rebuild them in the background, resuming after restarts. Returns how many were made."""
     import imagesearch
@@ -351,21 +383,30 @@ def refresh_image_vectors(c, cfg, vision, batch: int = 8) -> int:
         imagesearch.MARK.write_text(name, encoding="utf-8")
         log.info("photo model is now %s: re-embedding photos", name or "nomic-embed-vision")
     done = 0
+    last_id = 0
     while True:
-        rows = c.execute("SELECT f.id, f.path, f.name FROM files f WHERE f.kind='image' AND NOT EXISTS "
-                         "(SELECT 1 FROM chunks ch WHERE ch.file_id=f.id AND ch.space='image') LIMIT ?", (batch,)).fetchall()
+        rows = c.execute("SELECT f.id, f.path, f.name FROM files f WHERE f.id>? AND f.kind='image' AND NOT EXISTS "
+                         "(SELECT 1 FROM chunks ch WHERE ch.file_id=f.id AND ch.space='image') ORDER BY f.id LIMIT ?",
+                         (last_id, batch)).fetchall()
         if not rows:
             return done
-        wait_for_power(cfg, done=done, total=done + len(rows), current="", roots=cfg.get("files_roots") or default_roots())
+        last_id = rows[-1]["id"]
+        if not wait_for_power(cfg, stop, done=done, total=done + len(rows), current="", roots=configured_roots(cfg)):
+            return done
         write_status(state="re-indexing photos", done=done, total=done + len(rows), current=rows[0]["name"],
-                     roots=cfg.get("files_roots") or default_roots())
+                     roots=configured_roots(cfg))
         imgs, keep = [], []
         for r in rows:
             try:
+                shieldpolicy.require_local_path(r["path"])
+                if not Path(r["path"]).is_file():
+                    raise OSError("This image is no longer an ordinary file.")
                 with Image.open(r["path"]) as im:
                     im.load()
                     imgs.append(ImageOps.exif_transpose(im).convert("RGB"))
                 keep.append(r)
+            except PermissionError:
+                continue  # Keep this image pending in case its source becomes available later.
             except Exception:  # unreadable now: a placeholder so it isn't retried forever (rescans replace it)
                 c.execute("INSERT INTO chunks(file_id, idx, space, text, emb) VALUES (?,?,?,?,NULL)", (r["id"], -1, "image", r["name"]))
         if imgs:
@@ -373,28 +414,30 @@ def refresh_image_vectors(c, cfg, vision, batch: int = 8) -> int:
                 c.execute("INSERT INTO chunks(file_id, idx, space, text, emb) VALUES (?,?,?,?,?)",
                           (r["id"], -1, "image", r["name"], v.astype(np.float32).tobytes()))
         c.commit()
-        done += len(rows)
-        write_status(state="idle", done=done, total=done, current="", roots=cfg.get("files_roots") or default_roots())
+        done += len(keep)
+        write_status(state="idle", done=done, total=done, current="", roots=configured_roots(cfg))
 
 
 CAPTION_PROMPT = ("Describe this image in one or two sentences for a search index: the main subject, people or "
                   "objects, setting, style (photo, screenshot, diagram, drawing) and any important visible text.")
 
 
-def caption_images(c, cfg, limit: int = 500) -> int:
+def caption_images(c, cfg, stop, limit: int = 500) -> int:
     """Background: describe each indexed image with the local vision model (Gemma 4 + projector on the NPU) and
     index the description as text, so photos are findable by what they show. idx=-2 marks 'captioned'."""
     import base64
     import io as _io
     rows = c.execute("SELECT f.id, f.path, f.name FROM files f WHERE f.kind='image' AND NOT EXISTS "
-                     "(SELECT 1 FROM chunks ch WHERE ch.file_id=f.id AND ch.idx=-2) ORDER BY f.mtime DESC").fetchall()
+                     "(SELECT 1 FROM chunks ch WHERE ch.file_id=f.id AND ch.idx=-2) ORDER BY f.mtime DESC LIMIT ?",
+                     (limit,)).fetchall()
     if not rows or mr.ensure_llm(cfg):
         return 0
     done = 0
-    for n, r in enumerate(rows[:limit], 1):
-        wait_for_power(cfg, done=n - 1, total=len(rows), current="", roots=cfg.get("files_roots") or default_roots())
+    for n, r in enumerate(rows, 1):
+        if not wait_for_power(cfg, stop, done=n - 1, total=len(rows), current="", roots=configured_roots(cfg)):
+            return done
         write_status(state="describing images", done=n - 1, total=len(rows), current=r["name"],
-                     roots=cfg.get("files_roots") or default_roots())
+                     roots=configured_roots(cfg))
         text = ""
         try:
             shieldpolicy.require_local_path(r["path"])
@@ -422,7 +465,7 @@ def caption_images(c, cfg, limit: int = 500) -> int:
         else:  # remember the attempt so a broken image isn't retried forever
             c.execute("INSERT INTO chunks(file_id, idx, space, text, emb) VALUES (?,?,?,?,NULL)", (r["id"], -2, "none", ""))
         c.commit()
-    write_status(state="idle", done=len(rows), total=len(rows), current="", roots=cfg.get("files_roots") or default_roots())
+    write_status(state="idle", done=len(rows), total=len(rows), current="", roots=configured_roots(cfg))
     return done
 
 
@@ -440,27 +483,34 @@ def write_status(**kw):
         pass
 
 
-def wait_for_power(cfg, **progress):
-    """Battery-aware mode: indexing and image descriptions are heavy, so they wait for the charger."""
+def wait_for_power(cfg, stop, **progress):
+    """Wait for indexing power mode, with a prompt exit on shutdown or opt-out."""
     import power
+    if stop.is_set() or not cfg.get("fileindex", True):
+        return False
     if power.mode(cfg) == "full":
-        return
-    log.info("on battery: file indexing paused until the PC is plugged in")
+        return True
+    log.info("File indexing paused for the power setting")
+    write_status(state="paused", reason="Waiting for a power setting that allows indexing", **progress)
     while power.mode(cfg) != "full":
-        write_status(state="paused", reason="on battery - continues when you plug in", **progress)
-        time.sleep(20)
-    log.info("plugged in: file indexing continues")
+        if stop.wait(5) or not cfg.get("fileindex", True):
+            return False
+    return not stop.is_set() and cfg.get("fileindex", True)
 
 
-def run_once(c, cfg, vision):
-    roots = cfg.get("files_roots") or default_roots()
+def run_once(c, cfg, vision, stop):
+    roots = configured_roots(cfg)
     known = {r["path"]: (r["id"], r["size"], r["mtime"]) for r in c.execute("SELECT id, path, size, mtime FROM files")}
     seen, todo = set(), []
     for path, size, mtime in scan(roots, cfg.get("files_max_mb", 200)):
+        if stop.is_set() or not cfg.get("fileindex", True):
+            return 0, 0  # A partial scan cannot determine which files are gone.
         seen.add(path)
         k = known.get(path)
         if not k or k[1] != size or abs(k[2] - mtime) > 1:
             todo.append((path, size, mtime))
+    if stop.is_set() or not cfg.get("fileindex", True):
+        return 0, 0
     # Keep existing records for sources excluded while protected.
     gone = [known[path][0] for path in known.keys() - seen if _accessible(path)]
     for fid in gone:
@@ -468,7 +518,8 @@ def run_once(c, cfg, vision):
     c.commit()
     total = len(seen)
     for n, (path, size, mtime) in enumerate(todo, 1):
-        wait_for_power(cfg, done=total - len(todo) + n - 1, total=total, current="", roots=roots)
+        if not wait_for_power(cfg, stop, done=total - len(todo) + n - 1, total=total, current="", roots=roots):
+            return n - 1, len(gone)
         write_status(state="indexing", done=total - len(todo) + n - 1, total=total, current=Path(path).name, roots=roots)
         try:
             with c:
@@ -480,6 +531,8 @@ def run_once(c, cfg, vision):
 
 
 def main():
+    if sys.platform == "darwin":
+        raise SystemExit("The Mac service runs the file indexer with access to its protected database.")
     shieldpolicy.install()
     mr.DATA.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(filename=mr.DATA / "fileindex.log", level=logging.INFO,
@@ -494,42 +547,82 @@ def main():
         lock.bind(("127.0.0.1", 18203))  # single instance
     except OSError:
         return
-    cfg = mr.load_config()
+    run(mr.load_config(), threading.Event(), once="--once" in sys.argv)
+
+
+def run(cfg, stop, *, once=False, start_model=None):
+    while not stop.is_set() and not cfg.get("fileindex", True):
+        if once or stop.wait(2):
+            return
+    if stop.is_set():
+        return
     init_files_db()
     c = files_db()
+    try:
+        _scan_loop(c, cfg, stop, once, start_model)
+    finally:
+        c.close()
+
+
+def _scan_loop(c, cfg, stop, once, start_model):
     import imagesearch
-    vision = imagesearch.vision()  # EmbeddingGemma 2: photos and typed words share one space
-    if vision is None:
-        try:
-            vision = VisionEmbedder()
-        except Exception:
-            log.exception("vision model unavailable; images indexed by name and text only")
-    once = "--once" in sys.argv
-    while True:
-        for _ in range(60):  # wait for Capy Space's embedding server
+    vision = None
+    tried_legacy_vision = False
+    while not stop.is_set():
+        if not cfg.get("fileindex", True):
+            if once or stop.wait(2):
+                return
+            continue
+        roots = configured_roots(cfg)
+        if start_model and roots:
+            if not wait_for_power(cfg, stop, current="", roots=roots):
+                continue
+            try:
+                start_model()
+            except (OSError, ValueError):
+                log.info("File indexing is waiting for the embedding model.")
+                if once or stop.wait(30):
+                    return
+                continue
+        for _ in range(60 if roots else 0):  # wait for Capy Space's embedding server
             if mr._port_open(cfg["embed_port"]):
                 break
-            time.sleep(2)
+            if stop.wait(2) or not cfg.get("fileindex", True):
+                break
+        if stop.is_set() or not cfg.get("fileindex", True):
+            continue
         try:
             st = json.loads(STATUS.read_text()) if STATUS.exists() else {}
-            wait_for_power(cfg, done=st.get("done", 0), total=st.get("total", 0), current="",
-                           roots=cfg.get("files_roots") or default_roots())  # scans resume the moment you plug in
-            if vision is not None:
-                refresh_image_vectors(c, cfg, vision)  # a new photo model re-embeds every photo once
+            if not wait_for_power(cfg, stop, done=st.get("done", 0), total=st.get("total", 0), current="", roots=roots):
+                continue
+            if roots:
+                vision = imagesearch.vision() or vision
+                if vision is None and not tried_legacy_vision:
+                    tried_legacy_vision = True
+                    try:
+                        vision = VisionEmbedder()
+                    except Exception:
+                        log.exception("vision model unavailable; images indexed by name and text only")
+                if vision is not None:
+                    refresh_image_vectors(c, cfg, vision, stop)  # a new photo model re-embeds every photo once
             t = time.time()
-            new, gone = run_once(c, cfg, vision)
+            new, gone = run_once(c, cfg, vision, stop)
             if new or gone:
                 log.info("indexed %d files, removed %d, in %.0fs", new, gone, time.time() - t)
-            if cfg.get("files_captions", True):
+            if roots and not stop.is_set() and cfg.get("fileindex", True) and cfg.get("files_captions", True):
                 t = time.time()
-                n = caption_images(c, cfg)
+                n = caption_images(c, cfg, stop)
                 if n:
                     log.info("described %d images in %.0fs", n, time.time() - t)
         except Exception:
             log.exception("scan")
         if once:
             break
-        time.sleep(cfg.get("files_rescan_minutes", 10) * 60)
+        due = time.monotonic() + cfg.get("files_rescan_minutes", 10) * 60
+        roots = cfg.get("files_roots")
+        while time.monotonic() < due and cfg.get("fileindex", True):
+            if stop.wait(2) or cfg.get("files_roots") != roots:
+                break
 
 
 if __name__ == "__main__":
