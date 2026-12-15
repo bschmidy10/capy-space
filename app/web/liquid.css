@@ -291,6 +291,8 @@ header .search :is(input,select):focus-visible { outline:2px solid var(--accent)
 #momentQuestion { flex:1; min-width:0; font:inherit; padding:8px 10px; color:var(--text);
   background:var(--space-inset); border:1px solid var(--space-rim); border-radius:7px; }
 .moment-body { max-height:47vh; overflow:auto; }
+/* Narrow dock: the button isn't at the dock's right edge, so anchor the panel to the dock to keep it on screen. */
+@container (max-width:30rem) { .rewind-moment #momentAsk[open] { position:static; } }
 .moment-result { overflow-wrap:anywhere; line-height:1.5; }
 #momentAnswer { white-space:pre-wrap; margin:10px 0 0; }
 #momentAnswer:empty { display:none; }

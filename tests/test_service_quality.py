@@ -173,7 +173,8 @@ class ServiceQuality(unittest.TestCase):
                          (200, 3, width * 4, 8, "fixture"))
         self.assertTrue(result["can_undo"])
         self.assertEqual(request("GET", root + "/state"),
-                         (200, {"version": 3, "w": width * 4, "h": 8, "can_undo": True}))
+                         (200, {"version": 3, "w": width * 4, "h": 8, "can_undo": True,
+                                "history": ["Original", "Remove background", "Upscale"]}))
         self.assertEqual(request("GET", "/api/edit/ffffffffffffffff/state")[0], 404)
         self.assertEqual(request("GET", root + "/upscale-progress"), (200, {}))
         self.assertEqual(request("GET", root + "/image.png?version=2")[0], 409)
@@ -188,7 +189,7 @@ class ServiceQuality(unittest.TestCase):
         self.assertEqual(request("POST", root + "/reset?version=4")[0], 200)
         self.assertEqual(request("GET", root + "/image.png?version=5"), (200, app._png(original)))
         self.assertEqual(request("GET", root + "/state"),
-                         (200, {"version": 5, "w": width, "h": 2, "can_undo": False}))
+                         (200, {"version": 5, "w": width, "h": 2, "can_undo": False, "history": ["Original"]}))
 
     def test_editor_undo_reset_while_another_photo_holds_model(self):
         from concurrent.futures import ThreadPoolExecutor
