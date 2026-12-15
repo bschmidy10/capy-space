@@ -112,6 +112,7 @@ DEFAULT_CONFIG = {
     "min_change": 2.5,                 # mean pixel difference (0-255) on a 64x40 thumbnail
     "min_text_change": 0.08,           # fraction of words that must differ from the last frame
     "idle_pause_seconds": 300,         # stop capturing after this long without keyboard/mouse input
+    "input_free_recheck_seconds": 60,  # with no input since the last check, skip screenshots for up to this long
     "retention_days": 30,
     "image_max_width": 1920,
     "image_quality": 60,
@@ -388,7 +389,7 @@ def frame_storage_bytes(root):
         if _frame_usage and _frame_usage[0] == root and time.monotonic() < _frame_usage[1]:
             return _frame_usage[2]
         total = directory_bytes(root, suffix=".bin")
-        _frame_usage = (root, time.monotonic() + 30, total)
+        _frame_usage = (root, time.monotonic() + 300, total)  # a walk over every snapshot file: not every few seconds
         return total
 
 
@@ -598,6 +599,10 @@ def reembed_if_model_changed(cfg, embedder: "Embedder", stop: threading.Event):
         f.close()
 
 
+EMBED_WAKE = threading.Event()  # set when a snapshot or clip is saved: the embedding worker has something to do
+EMBED_IDLE_RECHECK = 120         # seconds: also look now and then for rows added some other way (restore, re-embed)
+
+
 def embed_worker(cfg, embedder: Embedder, stop: threading.Event):
     with closing(db()) as c:
         while not stop.is_set():
@@ -609,7 +614,9 @@ def embed_worker(cfg, embedder: Embedder, stop: threading.Event):
                 rows = c.execute("SELECT id, title, text FROM frames WHERE emb IS NULL ORDER BY id DESC LIMIT 8").fetchall()
                 clips = c.execute("SELECT id, app, text FROM clips WHERE kind='text' AND emb IS NULL ORDER BY id DESC LIMIT 16").fetchall()
                 if not rows and not clips:
-                    stop.wait(5)
+                    # Nothing to embed: sleep until something is saved instead of querying the database every 5 s.
+                    EMBED_WAKE.wait(EMBED_IDLE_RECHECK)
+                    EMBED_WAKE.clear()
                     continue
                 if pm == "battery":
                     stop.wait(20)  # on battery: small batches, spaced out, instead of a burst
@@ -695,16 +702,29 @@ def _request_mac_permissions():
             log.info("accessibility permission: %s", e)
 
 
+def capture_interval(cfg, pm: str) -> float:
+    """Seconds between screen checks: half as many on battery (each one is a screenshot + compare, sometimes OCR)."""
+    return cfg["interval_seconds"] * (2 if pm != "full" else 1)
+
+
+def nothing_new(idle: float, since_check: float, since_grab: float, cfg) -> bool:
+    """No keyboard, mouse or trackpad input since the last check: the screen almost never changes then, so skip the
+    screenshot (and its OCR). Still look every input_free_recheck_seconds for things that change on their own."""
+    return idle >= since_check and since_grab < cfg.get("input_free_recheck_seconds", 60)
+
+
 def capture_loop(cfg, state: State, stop: threading.Event):
     c = db()
     last_small = None
     last_words: set[str] = set()
     last_title = None
+    last_check = last_grab = 0.0
     with capyplatform.current().capture.open() as grabber:
+        if hasattr(grabber, "max_width"):  # macOS: capture no wider than history keeps (never below 1 px per point)
+            grabber.max_width = cfg["image_max_width"]
         while not stop.is_set():
             pm = power.mode(cfg)
-            # battery-aware: half as many checks on battery (each one is a screenshot + compare, sometimes OCR)
-            stop.wait(cfg["interval_seconds"] * (2 if pm != "full" else 1))
+            stop.wait(capture_interval(cfg, pm))
             try:
                 if state.get("paused"):
                     state.last_skip_reason = "paused"
@@ -712,8 +732,14 @@ def capture_loop(cfg, state: State, stop: threading.Event):
                 if pm == "saver" and cfg.get("power_pause_history_on_saver", True):
                     state.last_skip_reason = "energy saver"
                     continue
-                if idle_seconds() > cfg["idle_pause_seconds"]:
+                idle = idle_seconds()
+                if idle > cfg["idle_pause_seconds"]:
                     state.last_skip_reason = "idle"
+                    continue
+                now = time.monotonic()
+                since_check, last_check = now - last_check, now
+                if nothing_new(idle, since_check, now - last_grab, cfg):
+                    state.last_skip_reason = "no input since the last check"
                     continue
                 fg = foreground_window()
                 if not fg:
@@ -724,6 +750,7 @@ def capture_loop(cfg, state: State, stop: threading.Event):
                     state.last_skip_reason = reason
                     continue
                 img = grabber.grab_display_at(fg["cx"], fg["cy"])
+                last_grab = time.monotonic()
                 small = np.asarray(img.convert("L").resize((64, 40)), dtype=np.float32)
                 if (last_small is not None and fg["title"] == last_title
                         and float(np.abs(small - last_small).mean()) < cfg["min_change"]):
@@ -771,6 +798,7 @@ def save_frame(c, cfg, img: Image.Image, fg: dict, text: str):
     c.execute("INSERT INTO frames(ts, app, title, path, width, height, text) VALUES (?,?,?,?,?,?,?)",
               (now, fg["app"], fg["title"], rel, full.width, full.height, text))
     c.commit()
+    EMBED_WAKE.set()
 
 
 def retention_loop(cfg, stop: threading.Event):
@@ -1507,6 +1535,7 @@ def make_clip_handler(cfg, state, source=None):
             return
         with closing(db()) as c:
             clipstore.record(c, kind, text, payload, time.time(), fg["app"], fg.get("title"), encrypt)
+        EMBED_WAKE.set()
     return store
 
 
@@ -2441,7 +2470,7 @@ def watchdog(cfg: dict, embedder, stop: threading.Event):
 
 
 PREF_KEYS = {  # what the Preferences page may change, and how to validate it
-    "interval_seconds": (int, 1, 60), "idle_pause_seconds": (int, 30, 7200), "retention_days": (int, 1, 3650),
+    "interval_seconds": (int, 1, 60), "idle_pause_seconds": (int, 30, 7200), "input_free_recheck_seconds": (int, 0, 600), "retention_days": (int, 1, 3650),
     "exclude_processes": (list, None, None), "exclude_title_keywords": (list, None, None),
     "clicktodo": (bool, None, None), "livecaptions": (bool, None, None), "fileindex": (bool, None, None),
     "files_roots": (list, None, None), "captions_translate_to": (str, None, None), "captions_source": (str, None, None),
@@ -4694,7 +4723,8 @@ def main():
                      name="nudges", daemon=True).start()
     if CAPTURE_OS:  # which window you were using, for "what's on my screen"
         import screenctx
-        threading.Thread(target=screenctx.tracker, args=(foreground_window, stop), name="fg-tracker", daemon=True).start()
+        threading.Thread(target=screenctx.tracker, args=(foreground_window, stop, idle_seconds), name="fg-tracker",
+                         daemon=True).start()
 
     def warm_llm():  # load Gemma onto the NPU now, so the first question doesn't wait for it
         for attempt in range(12):  # the server answers 503 while it is still loading the model: keep trying for ~1 min

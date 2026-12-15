@@ -58,6 +58,18 @@ def _cgimage_to_pil(cgimage):
     return Image.frombuffer("RGBA", (w, h), data, "raw", "RGBX", w * 4, 1).convert("RGB")
 
 
+_CONTENT_REFRESH = 30  # seconds between SCShareableContent queries
+
+
+def capture_scale(points_wide, native_scale, max_width=None):
+    """Pixels per point to capture at. Full Retina resolution unless max_width asks for less, and never below one
+    pixel per point, so text stays as sharp as the display draws it for OCR. A 1512-point MacBook display at
+    max_width 1920 is captured 1920 pixels wide instead of 3024: 2.5x fewer pixels to copy, compare and read."""
+    if not max_width or points_wide <= 0:
+        return native_scale
+    return max(1.0, min(native_scale, max_width / points_wide)) if native_scale >= 1 else native_scale
+
+
 def _display_contains(bounds, x, y):
     """bounds: ((left, top), (width, height)) in global points, top-left origin (CGDisplayBounds)."""
     (left, top), (width, height) = bounds
@@ -78,11 +90,13 @@ def _is_capy(app) -> bool:
 
 
 class _SckGrabber(cp.Grabber):
+    max_width = None  # screen history sets this (image_max_width): no need for every Retina pixel there
+
     def __init__(self, capture):
         self._capture = capture
 
     def grab_display_at(self, x, y):
-        return self._capture.grab(point=(x, y))
+        return self._capture.grab(point=(x, y), max_width=self.max_width)
 
     def grab_main(self):
         return self._capture.grab(point=None)
@@ -105,8 +119,9 @@ class MacCapture(cp.ScreenCapture):
         return _SckGrabber(self)
 
     def _shareable(self):
-        # Display and window lists change rarely; refresh every few seconds, not on every frame.
-        if self._content is None or time.monotonic() - self._content_at > 5:
+        # Displays and apps change rarely, and asking for the list wakes the window server for every window on
+        # screen: refresh it every half minute, not on every frame. grab_window refreshes early when a window is new.
+        if self._content is None or time.monotonic() - self._content_at > _CONTENT_REFRESH:
             import ScreenCaptureKit as SCK
             content, error = _call_async(
                 lambda h: SCK.SCShareableContent.getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler_(
@@ -116,7 +131,7 @@ class MacCapture(cp.ScreenCapture):
             self._content, self._content_at = content, time.monotonic()
         return self._content
 
-    def grab(self, point):
+    def grab(self, point, max_width=None):
         import Quartz
         import ScreenCaptureKit as SCK
 
@@ -129,11 +144,14 @@ class MacCapture(cp.ScreenCapture):
         main_id = Quartz.CGMainDisplayID()
         display = next((d for d in displays if point and _display_contains(_bounds(d.displayID()), *point)), None)
         display = display or next((d for d in displays if d.displayID() == main_id), displays[0])
-        # Capy's own windows (the hub panel of the menu-bar app, the mini bar) never end up in your history.
-        own = [w for w in content.windows() if _is_capy(w.owningApplication())]
-        content_filter = SCK.SCContentFilter.alloc().initWithDisplay_excludingWindows_(display, own)
+        # Capy's own windows (the hub panel of the menu-bar app, the mini bar) never end up in your history. Excluding
+        # the apps (not a window list) also covers windows opened after the cached list was taken.
+        own = [a for a in content.applications() if _is_capy(a)]
+        content_filter = SCK.SCContentFilter.alloc().initWithDisplay_excludingApplications_exceptingWindows_(
+            display, own, [])
         mode = Quartz.CGDisplayCopyDisplayMode(display.displayID())
-        scale = (Quartz.CGDisplayModeGetPixelWidth(mode) / Quartz.CGDisplayModeGetWidth(mode)) if mode else 1
+        native = (Quartz.CGDisplayModeGetPixelWidth(mode) / Quartz.CGDisplayModeGetWidth(mode)) if mode else 1
+        scale = capture_scale(display.width(), native, max_width)
         config = SCK.SCStreamConfiguration.alloc().init()
         config.setWidth_(int(display.width() * scale))
         config.setHeight_(int(display.height() * scale))

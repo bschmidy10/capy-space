@@ -441,8 +441,15 @@ function linkNeedsEnter(t) {
   return kind !== "chat" && kind !== "askfiles" && kind !== "files" && kind !== "recall" ||
     /^\s*(?:hey,?\s+)?(?:capy,?\s+)?(remember|note|forget|don'?t forget|make a note|keep in mind|stop remembering|delete|my name is|call me|i live|i'?m based|my (favou?rite )?teams?|i (root|cheer) for|do it for me|go ahead|run|open|start|record|draw|paint|create|make|generate|turn|switch|set|change)\b/.test(s);
 }
-setInterval(async () => {  // incoming voice messages and app shortcuts
-  if (!hub.isApp) return;
+// Incoming voice messages and app shortcuts. Only while the window is on screen: the Mac menu-bar app and the Windows
+// overlay keep this page loaded while hidden, and a request every second kept the CPU and the server awake all day.
+// Whatever arrived while hidden is picked up the moment the window shows.
+function pollInbox() {
+  if (hub.isApp && !document.hidden) readInbox();
+}
+setInterval(pollInbox, 1000);
+document.addEventListener("visibilitychange", pollInbox);
+async function readInbox() {
   let msgs = [];
   try { msgs = await api("/api/hub/inbox"); } catch { return; }
   for (const m of msgs) {
@@ -460,7 +467,7 @@ setInterval(async () => {  // incoming voice messages and app shortcuts
     }
     await handle(m.text, "auto", m.voice);
   }
-}, 1000);
+}
 
 function showFileQuestions(draft) {
   hub.mode = "files";

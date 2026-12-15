@@ -1340,4 +1340,6 @@ if (startQ && !["files","find","capyfind","askfiles"].includes(params.get("view"
 else if (mode === "files") main.innerHTML = `<div class="empty">Describe the file or picture you want, then press Enter.</div>`;
 else if (!params.get("view")) timeline();  // the hub window opens its own page (home, prefs, meetings)
 refreshStatus();
-setInterval(refreshStatus, 5000);
+// Not while the window is hidden (the Mac and Windows hosts keep this page loaded): catch up as soon as it shows.
+setInterval(() => { if (!document.hidden) refreshStatus(); }, 5000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshStatus(); });

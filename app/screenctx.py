@@ -57,10 +57,18 @@ def is_screen_question(q: str, fresh: bool) -> bool:
 
 # --------------------------------------------------------------------------- which window you were using
 
-def tracker(foreground_window, stop: threading.Event):
-    """Remember the last window you used that isn't Capy (no capture - just its handle, title and app)."""
-    while not stop.wait(0.4):
+TRACK_SECONDS = 0.4
+
+
+def tracker(foreground_window, stop: threading.Event, idle_seconds=None):
+    """Remember the last window you used that isn't Capy (no capture - just its handle, title and app).
+
+    With idle_seconds, a check is skipped when there was no keyboard or mouse input since the last one: the window you
+    use only changes when you do something, and asking for the window list wakes the window server each time."""
+    while not stop.wait(TRACK_SECONDS):
         try:
+            if idle_seconds is not None and LAST and idle_seconds() > 2:
+                continue
             fg = foreground_window()
             if not fg or not fg.get("title") or any(o in fg["title"] for o in OURS):
                 continue
