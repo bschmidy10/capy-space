@@ -54,11 +54,20 @@ def is_screen_question(q: str, fresh: bool) -> bool:
 
 # --------------------------------------------------------------------------- which window you were using
 
-def tracker(foreground_window, stop: threading.Event):
-    """Remember the last window you used that isn't Capy (no capture - just its handle, title and app)."""
+TRACK_SECONDS = 0.8
+
+
+def tracker(foreground_window, stop: threading.Event, idle_seconds=None):
+    """Remember the last window you used that isn't Capy (no capture - just its handle, title and app).
+
+    With idle_seconds, a check is skipped when there was no keyboard or mouse input for a couple of seconds: the window
+    you use only changes when you do something, and asking for the window list wakes the window server each time."""
     global LAST
-    while not stop.wait(0.8):
+    while not stop.wait(TRACK_SECONDS):
         try:
+            if (idle_seconds is not None and LAST and time.monotonic() - LAST.get("ts", 0) < SOURCE_AGE / 3
+                    and idle_seconds() > 2):
+                continue  # still look every SOURCE_AGE / 3, so the remembered window never goes stale
             fg = foreground_window()
             if not fg or not fg.get("title"):
                 LAST = {}
@@ -138,11 +147,14 @@ class _BMI(ctypes.Structure):
                 ("biYPelsPerMeter", ctypes.c_long), ("biClrUsed", wt.DWORD), ("biClrImportant", wt.DWORD)]
 
 
-def window_image(hwnd: int) -> Image.Image | None:
-    """The window's own pixels, even if another window (Capy) is on top."""
+def window_image(hwnd: int, max_width: int | None = None) -> Image.Image | None:
+    """The window's own pixels, even if another window (Capy) is on top. max_width: on a Mac, capture no wider than
+    that (never below one pixel per point), instead of every Retina pixel; Windows ignores it."""
     if sys.platform != "win32":  # macOS: ScreenCaptureKit, one window (platform_macos.MacCapture.grab_window)
         import capyplatform
         try:
+            if max_width:
+                return capyplatform.current().capture.grab_window(hwnd, max_width=max_width)
             return capyplatform.current().capture.grab_window(hwnd)
         except Exception as e:
             log.info("window capture: %s", e)

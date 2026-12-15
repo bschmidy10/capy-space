@@ -25,11 +25,24 @@ if sys.platform == "win32":
 _NO_BATTERY = {"ac": True, "percent": None, "saver": False, "battery": False}
 
 
+def _mac_low_power() -> bool:
+    """Low Power Mode, read in-process (NSProcessInfo, macOS 12+); `pmset -g` only as a fallback."""
+    try:
+        from Foundation import NSProcessInfo
+        return bool(NSProcessInfo.processInfo().isLowPowerModeEnabled())
+    except Exception:
+        pass
+    try:
+        settings = subprocess.run(["/usr/bin/pmset", "-g"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return bool(re.search(r"lowpowermode\s+1", settings))
+
+
 def _mac_status() -> dict:
     """pmset: 'Now drawing from 'Battery Power'' / '-InternalBattery-0 ... 85%;' and Low Power Mode."""
     try:
         batt = subprocess.run(["/usr/bin/pmset", "-g", "batt"], capture_output=True, text=True, timeout=5).stdout
-        settings = subprocess.run(["/usr/bin/pmset", "-g"], capture_output=True, text=True, timeout=5).stdout
     except (OSError, subprocess.SubprocessError):
         return dict(_NO_BATTERY)
     battery_line = re.search(r"InternalBattery[^\n]*", batt)
@@ -38,7 +51,7 @@ def _mac_status() -> dict:
         return dict(_NO_BATTERY)
     discharging = bool(re.search(r";\s*discharging\b", battery_line[0], re.I))
     return {"ac": "AC Power" in batt and not discharging, "percent": min(100, int(pct.group(1))),
-            "saver": bool(re.search(r"lowpowermode\s+1", settings)), "battery": True}
+            "saver": _mac_low_power(), "battery": True}
 
 
 def _linux_status() -> dict:
@@ -54,14 +67,17 @@ def _linux_status() -> dict:
 
 
 _cache = {"t": 0.0, "v": None}
+# Windows reads a struct in-process; macOS and Linux start a process or read sysfs, so keep their answer longer.
+# Every background loop asks, so a short cache meant two pmset launches every few seconds on a Mac.
+_TTL = 5 if sys.platform == "win32" else 30
 _override: dict | None = None  # for testing: {"ac": False, "percent": 50, "saver": False}
 
 
 def status() -> dict:
-    """{"ac": bool, "percent": int | None, "saver": bool, "battery": bool}; cached for 5 s."""
+    """{"ac": bool, "percent": int | None, "saver": bool, "battery": bool}; cached for _TTL seconds."""
     if _override is not None:
         return {"battery": True, **_override}
-    if time.time() - _cache["t"] < 5 and _cache["v"]:
+    if time.time() - _cache["t"] < _TTL and _cache["v"]:
         return _cache["v"]
     if sys.platform != "win32":
         v = _mac_status() if sys.platform == "darwin" else _linux_status()
