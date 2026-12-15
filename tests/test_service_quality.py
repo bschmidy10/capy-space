@@ -70,7 +70,7 @@ class ServiceQuality(unittest.TestCase):
             self.assertEqual(app.frame_storage_bytes(root), 3)
             (nested / "one_t.bin").write_bytes(b"def")
             self.assertEqual(app.frame_storage_bytes(root), 3)
-            clock.return_value = 32
+            clock.return_value = 302
             self.assertEqual(app.frame_storage_bytes(root), 6)
             (nested / "one.bin").unlink()
             app.invalidate_frame_usage()

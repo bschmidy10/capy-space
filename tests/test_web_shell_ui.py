@@ -645,6 +645,10 @@ async function checkHistoryStatus(page, proof) {
       const search = el("#toolsSearch"), category = workspace.getByRole("combobox",{name:"Tool category"});
       const rail = el("#appNav"), compact = el(".workspace-nav");
       await workspace.waitFor();
+      // The fixture reports Windows through /api/status. Until that first answer arrives, a Mac runner filters the
+      // catalog as a Mac (no Windows-only tools), so render it again once the platform is known.
+      await page.waitForFunction(() => window.capyRuntimePlatform === "windows");
+      await page.evaluate(() => showTools()); await workspace.waitFor();
       assert.ok(await page.evaluate(() => {
         applyTheme("light");
         const entry = document.querySelector(".tools-entry");
