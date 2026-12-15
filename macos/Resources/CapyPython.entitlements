@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The bundled Python interpreter that runs Capy's server. Release builds sign it with the hardened runtime,
+	     which needs these exceptions for what the server does in-process. -->
+	<!-- ctypes and PyObjC callbacks (audio output, delegates) use libffi closures. -->
+	<key>com.apple.security.cs.allow-jit</key>
+	<true/>
+	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+	<true/>
+	<!-- Dictation and meeting notes record the microphone from this process. -->
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+	<!-- The server asks browsers which site is open, to honour excluded sites and private windows. -->
+	<key>com.apple.security.automation.apple-events</key>
+	<true/>
+</dict>
+</plist>

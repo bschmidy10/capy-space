@@ -101,8 +101,11 @@ fi
 # (PYTHONPYCACHEPREFIX), so the signed bundle never changes
 "$PY" -m compileall -q -j 0 "$RES/python/lib" >/dev/null || true
 
-# --- sign: every Mach-O inside first (ad-hoc, no hardened runtime: they're separate processes and plug-ins of
-# Python), then the app itself as build-app.sh does.
+# --- sign: every Mach-O inside first, then the app itself as build-app.sh does. Development builds sign ad hoc
+# without the hardened runtime. Releases (notarized) need the hardened runtime and a secure timestamp on every
+# executable; the Python interpreter also gets the exceptions in Resources/CapyPython.entitlements, since the server
+# uses ctypes/PyObjC callbacks, the microphone and Apple events in-process. Every library is signed with the same
+# identity, so library validation stays on.
 echo "Signing…"
 timestamp=--timestamp=none
 nested_options=(--timestamp=none)
@@ -112,7 +115,11 @@ if [[ "${CAPY_NOTARIZE:-0}" == "1" ]]; then
 fi
 while IFS= read -r -d '' f; do
   if file -b "$f" | grep -q 'Mach-O'; then
-    codesign --force --sign "${CODESIGN_IDENTITY:--}" "${nested_options[@]}" "$f"
+    entitlements=()
+    if [[ "${CAPY_NOTARIZE:-0}" == "1" && "$f" == "$RES/python/bin/"* ]] && file -b "$f" | grep -q 'executable'; then
+      entitlements=(--entitlements Resources/CapyPython.entitlements)
+    fi
+    codesign --force --sign "${CODESIGN_IDENTITY:--}" "${nested_options[@]}" ${entitlements[@]+"${entitlements[@]}"} "$f"
   fi
 done < <(find "$RES/python" "$RES/capy/bin" -type f -print0)
 codesign --force "$timestamp" --options runtime --entitlements Resources/CapySpace.entitlements \
