@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import time
 
 from osenv import EXE, bin_dir, data_root
 import shieldpolicy
@@ -23,6 +24,7 @@ LOCAL_MODEL = re.compile(r"local/[a-zA-Z0-9][a-zA-Z0-9._-]*(?::[a-zA-Z0-9][a-zA-
 INLINE_IMAGE = re.compile(r"data:image/(?:png|jpeg|webp|gif);base64,[a-zA-Z0-9+/]+={0,2}")
 CHAT_PATH = "/v1/chat/completions"
 EMBED_PATH = "/v1/embeddings"
+LOADING_WAIT = 180  # seconds to wait for a model that is still loading (a cold chat model: a few to ~60 s)
 PROPS_PATH = "/props"  # VISION only: read the server's per-start media marker
 MEDIA_MARKER = re.compile(r"<__media_[A-Za-z0-9]{8,64}__>")
 B64 = re.compile(r"[A-Za-z0-9+/]+={0,2}")
@@ -193,15 +195,33 @@ def open_model(req, timeout):
     else:
         raise PermissionError("Unsupported model operation.")
 
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    # llama-server opens its port before the model has loaded and answers 503 until it has. A model Capy just
+    # started (first question, or after an idle unload) must not turn "hi" into an error: wait for it, on a fresh
+    # verified connection each time, for up to LOADING_WAIT seconds.
+    deadline = time.monotonic() + min(timeout, LOADING_WAIT)
+    delay = 0.25
+    while True:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+        try:
+            conn.connect()
+            conn.auto_open = False
+            _, executable = trustedlocal._server_identity(conn.sock)
+            engine(executable, port)
+            # Never copy request headers, proxy settings or redirect locations.
+            conn.request(method, path, data, {"Content-Type": "application/json", "Connection": "close"})
+            response = conn.getresponse()
+        except BaseException:
+            conn.close()
+            raise
+        if response.status == 503 and time.monotonic() + delay < deadline:
+            response.close()
+            conn.close()
+            time.sleep(delay)
+            delay = min(delay * 2, 2.0)
+            continue
+        break
     try:
-        conn.connect()
-        conn.auto_open = False
-        _, executable = trustedlocal._server_identity(conn.sock)
-        engine(executable, port)
-        # Never copy request headers, proxy settings or redirect locations.
-        conn.request(method, path, data, {"Content-Type": "application/json", "Connection": "close"})
-        with conn.getresponse() as response:
+        with response:
             if response.status != 200:
                 raise ValueError(f"Local model returned HTTP {response.status}.")
             yield response
