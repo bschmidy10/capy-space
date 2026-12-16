@@ -142,13 +142,43 @@ body { background-image: none; text-rendering: optimizeLegibility; font-feature-
 .content > header :is(.btn, .pill, .shield-indicator, #commandTrigger) {
   min-height: 30px; border-radius: 8px; font-size: 12.5px; font-weight: 550;
 }
-#commandTrigger { background: var(--space-inset); border: 1px solid transparent; color: var(--muted); }
+#commandTrigger { background: var(--space-inset); border: 1px solid transparent !important; box-shadow: none; color: var(--muted); }
 #commandTrigger:hover { color: var(--text); background: var(--panel2); }
 #commandTrigger kbd { background: transparent; color: var(--muted); font-size: 11px; letter-spacing: .02em; }
 header #form { background: var(--space-inset); border: 1px solid transparent; border-radius: 9px; }
 header #form:focus-within { background: var(--panel); border-color: var(--workspace-focus) !important; box-shadow: 0 0 0 3px var(--workspace-accent-bg) !important; }
 header .modes button { border-radius: 6px; font-size: 12px; }
-.workspace-arrows button { width: 28px; height: 30px; border-radius: 7px; color: var(--muted); }
+.workspace-arrows button { width: 28px; height: 30px; border-radius: 7px; color: var(--muted); border-color: transparent !important; background: transparent; box-shadow: none; }
+.workspace-arrows button:not(:disabled):hover { color: var(--text); }
+/* The field shows focus as a whole; a second ring on the input inside it is noise. */
+header .search input:focus-visible { outline: none; }
+header .search { border-color: transparent !important; box-shadow: none; }
+
+/* One status capsule: Shield and screen history read as two halves of one control, colored only by their icons. */
+.content > header :is(#shieldIndicator, #status) {
+  background: var(--space-inset); border-color: transparent !important; box-shadow: none; color: var(--text2);
+}
+.content > header #shieldIndicator { border-radius: 9px 0 0 9px; margin-inline-end: -6px; padding-inline: 10px 9px; }
+.content > header #status { position: relative; border-radius: 0 9px 9px 0; padding-inline: 9px 11px; }
+.content > header #status::before {
+  content: ""; position: absolute; inset: 8px auto 8px 0; width: 1px; background: var(--hairline);
+}
+.content > header :is(#shieldIndicator, #status):hover { background: var(--panel2); color: var(--text); }
+.shield-indicator[data-state="on"] .ico { color: var(--protected-ink); }
+.shield-indicator[data-state="off"] .ico { color: var(--warn); }
+.content > header #status .dot { width: 7px; height: 7px; }
+
+/* The command palette is the main way to get anywhere: a search-like capsule, compact when the page has its
+   own search field in the toolbar. */
+@media (min-width: 981px) {
+  .content:not(:has(header .search:not([hidden]))) #commandTrigger,
+  .content:has(.home-hub, .clipboard-workspace, #capyFindView, .tools-workspace, #preferences) #commandTrigger {
+    min-width: 13.5rem; justify-content: flex-start;
+  }
+  #commandTrigger kbd { margin-inline-start: auto; }
+}
+.content:has(header .search:not([hidden])):not(:has(.home-hub, .clipboard-workspace, #capyFindView, .tools-workspace, #preferences))
+  #commandTrigger span { display: none; }
 
 /* Buttons. */
 .btn { border-radius: var(--control-radius); font-weight: 550; }
