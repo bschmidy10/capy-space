@@ -53,6 +53,10 @@
     0 18px 50px -12px light-dark(rgb(0 0 0 / .24), rgb(0 0 0 / .7));
   --workspace-shadow: none;
   --shadow: var(--shadow-float);
+  --shadow-button: 0 1px 1px rgb(0 0 0 / .08), inset 0 1px 0 rgb(255 255 255 / .14);
+  --shadow-segment: 0 1px 2px rgb(0 0 0 / .12);
+  --shadow-icon: light-dark(rgb(0 0 0 / .14), rgb(0 0 0 / .5));
+  --scrim: light-dark(rgb(0 0 0 / .14), rgb(0 0 0 / .45));
 
   /* Materials: the shared glass tokens become calm, neutral fills. */
   --space-glass: light-dark(rgb(250 250 251 / .78), rgb(36 36 38 / .78));
@@ -183,7 +187,7 @@ header .search { border-color: transparent !important; box-shadow: none; }
 /* Buttons. */
 .btn { border-radius: var(--control-radius); font-weight: 550; }
 .btn:is(.go, .primary), .askbar .btn.go, .card.setting .btn.primary, .edbar .btn.primary {
-  box-shadow: 0 1px 1px rgb(0 0 0 / .08), inset 0 1px 0 rgb(255 255 255 / .14);
+  box-shadow: var(--shadow-button);
 }
 .btn:is(.go, .primary):hover { filter: brightness(1.06); }
 
@@ -241,7 +245,7 @@ header .search { border-color: transparent !important; box-shadow: none; }
 #main .conversation-home:not(.in-chat) .chat-title::before {
   content: ""; display: block; width: 52px; height: 52px; margin: 0 auto 14px;
   background: url("/icon-192.png") center / contain no-repeat;
-  filter: drop-shadow(0 6px 14px light-dark(rgb(0 0 0 / .14), rgb(0 0 0 / .5)));
+  filter: drop-shadow(0 6px 14px var(--shadow-icon));
 }
 #main .conversation-home:not(.in-chat) .chat-toolbar { order: -1; align-self: flex-end; margin-bottom: clamp(4px, 6dvh, 56px); }
 #main .home-hub .chat-toolbar .btn.sm { border-color: transparent !important; background: transparent; color: var(--text2); font-weight: 550; }
@@ -277,7 +281,7 @@ header .search { border-color: transparent !important; box-shadow: none; }
 }
 #toolPicker { border-radius: 16px; }
 #toolPickerTitle { font-size: 20px; letter-spacing: -.02em; font-weight: 680; }
-:is(#toolPicker, #navDrawer)::backdrop { background: light-dark(rgb(0 0 0 / .14), rgb(0 0 0 / .45)); }
+:is(#toolPicker, #navDrawer)::backdrop { background: var(--scrim); }
 
 /* Focus: a soft accent ring. */
 :is(button, a, input, textarea, select, summary):focus-visible { outline-color: var(--workspace-focus); }
@@ -294,7 +298,7 @@ body.overlay .nav-trigger { border-color: transparent !important; background: tr
     margin: 0 8px 8px; padding: 2px; gap: 2px; border-radius: 10px; background: var(--space-inset);
   }
   body.overlay .workspace-nav button { min-height: 30px; border-radius: 8px; font-size: 12.5px; color: var(--text2); }
-  body.overlay .workspace-nav button.on { background: var(--panel); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+  body.overlay .workspace-nav button.on { background: var(--panel); color: var(--text); box-shadow: var(--shadow-segment); }
   body.overlay .workspace-nav button.on::before { display: none; }
 }
 
