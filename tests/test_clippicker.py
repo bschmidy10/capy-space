@@ -418,7 +418,14 @@ def station_edit():
         edit = checked(win.create(0, "EDIT", "", 0x50000080, 0, 0, 250, 45, parent, None, None, None), "Create EDIT")
         label = checked(win.create(0, "STATIC", "", 0x50000000, 0, 55, 250, 35, parent, None, None, None), "Create label")
         target = cp.Target(parent, os.getpid(), edit)
-        assert win.valid(target), {"visible": bool(win.visible(parent)), "root": win.root(edit, 2), "parent": parent,
+        if not win.visible(parent):
+            win.show(parent, 4)  # SW_SHOWNOACTIVATE
+        if not win.visible(parent):
+            # A non-interactive session (a CI service account) never shows a window; the picker only offers to
+            # paste into visible ones, so there is nothing to exercise here.
+            print("Windows stay hidden in this non-interactive session. No clipboard access attempted.")
+            return 77
+        assert win.valid(target), {"root": win.root(edit, 2), "parent": parent,
                                    "pids": (win.pid(parent)[1], win.pid(edit)[1], os.getpid())}
         clipboard.write({13: wide("Synthetic indigo note")})
         desktop.verify()
