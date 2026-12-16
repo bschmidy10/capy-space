@@ -176,6 +176,32 @@ class Inference(unittest.TestCase):
             self.assertTrue(self.wires[-1].closed)
         self.assertEqual(len(self.wires), 5)
 
+    def test_waits_for_a_model_that_is_still_loading(self):
+        loading = (b"HTTP/1.1 503 Loading\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        self.reply({"choices": [{"message": {"content": "loaded"}}]})
+        ready, replies = self.raw, [loading, loading]
+        test = self
+
+        class Loading(http.client.HTTPConnection):
+            def connect(self):
+                test.connections.append(self)
+                test.raw = replies.pop(0) if replies else ready
+                self.sock = Wire(test.raw, self.port)
+                test.wires.append(self.sock)
+        with patch.object(http.client, "HTTPConnection", Loading), patch.object(local.time, "sleep") as sleep:
+            with local.open_model(self.req(), timeout=30) as r:
+                self.assertEqual(json.load(r)["choices"][0]["message"]["content"], "loaded")
+        self.assertEqual(3, len(self.wires))
+        self.assertEqual(2, sleep.call_count)
+        self.assertTrue(all(w.closed for w in self.wires))
+        self.assertEqual(3, self.identity.call_count)  # every attempt is verified again
+
+    def test_gives_up_on_503_after_the_wait(self):
+        self.reply(b"", 503)
+        with patch.object(local, "LOADING_WAIT", 0), self.assertRaises(ValueError), local.open_model(self.req(), timeout=1):
+            pass
+        self.assertEqual(1, len(self.wires))
+
     def test_chat_and_deep_sse_filter_images_tools_and_stop_at_done(self):
         image = "data:image/png;base64,iVBORw0KGgo="
         parts = [{"type": "image_url", "image_url": {"url": "https://fixture.invalid/private.png"}},
