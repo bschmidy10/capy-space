@@ -865,6 +865,29 @@ async function checkHistoryStatus(page, proof) {
       assert.deepEqual(await page.evaluate(()=>fixture.host),["toggle-workspace","check-for-updates"]);
       await catalog.getByRole("button",{name:"Live captions",exact:true}).press("Enter");
       assert.equal(await page.evaluate(()=>fixture.host.at(-1)),"toggle-captions");
+      // The host's system accent replaces Capy's own. A pale accent (yellow) still yields readable accent text and
+      // a dark label on accent fills. As a window, the page reports where the title-bar drag strip may go.
+      await page.setViewportSize({width:1100,height:720});
+      await page.evaluate(() => fixture.receive({type:"appearance", window:true, accent:{light:"#ffc600", dark:"#ffd60a"}}));
+      assert.equal(await page.evaluate(()=>document.body.classList.contains("mac-window")),true);
+      await page.waitForFunction(()=>/^titlebar-drag:\d+$/.test(fixture.host.at(-1)));
+      const sidebarEdge = await el("#appNav").evaluate(nav=>Math.round(nav.getBoundingClientRect().right));
+      assert.equal(await page.evaluate(()=>fixture.host.at(-1)),"titlebar-drag:"+sidebarEdge);
+      const accent = await page.evaluate(()=>{
+        const style = document.documentElement.style;
+        return [style.getPropertyValue("--capy-accent"), style.getPropertyValue("--capy-on-accent"),
+          style.getPropertyValue("--capy-accent-ink")];
+      });
+      assert.equal(accent[0],"light-dark(#ffc600, #ffd60a)");
+      assert.equal(accent[1],"light-dark(#1d1d1f, #1d1d1f)");
+      const ink = accent[2].match(/#[0-9a-f]{6}/g);
+      assert.equal(await page.evaluate(([light,dark])=>
+        accentContrast(light,"#f7f7f8") >= 4.5 && accentContrast(dark,"#1c1c1e") >= 4.5, ink), true);
+      await page.setViewportSize({width:600,height:720});
+      await page.waitForFunction(()=>fixture.host.at(-1)==="titlebar-drag:full");
+      await page.evaluate(() => fixture.receive({type:"appearance", window:false}));
+      assert.equal(await page.evaluate(()=>document.body.classList.contains("mac-window")),false);
+      await page.setViewportSize({width:1280,height:800});
       await page.evaluate(() => fixture.receive({type:"show", view:"create", job:"aabbccddeeff", bg:"native"}));
       await el("#cstatus").filter({hasText:"Waiting for power"}).waitFor();
       const retry = el("#cretryDraft");

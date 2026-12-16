@@ -584,6 +584,8 @@ async function jobs(page) {
           main + '</div></div>' : nav + main;
         return r.fulfill({contentType:"text/html", body:'<!doctype html><meta charset=utf-8>' + shell});
       }
+      // The app icon is a page asset (the Ask Capy greeting draws it), not a network request.
+      if (r.request().url() === new URL("/icon-192.png", url).href) return r.fulfill({path:path.join(cfg.web, "icon-192.png")});
       unexpected.push(r.request().url()); return r.abort();
     });
     await page.goto(url);
@@ -618,7 +620,7 @@ async function jobs(page) {
       };
       window._fetch = window.fetch = async p => { throw Error("Unexpected fixture fetch " + p); };
     }, cfg.case === "macSettings" ? "macos" : "windows");
-    for (const style of ["workspace.css", "navigation.css"]) {
+    for (const style of ["workspace.css", "navigation.css", "theme.css"]) {
       await page.addStyleTag({path:path.join(cfg.web, style)});
     }
     if (["settings","macSettings"].includes(cfg.case)) await page.addStyleTag({path:path.join(cfg.web,"settings-workspace.css")});

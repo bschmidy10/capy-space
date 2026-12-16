@@ -606,6 +606,58 @@ function applyWindowsTransparency(reduced) {
 reducedTransparency.addEventListener("change", syncTransparency);
 forcedColors.addEventListener("change", syncTransparency);
 syncTransparency();
+// The Mac host reports the system accent color and whether the panel is a normal window. Accent text and the
+// label on accent fills are adjusted until they reach 4.5:1, so any accent the user picks stays readable.
+function accentContrast(a, b) {
+  const lum = hex => {
+    const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+    return .2126 * c[0] + .7152 * c[1] + .0722 * c[2];
+  };
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + .05) / (y + .05);
+}
+function mixHex(a, b, t) {
+  const ch = (hex, i) => parseInt(hex.slice(i, i + 2), 16);
+  return "#" + [1, 3, 5].map(i => Math.round(ch(a, i) + (ch(b, i) - ch(a, i)) * t).toString(16).padStart(2, "0")).join("");
+}
+function readableOn(color, background, toward) {
+  for (let t = 0; t <= 1; t += .05) {
+    const candidate = mixHex(color, toward, t);
+    if (accentContrast(candidate, background) >= 4.5) return candidate;
+  }
+  return toward;
+}
+let titlebarObserver = null;
+function applyHostAppearance(m) {
+  const hex = /^#[0-9a-f]{6}$/i, root = document.documentElement.style;
+  const light = hex.test(m.accent?.light || "") ? m.accent.light : null;
+  const dark = hex.test(m.accent?.dark || "") ? m.accent.dark : light;
+  if (light) {
+    const on = c => accentContrast("#ffffff", c) >= 4.5 ? "#ffffff" : "#1d1d1f";
+    root.setProperty("--capy-accent", `light-dark(${light}, ${dark})`);
+    root.setProperty("--capy-accent-ink",
+      `light-dark(${readableOn(light, "#f7f7f8", "#000000")}, ${readableOn(dark, "#1c1c1e", "#ffffff")})`);
+    root.setProperty("--capy-on-accent", `light-dark(${on(light)}, ${on(dark)})`);
+  }
+  if (typeof m.window !== "boolean") return;
+  document.body.classList.toggle("mac-window", m.window);
+  titlebarObserver?.disconnect();
+  titlebarObserver = null;
+  if (!m.window) return;
+  // The host keeps a strip under the title bar for dragging the window: over the sidebar when it is shown,
+  // across the whole width when the layout is narrow.
+  const nav = document.getElementById("appNav");
+  let sent = "";
+  const report = () => {
+    const width = nav.offsetParent && innerWidth > 760 ? String(Math.round(nav.getBoundingClientRect().right)) : "full";
+    if (width !== sent) window.chrome.webview.postMessage("titlebar-drag:" + (sent = width));
+  };
+  titlebarObserver = new ResizeObserver(report);
+  titlebarObserver.observe(nav);
+  titlebarObserver.observe(document.body);
+  report();
+}
 if (OVERLAY) {
   document.body.classList.add("overlay", "overlay-hidden");
   localStorage.mrOnboarded = "1";  // the overlay has its own WebView2 profile; the tour already ran in the window
@@ -674,6 +726,10 @@ if (OVERLAY) {
   };
   window.chrome.webview.addEventListener("message", async (e) => {
     const m = e.data || {};
+    if (hasNativeWindow && m.type === "appearance") {
+      applyHostAppearance(m);
+      return;
+    }
     if (hasNativeWindow && m.type === "service-selection" && m.selection) {
       window.useInCapy?.({...m.selection, kind:"selection"});
       return;
