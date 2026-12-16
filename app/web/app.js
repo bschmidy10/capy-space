@@ -1577,7 +1577,7 @@ if (params.has("upscale")) { window.addEventListener("DOMContentLoaded", () => u
 if (params.get("view") === "upscale") { showUpscale(); } else
 if (startQ && !["files","find","capyfind","askfiles"].includes(params.get("view"))) { $("#q").value = startQ; (mode === "files" ? doFiles : doSearch)(startQ); }
 else if (mode === "files") main.innerHTML = `<div class="empty">Describe the file or picture you want, then press Enter.</div>`;
-else if (!params.get("view")) timeline();  // the hub window opens its own page (home, prefs, meetings)
+else if (!params.get("view")) window.addEventListener("DOMContentLoaded", () => showHome(), {once:true});  // open on Ask Capy
 refreshStatus();
 setInterval(() => {
   if (!document.hidden && !document.body.classList.contains("overlay-hidden")) refreshStatus();

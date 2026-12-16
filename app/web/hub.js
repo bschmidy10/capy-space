@@ -184,6 +184,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
       <div id="localItemReply" role="log" aria-label="Questions and answers about this item" aria-relevant="additions"></div>` : `
       <div class="chat-thread">
         <div class="chat-header"><h1 class="chat-title">${homeTitle(hub.mode)}</h1>
+        <p class="home-lede">Ask about your screen, your files or anything you saw earlier.</p>
         <div class="chat-toolbar">
           <button class="btn sm" id="chatArchiveOpen" type="button">Saved chats</button>
           <button class="btn sm" id="chatNew" type="button">New chat</button>

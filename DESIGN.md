@@ -8,6 +8,7 @@ Capy is a desktop workspace for asking questions, revisiting screen history, fin
 - Keep answer sources and model details in an optional inspector. Dock it when the user chooses and there is enough room for the reading column. Use the same inspector as a dialog on narrower displays and return focus to its trigger when dismissed.
 - On macOS, group display and zoom controls under **View**, permission and key controls under **Shortcuts**, and diagnostics under **Troubleshooting**. Keep frequently used commands at the top level.
 - Use the existing shell and workspace layouts in `app/web/navigation.css` and `app/web/workspace.css`. Check tab order, dismissal, and focus after changing any responsive layout.
+- An empty Ask Capy is a centered greeting (the Capy icon, the page title in rounded type and one line on what to ask) over the composer, with shortcuts as chips beneath and the chat toolbar quietly at the top. In a conversation, the user's turns sit in an accent-tinted bubble and Capy's replies are plain text in the reading column.
 - Put the overlay composer near the top of Ask Capy, with a compact navigation rail and one page heading. Let the conversation grow in the same reading column. Keep draft attachments and window confirmation in the composer flow, and place answer actions next to the answer they affect.
 - Use labeled rows for the command palette and tool directory. Give each action one entry in the palette and use its search keywords for alternate wording.
 
