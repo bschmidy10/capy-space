@@ -17,6 +17,7 @@ from io import BytesIO
 from html import unescape
 
 from clipformats import MAX_CHARS, MAX_RICH, _BasicHTML, _screen
+from macpool import pooled
 
 log = logging.getLogger("clipboard")
 
@@ -35,6 +36,7 @@ def _board():
     return AppKit.NSPasteboard.generalPasteboard()
 
 
+@pooled
 def sequence() -> int:
     """The pasteboard's change counter: the Mac equivalent of GetClipboardSequenceNumber."""
     try:
@@ -43,6 +45,7 @@ def sequence() -> int:
         return 0
 
 
+@pooled
 def _idle_seconds() -> float:
     try:
         import Quartz
@@ -130,6 +133,7 @@ class ClipWatcher:
         finally:
             self.listening = False
 
+    @pooled
     def _update(self):
         if self.ignore_next is not None and self.ignore_next():
             self.skipped = "ignored copy"
@@ -181,6 +185,7 @@ class ClipWatcher:
             self.on_text(text)
 
 
+@pooled
 def restore_entry_with_sequence(kind, text, payload, plain=False, *, allowed=None) -> int:
     """Put a stored entry back on the clipboard (as plain text). Returns the new change count, 0 on failure.
     The entry is marked transient so clipboard managers, including this one, don't record it again."""

@@ -246,6 +246,7 @@ final class ServiceSupervisor {
     }
 
     private func ended(_ child: Process) {
+        Self.stopProcessGroup(child.processIdentifier)
         guard child === process else { return }
         readiness?.fileHandleForReading.readabilityHandler = nil
         readiness = nil
@@ -266,6 +267,21 @@ final class ServiceSupervisor {
         let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.start() } }
         pendingStart = work
         DispatchQueue.main.asyncAfter(deadline: .now() + pow(2, Double(crashes.count)), execute: work)
+    }
+
+    /// The server leads its own process group (myrecall.py calls setpgid), and the model servers it starts
+    /// (llama-server: several GB each) are in that group. Sweep the group whenever the server ends, cleanly, by
+    /// crash or by our SIGKILL, so no model server outlives it. A process group's id is never reused while any
+    /// member is alive, so this only ever reaches the server's own children.
+    nonisolated static func stopProcessGroup(_ pid: pid_t) {
+        guard pid > 1, kill(-pid, SIGTERM) == 0 else { return }  // ESRCH: nothing was left
+        DispatchQueue.global(qos: .utility).async {
+            for _ in 0..<20 {
+                usleep(250_000)
+                if kill(-pid, 0) != 0 { return }
+            }
+            _ = kill(-pid, SIGKILL)
+        }
     }
 
     func restart() {
