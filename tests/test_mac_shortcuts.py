@@ -23,9 +23,10 @@ class MacShortcutPrefs(unittest.TestCase):
 
     def test_saves_normalized_changes_only(self):
         cfg = {}
-        result, saved = self.save(cfg, {"mac_hotkey": "CMD+Shift+K", "mac_minibar_hotkey": "ctrl+option+a",
-                                        "mac_clipboard_hotkey": "off", "unrelated": "x"})
-        self.assertEqual(saved, [{"mac_hotkey": "shift+cmd+k", "mac_clipboard_hotkey": "off"}])
+        result, saved = self.save(cfg, {"mac_hotkey": "CMD+Shift+K", "mac_captions_hotkey": "ctrl+option+l",
+                                        "mac_clipboard_hotkey": "off", "mac_minibar_hotkey": "Option+Ctrl+A", "unrelated": "x"})
+        # The mini bar has no shortcut by default, so giving it one is a change.
+        self.assertEqual(saved, [{"mac_hotkey": "shift+cmd+k", "mac_clipboard_hotkey": "off", "mac_minibar_hotkey": "ctrl+option+a"}])
         self.assertEqual(result["mac_hotkey"], "shift+cmd+k")
         self.assertNotIn("error", result)
 

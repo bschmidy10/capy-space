@@ -2672,9 +2672,10 @@ def helper_alive(name: str) -> bool:
             return True
 HOTKEY_KEYS = ("hub_hotkey", "clicktodo_hotkey", "captions_hotkey", "files_hotkey", "minibar_hotkey", "clipboard_hotkey")
 # The Mac app registers its own shortcuts from these keys (see macos/Sources/CapyCore/HotkeySpec.swift, which holds the
-# same defaults). Settings saves them here and then asks the app to register them again.
+# same defaults). Settings saves them here and then asks the app to register them again. The mini bar has no shortcut
+# until one is set: ⌥Space and the overlay are the main way to ask.
 MAC_HOTKEY_DEFAULTS = {"mac_hotkey": "option+space", "mac_clipboard_hotkey": "ctrl+option+v",
-                       "mac_minibar_hotkey": "ctrl+option+a", "mac_captions_hotkey": "ctrl+option+l",
+                       "mac_minibar_hotkey": "off", "mac_captions_hotkey": "ctrl+option+l",
                        "mac_clicktodo_hotkey": "ctrl+option+q"}
 _MAC_HOTKEY = re.compile(r"((cmd|ctrl|option|shift)\+){0,4}([a-z0-9]|f\d{1,2}|space|[-=\[\];',./`\\])")
 

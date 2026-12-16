@@ -119,10 +119,11 @@ final class HotkeySpecTests: XCTestCase {
     }
 
     func testMinibarHotkeyConfig() {
-        XCTAssertEqual(HotkeySpec.minibarFromConfig(data: nil)?.description, "⌃⌥A")
+        XCTAssertNil(HotkeySpec.minibarFromConfig(data: nil))
+        XCTAssertEqual(HotkeySpec.minibarFromConfig(data: Data(#"{"mac_minibar_hotkey": "ctrl+option+a"}"#.utf8))?.description, "⌃⌥A")
         XCTAssertNil(HotkeySpec.minibarFromConfig(data: Data(#"{"mac_minibar_hotkey": "off"}"#.utf8)))
         XCTAssertEqual(HotkeySpec.minibarFromConfig(data: Data(#"{"mac_minibar_hotkey": "cmd+shift+a"}"#.utf8))?.description, "⇧⌘A")
-        XCTAssertEqual(HotkeySpec.minibarFromConfig(data: Data(#"{"mac_minibar_hotkey": "a"}"#.utf8))?.description, "⌃⌥A")
+        XCTAssertNil(HotkeySpec.minibarFromConfig(data: Data(#"{"mac_minibar_hotkey": "a"}"#.utf8)))
     }
 
     func testClipboardHotkeyConfig() {

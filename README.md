@@ -85,7 +85,7 @@ are not set up by the installer yet; see [THIRD-PARTY.md](THIRD-PARTY.md).
 
 **Mac**
 
-- **⌥Space** opens Capy over your screen, **⌃⌥A** the mini bar, **⌃⌥Q** Click to Do, **⌃⌥V** the clipboard and
+- **⌥Space** opens Capy over your screen (the mini bar can get its own shortcut in Settings), **⌃⌥Q** Click to Do, **⌃⌥V** the clipboard and
   **⌃⌥L** live captions; or use the menu-bar icon
 - Updates arrive through **Check for Updates…** in the menu bar
 - Private data (history, files, meetings) is locked behind **Touch ID** or your Mac password

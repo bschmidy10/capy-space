@@ -18,7 +18,7 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   floating caption bar (`CaptionPanel.swift`). The server listens and translates (`app/captions_mac.py`); the bar
   polls `/api/captions/state` while open and stops captions when closed. It never takes focus and is kept out of
   screenshots.
-- **Mini bar**: ⌃⌥A (`"mac_minibar_hotkey"`, or `"off"`) or **Ask Capy…** in the menu opens a small ask box over
+- **Mini bar**: **Ask Capy…** in the menu, or a shortcut you set in Settings › Shortcuts (`"mac_minibar_hotkey"`, off by default), opens a small ask box over
   any app (`MiniBarPanel.swift`, the counterpart of `app/minibar.py`). Answers stream from `/api/quick` and
   follow-ups keep the previous turn. **Ask about my screen** attaches a picture of the display you were on, taken
   as the bar opens and only when Capy already has Screen Recording. The app you were in stays active; Esc or a
