@@ -31,7 +31,8 @@ def isolated_fixture_apps(folder):
 class ExperimentTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        trial.RESULTS.mkdir(exist_ok=True)  # git doesn't keep the empty results folder
+        if not trial.REPLAY.is_file():  # a qualification record kept on the release machine, not in git
+            raise unittest.SkipTest(f"needs the archived replay {trial.REPLAY.name} in qualification/results")
         directory = cls.enterClassContext(tempfile.TemporaryDirectory(prefix="escalation-test-", dir=trial.RESULTS))
         cls.web, cls.backend, cls.replay = cls.enterClassContext(isolated_fixture_apps(Path(directory)))
         cls.paths = trial.load_paths()

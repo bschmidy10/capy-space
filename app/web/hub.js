@@ -62,6 +62,7 @@ function mountLocalComposer(item, revision, q, status) {
     q.value = ""; chip.replaceChildren(); reply.replaceChildren(); reply.remove();
     $("#localSelectionPreview")?.remove();
     $("#draftSourcePolicy")?.remove();
+    if (form.contains(status)) form.after(status);  // the status sits in the form: keep it, and its message, on screen
     form.reset(); form.remove();
     status.textContent = message;
     if (message && status.isConnected && revision === navRevision) {
