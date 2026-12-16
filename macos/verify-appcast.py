@@ -22,6 +22,10 @@ def verify(feed: Path, dmg: Path, download_prefix: str) -> None:
     if item.findtext(f"{SPARKLE}shortVersionString") != os.environ["CAPY_RELEASE_VERSION"]:
         raise ValueError("The appcast marketing version does not match the release")
 
+    notes = item.findtext(f"{SPARKLE}fullReleaseNotesLink") or ""
+    if not notes.startswith("https://github.com/"):  # Sparkle's update window links here for "what's new"
+        raise ValueError("The appcast has no release notes link")
+
     enclosure = item.find("enclosure")
     if enclosure is None or enclosure.get("url") != f"{download_prefix}{dmg.name}":
         raise ValueError("The appcast does not reference the release disk image")

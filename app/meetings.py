@@ -528,9 +528,20 @@ def mic_source():
     return calls
 
 
+def _on_battery() -> bool:
+    try:
+        import power
+        return not power.status()["ac"]
+    except Exception:
+        return False
+
+
 class CallWatcher:
     """Every 2 s: which call apps hold an active microphone session? Offer (or start) notes once per call, and
     stop notes that it started when the app lets go of the mic."""
+    POLL = 2           # seconds between checks while a call app has the mic, or on AC power
+    BATTERY_POLL = 5   # on battery with no call app on the mic: the offer comes at most 3 s later
+    IDLE_POLL = 10     # call detection is off and nothing is being recorded
     HOLD = 8       # seconds the mic must be in use before asking (skips short probes and voice typing blips)
     GRACE = 20     # seconds without the mic before a call counts as over (rejoins, device switches)
 
@@ -549,13 +560,21 @@ class CallWatcher:
     def run(self, stop: threading.Event):
         calls = mic_source()
         own = {os.getpid()}
-        while not stop.wait(2):
+        interval = self.POLL
+        while not stop.wait(interval):
+            interval = self.POLL
             if shieldpolicy.enabled():
                 self.prompt = None
                 if REC.current:
                     REC.stop(summarize=False)
                 continue
             mode = _cfg.get("meetings_detect", "ask")
+            if mode == "off" and not REC.current:  # nothing to offer or auto-stop: don't ask the OS who has the mic
+                self.first_seen.clear()
+                self.handled.clear()
+                self.prompt = None
+                interval = self.IDLE_POLL
+                continue
             try:
                 users = calls.mic_users()
                 self.last_error = ""
@@ -568,6 +587,8 @@ class CallWatcher:
             browsers_ok = _cfg.get("meetings_detect_browsers", False)  # browsers also use the mic for dictation
             apps = {u["app"] for u in users if u["app"] and u["pid"] not in own and u["app"].lower() not in ignore
                     and (browsers_ok or u["app"] not in calls.BROWSERS)}
+            if not apps and not REC.current and _on_battery():
+                interval = self.BATTERY_POLL  # no call on the mic: look less often to save battery
             now = time.time()
             for a in list(self.first_seen):
                 if a not in apps:  # call over (or never was one): forget it, so the next call asks again

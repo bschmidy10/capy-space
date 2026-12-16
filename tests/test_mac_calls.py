@@ -107,6 +107,27 @@ class WatcherOnMac(unittest.TestCase):
             watcher.run(_Stop(rounds, clock))
         return watcher
 
+    def test_battery_and_off_mode_check_less_often(self):
+        zoom = [{"pid": 9, "exe": "us.zoom.xos", "name": "", "app": "Zoom"}]
+        for mode, on_battery, users, expected in (("ask", True, [], 5), ("ask", False, [], 2), ("ask", True, zoom, 2),
+                                                  ("off", False, zoom, 10)):
+            with self.subTest(mode=mode, on_battery=on_battery, call=bool(users)):
+                self.cfg["meetings_detect"] = mode
+                clock, waits = [1000.0], []
+                stop = _Stop(3, clock)
+                original = stop.wait
+                stop.wait = lambda seconds: waits.append(seconds) or original(seconds)
+                asked = []
+                with patch.object(sys, "platform", "darwin"), \
+                     patch.object(calls_mac, "mic_users", side_effect=lambda: asked.append(1) or users), \
+                     patch.object(meetings.shieldpolicy, "enabled", return_value=False), \
+                     patch.object(meetings, "_on_battery", return_value=on_battery), \
+                     patch.object(meetings.time, "time", side_effect=lambda: clock[0]), \
+                     patch.object(meetings, "REC", meetings.Recorder()):
+                    meetings.CallWatcher().run(stop)
+                self.assertEqual(waits[1:], [expected] * (len(waits) - 1))
+                self.assertEqual(bool(asked), mode != "off")  # off: the OS isn't asked who has the mic at all
+
     def test_uses_core_audio_on_a_mac(self):
         with patch.object(sys, "platform", "darwin"):
             self.assertIs(meetings.mic_source(), calls_mac)

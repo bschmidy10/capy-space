@@ -181,6 +181,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             openItem?.keyEquivalent = ""
             stateItem?.title = "Shortcut \(hotkeySpec) is taken: set mac_hotkey in config.json"
         }
+        let clashes = shortcutConflicts()
+        if !clashes.isEmpty {
+            overlay.log("\(hotkeySpec) is also the default shortcut of \(clashes.joined(separator: ", "))")
+            // Tell people once per clashing app, not at every launch.
+            let key = "shortcutClashNotice-" + clashes.joined(separator: "+")
+            if !UserDefaults.standard.bool(forKey: key) {
+                UserDefaults.standard.set(true, forKey: key)
+                postActivity("\(clashes.joined(separator: " and ")) also use\(clashes.count == 1 ? "s" : "") \(hotkeySpec). "
+                             + "If it doesn't open Capy, see Advanced › Keyboard shortcuts › Check shortcuts… in the menu bar.",
+                             view: "home")
+            }
+        }
         let commandStatus = refreshCommandTapShortcut()
         overlay.log("Double-tap Command: \(commandStatus.rawValue)")
 
@@ -648,6 +660,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         refreshCommandTapShortcut()
     }
 
+    /// Running apps that take Capy's main shortcut by default (ChatGPT, Raycast and Alfred use ⌥Space).
+    private func shortcutConflicts() -> [String] {
+        hotkeySpec.conflictingApps(running: NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+    }
+
     @objc private func checkShortcuts() {
         overlay?.hide(restoreFocus: false)
         NSApp.activate(ignoringOtherApps: true)
@@ -658,7 +675,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let clickSpec = HotkeySpec.clickToDoFromConfig(data: try? Data(contentsOf: paths.config))
         let click = clickSpec.map { "\n\($0) Click to Do — " + (clickToDoHotKey == nil ? "Unavailable" : "Ready") } ?? ""
         let ask = minibarSpec.map { "\n\($0) — Ask Capy (mini bar)" } ?? ""
-        alert.informativeText = "\(hotkeySpec) — \(primary)\(ask)\nDouble-tap ⌘ — \(command.rawValue)" + click
+        let clashes = shortcutConflicts()
+        let clash = clashes.isEmpty ? "" : "\n\n\(clashes.joined(separator: " and ")) also use\(clashes.count == 1 ? "s" : "") "
+            + "\(hotkeySpec) by default. If \(hotkeySpec) opens \(clashes.count == 1 ? "it" : "them") instead of Capy, "
+            + "change the shortcut there, or set mac_hotkey (for example \"ctrl+option+space\") in Capy's config.json."
+        alert.informativeText = "\(hotkeySpec) — \(primary)\(ask)\nDouble-tap ⌘ — \(command.rawValue)" + click + clash
         alert.addButton(withTitle: "Done")
         if command == .needsPermission {
             alert.addButton(withTitle: "Open Input Monitoring")

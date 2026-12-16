@@ -86,6 +86,20 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
         return HotkeySpec(fallback)
     }
 
+    /// Apps that use ⌥Space for themselves out of the box. Carbon still registers Capy's shortcut when one of them
+    /// is running, so the same keys may open both, or only the other app.
+    public static let optionSpaceApps: [String: String] = [
+        "com.openai.chat": "ChatGPT",
+        "com.raycast.macos": "Raycast",
+        "com.runningwithcrayons.Alfred": "Alfred",
+    ]
+
+    /// The names of running apps that probably want the same shortcut, given their bundle ids.
+    public func conflictingApps(running bundleIDs: [String]) -> [String] {
+        guard self == HotkeySpec("option+space") else { return [] }
+        return Array(Set(bundleIDs.compactMap { Self.optionSpaceApps[$0] })).sorted()
+    }
+
     /// Menu-style label, e.g. "⌥Space".
     public var description: String {
         var label = ""
