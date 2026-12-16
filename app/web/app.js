@@ -929,7 +929,7 @@ async function restyle() {
       const a = await api(`/api/edit/${id}/adopt?version=${version}`, {name:j.images[0].name});
       if (!stage.isConnected) return;
       applyEditState({...a, can_undo:true});
-      return setBusy(false, `Restyled as ${style} in ${j.seconds}s. Undo to go back; a copy is in Pictures\\MyRecall Creations.`);
+      return setBusy(false, `Restyled as ${style} in ${j.seconds}s. Undo to go back; a copy is in Pictures › MyRecall Creations.`);
     }
   } catch (e) {
     const message = "Restyle failed: " + e.message;

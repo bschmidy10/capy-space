@@ -89,7 +89,10 @@ class AppBrand(unittest.TestCase):
         for prefix in ("Hey Capy", "Hey Capy Space"):
             self.assertTrue(briefing.is_request(prefix + ", good morning"))
         self.assertEqual(Path(os.environ["LOCALAPPDATA"]) / "MyRecall" / "data" / "myrecall.db", mr.DB_PATH)
-        self.assertEqual(b"MyRecall-v1", mr._ENTROPY)
+        if sys.platform == "win32":  # DPAPI entropy for screen history; changing it would orphan existing snapshots
+            import capyplatform
+            import platform_windows
+            self.assertEqual(b"MyRecall-v1", platform_windows._ENTROPY[capyplatform.HISTORY])
         import backup
         self.assertEqual(b"MyRecall backup passphrase check", backup.CHECK)
 
