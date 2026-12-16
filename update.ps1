@@ -5,7 +5,8 @@
 .DESCRIPTION
   The update source is a git URL or folder you trust (config.json "update_source", or -Source). Nothing is fetched
   from anywhere else. Steps:
-    1. fetch the source's main branch and show what's new (nothing changes yet)
+    1. fetch the source's newest release tag (vMAJOR.MINOR.PATCH, the same tags the Mac app ships from) and show
+       what's new (nothing changes yet). Set config.json "update_channel" to "main" to follow main instead.
     2. ask before applying (or -Yes)
     3. remember the current version (git tag capy-before-update-<time>)
     4. fast-forward to the new code; reinstall Python packages only if requirements.txt changed
@@ -36,6 +37,7 @@ if ($Rollback) {
     exit 0
 }
 
+$cfg = Get-Content (Join-Path $Root 'config.json') -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
 if (-not $Source) {
     $cfg = Get-Content (Join-Path $Root 'config.json') -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
     $Source = $cfg.update_source
@@ -49,14 +51,24 @@ if (-not $Source) { if ($Check) { '{"available": false, "reason": "no update sou
 $dirty = & $Git -C $Root status --porcelain --untracked-files=no
 if ($dirty -and -not $Check) { throw "There are local code changes; commit or undo them before updating." }
 
-G fetch --quiet --tags $Source main
-$new = (& $Git -C $Root rev-parse FETCH_HEAD).Trim()
+$channel = if ($cfg -and $cfg.update_channel -eq 'main') { 'main' } else { 'release' }
+if ($channel -eq 'main') {
+    G fetch --quiet --tags $Source main
+    $new = (& $Git -C $Root rev-parse FETCH_HEAD).Trim()
+    $release = $null
+} else {
+    # Releases are tagged once their signed build passes; take the highest stable version tag.
+    G fetch --quiet --tags $Source
+    $release = @(& $Git -C $Root tag --list 'v*' --sort=-v:refname | Where-Object { $_ -match '^v\d+\.\d+\.\d+$' }) | Select-Object -First 1
+    if (-not $release) { if ($Check) { '{"available": false, "reason": "no release tag yet"}' } else { "No release has been published yet." }; exit 0 }
+    $new = (& $Git -C $Root rev-parse "$release^{commit}").Trim()
+}
 $cur = (& $Git -C $Root rev-parse HEAD).Trim()
 $ahead = [int](& $Git -C $Root rev-list --count "$cur..$new")
 $behind = [int](& $Git -C $Root rev-list --count "$new..$cur")
 if ($Check) {
     $subj = @(& $Git -C $Root log --format=%s "$cur..$new" | Select-Object -First 5)
-    @{available = ($ahead -gt 0 -and $behind -eq 0); new = $ahead; diverged = ($behind -gt 0); changes = $subj} | ConvertTo-Json -Compress
+    @{available = ($ahead -gt 0 -and $behind -eq 0); new = $ahead; diverged = ($behind -gt 0); changes = $subj; version = $release} | ConvertTo-Json -Compress
     exit 0
 }
 if ($ahead -eq 0) { "Capy Space is up to date."; exit 0 }
@@ -88,4 +100,4 @@ try {
     exit 1
 }
 Restart-Capy start
-"Updated to the latest version. (Undo with: update.ps1 -Rollback)"
+if ($release) { "Updated to Capy Space $release. (Undo with: update.ps1 -Rollback)" } else { "Updated to the latest version. (Undo with: update.ps1 -Rollback)" }
