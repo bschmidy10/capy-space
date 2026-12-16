@@ -425,3 +425,65 @@ body.mac-window .content { background: var(--bg); }
 .cl-group { font-size: 12px; font-weight: 600; color: var(--text2); text-transform: none; }
 .clipboard-workspace .cliptext { font-family: var(--display); line-height: 1.5; background: var(--bg); border-color: var(--hairline); }
 
+
+/* Tools: each category is an inset group, like a Settings pane, and every tool gets a tinted icon tile. */
+.tools-workspace { --tw-accent: var(--capy-accent-ink); --tw-divider: var(--hairline); }
+.tools-customize { border-color: transparent; color: var(--text2) !important; }
+.tools-customize:hover { border-color: transparent; background: var(--hover); color: var(--text) !important; }
+.tools-search, .tools-workspace select { border-color: var(--hairline); background: var(--panel); }
+.tools-search:focus-within { border-color: color-mix(in srgb, var(--capy-accent) 50%, transparent); box-shadow: 0 0 0 3px var(--workspace-accent-bg); }
+.tools-quick-access h2, .tools-group h2 {
+  font: 600 13px/1.3 var(--display) !important; color: var(--text2) !important; letter-spacing: 0 !important;
+}
+.tools-feature { border-color: var(--hairline); border-radius: 999px; padding: 6px 13px 6px 10px; background: var(--panel); box-shadow: var(--shadow-segment); }
+.tools-feature:hover { border-color: var(--hairline); background: var(--hover); }
+.tools-catalog { gap: 26px 22px; }
+.tools-group h2 { border: 0; padding: 0 4px 8px; }
+.tools-group > div {
+  padding: 4px; background: var(--panel); border: 1px solid var(--hairline); border-radius: 12px; box-shadow: var(--shadow-float);
+}
+.tools-entry { position: relative; border-radius: 8px; min-height: 52px; gap: 12px; }
+.tools-entry + .tools-entry::before {
+  content: ""; position: absolute; top: 0; left: 50px; right: 8px; border-top: 1px solid var(--hairline);
+}
+.tools-entry:hover::before, .tools-entry:hover + .tools-entry::before { opacity: 0; }
+.tools-entry-mark {
+  width: 30px; height: 30px; border-radius: 8px; color: var(--capy-accent-ink);
+  background: color-mix(in srgb, var(--capy-accent) 13%, transparent);
+}
+.tools-entry-mark .ico { width: 17px; height: 17px; }
+.tools-entry strong { font-size: 14px; font-weight: 590; }
+.tools-entry small { font-size: 12.5px; color: var(--text2); }
+.tools-chevron { color: var(--muted); font-size: 17px; }
+#quickAccessDialog { border-color: var(--hairline); box-shadow: var(--shadow-pop); }
+
+/* Utility pages (Plugins, Capy Send, Find, Shield): the title tile matches the tool rows' tinted icon instead of a solid block. */
+#main .utility-heading { gap: 12px; }
+#main .utility-mark {
+  width: 36px; height: 36px; border-radius: 10px; color: var(--capy-accent-ink) !important;
+  background: color-mix(in srgb, var(--capy-accent) 13%, transparent) !important;
+}
+#main .utility-mark .ico { width: 20px; height: 20px; }
+
+/* Plugins: quiet header button, the same search field as Tools, and cards that lift on hover. */
+#capy-plugins #plugin-access { border-color: transparent !important; background: transparent; color: var(--text2); }
+#capy-plugins #plugin-access:hover { background: var(--hover); color: var(--text); }
+#capy-plugins #plugin-search {
+  height: var(--field-height, 40px); border: 1px solid var(--hairline); background: var(--panel); box-shadow: none;
+}
+#capy-plugins #plugin-search:focus-visible {
+  border-color: color-mix(in srgb, var(--capy-accent) 50%, transparent); box-shadow: 0 0 0 3px var(--workspace-accent-bg);
+}
+#capy-plugins .plugin-card {
+  min-height: 72px; border-color: var(--hairline); border-radius: 12px; background: var(--panel); box-shadow: var(--shadow-float);
+  transition: box-shadow .15s ease, transform .15s ease;
+}
+#capy-plugins .plugin-card:hover { border-color: var(--hairline); box-shadow: var(--shadow-pop); transform: translateY(-1px); }
+#capy-plugins .plugin-glyph {
+  width: 36px; height: 36px; border: 0; border-radius: 10px; color: var(--capy-accent-ink);
+  background: color-mix(in srgb, var(--capy-accent) 13%, transparent);
+}
+#capy-plugins .plugin-card-copy strong { font-size: 15px; font-weight: 620; }
+#capy-plugins .plugin-card-copy .muted { font-size: 13px; color: var(--text2); }
+#capy-plugins .plugin-stage { border-color: var(--hairline); box-shadow: var(--shadow-float); }
+@media (prefers-reduced-motion: reduce) { #capy-plugins .plugin-card:hover { transform: none; } }
