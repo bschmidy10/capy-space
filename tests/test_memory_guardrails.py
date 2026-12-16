@@ -59,11 +59,11 @@ class AutoreleasePools(unittest.TestCase):
             "activecontext_mac.py": ["def capture(", "def verify("],
         }
         for name, defs in wanted.items():
-            lines = (APP / name).read_text().splitlines()
+            lines = (APP / name).read_text(encoding="utf-8").splitlines()
             for d in defs:
                 at = next(i for i, line in enumerate(lines) if line.strip().startswith(d))
                 self.assertEqual("@pooled", lines[at - 1].strip(), f"{name}: {d} is not @pooled")
-        self.assertIn("macpool.pool()", (APP / "fileindex.py").read_text())
+        self.assertIn("macpool.pool()", (APP / "fileindex.py").read_text(encoding="utf-8"))
 
 
 class LeftoverEngines(unittest.TestCase):
@@ -94,8 +94,8 @@ class LeftoverEngines(unittest.TestCase):
         self.assertTrue(enginereaper.is_stale_capy_engine(info, uid=501, bin_dir="/home/me/dev/bin"))
 
     def test_reap_stops_only_stale_engines(self):
-        infos = {11: self.info(pid=11, uid=os.getuid() if hasattr(os, "getuid") else 501),
-                 12: self.info(pid=12, ppid=99, uid=os.getuid() if hasattr(os, "getuid") else 501)}
+        me = enginereaper._my_uid()
+        infos = {11: self.info(pid=11, uid=me), 12: self.info(pid=12, ppid=99, uid=me)}
         stopped = []
         with patch.object(enginereaper.sys, "platform", "darwin"), \
                 patch.object(enginereaper, "listeners", side_effect=lambda port: [11] if port == 18181 else [12]), \
@@ -274,15 +274,15 @@ class FileIndexPausesWithoutAModel(unittest.TestCase):
 
 class ServiceProcessGroup(unittest.TestCase):
     def test_server_leads_a_group_and_the_app_sweeps_it(self):
-        server = (APP / "myrecall.py").read_text()
+        server = (APP / "myrecall.py").read_text(encoding="utf-8")
         self.assertIn("os.setpgid(0, 0)", server)
         self.assertIn("enginereaper.reap(", server)
-        swift = (APP.parent / "macos" / "Sources" / "CapySpace" / "ServiceSupervisor.swift").read_text()
+        swift = (APP.parent / "macos" / "Sources" / "CapySpace" / "ServiceSupervisor.swift").read_text(encoding="utf-8")
         self.assertIn("kill(-pid, SIGTERM)", swift)
         self.assertIn("Self.stopProcessGroup(child.processIdentifier)", swift)
 
     def test_log_is_bounded(self):
-        self.assertIn("RotatingFileHandler(DATA / \"myrecall.log\"", (APP / "myrecall.py").read_text())
+        self.assertIn("RotatingFileHandler(DATA / \"myrecall.log\"", (APP / "myrecall.py").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

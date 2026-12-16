@@ -68,7 +68,7 @@ def is_stale_capy_engine(info: dict | None, *, uid: int | None = None, bin_dir: 
     """Pure check, for tests: orphaned, ours, and a Capy model server."""
     if not info:
         return False
-    if info["uid"] != (os.getuid() if uid is None else uid):
+    if info["uid"] != (_my_uid() if uid is None else uid):
         return False
     if info["ppid"] != 1:  # still has a living parent: someone (maybe another Capy) owns it
         return False
@@ -78,6 +78,10 @@ def is_stale_capy_engine(info: dict | None, *, uid: int | None = None, bin_dir: 
     if bin_dir is not None and str(Path(program).parent) == str(Path(bin_dir)):
         return True
     return any(marker in program for marker in CAPY_MARKERS)
+
+
+def _my_uid() -> int:
+    return os.getuid() if hasattr(os, "getuid") else -1
 
 
 def _alive(pid: int) -> bool:
