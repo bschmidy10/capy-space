@@ -2397,16 +2397,23 @@ function renderMorePrefs(p, shortcuts) {
     </div>
     <h3>Screen history</h3><div class="prefs">
       <div class="pref"><label for="pref-retention_days"><b>Keep screen history for</b></label><span class="pref-measure"><input type="number" id="pref-retention_days" data-pk="retention_days" min="1" max="3650" value="${p.retention_days}" class="hkrec" style="width:80px"> days</span></div>
-      <div class="pref"><label for="pref-app-history"><b>Per-app capture and retention</b><br><span class="muted">One rule per line. App name | seconds between checks | days to keep.</span></label>
-        <textarea id="pref-app-history" data-pk="app_history_rules" data-list="1" class="hkrec" rows="4" placeholder="Finder | 10 | 7">${lines(p.app_history_rules)}</textarea></div>
-      <div class="pref"><label for="pref-interval_seconds"><b>Check the screen every</b></label><span class="pref-measure"><input type="number" id="pref-interval_seconds" data-pk="interval_seconds" min="1" max="60" value="${p.interval_seconds}" class="hkrec" style="width:80px"> seconds</span></div>
-      <div class="pref"><label for="pref-idle_pause_seconds"><b>Pause after no activity for</b></label><span class="pref-measure"><input type="number" id="pref-idle_pause_seconds" data-pk="idle_pause_seconds" min="30" max="7200" value="${p.idle_pause_seconds}" class="hkrec" style="width:90px"> seconds</span></div>
       ${tog("exclude_private", "Skip private browsing", mac ? "Skip private windows and browser windows whose privacy mode Capy can’t verify." : "Skip InPrivate, Incognito, and private browsing windows.")}
       ${tog("redact_secrets", "Blank out secrets", "Cover card numbers, IBANs, ID numbers, API keys and passwords in snapshots before they're saved")}
     </div>
     <div class="prefs">
       ${tog("screen_aware", "Allow window context", "Include a verified window in a local answer. Recording exclusions apply.")}
     </div>
+    <details class="pref-sub" id="prefs-capture-advanced"><summary>Advanced capture</summary>
+    <div class="prefs">
+      <div class="pref app-rules-pref"><div class="pref-copy"><b id="app-rules-title">Per-app rules</b><span class="muted">Check some apps more or less often, or keep their history for a different time.</span></div>
+        <textarea id="pref-app-history" data-pk="app_history_rules" data-list="1" hidden aria-hidden="true" tabindex="-1">${lines(p.app_history_rules)}</textarea>
+        <div class="app-rules" role="group" aria-labelledby="app-rules-title"><div class="app-rules-list"></div>
+          <datalist id="app-rules-apps"></datalist>
+          <button type="button" class="btn sm app-rule-add">Add app</button></div></div>
+      <div class="pref"><label for="pref-interval_seconds"><b>Check the screen every</b></label><span class="pref-measure"><input type="number" id="pref-interval_seconds" data-pk="interval_seconds" min="1" max="60" value="${p.interval_seconds}" class="hkrec" style="width:80px"> seconds</span></div>
+      <div class="pref"><label for="pref-idle_pause_seconds"><b>Pause after no activity for</b></label><span class="pref-measure"><input type="number" id="pref-idle_pause_seconds" data-pk="idle_pause_seconds" min="30" max="7200" value="${p.idle_pause_seconds}" class="hkrec" style="width:90px"> seconds</span></div>
+    </div>
+    </details>
     <details class="pref-sub" id="prefs-exclusions"><summary>Recording exclusions</summary>
     <div class="prefs"><div class="pref" style="align-items:flex-start"><label for="pref-exclude_processes"><b>Never record these apps<br><span class="muted" style="font-weight:400">One app name per line</span></b></label>
         <textarea id="pref-exclude_processes" data-pk="exclude_processes" data-list="1" rows="5" class="hkrec" style="width:340px">${lines(p.exclude_processes)}</textarea></div>
@@ -2627,6 +2634,7 @@ function renderMorePrefs(p, shortcuts) {
       status.textContent = "Couldn’t play the sample. Try again.";
     } finally { testVoice.disabled = false; if (!testVoice.checkVisibility()) status.textContent = ""; }
   });
+  wireAppRules(box, p);
   const actions = box.querySelector(".pref-actions");
   const message = box.querySelector("#pmsg2");
   const discard = box.querySelector("#prefDiscard");
@@ -2670,6 +2678,7 @@ function renderMorePrefs(p, shortcuts) {
       if (el.type === "checkbox") el.checked = value;
       else el.value = el.dataset.list ? value.join("\n") : value;
     }
+    box.dispatchEvent(new Event("prefs-reset"));
     helloDuration.value = applied.lock_minutes > 0 ? "timed" : "session";
     minutes.value = applied.lock_minutes || minutes.defaultValue;
     minutes.required = helloDuration.value === "timed";
@@ -2706,6 +2715,7 @@ function renderMorePrefs(p, shortcuts) {
         if (el.type === "checkbox") el.checked = value;
         else el.value = el.dataset.list ? value.join("\n") : value;
       }
+      box.dispatchEvent(new Event("prefs-reset"));
       if (Object.hasOwn(body, "lock_minutes")) applied.lock_minutes = r.lock_minutes ?? body.lock_minutes;
       if (body.theme && r.theme) applyTheme(r.theme);
       const hasEdits = Object.keys(changes()).length > 0;
@@ -3065,3 +3075,64 @@ else if (_view === "prefs") showPrefs();
 else if (_view === "agent") window.addEventListener("DOMContentLoaded", () => showAgent());
 else if (_view === "meetings") window.addEventListener("DOMContentLoaded", () => showMeetings());  // meetings.js loads after this file
 else if (_view === "clipboard") window.addEventListener("DOMContentLoaded", () => showClipboard());
+
+// Per-app capture rules as rows (app, check interval, days kept). The hidden textarea stays the saved value.
+function wireAppRules(box, p) {
+  const store = box.querySelector("#pref-app-history");
+  const list = box.querySelector(".app-rules-list");
+  if (!store || !list) return;
+  const options = box.querySelector("#app-rules-apps");
+  let appsLoaded = false;
+  const parse = text => text.split("\n").map(line => line.split("|").map(part => part.trim()))
+    .filter(parts => parts.length === 3 && parts[0]);
+  const row = ([app = "", seconds = "", days = ""] = []) => {
+    const item = document.createElement("div");
+    item.className = "app-rule";
+    item.innerHTML = `<input class="hkrec" data-rule="app" list="app-rules-apps" maxlength="120" aria-label="App name" placeholder="App name">
+      <label class="pref-measure">every <input class="hkrec" data-rule="seconds" type="number" min="1" max="60" aria-label="Seconds between checks"> s</label>
+      <label class="pref-measure">keep <input class="hkrec" data-rule="days" type="number" min="1" max="3650" aria-label="Days to keep"> days</label>
+      <button type="button" class="btn sm app-rule-remove" aria-label="Remove rule">Remove</button>`;
+    const [name, every, keep] = item.querySelectorAll("input");
+    name.value = app; every.value = seconds; keep.value = days;
+    item.querySelector(".app-rule-remove").setAttribute("aria-label", "Remove rule" + (app ? " for " + app : ""));
+    return item;
+  };
+  const render = () => {
+    list.replaceChildren(...parse(store.value).map(row));
+  };
+  const sync = () => {
+    const rows = [...list.querySelectorAll(".app-rule")].map(item => [...item.querySelectorAll("input")]);
+    const incomplete = rows.some(([name, every, keep]) => (name.value.trim() || every.value || keep.value) &&
+      !(name.value.trim() && every.value && keep.value && every.validity.valid && keep.validity.valid));
+    store.setCustomValidity(incomplete ? "Finish or remove the incomplete app rule." : "");
+    store.value = rows.filter(([name]) => name.value.trim())
+      .map(([name, every, keep]) => `${name.value.replace(/[|\r\n]/g, " ").trim()} | ${every.value} | ${keep.value}`).join("\n");
+    store.dispatchEvent(new Event("input", {bubbles:true}));
+  };
+  list.addEventListener("input", event => { if (event.target.matches("[data-rule]")) sync(); });
+  list.addEventListener("click", event => {
+    const remove = event.target.closest(".app-rule-remove");
+    if (!remove) return;
+    const item = remove.closest(".app-rule");
+    const next = item.nextElementSibling || item.previousElementSibling;
+    item.remove();
+    sync();
+    (next?.querySelector("input") || box.querySelector(".app-rule-add")).focus();
+  });
+  box.querySelector(".app-rule-add").addEventListener("click", async () => {
+    const item = row(["", String(p.interval_seconds || 3), String(p.retention_days || 30)]);
+    list.append(item);
+    item.querySelector("input").focus();
+    sync();
+    if (appsLoaded) return;
+    appsLoaded = true;
+    try {
+      const apps = await api("/api/history/apps");
+      options.replaceChildren(...(Array.isArray(apps) ? apps : []).filter(a => typeof a === "string")
+        .map(app => Object.assign(document.createElement("option"), {value:app})));
+    } catch { appsLoaded = false; }
+  });
+  box.addEventListener("prefs-reset", () => { store.setCustomValidity(""); render(); });
+  render();
+}
+

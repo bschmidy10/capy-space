@@ -26,7 +26,7 @@ async function exercise(page) {
   });
   await page.goto(url + (cfg.fragment || ""));
   await page.addStyleTag({content:cfg.css});
-  await page.evaluate(({failRead, mac}) => {
+  await page.evaluate(({failRead, mac, rules}) => {
     window.$ = selector => document.querySelector(selector);
     window.main = document.querySelector("main");
     window.navRevision = 0;
@@ -71,6 +71,7 @@ async function exercise(page) {
           if (failRead) { failRead = false; throw Error("Synthetic read failure"); }
           return {interval_seconds:5, idle_pause_seconds:60, retention_days:14,
             lock_minutes:0, lock_with_hello:true, exclude_processes:["fictionalneedle.exe"],
+            ...(rules ? {app_history_rules:["Safari | 10 | 7"]} : {}),
             ...(mac ? {platform:"macos", auth_method:"Touch ID", hub_styles:["overlay","window"],
               voice_pack_available:false, review_model_available:false} : {})};
         case "/api/health": return {components:{fixture:"running"}, restarts:{},
@@ -80,6 +81,7 @@ async function exercise(page) {
         case "/api/power": return {engine:"llamacpp", mode:"windows", effective:"windows",
           presets:Object.fromEntries(["performance","balanced","efficiency","saver"]
             .map(mode => [mode, {label:mode}]))};
+        case "/api/history/apps": return rules ? ["Safari", "Notes", 7] : [];
         default: throw Error("Unexpected read: " + path);
       }
     };
@@ -89,7 +91,7 @@ async function exercise(page) {
       reads.push(path);
       return new Response(null, {status:423});
     };
-  }, {failRead:cfg.failRead, mac:cfg.case === "mac"});
+  }, {failRead:cfg.failRead, mac:cfg.case === "mac", rules:cfg.case === "rules"});
   await page.addScriptTag({path:cfg.deviceScript});
   await page.evaluate(() => {
     window.mounts = 0;
@@ -306,6 +308,35 @@ async function exercise(page) {
     assert.ok(await get("preferences").evaluate(el => el.scrollWidth <= el.clientWidth + 1));
     assert.deepEqual(await reads(), ["/api/prefs/all","/api/hub/prefs"]);
   }
+  if (cfg.case === "rules") {
+    // Per-app rules are rows under Advanced capture; the saved value keeps the "App | seconds | days" form.
+    await select("privacy");
+    await toggle("capture-advanced");
+    const rows = page.locator(".app-rule"), store = get("pref-app-history");
+    assert.equal(await rows.count(), 1);
+    assert.equal(await page.getByLabel("App name", {exact:true}).inputValue(), "Safari");
+    await page.getByRole("button", {name:"Add app", exact:true}).press("Enter");
+    assert.equal(await rows.count(), 2);
+    assert.ok(await rows.nth(1).locator('[data-rule="app"]').evaluate(el => el === document.activeElement));
+    assert.equal(await rows.nth(1).locator('[data-rule="seconds"]').inputValue(), "5");
+    assert.equal(await rows.nth(1).locator('[data-rule="days"]').inputValue(), "14");
+    await page.waitForFunction(() => [...document.querySelectorAll("#app-rules-apps option")].map(o => o.value).join() === "Safari,Notes");
+    // A blank name leaves the row out of the value and marks the rule as unfinished until it's filled in.
+    await rows.nth(1).locator('[data-rule="days"]').fill("3");
+    assert.equal(await store.evaluate(el => el.validity.valid), false);
+    await rows.nth(1).locator('[data-rule="app"]').fill("No|tes");
+    assert.equal(await store.inputValue(), "Safari | 10 | 7\nNo tes | 5 | 3");
+    assert.equal(await store.evaluate(el => el.validity.valid), true);
+    assert.ok(await page.locator(".app-rules-pref").evaluate(el => el.classList.contains("pref-edited")));
+    await page.getByRole("button", {name:"Remove rule for Safari"}).press("Enter");
+    assert.equal(await rows.count(), 1);
+    assert.ok(await rows.first().locator('[data-rule="app"]').evaluate(el => el === document.activeElement));
+    assert.equal(await store.inputValue(), "No tes | 5 | 3");
+    await get("prefDiscard").press("Enter");
+    assert.equal(await rows.count(), 1);
+    assert.equal(await page.getByLabel("App name", {exact:true}).inputValue(), "Safari");
+    assert.ok((await reads()).includes("/api/history/apps"));
+  }
   assert.deepEqual(await page.evaluate(() => writes), []);
   assert.deepEqual(await page.evaluate(() => deviceRequests), []);
   assert.deepEqual(requests, []);
@@ -360,6 +391,9 @@ class PreferencesBrowserTests(unittest.TestCase):
 
     def test_shortcut_save_feedback_and_later_draft(self):
         self.exercise(case="shortcuts")
+
+    def test_per_app_rules_edit_as_rows(self):
+        self.exercise(case="rules")
 
     def test_macos_settings_expose_updates_and_device_shortcuts(self):
         self.exercise(case="mac")

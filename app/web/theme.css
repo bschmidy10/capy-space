@@ -487,3 +487,18 @@ body.mac-window .content { background: var(--bg); }
 #capy-plugins .plugin-card-copy .muted { font-size: 13px; color: var(--text2); }
 #capy-plugins .plugin-stage { border-color: var(--hairline); box-shadow: var(--shadow-float); }
 @media (prefers-reduced-motion: reduce) { #capy-plugins .plugin-card:hover { transform: none; } }
+
+/* Settings › Advanced capture: per-app rules as rows. */
+#preferences .app-rules-pref { flex-direction: column; align-items: stretch; gap: 10px; }
+#preferences .app-rules { display: grid; gap: 8px; }
+#preferences .app-rules-list { display: grid; gap: 6px; }
+#preferences .app-rules-list:empty { display: none; }
+#preferences .app-rule {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px;
+  border: 1px solid var(--hairline); border-radius: 10px; background: var(--panel);
+}
+#preferences .app-rule [data-rule="app"] { flex: 1 1 12rem; min-width: 0; }
+#preferences .app-rule input[type="number"] { width: 4.5rem; }
+#preferences .app-rule .pref-measure { color: var(--text2); font-size: 13px; }
+#preferences .app-rule-add { justify-self: start; }
+#preferences .app-rules-pref > .pref-copy { display: grid; gap: 3px; flex: none; min-height: 0; }
