@@ -286,7 +286,9 @@ jobs:
           mkdir "$tools/update"
           cp build/Capy-Space-macOS.dmg "$tools/update/"
           printf '%s\n' "$private_key" | "$tools/bin/generate_appcast" --ed-key-file - \
-            --download-url-prefix "$prefix" --maximum-deltas 0 -o build/appcast.xml "$tools/update"
+            --download-url-prefix "$prefix" --maximum-deltas 0 \
+            --full-release-notes-url "https://github.com/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME" \
+            -o build/appcast.xml "$tools/update"
           printf '%s\n' "$private_key" | "$tools/bin/sign_update" --ed-key-file - --verify build/appcast.xml
           if [[ -n "$QA_DOWNLOAD_PREFIX" ]]; then
             if [[ ! "$QA_DOWNLOAD_PREFIX" =~ ^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~/-]*)?/$ ]]; then
@@ -294,7 +296,9 @@ jobs:
               exit 1
             fi
             printf '%s\n' "$private_key" | "$tools/bin/generate_appcast" --ed-key-file - \
-              --download-url-prefix "$QA_DOWNLOAD_PREFIX" --maximum-deltas 0 -o build/qa-appcast.xml "$tools/update"
+              --download-url-prefix "$QA_DOWNLOAD_PREFIX" --maximum-deltas 0 \
+              --full-release-notes-url "https://github.com/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME" \
+              -o build/qa-appcast.xml "$tools/update"
             printf '%s\n' "$private_key" | "$tools/bin/sign_update" --ed-key-file - --verify build/qa-appcast.xml
             /tmp/venv/bin/python verify-appcast.py build/qa-appcast.xml build/Capy-Space-macOS.dmg "$QA_DOWNLOAD_PREFIX"
           fi

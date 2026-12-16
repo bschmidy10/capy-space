@@ -82,6 +82,14 @@ final class CapyLinkTests: XCTestCase {
 }
 
 final class HotkeySpecTests: XCTestCase {
+    func testOptionSpaceConflictsNameRunningApps() {
+        let spec = HotkeySpec("option+space")!
+        XCTAssertEqual(spec.conflictingApps(running: ["com.raycast.macos", "com.apple.finder", "com.openai.chat",
+                                                       "com.openai.chat"]), ["ChatGPT", "Raycast"])
+        XCTAssertEqual(spec.conflictingApps(running: ["com.apple.finder"]), [])
+        XCTAssertEqual(HotkeySpec("ctrl+option+space")!.conflictingApps(running: ["com.openai.chat"]), [])
+    }
+
     func testParsing() {
         let spec = HotkeySpec("option+space")
         XCTAssertEqual(spec?.keyCode, 49)
