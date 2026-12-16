@@ -27,6 +27,7 @@ import capydb
 import subprocess
 import sys
 import threading
+import types
 import time
 import urllib.error
 import urllib.parse
@@ -3648,13 +3649,33 @@ def utility_context(cfg, embedder, stop=None):
             "local_llm": local_llm, "ocr_lines": ocr_lines, "pick_file": lambda: pick_path("send-file")}
 
 
+class _GlobalsView:
+    """Attribute access to this module's globals, looked up on use (so a patched function is the one called)."""
+    __slots__ = ("_globals",)
+
+    def __init__(self, namespace):
+        self._globals = namespace
+
+    def __getattr__(self, name):
+        try:
+            return self._globals[name]
+        except KeyError:
+            raise AttributeError(name) from None
+
+
 def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: threading.Event):
     import chatarchive
+    import chatroutes
     import devicechecks
     import macselection
+    import meetingroutes
     utilities = utility_context(cfg, embedder, stop)
     device_checks = devicechecks.DeviceChecks(grant_id=utilities["grant_id"], stop=stop)
     selections = macselection.Selections(DATA) if sys.platform == "darwin" else None
+    # Route modules (chatroutes, meetingroutes) get the handler's state here and read module globals through app_globals.
+    env = types.SimpleNamespace(cfg=cfg, embedder=embedder, utilities=utilities, state=state, stop=stop, token=token,
+                                selections=selections, device_checks=device_checks)
+    app_globals = _GlobalsView(globals())
 
     class H(http.server.BaseHTTPRequestHandler):
         def _local_client(self, method):
@@ -4663,296 +4684,9 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     tts.speaker().voice = cfg.get("voice_name") or "af_heart"
                     status = convo.CONVO.start() if u.path.endswith("start") else convo.CONVO.stop()
                     return self._json(conversation_status(cfg, status))
-                if u.path == "/api/quick":  # mini bar / right-click: one question -> one streamed plain-text answer
-                    q = str(body.get("q", "")).strip()[:1000]
-                    fpath = str(body.get("file") or "")
-                    image = body.get("image") if str(body.get("image") or "").startswith("data:image/") else None
-                    prev = body.get("previous_turn")
-                    deep = bool(body.get("deep")) or bool(DEEP_WORDS.search(q))
-                    events = body.get("events") is True
-                    kind = "file" if fpath else "vision" if image else quick_route(q, prev, cfg.get("web_auto", True))
-                    if kind in ("file", "files", "recall", "meeting") and LOCK.locked(cfg):
-                        return self._json({"locked": True, "kind": kind}, 423)
-                    recall_grant = utilities["grant_id"]() if kind == "recall" else None
-                    if kind == "recall" and not recall_grant:
-                        return self._json({"locked": True, "kind": kind}, 423)
-                    extra = {}
-                    if kind == "settings":
-                        import settings_agent
-                        top = (settings_agent.search(cfg, q) or [{}])[0]
-                        extra = {"title": top.get("title"), "uri": top.get("uri")}
-                    self.send_response(200)
-                    self.send_header("Content-Type", ("application/x-ndjson" if events else "text/plain") + "; charset=utf-8")
-                    self.send_header("Cache-Control", "no-store")
-                    self.send_header("X-Kind", kind)
-                    self.send_header("X-Extra", json.dumps(extra))
-                    self.end_headers()
-
-                    def emit(event):
-                        if events:
-                            self.wfile.write((json.dumps(event) + "\n").encode("utf-8"))
-                            self.wfile.flush()
-
-                    def write(t):
-                        if events:
-                            emit({"t": t})
-                        else:
-                            self.wfile.write(t.encode("utf-8"))
-                            self.wfile.flush()
-
-                    def answer(*args, **kwargs):
-                        work = stream_chat(*args, deep=deep, **kwargs)
-                        if work:
-                            emit({"model_work": work})
-
-                    try:
-                        if kind == "file":
-                            text, img = file_context(fpath)
-                            name = Path(fpath).name
-                            sysmsg = (f"You help with the user's file '{name}'. Answer from its contents only; quote figures, "
-                                      "dates and names exactly; say so if the answer isn't in it. Be concise.")
-                            content = ([{"type": "text", "text": q}, {"type": "image_url", "image_url": {"url": img}}] if img
-                                       else f"File: {name}\n\n{text}\n\nRequest: {q}")
-                            if img:
-                                answer(cfg, [{"role": "user", "content": content}], write, system=sysmsg, limit=20000)
-                            else:
-                                result = file_answer(cfg, q, [{"name": name, "text": text}], deep)
-                                emit({"grounding": {k: result[k] for k in ("outcome", "work")}})
-                                write(result["answer"])
-                        elif kind == "vision":
-                            answer(cfg, [{"role": "user", "content": [{"type": "text", "text": q},
-                                                                         {"type": "image_url", "image_url": {"url": image}}]}], write)
-                        elif kind == "files":
-                            result = indexed_answer(cfg, embedder, q, deep)
-                            emit({"grounding": {k: result[k] for k in ("outcome", "work")}})
-                            write(result["answer"])
-                        elif kind == "recall":
-                            with historydb.grant(utilities["grant_id"], expected=recall_grant), closing(db()) as history:
-                                r = ask(history, cfg, embedder, q)
-                                text = re.sub(r"\[#\d+\]", "", r.get("answer", "")).strip()
-                                historydb.check()
-                                write(text)
-                        elif kind == "meeting":
-                            rows = [r for r in meetings.search(q) if r["status"] == "done"] or \
-                                   [meetings.summary_row(m) for m in meetings.all_meetings() if m.get("status") == "done"]
-                            if not rows:
-                                write("I don't have any finished meeting notes yet.")
-                            else:
-                                mt = meetings.load(rows[0]["id"])
-                                system = ("You answer questions about one meeting using only its notes and transcript. "
-                                          "'You' is the person who recorded it.\n\n" + meetings.ask_context(mt, q))
-                                write(f"From \u201c{mt.get('title') or 'your meeting'}\u201d:\n")
-                                stream_chat(cfg, [{"role": "user", "content": q}], write, system=system, limit=30000)
-                        elif kind == "settings":
-                            write(f"That's the \u201c{extra.get('title') or 'matching'}\u201d setting. Open it in Capy Space to change it, "
-                                  "or I can open the Windows Settings page.")
-                        elif kind == "create":
-                            write("Image creation opens in Capy Space, where you can see and save the picture.")
-                        elif kind == "web":
-                            import websearch
-                            info = public_answer(cfg, q, prev, deep)
-                            if not info:
-                                write("I couldn't verify that from a public source.")
-                            else:
-                                emit({"grounding": {k: info.get(k) for k in ("turn", "outcome", "work", "ms")}})
-                                if info.get("need") or info.get("answer"):
-                                    write(info.get("need") or info["answer"])
-                                else:
-                                    answer(cfg, [{"role": "user", "content": q}], write, system=websearch.system_prompt(q, info))
-                                    if info.get("sources"):
-                                        write("\n\nSources: " + " · ".join(s["site"] for s in info["sources"][:5]))
-                        else:
-                            mc = memory_command(cfg, q)
-                            import briefing
-                            if mc:
-                                write(mc["reply"])
-                            elif cfg.get("screen_aware", True) and __import__("screenctx").is_screen_question(q, True):
-                                screen_answer(cfg, q, write)  # the mini bar opens over the app you mean: "what's this?"
-                            elif briefing.is_request(q):  # the mini bar's "good morning": the whole briefing as text
-                                b = briefing.build(cfg, briefing_ctx(cfg))
-                                write(b["intro"] + ("\n\n" + b["text"] if b["text"] else ""))
-                            else:
-                                answer(cfg, [{"role": "user", "content": q}], write,
-                                            system=CAPY + " Be concise and direct. " + f"Today is {datetime.now():%A %B %d, %Y}." +
-                                            memory_block(cfg, q))
-                    except Exception as e:
-                        write(f"\n[error: {e}]")
-                    return
-                if u.path == "/api/files/answer":  # Ask my files, step 2: streamed answer citing [n] = passage n
-                    q = str(body.get("q", "")).strip()[:500]
-                    grant = utilities["grant_id"]()
-                    receipt = body.get("receipt")
-                    if grant is None:
-                        return self._json({"locked": True}, 423)
-                    passages = None
-                    if receipt is not None:
-                        with _passage_lock:
-                            saved = _PASSAGES.get(receipt) if isinstance(receipt, str) else None
-                            if saved is not None and saved[:2] == (q, grant):
-                                passages = _PASSAGES.pop(receipt)[2]
-                        if passages is None:
-                            return self._json({"error": "The cited passages expired."}, 409)
-                    result = indexed_answer(cfg, embedder, q, bool(body.get("deep")), passages)
-                    if utilities["grant_id"]() != grant:
-                        return self._json({"locked": True}, 423)
-                    self.send_response(200)
-                    self.send_header("X-Grounding", json.dumps({k: result[k] for k in ("outcome", "work")}))
-                    self.send_header("Content-Type", "text/plain; charset=utf-8")
-                    self.send_header("Cache-Control", "no-store")
-                    self.end_headers()
-
-                    def write(t):
-                        self.wfile.write(t.encode("utf-8"))
-                        self.wfile.flush()
-                    write(result["answer"])
-                    return
-                if u.path == "/api/chat":  # streamed plain text; the connection closes when the answer ends
-                    self.send_response(200)
-                    self.send_header("Content-Type", "text/plain; charset=utf-8")
-                    self.send_header("Cache-Control", "no-store")
-                    self.end_headers()
-
-                    def write(t):
-                        self.wfile.write(t.encode("utf-8"))
-                        self.wfile.flush()
-                    try:
-                        stream_chat(cfg, body.get("messages", []), write, deep=bool(body.get("deep")))
-                    except Exception as e:
-                        write(f"\n[error: {e}]")
-                    return
-                if u.path == "/api/webchat":  # chat that goes online by itself for live questions; NDJSON events
-                    import websearch
-                    msgs = body.get("messages", [])
-                    last = msgs[-1]["content"] if msgs else ""
-                    has_image = isinstance(last, list) and any(p.get("type") == "image_url" for p in last)
-                    q = (" ".join(p.get("text", "") for p in last if p.get("type") == "text") if isinstance(last, list) else str(last)).strip()[:1000]
-                    force, deep = bool(body.get("web")), bool(body.get("deep"))
-                    scores_only = body.get("scores_only") is True
-                    temporary = body.get("temporary") is True
-                    self.send_response(200)
-                    self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
-                    self.send_header("Cache-Control", "no-store")
-                    self.end_headers()
-
-                    def emit(o):
-                        self.wfile.write((json.dumps(o) + "\n").encode("utf-8"))
-                        self.wfile.flush()
-
-                    work = None
-                    said: list[str] = []
-                    t_start = time.time()
-
-                    def write(t):
-                        said.append(t)
-                        emit({"t": t})
-                    info = None
-                    mc = None
-                    try:
-                        if temporary:
-                            work = stream_chat(cfg, msgs, write, deep=deep, ordinary_chat=True)
-                            if work:
-                                emit({"model_work": work})
-                            return
-                        if scores_only:
-                            import scoreanswers
-                            scores = scoreanswers.live_answer(q, body.get("previous_turn")) if not has_image else None
-                            if not scores:
-                                scores = {"answer": "Choose a league or game so Capy can refresh it from ESPN.",
-                                          "outcome": "clarify", "turn": None}
-                            info = scores  # No local model fallback or learning for a refresh.
-                            emit({"web": {"kind": "scoreboard", "instant": True, "q": q,
-                                          **{key: scores.get(key) for key in ("outcome", "turn", "freshness")}}})
-                            write(scores["answer"])
-                            return
-                        selected_source = body.get("window_source")
-                        mc = memory_command(cfg, q) if q and not has_image and selected_source is None else None
-                        if mc:  # "remember that…", "my team is…", "forget…", "what do you remember about me?"
-                            if mc.get("private_context"):
-                                emit({"private_context": True})
-                            if mc.get("saved"):
-                                emit({"memory": {"saved": [mc["saved"]]}})
-                            write(mc["reply"])
-                            return
-                        import screenctx
-                        if q and not has_image and selected_source is not None:
-                            mc = {"screen": True}
-                            sc, reply = screen_reply(cfg, q, source=selected_source)
-                            if sc:
-                                emit({"screen": {key: sc[key] for key in ("app", "title", "thumb", "ms")}})
-                            write(reply)
-                            return
-                        import briefing
-                        if q and briefing.is_request(q):  # "good morning", "brief me", "what's my day"
-                            b = briefing.build(cfg, briefing_ctx(cfg))
-                            emit({"briefing": b})
-                            write(b["intro"])
-                            mc = {"briefing": True}  # (not something to learn from)
-                            return
-                        if q and not has_image:
-                            if quick_private_route(q) == "files":
-                                mc = {"files": True}
-                                emit({"private_context": True})
-                                result = indexed_answer(cfg, embedder, q, deep)
-                                emit({"grounding": {k: result[k] for k in ("outcome", "work")}})
-                                write(result["answer"])
-                                return
-                            info = public_answer(cfg, q, body.get("previous_turn"), deep, force)
-                        if info:
-                            research = info["research"]
-                            emit({"web": {k: info.get(k) for k in
-                                  ("kind", "cards", "sources", "ms", "read", "turn", "q", "research", "outcome", "work", "freshness")} |
-                                  {"instant": bool(info.get("answer")) and not research}})
-                            if info.get("need"):
-                                write(info["need"])
-                                return
-                            if info.get("answer") and (not research or info.get("intent") == "record"):
-                                write(info["answer"])
-                                return
-                            work = stream_chat(cfg, [{"role": "user", "content": q}], write,
-                                               system=websearch.system_prompt(q, info, deep=research),
-                                               limit=4000, deep=deep, max_tokens=1400 if research else 260)
-                        else:
-                            memory = memory_block(cfg, q)
-                            if memory:
-                                emit({"private_context": True})
-                            work = stream_chat(cfg, msgs, write, deep=deep, ordinary_chat=True,
-                                               system=CAPY + " Be concise and direct. " + f"Today is {datetime.now():%A %B %d, %Y}." +
-                                               memory)
-                        if work:
-                            emit({"model_work": work})
-                    except (ConnectionError, OSError):
-                        pass
-                    except Exception as e:
-                        log.exception("ask")
-                        try:
-                            write(f"\n[error: {e}]")
-                        except OSError:
-                            pass
-                    finally:
-                        if q and not temporary and not info and not mc and not has_image and cfg.get("capy_memory", True) and cfg.get("capy_learn", True):
-                            try:  # anything durable you said about yourself -> a visible, undoable note (Gemma, NPU)
-                                import capymem
-                                learned = capymem.learn(q, lambda p: llm_once(cfg, p))
-                                if learned:
-                                    emit({"memory": {"learned": [{"id": i["id"], "text": i["text"]} for i in learned]}})
-                            except (ConnectionError, OSError):
-                                pass
-                            except Exception:
-                                log.exception("memory learn")
-                        if q and not temporary:  # the encrypted question log SIM learns from (and what 👍 / 👎 refer to)
-                            try:
-                                import sim
-                                tid = sim.trace(q, (info or {}).get("kind") or "chat", (info or {}).get("intent"),
-                                                "".join(said).replace("⁣", ""), round(1000 * (time.time() - t_start)),
-                                                {"instant": bool((info or {}).get("answer")) and not work,
-                                                 "outcome": (info or {}).get("outcome"),
-                                                 "work": (info or {}).get("work", []) + ([work] if work else [])})
-                                emit({"trace": tid})
-                            except (ConnectionError, OSError):
-                                pass
-                            except Exception:
-                                log.exception("sim trace")
-                    return
+                routed = chatroutes.post(self, c, u, body, env, app_globals)
+                if routed is not chatroutes.NOT_HANDLED:
+                    return routed
                 if u.path in ("/api/memory/delete", "/api/memory/add", "/api/memory/clear"):
                     import capymem
                     if u.path.endswith("delete"):
@@ -5069,94 +4803,9 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 if u.path == "/api/shutdown":  # clean stop (used by the tray): helpers are terminated in main()
                     stop.set()
                     return self._json({"ok": True})
-                if u.path.startswith("/api/meetings"):
-                    R = meetings.REC
-                    if u.path == "/api/meetings/start":
-                        src = str(body.get("sources", "both"))
-                        if src not in ("both", "mic", "system"):
-                            return self._json({"error": "sources must be both, mic or system"}, 400)
-                        microphone = body.get("microphone")
-                        try:
-                            return self._json(R.start(src, str(body.get("title", "")), **({"microphone": microphone} if microphone is not None else {})))
-                        except ValueError as exc:
-                            return self._json({"error": str(exc)}, 400)
-                    if u.path == "/api/meetings/stop":
-                        return self._json(R.stop())
-                    if u.path == "/api/meetings/call":  # answer to "Take meeting notes?" (take / later / never)
-                        app, choice = str(body.get("app", ""))[:40], str(body.get("choice", ""))
-                        if choice not in ("take", "later", "never") or not app:
-                            return self._json({"error": "bad answer"}, 400)
-                        try:
-                            r = meetings.WATCH.answer(app, choice)
-                        except ValueError as exc:  # a Mac audio permission is missing
-                            return self._json({"error": str(exc)}, 400)
-                        if choice == "never":
-                            ign = list(cfg.get("meetings_detect_ignore") or [])
-                            set_prefs(cfg, {"meetings_detect_ignore": ign + [app] if app not in ign else ign})
-                        return self._json(r)
-                    m = re.fullmatch(r"/api/meetings/([0-9a-f]{12})/(delete|rename|renotes|action|segment|ask)", u.path)
-                    if not m:
-                        return self._send(404, b"not found", "text/plain")
-                    mid, act = m.groups()
-                    if act == "delete":
-                        with R.lock:
-                            return self._json({"deleted": meetings.delete(mid)})
-                    if act == "renotes":
-                        field = body.get("field", "all")
-                        if field not in ("all", "summary", "action_items"):
-                            return self._json({"error": "Choose which notes to regenerate."}, 400)
-                        if not R.queue_notes(mid, field):
-                            return self._json({"error": "busy"}, 409)
-                        return self._json({"ok": True})
-                    with R.lock:  # small edits: read-modify-write under the recorder lock
-                        mt = meetings.load(mid)
-                        if act != "ask" and (mid in R.processing or (R.current and R.current["id"] == mid)):
-                            return self._json({"error": "Wait until the recording and notes are finished."}, 409)
-                        if act == "segment":
-                            index, timestamp, speaker = body.get("i"), body.get("seconds"), body.get("speaker")
-                            revision = mt.get("transcript_revision", 0)
-                            if body.get("revision") != revision:
-                                return self._json({"error": "The transcript changed. Reopen it before editing."}, 409)
-                            if (type(index) is not int or not 0 <= index < len(mt["segments"])
-                                    or type(timestamp) not in (int, float) or not 0 <= timestamp <= mt.get("duration", 0) + 1
-                                    or not isinstance(speaker, str) or not 0 < len(speaker.strip()) <= 60):
-                                return self._json({"error": "Enter a valid speaker and time within the meeting."}, 400)
-                            mt["segments"][index].update(who=speaker.strip(), t=round(timestamp, 1))
-                            mt["segments"].sort(key=lambda segment: segment["t"])
-                            mt["transcript_revision"] = revision + 1
-                            meetings.save(mt)
-                            return self._json({"ok": True})
-                        if act == "rename":
-                            mt["title"] = str(body.get("title", "")).strip()[:120] or mt.get("title")
-                            meetings.save(mt)
-                            return self._json({"ok": True, "title": mt["title"]})
-                        if act == "action":
-                            items = (mt.get("notes") or {}).get("action_items") or []
-                            i = int(body.get("i", -1))
-                            if not 0 <= i < len(items):
-                                return self._json({"error": "no such action item"}, 400)
-                            items[i]["done"] = bool(body.get("done"))
-                            meetings.save(mt)
-                            return self._json({"ok": True})
-                    # ask: streamed answer from the meeting's notes and transcript
-                    q = str(body.get("q", ""))[:500]
-                    self.send_response(200)
-                    self.send_header("Content-Type", "text/plain; charset=utf-8")
-                    self.send_header("Cache-Control", "no-store")
-                    self.end_headers()
-
-                    def write(t):
-                        self.wfile.write(t.encode("utf-8"))
-                        self.wfile.flush()
-                    system = ("You answer questions about one meeting using only its notes and transcript below. "
-                              "'You' is the person who recorded it; 'Others' are people heard through the computer. "
-                              "Quote timestamps like [12:30] when useful. If the answer isn't there, say so.\n\n"
-                              + meetings.ask_context(mt, q))
-                    try:
-                        stream_chat(cfg, [{"role": "user", "content": q}], write, system=system, limit=30000)
-                    except Exception as e:
-                        write(f"\n[error: {e}]")
-                    return
+                routed = meetingroutes.post(self, c, u, body, env, app_globals)
+                if routed is not meetingroutes.NOT_HANDLED:
+                    return routed
                 if u.path.startswith("/api/backup/"):
                     import backup
                     try:
