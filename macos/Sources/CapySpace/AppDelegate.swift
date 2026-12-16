@@ -147,6 +147,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         overlay.onPrivacySetup = { [weak self] in self?.openPrivacySettings() }
         overlay.onCheckForUpdates = { [weak self] in self?.checkForUpdates(nil) }
         overlay.onCheckShortcuts = { [weak self] in self?.checkShortcuts() }
+        overlay.onReloadShortcuts = { [weak self] in
+            guard let self else { return [] }
+            let failed = self.registerShortcuts()
+            self.availabilityChanged(self.overlay?.isReady ?? false)  // the menu shows the new shortcut
+            return failed
+        }
         overlay.onToggleCaptions = { [weak self] in self?.captions?.toggle() }
         // "Open in Capy Space" from the mini bar: the question goes to the hub's inbox, then the hub opens.
         minibar.openInCapy = { [weak self, weak client] question in
@@ -169,18 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         if !control.start() { overlay.log("control socket unavailable") }
         self.control = control
 
-        hotKey = GlobalHotKey(hotkeySpec) { [weak self] in
-            MainActor.assumeIsolated {
-                // With Active Overlay on, the Capy shortcut opens its panel about the window under the pointer.
-                if let companion = self?.companion, companion.isEnabled { companion.togglePanel() } else { self?.overlay?.toggle() }
-            }
-        }
-        if hotKey == nil {
-            hotkeyTaken = true
-            overlay.log("hotkey \(hotkeySpec) unavailable (another app may use it)")
-            openItem?.keyEquivalent = ""
-            stateItem?.title = "Shortcut \(hotkeySpec) is taken: set mac_hotkey in config.json"
-        }
+        registerShortcuts()
         let clashes = shortcutConflicts()
         if !clashes.isEmpty {
             overlay.log("\(hotkeySpec) is also the default shortcut of \(clashes.joined(separator: ", "))")
@@ -196,41 +191,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let commandStatus = refreshCommandTapShortcut()
         overlay.log("Double-tap Command: \(commandStatus.rawValue)")
 
-        let clipboardSpec = HotkeySpec.clipboardFromConfig(data: try? Data(contentsOf: paths.config))
-        if let clipboardSpec {
-            clipboardHotKey = GlobalHotKey(clipboardSpec) { [weak self] in
-                MainActor.assumeIsolated { self?.overlay?.toggle(view: "clipboard") }
-            }
-            if clipboardHotKey == nil { overlay.log("clipboard hotkey \(clipboardSpec) unavailable") }
-        }
-
-        if let spec = HotkeySpec.minibarFromConfig(data: try? Data(contentsOf: paths.config)) {
-            minibarHotKey = GlobalHotKey(spec) { [weak self] in
-                MainActor.assumeIsolated { self?.toggleMinibar() }
-            }
-            if minibarHotKey == nil { overlay.log("mini bar hotkey \(spec) unavailable") } else { minibarSpec = spec }
-            refreshMinibarItem()
-        }
-
-        if let captionsSpec = HotkeySpec.captionsFromConfig(data: try? Data(contentsOf: paths.config)) {
-            captionsHotKey = GlobalHotKey(captionsSpec) { [weak self] in
-                MainActor.assumeIsolated { self?.captions?.toggle() }
-            }
-            if captionsHotKey == nil { overlay.log("captions hotkey \(captionsSpec) unavailable") }
-        }
-
-        if let clickSpec = HotkeySpec.clickToDoFromConfig(data: try? Data(contentsOf: paths.config)) {
-            clickToDoHotKey = GlobalHotKey(clickSpec) { [weak self] in
-                MainActor.assumeIsolated { self?.openClickToDo() }
-            }
-            if clickToDoHotKey == nil { overlay.log("Click to Do hotkey \(clickSpec) unavailable") }
-            if let item = clickToDoItem, clickSpec.key.count == 1 {
-                item.keyEquivalent = clickSpec.key
-                item.keyEquivalentModifierMask = modifierMask(clickSpec)
-            }
-        } else {
-            clickToDoItem?.isHidden = true
-        }
         clickToDo.log = { [weak overlay] message in overlay?.log(message) }
 
         overlay.boot()
@@ -599,6 +559,82 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     @objc private func toggleMinibar() {
         statusPopover?.close()
         minibar?.toggle()
+    }
+
+    // MARK: Global shortcuts
+
+    /// Registers every global shortcut from config.json, replacing any registered before, and returns the config
+    /// keys whose shortcut another app already holds. Runs at launch and when Settings saves new shortcuts.
+    @discardableResult
+    private func registerShortcuts() -> [String] {
+        let config = try? Data(contentsOf: paths.config)
+        var failed: [String] = []
+        // Dropping a GlobalHotKey unregisters it, so a shortcut can move to keys another of Capy's used to hold.
+        hotKey = nil
+        clipboardHotKey = nil
+        minibarHotKey = nil
+        captionsHotKey = nil
+        clickToDoHotKey = nil
+
+        hotkeySpec = HotkeySpec.fromConfig(data: config)
+        hotKey = GlobalHotKey(hotkeySpec) { [weak self] in
+            MainActor.assumeIsolated {
+                // With Active Overlay on, the Capy shortcut opens its panel about the window under the pointer.
+                if let companion = self?.companion, companion.isEnabled { companion.togglePanel() } else { self?.overlay?.toggle() }
+            }
+        }
+        hotkeyTaken = hotKey == nil
+        if let open = openItem {
+            if !hotkeyTaken, hotkeySpec.modifiers != 0, !(hotkeySpec.key.hasPrefix("f") && hotkeySpec.key.count > 1) {
+                open.keyEquivalent = hotkeySpec.key == "space" ? " " : hotkeySpec.key
+                open.keyEquivalentModifierMask = modifierMask(hotkeySpec)
+            } else {
+                open.keyEquivalent = ""
+            }
+        }
+        if hotkeyTaken {
+            failed.append("mac_hotkey")
+            overlay?.log("hotkey \(hotkeySpec) unavailable (another app may use it)")
+            stateItem?.title = "Shortcut \(hotkeySpec) is taken: change it in Settings"
+        }
+
+        if let spec = HotkeySpec.clipboardFromConfig(data: config) {
+            clipboardHotKey = GlobalHotKey(spec) { [weak self] in
+                MainActor.assumeIsolated { self?.overlay?.toggle(view: "clipboard") }
+            }
+            if clipboardHotKey == nil { failed.append("mac_clipboard_hotkey"); overlay?.log("clipboard hotkey \(spec) unavailable") }
+        }
+
+        minibarSpec = nil
+        if let spec = HotkeySpec.minibarFromConfig(data: config) {
+            minibarHotKey = GlobalHotKey(spec) { [weak self] in
+                MainActor.assumeIsolated { self?.toggleMinibar() }
+            }
+            if minibarHotKey == nil { failed.append("mac_minibar_hotkey"); overlay?.log("mini bar hotkey \(spec) unavailable") } else { minibarSpec = spec }
+        }
+        refreshMinibarItem()
+
+        if let spec = HotkeySpec.captionsFromConfig(data: config) {
+            captionsHotKey = GlobalHotKey(spec) { [weak self] in
+                MainActor.assumeIsolated { self?.captions?.toggle() }
+            }
+            if captionsHotKey == nil { failed.append("mac_captions_hotkey"); overlay?.log("captions hotkey \(spec) unavailable") }
+        }
+
+        if let spec = HotkeySpec.clickToDoFromConfig(data: config) {
+            clickToDoHotKey = GlobalHotKey(spec) { [weak self] in
+                MainActor.assumeIsolated { self?.openClickToDo() }
+            }
+            if clickToDoHotKey == nil { failed.append("mac_clicktodo_hotkey"); overlay?.log("Click to Do hotkey \(spec) unavailable") }
+            clickToDoItem?.isHidden = false
+            if let item = clickToDoItem {
+                item.keyEquivalent = spec.key.count == 1 ? spec.key : ""
+                item.keyEquivalentModifierMask = modifierMask(spec)
+            }
+        } else {
+            clickToDoItem?.isHidden = true
+        }
+        return failed
     }
 
     /// Shows the mini bar's shortcut beside its menu item once the shortcut is registered.

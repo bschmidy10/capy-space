@@ -69,6 +69,8 @@ final class OverlayController: NSObject {
     var onPrivacySetup: (() -> Void)?
     var onCheckForUpdates: (() -> Void)?
     var onCheckShortcuts: (() -> Void)?
+    /// Settings saved new shortcuts to config.json: register them again and say which ones another app holds.
+    var onReloadShortcuts: (() -> [String])?
     var onToggleCaptions: (() -> Void)?
 
     /// Reload the hub now (the server restarted), instead of waiting for the next retry.
@@ -458,6 +460,7 @@ final class OverlayController: NSObject {
         case "open-privacy": onPrivacySetup?()
         case "check-for-updates": onCheckForUpdates?()
         case "check-shortcuts": onCheckShortcuts?()
+        case "reload-shortcuts": post(["type": "shortcuts-applied", "failed": onReloadShortcuts?() ?? []])
         case "toggle-captions": onToggleCaptions?()
         case "toggle-workspace": toggleWorkspace()
         case "quick-look-close": closeQuickLook()
