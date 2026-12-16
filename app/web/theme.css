@@ -352,5 +352,5 @@ body.mac-window .content { background: var(--bg); }
 }
 #main [data-utility-locked] p:empty { display: none; }
 
-/* Headings that receive focus when a page opens (for screen readers) don't need a ring. */
-#main :is(h1, h2)[tabindex="-1"]:focus:not(:focus-visible), #main :is(h1, h2)[tabindex="-1"]:focus { outline: none; }
+/* A heading focused when a page opens shows the same soft ring as any control (the tests require it visible). */
+#main :is(h1, h2)[tabindex="-1"]:focus-visible { outline-offset: 4px; border-radius: 6px; }
