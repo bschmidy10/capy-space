@@ -1,0 +1,234 @@
+/* Capy Space visual system: quiet, native, warm.
+   Loaded last. It owns color, type, depth and motion tokens and the window chrome; the earlier sheets own layout.
+   On a Mac the host sends the system accent color, which replaces --capy-accent (see applyHostAppearance in ui.js). */
+:root {
+  /* Type: the platform's own UI font at native sizes. Rounded type is reserved for Capy's voice. */
+  --display: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --rounded: ui-rounded, "SF Pro Rounded", -apple-system, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --type-label: .8125rem;
+  --type-title: 1.125rem;
+  --type-section: 1rem;
+  --type-page-title: 1.625rem;
+  --type-heading: 680;
+
+  /* Neutral grays, so the accent is the only color that asks for attention. */
+  --bg: light-dark(#f7f7f8, #1c1c1e);
+  --bgdeep: var(--bg);
+  --panel: light-dark(#ffffff, #262628);
+  --panel2: light-dark(#f0f0f2, #2f2f32);
+  --line: light-dark(#dcdce0, #3d3d41);
+  --hairline: light-dark(rgb(0 0 0 / .09), rgb(255 255 255 / .09));
+  --text: light-dark(#1d1d1f, #f5f5f7);
+  --text2: light-dark(#3c3c41, #d4d4d9);
+  --muted: light-dark(#66666c, #a4a4aa);
+  --disabled-text: light-dark(#76767c, #8e8e93);
+  --side-bg: light-dark(#efeff1, #232325);
+  --hover: light-dark(rgb(0 0 0 / .05), rgb(255 255 255 / .07));
+  --selected: light-dark(rgb(0 0 0 / .075), rgb(255 255 255 / .1));
+  --scroll: light-dark(rgb(0 0 0 / .2), rgb(255 255 255 / .22));
+
+  /* One accent. --capy-accent is replaced by the Mac's system accent when the host provides it. */
+  --capy-accent: light-dark(#0b63ce, #0f6fde);
+  --capy-accent-ink: light-dark(#0a58b8, #7cb9ff);
+  --capy-on-accent: #fff;
+  --accent: var(--capy-accent-ink);
+  --accent2: var(--capy-accent);
+  --workspace-primary: var(--capy-accent);
+  --workspace-on-primary: var(--capy-on-accent);
+  --workspace-focus: color-mix(in srgb, var(--capy-accent) 80%, transparent);
+  --workspace-accent-bg: color-mix(in srgb, var(--capy-accent) 13%, transparent);
+  --workspace-ink: var(--capy-accent-ink);
+  --active-fill: var(--selected);
+  --on-ico: var(--capy-accent-ink);
+  --grad: var(--text);
+  --moon: var(--capy-accent);
+  --mark: light-dark(#ffe7b8, #5c4a2a);
+
+  /* Depth: hairlines everywhere, soft layered shadows only on things that float. */
+  --shadow-float: 0 0 0 .5px light-dark(rgb(0 0 0 / .07), rgb(255 255 255 / .08)),
+    0 1px 2px light-dark(rgb(0 0 0 / .04), rgb(0 0 0 / .3)),
+    0 10px 30px -10px light-dark(rgb(0 0 0 / .14), rgb(0 0 0 / .55));
+  --shadow-pop: 0 0 0 .5px light-dark(rgb(0 0 0 / .1), rgb(255 255 255 / .1)),
+    0 18px 50px -12px light-dark(rgb(0 0 0 / .24), rgb(0 0 0 / .7));
+  --workspace-shadow: none;
+  --shadow: var(--shadow-float);
+
+  /* Materials: the shared glass tokens become calm, neutral fills. */
+  --space-glass: light-dark(rgb(250 250 251 / .78), rgb(36 36 38 / .78));
+  --space-glass-raised: light-dark(rgb(252 252 253 / .94), rgb(40 40 43 / .94));
+  --space-inset: light-dark(#f0f0f2, #1f1f21);
+  --space-rim: var(--hairline);
+  --space-highlight: transparent;
+  --space-reflection: transparent;
+  --space-afterglow: transparent;
+  --space-shade: light-dark(rgb(0 0 0 / .12), rgb(0 0 0 / .5));
+  --space-sheen: none;
+  --space-shadow: var(--shadow-float);
+  --space-blur: blur(24px) saturate(180%);
+  --space-sky: none;
+  --native-overlay-tint: light-dark(rgb(247 247 248 / .74), rgb(28 28 30 / .78));
+  --glass: var(--space-glass);
+  --glass2: var(--space-glass-raised);
+  --gline: var(--hairline);
+  --ghi: none;
+
+  /* Shape. */
+  --control-radius: 8px;
+  --field-radius: 10px;
+  --surface-radius: 12px;
+  --menu-radius: 12px;
+  --composer-radius: 18px;
+  --control-height: 32px;
+  --field-height: 36px;
+
+  /* Motion: quick and settled, never bouncy. */
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+  --press-in: 80ms;
+  --control-settle: 160ms;
+  --surface-enter: 200ms;
+}
+:root[data-transparency="reduced"] {
+  --space-glass: var(--bg); --space-glass-raised: var(--panel); --space-blur: none; --native-overlay-tint: var(--bg);
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root { --space-glass: var(--bg); --space-glass-raised: var(--panel); --space-blur: none; }
+}
+
+html, body { font-family: var(--display); font-size: 14px; letter-spacing: -.003em; }
+body { background-image: none; text-rendering: optimizeLegibility; font-feature-settings: "kern"; }
+::selection { background: color-mix(in srgb, var(--capy-accent) 24%, transparent); }
+::-webkit-scrollbar-thumb { background-color: var(--scroll); }
+.ico { stroke-width: 1.6; }
+
+/* Window chrome: one window with a full-height sidebar and a flat toolbar, not floating cards.
+   The overlay keeps its own floating layout (see the overlay rules further down). */
+@media (min-width: 761px) {
+  body:not(.overlay) #appNav, body.mac-window #appNav {
+    top: 0; height: 100dvh; margin: 0;
+    border: 0; border-inline-end: 1px solid var(--hairline); border-radius: 0;
+    background: var(--side-bg); background-image: none; box-shadow: none; backdrop-filter: none;
+  }
+  body:not(.overlay) .content > header, body.mac-window .content > header {
+    top: 0; margin: 0; border: 0; border-block-end: 1px solid var(--hairline); border-radius: 0;
+    background: color-mix(in srgb, var(--bg) 82%, transparent); background-image: none;
+    box-shadow: none; backdrop-filter: blur(20px) saturate(180%);
+  }
+}
+.content > header .bar { min-height: 52px; padding: 8px 14px; gap: 6px; }
+.workspace-location { font-size: 13px; font-weight: 650; letter-spacing: -.005em; }
+
+/* Sidebar: Mac-sized rows, neutral selection, accent icon. */
+#appNav { padding: 10px 10px 12px; }
+#appNav .logo { padding: 6px 4px 18px; }
+#appNav .brand-home img { width: 28px; height: 28px; filter: none; border-radius: 7px; }
+#appNav .logo span { font: 700 15px/1.2 var(--rounded); letter-spacing: -.01em; color: var(--text); }
+#appNav .nav { gap: 1px; }
+#appNav :is(.nav button, .sidefoot > button) {
+  min-height: 32px; padding: 6px 9px; gap: 9px; border-radius: 7px;
+  font-size: 13px; font-weight: 500; color: var(--text2);
+}
+#appNav .nav button .ico, #appNav .sidefoot .ico { width: 17px; height: 17px; color: var(--muted); }
+#appNav :is(.nav button, .sidefoot > button):hover { background: var(--hover); color: var(--text); }
+#appNav .nav button:is(.on, .section-current) {
+  background: var(--selected); color: var(--text); font-weight: 600; box-shadow: none;
+}
+#appNav .nav button:is(.on, .section-current) .ico { color: var(--capy-accent-ink); }
+#appNav .nav button.on::before { display: none; }
+#appNav .sidefoot { border-top-color: var(--hairline); padding-top: 8px; }
+#appNav .collapse { color: var(--muted); border-radius: 6px; }
+
+/* Toolbar controls: quiet until hovered. */
+.content > header :is(.btn, .pill, .shield-indicator, #commandTrigger) {
+  min-height: 30px; border-radius: 8px; font-size: 12.5px; font-weight: 550;
+}
+#commandTrigger { background: var(--space-inset); border: 1px solid transparent; color: var(--muted); }
+#commandTrigger:hover { color: var(--text); background: var(--panel2); }
+#commandTrigger kbd { background: transparent; color: var(--muted); font-size: 11px; letter-spacing: .02em; }
+header #form { background: var(--space-inset); border: 1px solid transparent; border-radius: 9px; }
+header #form:focus-within { background: var(--panel); border-color: var(--workspace-focus) !important; box-shadow: 0 0 0 3px var(--workspace-accent-bg) !important; }
+header .modes button { border-radius: 6px; font-size: 12px; }
+.workspace-arrows button { width: 28px; height: 30px; border-radius: 7px; color: var(--muted); }
+
+/* Buttons. */
+.btn { border-radius: var(--control-radius); font-weight: 550; }
+.btn:is(.go, .primary), .askbar .btn.go, .card.setting .btn.primary, .edbar .btn.primary {
+  box-shadow: 0 1px 1px rgb(0 0 0 / .08), inset 0 1px 0 rgb(255 255 255 / .14);
+}
+.btn:is(.go, .primary):hover { filter: brightness(1.06); }
+
+/* Page headings. */
+#main :is(.hub, .capytools, .create, .history-page, .shield-settings, .tools-workspace, .clipboard-workspace) h1,
+#main .home-hub .chat-title {
+  font-weight: 700; letter-spacing: -.022em;
+}
+#main :is(.hub, .capytools, .create, .history-page, .shield-settings) h2 { font-weight: 620; letter-spacing: -.01em; }
+
+/* Reading surfaces: hairline cards, no glow. */
+#main :where(.tile, .msg.ai, .doc, .mitem, .card, .mrec, .mtrans, .manswer, .answer, .wcard, .brief, .drop),
+#main :is(#prefShield, .policy-card) { border-color: var(--hairline); }
+
+/* The composer is the one thing on the page that floats. */
+#main .home-hub .ask, #main .conversation-home .ask {
+  border: 1px solid var(--hairline); border-radius: var(--composer-radius);
+  background: var(--panel); background-image: none; box-shadow: var(--shadow-float); backdrop-filter: none;
+}
+#main .home-hub .ask:focus-within, #main .conversation-home .ask:focus-within {
+  border-color: color-mix(in srgb, var(--capy-accent) 50%, transparent) !important;
+  box-shadow: var(--shadow-float), 0 0 0 4px var(--workspace-accent-bg) !important;
+}
+.ask .askbar { border-top-color: var(--hairline); }
+#main .home-hub .askbar .btn.go { border-radius: 10px; padding-inline: 14px; }
+.home-hub .askbar .btn.ib { color: var(--muted); border-color: transparent; background: transparent; }
+.home-hub .askbar .btn.ib:hover { color: var(--text); background: var(--hover); }
+.composer-context, .mode-picker > .ico, .home-shortcuts .ico { color: var(--muted); }
+.composer-context .ico { color: var(--muted); }
+.mode-picker > .ico { color: var(--capy-accent-ink); }
+
+/* Toggled toolbar buttons read as selected, not as links. */
+#main .home-hub .chat-toolbar .btn:is(:hover, [aria-expanded="true"], [aria-pressed="true"]),
+#chatDetailsDock[aria-pressed="true"] {
+  background: var(--selected); color: var(--text); border-color: transparent;
+}
+
+/* Search fields: a soft ring instead of a thick border. */
+#main :is(.tools-search, .cl-search, .pref-searchbar, .find-search):focus-within {
+  border-color: color-mix(in srgb, var(--capy-accent) 50%, transparent);
+  box-shadow: 0 0 0 3px var(--workspace-accent-bg);
+}
+
+/* Popovers, palette and dialogs float. */
+:is(#toolPicker, #sessionControls, #answerOptions, #chatArchiveDialog, .report-dialog, .lockcard, .tourcard, .glass-raised),
+#main #preferences .pref-actions, #main .glass-raised {
+  background-image: none; box-shadow: var(--shadow-pop); border-color: var(--hairline);
+}
+#toolPicker { border-radius: 16px; }
+#toolPickerTitle { font-size: 20px; letter-spacing: -.02em; font-weight: 680; }
+:is(#toolPicker, #navDrawer)::backdrop { background: light-dark(rgb(0 0 0 / .14), rgb(0 0 0 / .45)); }
+
+/* Focus: a soft accent ring. */
+:is(button, a, input, textarea, select, summary):focus-visible { outline-color: var(--workspace-focus); }
+
+/* Mac window mode: the host draws the sidebar material and the title bar. The page leaves the sidebar
+   clear so the vibrancy shows through, and keeps the reading area on a solid background. */
+body.mac-window, :root body.overlay.mac-window.native-backdrop { background: transparent !important; }
+body.mac-window #ovbg { display: none; }
+body.mac-window .content { background: var(--bg); }
+@media (min-width: 761px) {
+  body.mac-window #appNav { background: transparent; padding-top: 40px; }
+  body.mac-window .content > header .bar { min-height: 52px; }
+  body.mac-window .content > header { padding-top: 0; }
+  body.mac-window .ovctl #ovclose { display: none; }
+}
+@media (max-width: 760px) {
+  body.mac-window .content > header { padding-top: 28px; }
+}
+:root[data-transparency="reduced"] body.mac-window { background: var(--side-bg) !important; }
+
+/* Motion: new surfaces settle in, nothing bounces. */
+@keyframes surface-enter { from { translate: 0 6px; scale: .985; opacity: 0; } }
+@keyframes question-enter { from { translate: 0 8px; opacity: 0; } }
+
+@media (forced-colors: active) {
+  #appNav .nav button:is(.on, .section-current) { border: 1px solid Highlight; }
+}

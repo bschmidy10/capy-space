@@ -8,6 +8,22 @@ final class OverlayPanel: NSPanel {
     override var canBecomeMain: Bool { true }
 }
 
+/// The strip under a window's transparent title bar, above the web view: the page can't act as a title bar, so this
+/// view moves the window (double-click zooms it, as the title bar would). The page reports how wide it should be.
+final class TitlebarDragView: NSView {
+    static let height: CGFloat = 28
+
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 {
+            window?.performZoom(nil)
+        } else {
+            window?.performDrag(with: event)
+        }
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 /// The Mac counterpart of overlay/MyRecallOverlay/Program.cs: one long-lived WKWebView keeps the hub loaded so it
 /// appears instantly. Between uses the panel is ordered out (the page stays loaded); "show" puts it over the screen
 /// with the pointer, takes focus, and "hide" gives focus back to the app you were in.
@@ -18,6 +34,8 @@ final class OverlayController: NSObject {
     let hub: HubOrigin
     private let panel: OverlayPanel
     private let webView: WKWebView
+    private let glass: NSVisualEffectView
+    private let titlebarDrag = TitlebarDragView()
     private var ruleList: WKContentRuleList?
     private let quickLook = QuickLookSheet()
     private var quickLookRequest = 0
@@ -79,6 +97,7 @@ final class OverlayController: NSObject {
 
         panel = OverlayPanel(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
                              styleMask: [.borderless], backing: .buffered, defer: false)
+        glass = NSVisualEffectView(frame: panel.contentRect(forFrameRect: panel.frame))
         super.init()
 
         content.add(WeakScriptHandler(self), name: WebBridge.handlerName)
@@ -102,7 +121,6 @@ final class OverlayController: NSObject {
         // The glass: a live blur of whatever is behind the panel (the Windows host blurs a screenshot instead, which
         // on a Mac would need Screen Recording permission). With Reduce Transparency on, macOS draws it solid and the
         // page uses its own opaque background.
-        let glass = NSVisualEffectView(frame: panel.contentRect(forFrameRect: panel.frame))
         glass.material = .hudWindow
         glass.blendingMode = .behindWindow
         glass.state = .active
@@ -111,12 +129,17 @@ final class OverlayController: NSObject {
         webView.autoresizingMask = [.width, .height]
         if #available(macOS 12.0, *) { webView.underPageBackgroundColor = .clear }
         glass.addSubview(webView)
+        titlebarDrag.isHidden = true
+        titlebarDrag.autoresizingMask = [.minYMargin]
+        glass.addSubview(titlebarDrag)
         panel.contentView = glass
 
         NotificationCenter.default.addObserver(self, selector: #selector(appDidResignActive),
                                                name: NSApplication.didResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(displayParametersChanged),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(systemColorsChanged),
+                                               name: NSColor.systemColorsDidChangeNotification, object: nil)
     }
 
     // MARK: Startup
@@ -186,7 +209,15 @@ final class OverlayController: NSObject {
     func toggleWorkspace() {
         if workspace { workspaceFrame = panel.frame }
         workspace.toggle()
-        panel.styleMask = workspace ? [.titled, .closable, .resizable] : [.borderless]
+        panel.styleMask = workspace ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView] : [.borderless]
+        // As a window: a transparent title bar over a full-height sidebar material, like Finder or Notes. As the
+        // overlay: the HUD glass. The page draws its reading area solid either way.
+        panel.titlebarAppearsTransparent = workspace
+        panel.titleVisibility = workspace ? .hidden : .visible
+        glass.material = workspace ? .sidebar : .hudWindow
+        glass.state = workspace ? .followsWindowActiveState : .active
+        titlebarDrag.isHidden = !workspace
+        sendAppearance()
         panel.level = workspace ? .normal : .statusBar
         panel.isFloatingPanel = !workspace
         panel.hasShadow = workspace
@@ -344,6 +375,48 @@ final class OverlayController: NSObject {
         }
     }
 
+    // MARK: Appearance: the system accent color and whether the page is in a window
+
+    /// The accent as the user picked it in System Settings, resolved for light and dark appearance.
+    private func accentHex(_ name: NSAppearance.Name) -> String? {
+        guard let appearance = NSAppearance(named: name) else { return nil }
+        var hex: String?
+        appearance.performAsCurrentDrawingAppearance {
+            guard let color = NSColor.controlAccentColor.usingColorSpace(.sRGB) else { return }
+            let parts = [color.redComponent, color.greenComponent, color.blueComponent]
+                .map { Int((max(0, min(1, $0)) * 255).rounded()) }
+            hex = String(format: "#%02x%02x%02x", parts[0], parts[1], parts[2])
+        }
+        return hex
+    }
+
+    private func sendAppearance() {
+        var message: [String: Any] = ["type": "appearance", "window": workspace]
+        if let light = accentHex(.aqua), let dark = accentHex(.darkAqua) {
+            message["accent"] = ["light": light, "dark": dark]
+        }
+        post(message)
+    }
+
+    @objc private func systemColorsChanged() { sendAppearance() }
+
+    /// The page reports the sidebar's right edge in CSS pixels, or "full" when the layout has no sidebar.
+    private func setTitlebarDrag(_ value: String) {
+        let bounds = glass.bounds
+        let width: CGFloat
+        if value == "full" {
+            width = bounds.width
+        } else if let css = Double(value), css >= 0, css <= 4000 {
+            width = min(bounds.width, CGFloat(css) * webView.pageZoom)
+        } else {
+            return
+        }
+        titlebarDrag.frame = NSRect(x: 0, y: bounds.height - TitlebarDragView.height,
+                                    width: width, height: TitlebarDragView.height)
+        // A full-width strip only exists in the narrow layout, where the page leaves the same band empty.
+        titlebarDrag.autoresizingMask = value == "full" ? [.width, .minYMargin] : [.minYMargin]
+    }
+
     private func currentScreen() -> NSScreen? {
         let mouse = NSEvent.mouseLocation
         let screens = NSScreen.screens
@@ -398,6 +471,7 @@ final class OverlayController: NSObject {
             }
         default:
             if text.hasPrefix("quick-look:") { previewFile(String(text.dropFirst("quick-look:".count))) }
+            if text.hasPrefix("titlebar-drag:") { setTitlebarDrag(String(text.dropFirst("titlebar-drag:".count))) }
         }
     }
 
@@ -461,6 +535,7 @@ extension OverlayController: WKNavigationDelegate {
         lastLoadError = nil
         retryDelay = 1
         onAvailabilityChange?(true)
+        sendAppearance()
         if let request = pending {
             pending = nil
             if Date().timeIntervalSince(request.at) < 30 { show(view: request.view, imageJob: request.imageJob) }
