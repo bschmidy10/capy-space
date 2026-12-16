@@ -114,6 +114,7 @@ class WindowContextPrivacy(unittest.TestCase):
         self.assertEqual(result["thumb"], (32, 34, 40))
 
 
+@unittest.skipUnless(hasattr(socket, "AF_UNIX"), "the Mac app's control socket is a Unix-domain socket")
 class HubControlSocket(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(dir="/tmp")

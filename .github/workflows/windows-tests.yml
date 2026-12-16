@@ -1,0 +1,58 @@
+name: Windows tests
+
+# The whole Python test suite on Windows, where most of it was written to run. Until this job existed none of the
+# Windows-only tests ran in CI, and Windows installs update straight from main.
+on:
+  push:
+    branches: [main]
+    paths: ["app/**", "tests/**", "requirements.txt", ".github/workflows/windows-tests.yml"]
+  pull_request:
+    paths: ["app/**", "tests/**", "requirements.txt", ".github/workflows/windows-tests.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  unittest:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Python packages
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install the browser the UI tests drive
+        shell: pwsh
+        run: |
+          $ui = Join-Path $env:RUNNER_TEMP 'capy-ui'
+          npm install --prefix $ui --ignore-scripts --no-audit --no-fund playwright@1.58.2 axe-core@4.10.3
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & (Join-Path $ui 'node_modules\.bin\playwright.cmd') install chromium
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:NODE_PATH = Join-Path $ui 'node_modules'
+          $browser = (node -p "require('playwright').chromium.executablePath()").Trim()
+          if (!(Test-Path -LiteralPath $browser -PathType Leaf)) { throw "Chromium is missing." }
+          "NODE_PATH=$env:NODE_PATH" >> $env:GITHUB_ENV
+          "CAPY_TEST_BROWSER=$browser" >> $env:GITHUB_ENV
+      - name: Run the test suite
+        shell: pwsh
+        # The runner's TEMP is an 8.3 short path (C:\Users\RUNNER~1\...). Capy resolves every folder it is given, so a
+        # short temp path reads as a link and fixtures are refused. Use the runner's long-named temp folder instead.
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP
+          $env:TMP = $env:RUNNER_TEMP
+          python -m unittest discover -s tests
