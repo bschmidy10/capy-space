@@ -418,7 +418,8 @@ def station_edit():
         edit = checked(win.create(0, "EDIT", "", 0x50000080, 0, 0, 250, 45, parent, None, None, None), "Create EDIT")
         label = checked(win.create(0, "STATIC", "", 0x50000000, 0, 55, 250, 35, parent, None, None, None), "Create label")
         target = cp.Target(parent, os.getpid(), edit)
-        assert win.valid(target)
+        assert win.valid(target), {"visible": bool(win.visible(parent)), "root": win.root(edit, 2), "parent": parent,
+                                   "pids": (win.pid(parent)[1], win.pid(edit)[1], os.getpid())}
         clipboard.write({13: wide("Synthetic indigo note")})
         desktop.verify()
         assert win.can_paste(target)
