@@ -2618,6 +2618,53 @@ def helper_alive(name: str) -> bool:
         except OSError:
             return True
 HOTKEY_KEYS = ("hub_hotkey", "clicktodo_hotkey", "captions_hotkey", "files_hotkey", "minibar_hotkey", "clipboard_hotkey")
+# The Mac app registers its own shortcuts from these keys (see macos/Sources/CapyCore/HotkeySpec.swift, which holds the
+# same defaults). Settings saves them here and then asks the app to register them again.
+MAC_HOTKEY_DEFAULTS = {"mac_hotkey": "option+space", "mac_clipboard_hotkey": "ctrl+option+v",
+                       "mac_minibar_hotkey": "ctrl+option+a", "mac_captions_hotkey": "ctrl+option+l",
+                       "mac_clicktodo_hotkey": "ctrl+option+q"}
+_MAC_HOTKEY = re.compile(r"((cmd|ctrl|option|shift)\+){0,4}([a-z0-9]|f\d{1,2}|space|[-=\[\];',./`\\])")
+
+
+def _mac_hotkey_value(key: str, value) -> str | None:
+    """A valid shortcut in the Mac app's own spelling, "off" where a shortcut may be turned off, else None."""
+    v = str(value or "").strip().lower()
+    if v == "off":
+        return v if key != "mac_hotkey" else None
+    if not _MAC_HOTKEY.fullmatch(v):
+        return None
+    parts = v.split("+")
+    mods, last = parts[:-1], parts[-1]
+    if len(set(mods)) != len(mods) or set(mods) <= {"shift"} and not re.fullmatch(r"f\d{1,2}", last):
+        return None  # a plain or Shift-only key would take over typing (F-keys excepted), as would a repeated modifier
+    order = ["ctrl", "option", "shift", "cmd"]
+    return "+".join(sorted(mods, key=order.index) + [last])
+
+
+def mac_hotkey_report(cfg: dict) -> dict:
+    return {"platform": "macos",
+            **{k: _mac_hotkey_value(k, cfg.get(k)) or d for k, d in MAC_HOTKEY_DEFAULTS.items()},
+            "defaults": dict(MAC_HOTKEY_DEFAULTS), "failed": []}
+
+
+def save_mac_prefs(cfg: dict, prefs: dict) -> dict:
+    current = mac_hotkey_report(cfg)
+    changed = {}
+    for k in MAC_HOTKEY_DEFAULTS:
+        if k not in prefs:
+            continue
+        v = _mac_hotkey_value(k, prefs[k])
+        if v is None:
+            return {**current, "error": "That shortcut can’t be used. Use ⌘, ⌃ or ⌥ with a letter, number, F-key or Space."}
+        if v != current[k]:
+            changed[k] = v
+    taken = [v for k, v in {**current, **changed}.items() if k in MAC_HOTKEY_DEFAULTS and v != "off"]
+    if len(taken) != len(set(taken)):
+        return {**current, "error": "Two Capy shortcuts use the same keys. Give each its own."}
+    if changed:
+        _persist_prefs(cfg, changed)
+        cfg.update(changed)
+    return mac_hotkey_report(cfg)
 
 
 # Helpers that run on macOS / Linux today. The others are Win32 overlays and hotkeys (PORTING.md).
@@ -4069,6 +4116,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     return self._json(msgs)
                 if u.path == "/api/prefs/all":
                     return self._json(get_prefs(cfg))
+                if u.path == "/api/hub/prefs" and sys.platform == "darwin":
+                    return self._json({**mac_hotkey_report(cfg), "briefing_auto": cfg.get("briefing_auto", True)})
                 if u.path == "/api/hub/prefs":
                     return self._json({**hotkey_report(cfg), "briefing_auto": cfg.get("briefing_auto", True),
                                        "helpers": {n: bool(p.poll() is None) for n, p in HELPERS.items()}})
@@ -5094,7 +5143,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                           trigger_helper("livecaptions", "toggle") if what == "captions" else False)
                     return self._json({"ok": ok})
                 if u.path == "/api/hub/prefs":
-                    return self._json(save_prefs(cfg, body))
+                    return self._json(save_mac_prefs(cfg, body) if sys.platform == "darwin" else save_prefs(cfg, body))
                 if u.path == "/api/create":
                     import imagegen
                     try:

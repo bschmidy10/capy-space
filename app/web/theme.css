@@ -358,3 +358,16 @@ body.mac-window .content { background: var(--bg); }
 
 /* A heading focused when a page opens shows the same soft ring as any control (the tests require it visible). */
 #main :is(h1, h2)[tabindex="-1"]:focus-visible { outline-offset: 4px; border-radius: 6px; }
+
+/* Shortcut editor: each shortcut reads as a key cap you click and then press new keys into. */
+.shortcut-field { display: inline-flex; align-items: center; gap: 6px; }
+#main .shortcut-recorder {
+  width: 8.5rem; min-height: 30px; padding: 4px 10px; text-align: center; cursor: pointer; caret-color: transparent;
+  font: 600 13px/1.2 var(--display); color: var(--text);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 1px 0 var(--hairline);
+}
+#main .shortcut-recorder:focus { outline: none; border-color: color-mix(in srgb, var(--capy-accent) 60%, transparent);
+  box-shadow: 0 0 0 3px var(--workspace-accent-bg); }
+#main .shortcut-recorder:focus::placeholder { color: var(--muted); }
+#main .shortcut-recorder[aria-invalid="true"] { border-color: var(--rec); }
+.shortcut-reset { color: var(--muted); }

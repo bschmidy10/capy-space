@@ -2041,11 +2041,15 @@ async function showPrefs() {
   }
   if (revision !== navRevision) return;
   if (!p) {
-    const shortcuts = nativeMac ? `<h3>Keyboard shortcuts</h3>
-      <div class="prefs"><div class="pref"><span>Check your global shortcut and double-tap Command.</span>
-      <button type="button" class="btn" id="prefShortcutKey">Check shortcuts…</button></div></div>` : "";
+    const mac = nativeMac ? await api("/api/hub/prefs").catch(() => null) : null;
+    if (revision !== navRevision) return;
+    const check = `<div class="prefs"><div class="pref"><span>Check your global shortcut and double-tap Command.</span>
+      <button type="button" class="btn" id="prefShortcutKey">Check shortcuts…</button></div></div>`;
+    const shortcuts = !nativeMac ? "" : mac?.platform === "macos" ? macShortcutEditor(mac) + check
+      : `<h3>Keyboard shortcuts</h3>${check}`;
     renderMorePrefs(settings, shortcuts);
     $("#prefShortcutKey")?.addEventListener("click", () => window.chrome.webview.postMessage("check-shortcuts"));
+    if (mac?.platform === "macos") wireMacShortcuts(mac, revision);
     return;
   }
   const rows = [["hub_hotkey", "Open Capy Space (this window)", true], ["clicktodo_hotkey", "Click to Do", false],
@@ -2123,6 +2127,116 @@ async function showPrefs() {
     $("#pmsg").innerHTML = (bad.length ? `<b style="color:var(--warn)">⚠ ${esc(bad.join(", "))} ${bad.length > 1 ? "are" : "is"} already used by another app - pick a different shortcut.</b><br>` : "") +
       (newer ? "Saved. Newer shortcuts still need saving." : "Shortcuts saved.");
   });
+}
+
+// ---------------------------------------------------------------- Mac shortcut editor
+// The Mac app registers its own global shortcuts from config.json. Settings records new keys, the server saves them,
+// and the app registers them again at once and reports any that another app already holds.
+const MAC_SHORTCUTS = [["mac_hotkey", "Open Capy Space"], ["mac_minibar_hotkey", "Ask Capy (mini bar)"],
+  ["mac_clipboard_hotkey", "Clipboard picker"], ["mac_captions_hotkey", "Live captions"], ["mac_clicktodo_hotkey", "Click to Do"]];
+const MAC_KEY_GLYPH = {ctrl:"⌃", option:"⌥", shift:"⇧", cmd:"⌘"};
+function macShortcutLabel(combo) {
+  if (!combo) return "";
+  if (combo === "off") return "Off";
+  const parts = combo.split("+"), key = parts.pop();
+  return parts.map(part => MAC_KEY_GLYPH[part] || "").join("") +
+    (key === "space" ? "Space" : /^f\d+$/.test(key) ? key.toUpperCase() : key.toUpperCase());
+}
+function macComboFromEvent(e) {
+  const code = e.code || "";
+  const key = code === "Space" ? "space" : /^Key[A-Z]$/.test(code) ? code.slice(3).toLowerCase()
+    : /^Digit\d$/.test(code) ? code.slice(5) : /^F\d{1,2}$/.test(code) ? code.toLowerCase()
+    : ({Minus:"-", Equal:"=", BracketLeft:"[", BracketRight:"]", Semicolon:";", Quote:"'", Comma:",", Period:".",
+      Slash:"/", Backquote:"`", Backslash:"\\"})[code];
+  if (!key) return null;
+  const mods = [e.ctrlKey && "ctrl", e.altKey && "option", e.shiftKey && "shift", e.metaKey && "cmd"].filter(Boolean);
+  if (!/^f\d+$/.test(key) && !mods.some(mod => mod !== "shift")) return null;
+  return [...mods, key].join("+");
+}
+function macShortcutEditor(prefs) {
+  return `<h3 id="macShortcutsTitle">Keyboard shortcuts</h3>
+    <p class="muted" id="macShortcutHelp">Click a shortcut and press the new keys. Delete turns it off.</p>
+    <div class="prefs shortcut-editor" role="group" aria-labelledby="macShortcutsTitle">
+    ${MAC_SHORTCUTS.map(([key, label]) => `<div class="pref"><b id="label-${key}">${label}</b>
+      <span class="shortcut-field"><input class="hkrec shortcut-recorder" data-mac-key="${key}" readonly
+        aria-labelledby="label-${key}" aria-describedby="macShortcutHelp" value="${esc(macShortcutLabel(prefs[key]))}">
+      <button type="button" class="btn sm shortcut-reset" data-reset="${key}" aria-label="Restore the default ${esc(label)} shortcut"
+        ${prefs[key] === prefs.defaults?.[key] ? "hidden" : ""}>Default</button></span></div>`).join("")}</div>
+    <div class="row"><button type="button" class="btn go" id="macShortcutSave" disabled>Save shortcuts</button>
+      <span id="macShortcutStatus" class="muted" role="status"></span></div>`;
+}
+function wireMacShortcuts(prefs, revision) {
+  const inputs = [...main.querySelectorAll("[data-mac-key]")], save = $("#macShortcutSave"), status = $("#macShortcutStatus");
+  const draft = Object.fromEntries(MAC_SHORTCUTS.map(([key]) => [key, prefs[key]]));
+  let saving = false;
+  const label = key => MAC_SHORTCUTS.find(([k]) => k === key)[1];
+  const changes = () => Object.fromEntries(Object.entries(draft).filter(([key, value]) => value !== prefs[key]));
+  const refresh = () => {
+    const used = Object.entries(draft).filter(([, value]) => value !== "off");
+    const clash = used.find(([key, value]) => used.some(([other, v]) => other !== key && v === value));
+    for (const input of inputs) {
+      const key = input.dataset.macKey;
+      input.value = macShortcutLabel(draft[key]);
+      input.setAttribute("aria-invalid", String(!!clash && draft[key] === clash[1]));
+      main.querySelector(`[data-reset="${key}"]`).hidden = draft[key] === prefs.defaults?.[key];
+    }
+    const dirty = Object.keys(changes()).length > 0;
+    save.disabled = saving || !dirty || !!clash;
+    if (!saving) status.textContent = clash ? `${label(clash[0])} uses the same keys as another shortcut.`
+      : dirty ? "Unsaved shortcut changes." : "";
+  };
+  for (const input of inputs) {
+    const key = input.dataset.macKey;
+    input.addEventListener("keydown", e => {
+      if (["Tab", "Escape"].includes(e.key) || ["Control", "Alt", "Shift", "Meta"].includes(e.key)) return;
+      e.preventDefault();
+      if (["Delete", "Backspace"].includes(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (key === "mac_hotkey") { status.textContent = "Capy always needs a shortcut to open it."; return; }
+        draft[key] = "off"; refresh(); return;
+      }
+      const combo = macComboFromEvent(e);
+      if (!combo) { status.textContent = "Use ⌘, ⌃ or ⌥ with a letter, number, F-key or Space."; return; }
+      draft[key] = combo; refresh();
+    });
+  }
+  for (const reset of main.querySelectorAll("[data-reset]")) {
+    reset.onclick = () => {
+      draft[reset.dataset.reset] = prefs.defaults[reset.dataset.reset];
+      refresh();
+      main.querySelector(`[data-mac-key="${reset.dataset.reset}"]`).focus();
+    };
+  }
+  const applied = failed => new Promise(resolve => {
+    const bridge = window.chrome?.webview;
+    if (!bridge?.addEventListener) return resolve(failed);
+    const done = value => { clearTimeout(timer); bridge.removeEventListener("message", listen); resolve(value); };
+    const listen = e => { if (e.data?.type === "shortcuts-applied") done(Array.isArray(e.data.failed) ? e.data.failed : []); };
+    const timer = setTimeout(() => done(failed), 4000);
+    bridge.addEventListener("message", listen);
+    bridge.postMessage("reload-shortcuts");
+  });
+  save.addEventListener("click", async () => {
+    if (save.disabled) return;
+    const body = changes();
+    saving = save.disabled = true;
+    status.textContent = "Saving shortcuts…";
+    let result;
+    try { result = await api("/api/hub/prefs", body); }
+    catch { result = {error: "Couldn’t save shortcuts. Try again."}; }
+    if (revision !== navRevision) return;
+    if (result.error) {
+      saving = false; refresh(); status.textContent = result.error; return;
+    }
+    for (const [key] of MAC_SHORTCUTS) if (key in result) prefs[key] = result[key];
+    const failed = await applied([]);
+    if (revision !== navRevision) return;
+    saving = false;
+    refresh();
+    status.textContent = failed.length
+      ? `Another app already uses the keys for ${failed.map(key => MAC_SHORTCUTS.find(([k]) => k === key)?.[1] || key).join(" and ")}. Pick different keys.`
+      : "Shortcuts saved.";
+  });
+  refresh();
 }
 
 function wirePreferenceNavigation(box) {

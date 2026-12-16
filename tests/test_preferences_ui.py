@@ -36,15 +36,32 @@ async function exercise(page) {
     if (mac) {
       window.capyRuntimePlatform = "macos";
       window.chrome ??= {};
+      const bridge = new EventTarget();
       window.chrome.webview = {platform:"macos", appBuild:{version:"0.1.5",build:"100065"},
-        postMessage: message => hostMessages.push(message)};
+        postMessage: message => {
+          hostMessages.push(message);
+          // The app registers the saved shortcuts again and says which ones another app holds.
+          if (message === "reload-shortcuts") setTimeout(() => bridge.dispatchEvent(
+            Object.assign(new Event("message"), {data:{type:"shortcuts-applied", failed:window.takenShortcuts || []}})));
+        },
+        addEventListener: (...args) => bridge.addEventListener(...args),
+        removeEventListener: (...args) => bridge.removeEventListener(...args)};
     }
     window.icon = () => "";
     window.esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
     window.deviceRequests = [];
     window.reads = [];
     window.writes = [];
+    const macDefaults = {mac_hotkey:"option+space", mac_clipboard_hotkey:"ctrl+option+v",
+      mac_minibar_hotkey:"ctrl+option+a", mac_captions_hotkey:"ctrl+option+l", mac_clicktodo_hotkey:"ctrl+option+q"};
+    window.macShortcuts = {platform:"macos", ...macDefaults, defaults:macDefaults, failed:[]};
     window.api = async (path, body) => {
+      if (mac && path === "/api/hub/prefs") {
+        if (body === undefined) { reads.push(path); return structuredClone(macShortcuts); }
+        writes.push(body);
+        Object.assign(macShortcuts, body);
+        return structuredClone(macShortcuts);
+      }
       if (body !== undefined) { writes.push(path); throw Error("Unexpected write: " + path); }
       if (path === "/api/hub/inbox") return [];
       reads.push(path);
@@ -91,10 +108,41 @@ async function exercise(page) {
     await select("appearance");
     await page.getByRole("button", {name:"Check shortcuts…"}).press("Enter");
     assert.deepEqual(await page.evaluate(() => hostMessages), ["check-for-updates", "check-shortcuts"]);
-    assert.equal((await reads()).includes("/api/hub/prefs"), false);
+    assert.equal((await reads()).includes("/api/hub/prefs"), true);
+    // The shortcut editor records keys in the Mac's own spelling, refuses a clash and plain keys, and turns a
+    // shortcut off with Delete (except the one that opens Capy).
+    const open = page.getByRole("textbox", {name:"Open Capy Space", exact:true});
+    const clipboard = page.getByRole("textbox", {name:"Clipboard picker", exact:true});
+    const save = get("macShortcutSave"), status = get("macShortcutStatus");
+    assert.equal(await open.inputValue(), "⌥Space");
+    assert.ok(await save.isDisabled());
+    await open.press("k");
+    await status.getByText("Use ⌘, ⌃ or ⌥ with a letter, number, F-key or Space.").waitFor();
+    await open.press("Control+Alt+v");
+    assert.equal(await open.inputValue(), "⌃⌥V");
+    assert.equal(await open.getAttribute("aria-invalid"), "true");
+    assert.ok(await save.isDisabled());
+    await open.press("Meta+Shift+k");
+    assert.equal(await open.inputValue(), "⇧⌘K");
+    await open.press("Delete");
+    await status.getByText("Capy always needs a shortcut to open it.").waitFor();
+    await clipboard.press("Backspace");
+    assert.equal(await clipboard.inputValue(), "Off");
+    assert.equal(await status.textContent(), "Unsaved shortcut changes.");
+    await page.evaluate(() => { window.takenShortcuts = ["mac_hotkey"]; });
+    await save.press("Enter");
+    await status.getByText("Another app already uses the keys for Open Capy Space. Pick different keys.").waitFor();
+    assert.deepEqual(await page.evaluate(() => writes), [{mac_hotkey:"shift+cmd+k", mac_clipboard_hotkey:"off"}]);
+    assert.equal(await page.evaluate(() => hostMessages.at(-1)), "reload-shortcuts");
+    assert.ok(await save.isDisabled());
+    await page.getByRole("button", {name:"Restore the default Open Capy Space shortcut"}).press("Enter");
+    assert.equal(await open.inputValue(), "⌥Space");
+    await page.evaluate(() => { window.takenShortcuts = []; });
+    await save.press("Enter");
+    await status.getByText("Shortcuts saved.").waitFor();
     for (const id of ["prefs-power", "pref-voice_name", "pref-sim_proposer", "psave"])
       assert.equal(await get(id).count(), 0, id);
-    assert.doesNotMatch(await get("preferences").textContent(), /Copilot key|Windows Hello|Click to Do|Kokoro|Gemma|Inkling/);
+    assert.doesNotMatch(await get("preferences").textContent(), /Copilot key|Windows Hello|Kokoro|Gemma|Inkling/);
     assert.deepEqual(errors, []);
     return;
   }

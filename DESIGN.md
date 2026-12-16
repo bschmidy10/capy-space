@@ -6,6 +6,7 @@ Capy is a desktop workspace for asking questions, revisiting screen history, fin
 
 - Keep Ask Capy, screen history, files, and clipboard within easy reach. On narrow windows, use a compact workspace bar and a full navigation drawer. Keep the command palette reachable in both layouts.
 - Keep answer sources and model details in an optional inspector. Dock it when the user chooses and there is enough room for the reading column. Use the same inspector as a dialog on narrower displays and return focus to its trigger when dismissed.
+- Settings › Appearance & shortcuts holds the shortcut editor on both platforms. On a Mac it saves `mac_*` keys to config.json and asks the app to register them again, then names any shortcut another app holds. Every shortcut except the one that opens Capy can be turned off with Delete.
 - On macOS, group display and zoom controls under **View**, permission and key controls under **Shortcuts**, and diagnostics under **Troubleshooting**. Keep frequently used commands at the top level.
 - Use the existing shell and workspace layouts in `app/web/navigation.css` and `app/web/workspace.css`. Check tab order, dismissal, and focus after changing any responsive layout.
 - An empty Ask Capy is a centered greeting (the Capy icon, the page title in rounded type and one line on what to ask) over the composer, with shortcuts as chips beneath and the chat toolbar quietly at the top. In a conversation, the user's turns sit in an accent-tinted bubble and Capy's replies are plain text in the reading column.
