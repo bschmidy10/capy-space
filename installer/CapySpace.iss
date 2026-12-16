@@ -1,0 +1,126 @@
+; Capy Space for Windows: a per-user installer (no administrator rights) built from a release tag.
+;
+; It copies Capy's code to %LOCALAPPDATA%\MyRecall, the same place a git install uses, then runs install.ps1. That
+; script sets up the Python environment and downloads the verified native components and the AI models. The wizard
+; shows each download and the model terms first, and nothing is fetched until you agree.
+;
+; Built by .github/workflows/windows-installer.yml:
+;   iscc /DAppVersion=0.1.11 /DSourceDir=<staged tree> /DReleaseRepo=bschmidy10/capy-space installer\CapySpace.iss
+
+#ifndef AppVersion
+  #define AppVersion "0.0.0"
+#endif
+#ifndef SourceDir
+  #define SourceDir "..\build\installer-stage"
+#endif
+#ifndef ReleaseRepo
+  #define ReleaseRepo "bschmidy10/capy-space"
+#endif
+
+[Setup]
+AppId={{6F0F3B8A-2B7E-4C1E-9C0D-CA9A5BACE001}
+AppName=Capy Space
+AppVersion={#AppVersion}
+AppVerName=Capy Space {#AppVersion}
+AppPublisher=Capy Space
+AppPublisherURL=https://github.com/{#ReleaseRepo}
+AppSupportURL=https://github.com/{#ReleaseRepo}/issues
+AppUpdatesURL=https://github.com/{#ReleaseRepo}/releases
+DefaultDirName={localappdata}\MyRecall
+DisableDirPage=yes
+DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible arm64
+ArchitecturesInstallIn64BitMode=x64compatible arm64
+OutputBaseFilename=CapySpace-Setup
+OutputDir=..\build
+SetupIconFile={#SourceDir}\app\assets\myrecall.ico
+UninstallDisplayIcon={app}\app\assets\myrecall.ico
+UninstallDisplayName=Capy Space
+WizardStyle=modern
+Compression=lzma2/max
+SolidCompression=yes
+CloseApplications=no
+RestartApplications=no
+; A git install in the same folder keeps working; the installer only replaces the files it ships.
+DirExistsWarning=no
+
+[Messages]
+WelcomeLabel2=This sets up Capy Space, your private, on-device assistant, for your Windows account.%n%nYour screen history and settings stay on this PC. Nothing is sent anywhere without you asking.
+
+[Files]
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Run]
+; install.ps1 shows its own progress. -Yes answers the download questions the wizard already asked.
+Filename: "powershell.exe"; \
+  Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""try {{ & '{app}\install.ps1' -Yes{code:InstallFlags} }} catch {{ Write-Host ('Setup stopped: ' + $_.Exception.Message); Write-Host 'Fix the problem above, then run Capy Space setup again.'; Read-Host 'Press Enter to close' | Out-Null; exit 1 }}"""; \
+  StatusMsg: "Setting up Python, the search engine and the AI models…"; \
+  Flags: waituntilterminated; Check: RunSetupScript
+
+[UninstallRun]
+; Keeps your screen history, settings and downloaded models unless you remove them with uninstall.ps1.
+Filename: "powershell.exe"; \
+  Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\uninstall.ps1"" -Yes -KeepData -KeepModels"; \
+  Flags: runhidden waituntilterminated; RunOnceId: "CapyUninstall"
+
+[Code]
+var
+  DownloadsPage: TInputOptionWizardPage;
+
+function SkipSetupScript(): Boolean;
+begin
+  // /NOSETUP installs the files only (used by CI's smoke test and for repairs run by hand).
+  Result := ExpandConstant('{param:NOSETUP|0}') = '1';
+end;
+
+function RunSetupScript(): Boolean;
+begin
+  Result := not SkipSetupScript();
+end;
+
+function InstallFlags(Param: String): String;
+begin
+  Result := '';
+  if (DownloadsPage <> nil) and (not DownloadsPage.Values[1]) then
+    Result := Result + ' -NoOptional';
+end;
+
+procedure InitializeWizard();
+begin
+  DownloadsPage := CreateInputOptionPage(wpReady,
+    'Downloads', 'Capy Space downloads its engine and AI models once.',
+    'Everything runs on this PC afterwards. Python 3.11 and the .NET 9 Desktop Runtime must already be installed ' +
+    '(winget install Python.Python.3.11 Microsoft.DotNet.DesktopRuntime.9).' + #13#10 + #13#10 +
+    'Capy Space will download: llama.cpp from GitHub (about 30 MB), its native components from this release, the ' +
+    'search model EmbeddingGemma 300M (about 330 MB, Gemma Terms of Use: ai.google.dev/gemma/terms) and the chat ' +
+    'model Gemma 4 E4B (about 5 GB, Apache-2.0).',
+    False, False);
+  DownloadsPage.Add('I agree to these downloads and the Gemma Terms of Use for the search model');
+  DownloadsPage.Add('Also download optional photo search (EmbeddingGemma 2, about 825 MB)');
+  DownloadsPage.Values[0] := False;
+  DownloadsPage.Values[1] := False;
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (PageID = DownloadsPage.ID) and SkipSetupScript();
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if (CurPageID = DownloadsPage.ID) and (not DownloadsPage.Values[0]) then
+  begin
+    MsgBox('Capy Space needs these downloads to work. Agree to continue, or cancel to install later.', mbInformation, MB_OK);
+    Result := False;
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  // Record which release this is, so install.ps1 fetches matching native components and update.ps1 can compare.
+  if CurStep = ssPostInstall then
+    SaveStringToFile(ExpandConstant('{app}\capy-release.json'),
+      '{"repo": "{#ReleaseRepo}", "version": "{#AppVersion}", "tag": "v{#AppVersion}", "source": "installer"}', False);
+end;

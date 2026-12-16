@@ -4277,7 +4277,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     return self._send(200, b, "image/webp") if b else self._send(404, b"", "text/plain")
                 if u.path in ("/liquid.css", "/tools-workspace.css", "/plugins-workspace.css", "/settings-workspace.css", "/clipboard-workspace.css", "/workspace.css", "/navigation.css", "/theme.css"):
                     return self._send(200, (WEB_DIR / u.path[1:]).read_bytes(), "text/css; charset=utf-8")
-                if u.path in ("/app.js", "/hub.js", "/meetings.js", "/ui.js", "/features.js", "/toolsview.js", "/devicechecks.js") or u.path in capyutilities.ASSETS:
+                if u.path in ("/app.js", "/settings.js", "/hub.js", "/meetings.js", "/ui.js", "/features.js", "/toolsview.js", "/devicechecks.js") or u.path in capyutilities.ASSETS:
                     return self._send(200, (WEB_DIR / u.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
                 if u.path in ("/icon-192.png", "/favicon-32.png", "/favicon.ico"):
                     p = WEB_DIR / ("favicon-32.png" if u.path == "/favicon.ico" else u.path[1:])

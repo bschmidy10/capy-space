@@ -1,0 +1,77 @@
+name: Windows installer
+
+# Builds CapySpace-Setup.exe, a per-user installer, from the same version tags the Mac app ships from, and installs and
+# removes it once on a clean runner. The Mac release workflow attaches the tag's installer to the GitHub release.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: ["installer/**", "install.ps1", "update.ps1", "uninstall.ps1", "myrecall.ps1", ".github/workflows/windows-installer.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stage the files the installer ships
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'stage'
+          # Only what runs on a user's PC: the app, its scripts and the native release manifest. No tests, Mac code
+          # or native sources (the verified native components are downloaded by install.ps1).
+          git archive --format=tar -o "$env:RUNNER_TEMP\stage.tar" HEAD app install.ps1 update.ps1 uninstall.ps1 `
+            myrecall.ps1 requirements.txt native/release-manifest.json LICENSE README.md THIRD-PARTY.md
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          tar -xf "$env:RUNNER_TEMP\stage.tar" -C $stage
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-ChildItem $stage -Recurse -Include 'sim.py', 'sim_release_*.py', 'qualify_sim_replay.py' | Remove-Item
+          "STAGE=$stage" >> $env:GITHUB_ENV
+          $version = if ($env:GITHUB_REF -match '^refs/tags/v(\d+\.\d+\.\d+)$') { $Matches[1] } else { '0.0.0' }
+          "APP_VERSION=$version" >> $env:GITHUB_ENV
+      - name: Build CapySpace-Setup.exe
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          & $iscc /Q "/DAppVersion=$env:APP_VERSION" "/DSourceDir=$env:STAGE" "/DReleaseRepo=$env:GITHUB_REPOSITORY" installer\CapySpace.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash build\CapySpace-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  CapySpace-Setup.exe" | Set-Content -NoNewline -Encoding ascii build\CapySpace-Setup.exe.sha256
+          "CapySpace-Setup.exe: $hash, $([math]::Round((Get-Item build\CapySpace-Setup.exe).Length / 1MB, 1)) MB"
+      - name: Install and uninstall it on this runner
+        shell: pwsh
+        run: |
+          # /NOSETUP=1 copies the files only: the model downloads and Python setup are install.ps1's own tests.
+          $p = Start-Process build\CapySpace-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOSETUP=1' -Wait -PassThru
+          if ($p.ExitCode) { throw "Setup exited with $($p.ExitCode)" }
+          $root = Join-Path $env:LOCALAPPDATA 'MyRecall'
+          foreach ($f in 'app\myrecall.py', 'app\web\index.html', 'install.ps1', 'update.ps1', 'native\release-manifest.json', 'capy-release.json') {
+            if (-not (Test-Path (Join-Path $root $f))) { throw "Missing after install: $f" }
+          }
+          if (Test-Path (Join-Path $root 'app\sim.py')) { throw "Simulation code was shipped." }
+          $info = Get-Content (Join-Path $root 'capy-release.json') -Raw | ConvertFrom-Json
+          if ($info.repo -ne $env:GITHUB_REPOSITORY -or $info.version -ne $env:APP_VERSION) { throw "capy-release.json is wrong: $($info | ConvertTo-Json -Compress)" }
+          python -m py_compile (Get-ChildItem (Join-Path $root 'app') -Filter *.py).FullName
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $p = Start-Process (Join-Path $root 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($p.ExitCode) { throw "Uninstall exited with $($p.ExitCode)" }
+          Start-Sleep 3
+          if (Test-Path (Join-Path $root 'app\myrecall.py')) { throw "The app is still there after uninstalling." }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Capy-Space-Windows-installer
+          path: |
+            build/CapySpace-Setup.exe
+            build/CapySpace-Setup.exe.sha256

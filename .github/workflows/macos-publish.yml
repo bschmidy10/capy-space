@@ -109,4 +109,13 @@ jobs:
             gh release create "$RELEASE_TAG" --verify-tag --generate-notes --draft
           fi
           gh release upload "$RELEASE_TAG" Capy-Space-macOS.dmg Capy-Space-macOS.dmg.sha256 appcast.xml --clobber
+          # The Windows installer built from the same tag ships with it (it doesn't hold up the Mac release).
+          windows_run="$(gh api "repos/$GH_REPO/actions/workflows/windows-installer.yml/runs?head_sha=$CANDIDATE_COMMIT&event=push&status=success&per_page=1" \
+            --jq '.workflow_runs[0].id // empty' || true)"
+          if [[ -n "$windows_run" ]] && gh run download "$windows_run" --name Capy-Space-Windows-installer --dir windows; then
+            (cd windows && sha256sum --strict --check CapySpace-Setup.exe.sha256)
+            gh release upload "$RELEASE_TAG" windows/CapySpace-Setup.exe windows/CapySpace-Setup.exe.sha256 --clobber
+          else
+            echo "::warning::No successful Windows installer build for $RELEASE_TAG; publishing the Mac release without it."
+          fi
           gh release edit "$RELEASE_TAG" --draft=false --latest

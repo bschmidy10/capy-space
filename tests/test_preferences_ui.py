@@ -98,6 +98,7 @@ async function exercise(page) {
     const mount = window.mountDeviceChecks;
     window.mountDeviceChecks = host => { ++window.mounts; mount(host); };
   });
+  await page.addScriptTag({path:cfg.settingsScript});
   await page.addScriptTag({path:cfg.script});
   const get = id => page.locator("#" + id);
   const toggle = (id, key = "Enter") => get("prefs-" + id).locator(":scope > summary").press(key);
@@ -362,7 +363,7 @@ class PreferencesBrowserTests(unittest.TestCase):
         cls.runtime.setUpClass()
 
     def exercise(self, fragment="", fail_read=False, case=""):
-        config = dict(self.runtime.config, script=str(plugins_ui.WEB / "hub.js"),
+        config = dict(self.runtime.config, script=str(plugins_ui.WEB / "hub.js"), settingsScript=str(plugins_ui.WEB / "settings.js"),
                       fragment=fragment, failRead=fail_read, case=case,
                       deviceScript=str(plugins_ui.WEB / "devicechecks.js"),
                       css=self.runtime.config["css"] + "\n" + (plugins_ui.WEB / "liquid.css").read_text(encoding="utf-8")

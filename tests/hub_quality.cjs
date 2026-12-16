@@ -624,6 +624,7 @@ async function jobs(page) {
       await page.addStyleTag({path:path.join(cfg.web, style)});
     }
     if (["settings","macSettings"].includes(cfg.case)) await page.addStyleTag({path:path.join(cfg.web,"settings-workspace.css")});
+    await page.addScriptTag({path:path.join(cfg.web,"settings.js")});
     await page.addScriptTag({path:path.join(cfg.web,"hub.js")});
     await ({home,temporaryAndBranches,conversation,chatLifecycle,chatLayout,settings,macSettings,tools,jobs})[cfg.case](page);
     assert.deepEqual(errors, []);
