@@ -131,7 +131,7 @@ const JS: &str="text/javascript; charset=utf-8";
     const CSS: &str="text/css; charset=utf-8";
     assets! {
         "/" => ("index.html","text/html; charset=utf-8"), "/app.js"=>("app.js",JS),
-        "/hub.js"=>("hub.js",JS), "/ui.js"=>("ui.js",JS), "/features.js"=>("features.js",JS),
+        "/hub.js"=>("hub.js",JS), "/settings.js"=>("settings.js",JS), "/ui.js"=>("ui.js",JS), "/features.js"=>("features.js",JS),
         "/toolsview.js"=>("toolsview.js",JS), "/capyfind.js"=>("capyfind.js",JS),
         "/capyplugins.js"=>("capyplugins.js",JS), "/capysend.js"=>("capysend.js",JS),
         "/capyshield.js"=>("capyshield.js",JS), "/devicechecks.js"=>("devicechecks.js",JS),
@@ -139,7 +139,8 @@ const JS: &str="text/javascript; charset=utf-8";
         "/shieldclient.js"=>("shieldclient.js",JS), "/shieldimage.js"=>("shieldimage.js",JS),
         "/liquid.css"=>("liquid.css",CSS), "/clipboard-workspace.css"=>("clipboard-workspace.css",CSS),
         "/tools-workspace.css"=>("tools-workspace.css",CSS), "/settings-workspace.css"=>("settings-workspace.css",CSS),
-        "/plugins-workspace.css"=>("plugins-workspace.css",CSS), "/favicon.ico"=>("favicon-32.png","image/png"),
+        "/plugins-workspace.css"=>("plugins-workspace.css",CSS), "/workspace.css"=>("workspace.css",CSS),
+        "/navigation.css"=>("navigation.css",CSS), "/theme.css"=>("theme.css",CSS), "/favicon.ico"=>("favicon-32.png","image/png"),
         "/favicon-32.png"=>("favicon-32.png","image/png"), "/icon-192.png"=>("icon-192.png","image/png"),
     }
 

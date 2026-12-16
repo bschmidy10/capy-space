@@ -99,7 +99,7 @@ async function main() {
   load("app.js", "function card("); // core DOM helpers and real api(); omit timeline startup
   load("ui.js", "function setNav("); // includes the real 423 / Windows Hello overlay
   run('const KIND = {text:"TXT"}');
-  load("hub.js"); load("meetings.js"); load("features.js");
+  load("settings.js"); load("hub.js"); load("meetings.js"); load("features.js");
   if (init.routeQuestions) {
     context.questions = init.routeQuestions;
     send({routes: run("questions.map(q => route(q, {kind: 'weather'}))")});
