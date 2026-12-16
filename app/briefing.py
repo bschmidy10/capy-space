@@ -281,6 +281,12 @@ def _update_source(cfg) -> str | None:
     import shutil
     import subprocess
     root = Path(os.environ["LOCALAPPDATA"]) / "MyRecall"
+    if not (root / ".git").exists():  # set up by the Windows installer: updates come from its release repository
+        try:
+            repo = json.loads((root / "capy-release.json").read_text(encoding="utf-8")).get("repo")
+        except (OSError, ValueError, AttributeError):
+            return None
+        return f"https://github.com/{repo}" if isinstance(repo, str) and re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", repo) else None
     git = shutil.which("git") or str(Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "cmd" / "git.exe")
     try:
         origin = subprocess.run([git, "-C", str(root), "remote", "get-url", "origin"], capture_output=True, text=True,

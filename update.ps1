@@ -22,6 +22,40 @@ $ErrorActionPreference = 'Stop'
 $Root = if ($AppRoot) { $AppRoot } else { Join-Path $env:LOCALAPPDATA 'MyRecall' }
 $Ctl = Join-Path $env:LOCALAPPDATA 'MyRecall\myrecall.ps1'
 function Restart-Capy([string]$what) { if (-not $NoRestart) { & $Ctl $what | Out-Null } }
+# A copy set up by the Windows installer has no git history: it updates by running the newer release's installer.
+$ReleasePath = Join-Path $Root 'capy-release.json'
+if (-not (Test-Path (Join-Path $Root '.git')) -and (Test-Path $ReleasePath)) {
+    $info = Get-Content $ReleasePath -Raw | ConvertFrom-Json
+    if ([string]$info.repo -notmatch '^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$') { throw "capy-release.json names no release repository." }
+    if ($Rollback) { "Installer copies go back by running the earlier release's CapySpace-Setup.exe from https://github.com/$($info.repo)/releases"; exit 0 }
+    $latest = Invoke-RestMethod "https://api.github.com/repos/$($info.repo)/releases/latest" -Headers @{ 'User-Agent' = 'capy-updater' }
+    $setup = $latest.assets | Where-Object name -eq 'CapySpace-Setup.exe' | Select-Object -First 1
+    $sum = $latest.assets | Where-Object name -eq 'CapySpace-Setup.exe.sha256' | Select-Object -First 1
+    $ver = { param($t) [version](([string]$t).TrimStart('v')) }
+    $newer = $setup -and $sum -and [string]$latest.tag_name -match '^v\d+\.\d+\.\d+$' -and ((& $ver $latest.tag_name) -gt (& $ver $info.version))
+    if ($Check) {
+        @{available = [bool]$newer; new = [int][bool]$newer; diverged = $false; version = $latest.tag_name
+          changes = @("Capy Space $($latest.tag_name)")} | ConvertTo-Json -Compress
+        exit 0
+    }
+    if (-not $newer) { "Capy Space $($info.version) is up to date."; exit 0 }
+    "Capy Space $($latest.tag_name) is available (you have $($info.version))."
+    if (-not $Yes) {
+        $a = Read-Host "Download and install it now? Capy Space restarts for about half a minute. [y/N]"
+        if ($a -notmatch '^(y|yes)$') { "Not updated."; exit 0 }
+    }
+    $exe = Join-Path $env:TEMP "CapySpace-Setup-$($latest.tag_name).exe"
+    curl.exe -L --fail -s -S -A 'capy-updater' -o $exe $setup.browser_download_url
+    if ($LASTEXITCODE) { throw "Couldn't download $($setup.browser_download_url)" }
+    $expected = ((curl.exe -L --fail -s -S -A 'capy-updater' $sum.browser_download_url) -split '\s+')[0].ToLower()
+    if ((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower() -ne $expected) { Remove-Item $exe; throw "The downloaded installer doesn't match its checksum; not installing it." }
+    $p = Start-Process $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+    Remove-Item $exe -ErrorAction SilentlyContinue
+    if ($p.ExitCode) { throw "The installer stopped with code $($p.ExitCode)." }
+    "Updated to Capy Space $($latest.tag_name)."
+    exit 0
+}
+
 $Git = Join-Path $env:ProgramFiles 'Git\cmd\git.exe'
 if (-not (Test-Path $Git)) { $Git = (Get-Command git -ErrorAction SilentlyContinue).Source }
 if (-not $Git) { throw "Git is needed for updates: winget install Git.Git" }

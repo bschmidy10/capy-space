@@ -12,8 +12,9 @@
     -Yes      answer yes to the download questions (for unattended setups you trust)
     -NativeZip  install the native components from this zip (path or URL) instead of the GitHub release
     -NoRegister skip autostart, Start menu, Explorer menu and capy: link registration (portable or test installs)
+    -NoOptional skip the optional photo search model
 #>
-param([switch]$Clean, [switch]$Check, [switch]$Yes, [string]$NativeZip, [switch]$NoRegister)
+param([switch]$Clean, [switch]$Check, [switch]$Yes, [string]$NativeZip, [switch]$NoRegister, [switch]$NoOptional)
 $ErrorActionPreference = 'Stop'
 $Root = Join-Path $env:LOCALAPPDATA 'MyRecall'
 $Venv = Join-Path $Root 'venv'
@@ -40,6 +41,11 @@ function Get-File([string]$url, [string]$dest, [string]$label) {
     Move-Item "$dest.part" $dest -Force
     return $true
 }
+
+# An installer build records the release it came from (a git install finds it from its origin instead).
+$ReleaseInfo = $null
+$ReleasePath = Join-Path $Root 'capy-release.json'
+if (Test-Path $ReleasePath) { $ReleaseInfo = Get-Content $ReleasePath -Raw | ConvertFrom-Json }
 
 "Capy Space installer · $Arch · " + $(if ($Snapdragon) { 'Snapdragon NPU found' } else { 'no Snapdragon NPU' })
 
@@ -125,6 +131,9 @@ if ($NativeSet -and -not (Test-Native)) {
         $git = if (Get-Command git -ErrorAction SilentlyContinue) { 'git' } else { Join-Path $env:ProgramFiles 'Git\cmd\git.exe' }   # Git is often not on PATH
         $origin = if ($git -eq 'git' -or (Test-Path $git -PathType Leaf)) { (& $git -C $Root remote get-url origin 2>$null) -replace '\.git$', '' } else { $null }
         if ($origin -match '^https://github\.com/[^/]+/[^/]+$') { $src = "$origin/releases/download/v$($Manifest.version)/$($NativeSet.asset)" }
+        elseif ($ReleaseInfo -and [string]$ReleaseInfo.repo -match '^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$') {
+            $src = "https://github.com/$($ReleaseInfo.repo)/releases/download/v$($Manifest.version)/$($NativeSet.asset)"
+        }
     }
     if (-not $src) {
         "  native components: no release to download from; build them with native\build.ps1 and native\stage.ps1"
@@ -174,7 +183,7 @@ if (-not (Test-Path $chatGguf)) {
         [IO.File]::WriteAllText((Join-Path $ChatDir 'geniex.json'), ($manifest | ConvertTo-Json -Compress -Depth 5))
     }
 }
-if (-not ((Test-Path $PhotoModel) -and (Test-Path $PhotoProj))) {
+if (-not $NoOptional -and -not ((Test-Path $PhotoModel) -and (Test-Path $PhotoProj))) {
     $hf = 'https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/main'
     if (Get-File "$hf/embeddinggemma-2-Q8_0.gguf" $PhotoModel 'optional photo search model EmbeddingGemma 2 (Apache-2.0)') {
         Get-File "$hf/mmproj-embeddinggemma-2-Q8_0.gguf" $PhotoProj 'EmbeddingGemma 2 image projector' | Out-Null
