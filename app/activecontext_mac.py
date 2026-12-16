@@ -19,6 +19,7 @@ import io
 import os
 
 import activecontext as _shared
+from macpool import pooled
 
 _DENIED = _shared._DENIED
 _LIMIT = _shared._LIMIT
@@ -267,6 +268,7 @@ def _picture(mac, hwnd):
     return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode()
 
 
+@pooled
 def capture(cfg, target, *, excluded, locked, helper_foreground=None, helper_pid=None, grant_id=None,
             want_image=False, mac=None):
     """Bind the control at the point. Same contract and result shape as activecontext.capture."""
@@ -352,6 +354,7 @@ def capture(cfg, target, *, excluded, locked, helper_foreground=None, helper_pid
         raise PermissionError(_DENIED) from None
 
 
+@pooled
 def verify(cfg, binding, *, excluded, locked, helper_pid=None, helper_foreground=None, grant_id=None):
     _require(type(binding) is _shared._Binding)
     binding.check(cfg, excluded, locked, helper_pid, helper_foreground, grant_id)

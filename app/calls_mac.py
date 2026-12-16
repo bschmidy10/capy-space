@@ -13,6 +13,8 @@ import ctypes
 import ctypes.util
 import os
 
+from macpool import pooled
+
 # Bundle id (or its prefix: helper processes add ".helper", ".helper.Renderer"...) -> friendly name. Names match
 # calls.py where both platforms have the app, so "Never ask for these apps" carries over.
 CALL_BUNDLES = {
@@ -165,6 +167,7 @@ def input_device_running() -> bool:
     return False
 
 
+@pooled
 def running_apps() -> list[tuple[int, str]]:
     """(pid, bundle id) of every running app with a bundle id."""
     from AppKit import NSWorkspace
@@ -183,6 +186,7 @@ def _fallback_users() -> list[dict]:
     return out
 
 
+@pooled
 def mic_users() -> list[dict]:
     """[{pid, exe, name, app}] for every process taking microphone input right now (calls.py's shape; exe is the
     bundle id). Our own process is left to the caller, as on Windows."""

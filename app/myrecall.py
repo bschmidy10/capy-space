@@ -117,6 +117,8 @@ DEFAULT_CONFIG = {
     "idle_pause_seconds": 300,         # stop capturing after this long without keyboard/mouse input
     "input_free_recheck_seconds": 60,  # with no input since the last check, skip screenshots for up to this long
     "llm_unload_on_battery_minutes": 15,  # on battery, free the chat model after this long unused (0 = keep it loaded)
+    "llm_unload_idle_minutes": 60,     # plugged in, free the chat model after this long unused (0 = keep it loaded)
+    "memory_limit_mb": 0,              # restart the Capy service above this footprint (0 = automatic, see memguard.py)
     "retention_days": 30,
     "app_history_rules": [],
     "image_max_width": 1920,
@@ -636,6 +638,7 @@ EMBED_IDLE_RECHECK = 120         # seconds: also look now and then for rows adde
 
 
 def embed_worker(cfg, embedder: Embedder, stop: threading.Event):
+    failures = 0
     with closing(db()) as c:
         while not stop.is_set():
             try:
@@ -667,9 +670,16 @@ def embed_worker(cfg, embedder: Embedder, stop: threading.Event):
                                       (v.tobytes(), r["id"], r["app"]))
             except (urllib.error.URLError, ConnectionError, TimeoutError):
                 stop.wait(5)  # embedding server still starting
-            except Exception:
-                log.exception("embedding worker")
-                stop.wait(10)
+            except Exception as e:
+                # Back off (10 s doubling to 5 min) and log a repeating failure once, not every 10 s.
+                failures += 1
+                if failures == 1:
+                    log.exception("embedding worker")
+                elif failures in (10, 100) or failures % 1000 == 0:
+                    log.warning("embedding worker still failing (%d times): %s", failures, e)
+                stop.wait(min(10 * 2 ** min(failures - 1, 5), 300))
+            else:
+                failures = 0
 
 
 # --------------------------------------------------------------------------- capture loop
@@ -1139,27 +1149,66 @@ def ask(c, cfg, embedder: Embedder, question: str) -> dict:
 
 
 class FileVectors:
-    """Cached matrices of file-chunk embeddings, reloaded when the index changes."""
+    """Cached matrices of file-chunk embeddings, kept current as the index grows.
+
+    Memory: this is the largest thing the service holds (768 floats per chunk), so it is loaded in batches rather
+    than as one list of every blob plus a joined copy, new chunks are appended instead of reloading everything on
+    each search while the indexer runs, and release() lets the memory guard drop it (the next search reloads)."""
+
+    WIDTH = 768
+    BATCH = 4096
 
     def __init__(self):
         self.lock = threading.Lock()
-        self.sig = None
-        self.text = self.image = (np.zeros(0, np.int64), np.zeros((0, 768), np.float32))
-        self.text_cids = np.zeros(0, np.int64)  # chunk id of each row in self.text (for Ask my files)
+        self.release()
+
+    def release(self):
+        with self.lock:
+            self.sig = None
+            self.text = self.image = (np.zeros(0, np.int64), np.zeros((0, self.WIDTH), np.float32))
+            self.text_cids = np.zeros(0, np.int64)  # chunk id of each row in self.text (for Ask my files)
+
+    def _rows(self, fc, space, after):
+        cur = fc.execute("SELECT file_id, emb, id FROM chunks WHERE space=? AND emb IS NOT NULL AND id>? ORDER BY id",
+                         (space, after))
+        fids, mats, cids = [], [], []
+        width = self.WIDTH * 4
+        while True:
+            batch = cur.fetchmany(self.BATCH)
+            if not batch:
+                break
+            batch = [r for r in batch if r[1] is not None and len(r[1]) == width]
+            if not batch:
+                continue
+            fids.append(np.fromiter((r[0] for r in batch), np.int64, len(batch)))
+            cids.append(np.fromiter((r[2] for r in batch), np.int64, len(batch)))
+            mats.append(np.frombuffer(b"".join(r[1] for r in batch), np.float32).reshape(-1, self.WIDTH).copy())
+        if not mats:
+            return np.zeros(0, np.int64), np.zeros((0, self.WIDTH), np.float32), np.zeros(0, np.int64)
+        return np.concatenate(fids), np.concatenate(mats), np.concatenate(cids)
 
     def get(self, fc):
-        sig = tuple(fc.execute("SELECT count(*), max(id) FROM chunks").fetchone())
+        count, top = fc.execute("SELECT count(*), max(id) FROM chunks").fetchone()
+        sig = (count, top)
         with self.lock:
-            if sig != self.sig:
-                for space in ("text", "image"):
-                    rows = fc.execute("SELECT file_id, emb, id FROM chunks WHERE space=? AND emb IS NOT NULL", (space,)).fetchall()
-                    ids = np.array([r[0] for r in rows], dtype=np.int64)
-                    mat = (np.frombuffer(b"".join(r[1] for r in rows), np.float32).reshape(-1, 768)
-                           if rows else np.zeros((0, 768), np.float32))
-                    setattr(self, space, (ids, mat))
+            if sig == self.sig:
+                return self.text, self.image
+            after = 0
+            if self.sig is not None and self.sig[1] is not None and top is not None and top >= self.sig[1]:
+                added = fc.execute("SELECT count(*) FROM chunks WHERE id>?", (self.sig[1],)).fetchone()[0]
+                if count - self.sig[0] == added:  # only new chunks since the last load: append them
+                    after = self.sig[1]
+            for space in ("text", "image"):
+                ids, mat, cids = self._rows(fc, space, after)
+                if after:
+                    old_ids, old_mat = getattr(self, space)
+                    ids, mat = np.concatenate([old_ids, ids]), np.concatenate([old_mat, mat])
                     if space == "text":
-                        self.text_cids = np.array([r[2] for r in rows], dtype=np.int64)
-                self.sig = sig
+                        cids = np.concatenate([self.text_cids, cids])
+                setattr(self, space, (ids, mat))
+                if space == "text":
+                    self.text_cids = cids
+            self.sig = sig
             return self.text, self.image
 
 
@@ -1920,19 +1969,23 @@ def llm_idle_unload(cfg, now: float | None = None) -> bool:
     free its memory and GPU (several GB on a Mac). It starts again on the next question, which then waits a few
     seconds for the model to load. GenieX manages this itself (--keepalive). Only a server Capy started is stopped."""
     global _llm_proc
-    minutes = cfg.get("llm_unload_on_battery_minutes", 15)
+    plugged_in = power.mode(cfg) == "full"
+    # Plugged in, the model still goes after llm_unload_idle_minutes (an hour by default): an idle chat model holds
+    # 5-11 GB of unified memory that the rest of the Mac could use.
+    minutes = cfg.get("llm_unload_idle_minutes", 0) if plugged_in else cfg.get("llm_unload_on_battery_minutes", 15)
     now = time.time() if now is None else now
     if not minutes or _llm_engine[0] != "llamacpp" or now - _llm_last[0] < minutes * 60:
         return False
     proc = _llm_proc
-    if proc is None or proc.poll() is not None or power.mode(cfg) == "full":
+    if proc is None or proc.poll() is not None:
         return False
     if not _llm_start_lock.acquire(blocking=False):  # a question is starting the server right now
         return False
     try:
         if _llm_proc is not proc or time.time() - _llm_last[0] < minutes * 60:
             return False
-        log.info("chat model idle for %d min on battery: unloading it (it reloads on the next question)", minutes)
+        log.info("chat model idle for %d min%s: unloading it (it reloads on the next question)", minutes,
+                 "" if plugged_in else " on battery")
         proc.terminate()
         try:
             proc.wait(timeout=10)
@@ -2731,7 +2784,7 @@ def watchdog(cfg: dict, embedder, stop: threading.Event):
 
 
 PREF_KEYS = {  # what the Preferences page may change, and how to validate it
-    "interval_seconds": (int, 1, 60), "idle_pause_seconds": (int, 30, 7200), "input_free_recheck_seconds": (int, 0, 600), "llm_unload_on_battery_minutes": (int, 0, 240), "retention_days": (int, 1, 3650),
+    "interval_seconds": (int, 1, 60), "idle_pause_seconds": (int, 30, 7200), "input_free_recheck_seconds": (int, 0, 600), "llm_unload_on_battery_minutes": (int, 0, 240), "llm_unload_idle_minutes": (int, 0, 1440), "retention_days": (int, 1, 3650),
     "llm_context_tokens": (int, 4096, 32768), "llm_threads": (int, 0, 128),
     "exclude_processes": (list, None, None), "exclude_title_keywords": (list, None, None), "app_history_rules": (list, None, None),
     "clicktodo": (bool, None, None), "livecaptions": (bool, None, None), "fileindex": (bool, None, None),
@@ -2887,7 +2940,10 @@ def health(cfg: dict) -> dict:
         errors = [l[:220] for l in lines if " ERROR " in l or " WARNING " in l][-5:]
     except OSError:
         pass
+    import memguard
+    memory = memguard.GUARD.status() if memguard.GUARD is not None else None
     return {"components": procs, "restarts": HEALTH["restarts"], "uptime": round(time.time() - HEALTH.get("started", time.time())),
+            "memory": memory,
             "storage_mb": {k: round(v / 1e6, 1) for k, v in storage.items()}, "recent_problems": errors,
             "platform": capyplatform.current().name, "python": sys.version.split()[0],
             "chat_backend": __import__("llmbackend").choose(cfg),
@@ -5296,13 +5352,29 @@ def main():
         os.umask(0o077)
         os.chmod(DATA, 0o700)
     FRAMES.mkdir(parents=True, exist_ok=True)
-    logging.basicConfig(filename=DATA / "myrecall.log", level=logging.INFO,
+    from logging.handlers import RotatingFileHandler
+    # Bounded: 10 MB, then myrecall.log.1 .. .3 (it once reached 72 MB repeating one failure).
+    log_file = RotatingFileHandler(DATA / "myrecall.log", maxBytes=10 * 1024 * 1024, backupCount=3, encoding="utf-8")
+    logging.basicConfig(level=logging.INFO, handlers=[log_file],
                         format="%(asctime)s %(levelname)s %(threadName)s %(message)s")
     cfg = load_config()
     _CFG.update(cfg)
     if _port_open(cfg["web_port"]):
         print("Capy Space is already running.")
         return
+    if mac_host:
+        # Lead a process group, so the menu-bar app can stop every model server with us even if it has to SIGKILL.
+        try:
+            os.setpgid(0, 0)
+        except OSError:
+            pass
+    if not IS_WINDOWS:  # model servers an earlier run left behind hold GBs and our ports: stop them first
+        try:
+            import enginereaper
+            enginereaper.reap([cfg["embed_port"], urllib.parse.urlparse(cfg["llm_url"]).port, DEEP_PORT,
+                               shieldlocal.VISION], bin_dir=bin_dir(ROOT))
+        except Exception:
+            log.exception("could not check for model servers left behind")
     if mac_host or not TOKEN_PATH.exists():
         TOKEN_PATH.write_text(secrets.token_urlsafe(24))
     if not IS_WINDOWS:
@@ -5457,6 +5529,18 @@ def main():
     threading.Thread(target=deep_idle_loop, args=(stop,), name="deep-idle", daemon=True).start()
     threading.Thread(target=llm_idle_loop, args=(cfg, stop), name="llm-idle", daemon=True).start()
     threading.Thread(target=SELFCHECK.schedule, args=(cfg, embedder, selfcheck_ctx(), stop), name="selfcheck", daemon=True).start()
+    import memguard
+
+    def _engines():
+        named = {"chat model": _llm_proc, "embeddings": embedder.proc, "deep think": _deep["proc"]}
+        return {name: p.pid for name, p in named.items() if p is not None and p.poll() is None}
+
+    def _restart_service():
+        import signal
+        os.kill(os.getpid(), signal.SIGTERM)  # the same clean shutdown as Quit; the menu-bar app starts a new one
+    memguard.on_pressure(VEC.invalidate)
+    memguard.on_pressure(FILEVEC.release)
+    memguard.start(cfg, stop, supervised=bool(mac_host), children=_engines, request_exit=_restart_service)
     HEALTH["started"] = time.time()
     log.info("Capy Space started on http://127.0.0.1:%d", cfg["web_port"])
     try:

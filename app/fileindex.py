@@ -24,6 +24,7 @@ import os
 import re
 import sqlite3
 import capydb
+import macpool
 import stat
 import sys
 import time
@@ -240,13 +241,20 @@ def chunks_of(text: str) -> list[str]:
 # --------------------------------------------------------------------------- embeddings
 
 
+class ModelUnavailable(OSError):
+    """The embedding server can't be reached or verified: every file would fail the same way."""
+
+
 def embed_texts(cfg, texts: list[str]) -> np.ndarray:
     import embedfmt
     body = json.dumps({"input": embedfmt.adapt(texts, cfg.get("embed_model", ""))}).encode()
     req = urllib.request.Request(f"http://127.0.0.1:{cfg['embed_port']}/v1/embeddings", body,
                                  {"Content-Type": "application/json"})
-    with shieldlocal.open_model(req, timeout=300) as r:
-        data = json.loads(r.read())["data"]
+    try:
+        with shieldlocal.open_model(req, timeout=300) as r:
+            data = json.loads(r.read())["data"]
+    except OSError as e:  # PermissionError (unverified engine), URLError, ConnectionError, TimeoutError
+        raise ModelUnavailable(str(e) or e.__class__.__name__) from e
     v = np.array([d["embedding"] for d in sorted(data, key=lambda d: d["index"])], dtype=np.float32)
     return v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-6)
 
@@ -517,13 +525,23 @@ def run_once(c, cfg, vision, stop):
         remove_file(c, fid)
     c.commit()
     total = len(seen)
+    model_failures = 0
     for n, (path, size, mtime) in enumerate(todo, 1):
         if not wait_for_power(cfg, stop, done=total - len(todo) + n - 1, total=total, current="", roots=roots):
             return n - 1, len(gone)
         write_status(state="indexing", done=total - len(todo) + n - 1, total=total, current=Path(path).name, roots=roots)
         try:
-            with c:
+            with c, macpool.pool():  # Vision OCR of a photo autoreleases its image: free it per file
                 index_file(c, cfg, vision, path, size, mtime)
+            model_failures = 0
+        except ModelUnavailable as e:
+            # Don't grind through (and log a traceback for) thousands of files that can't be embedded: stop this
+            # pass; the files stay unindexed and the next pass tries again.
+            model_failures += 1
+            if model_failures >= 3:
+                log.warning("embedding model unavailable (%s): pausing file indexing until the next pass", e)
+                write_status(state="waiting", done=total - len(todo) + n - 1, total=total, current="", roots=roots)
+                return n - 1, len(gone)
         except Exception:
             log.exception("index %s", path)
     write_status(state="idle", done=total, total=total, current="", roots=roots, last_scan=time.time())

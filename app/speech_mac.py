@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import wave
+from macpool import pooled
 
 _WAIT = 75
 _LOCALE = "en-US"
@@ -60,6 +61,7 @@ def require_available():
                           "Privacy & Security > Speech Recognition.")
 
 
+@pooled
 def transcribe(pcm: bytes, rate: int = 16000) -> str:
     """Mono PCM16 little-endian -> text, on this Mac only."""
     import Foundation
@@ -180,6 +182,7 @@ class LiveSession:
             self._emitted = len(stable)
             self._said = stable
 
+    @pooled
     def append(self, pcm: bytes):
         import AVFoundation
         import numpy as np

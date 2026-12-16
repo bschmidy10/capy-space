@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 
 import capyplatform as cp
+from macpool import pooled
 
 _WAIT = 15  # seconds to wait for a ScreenCaptureKit callback
 _VERIFY_WAIT = 150  # seconds, same as Windows Hello
@@ -105,10 +106,12 @@ class MacCapture(cp.ScreenCapture):
         self._content = None
         self._content_at = 0.0
 
+    @pooled
     def permitted(self):
         import Quartz
         return bool(Quartz.CGPreflightScreenCaptureAccess())
 
+    @pooled
     def request_permission(self):
         import Quartz
         return bool(Quartz.CGRequestScreenCaptureAccess())
@@ -116,6 +119,7 @@ class MacCapture(cp.ScreenCapture):
     def open(self):
         return _SckGrabber(self)
 
+    @pooled
     def _shareable(self):
         # Displays and apps change rarely, and asking for the list wakes the window server for every window on
         # screen: refresh it every half minute, not on every frame. grab_window refreshes early when a window is new.
@@ -129,6 +133,7 @@ class MacCapture(cp.ScreenCapture):
             self._content, self._content_at = content, time.monotonic()
         return self._content
 
+    @pooled
     def grab(self, point):
         import Quartz
         import ScreenCaptureKit as SCK
@@ -163,6 +168,7 @@ class MacCapture(cp.ScreenCapture):
     def window_text(self, window):
         return window_text(window.get("pid") or 0)
 
+    @pooled
     def grab_window(self, window_id, max_width=None):
         """One window's own pixels, even when another window (Capy's panel) covers it. None if it's gone.
         max_width (screen history passes image_max_width) caps the capture, never below one pixel per point."""
@@ -189,11 +195,13 @@ class MacCapture(cp.ScreenCapture):
                 content_filter, config, h), _WAIT)
         return _cgimage_to_pil(image) if image is not None else None
 
+    @pooled
     def idle_seconds(self):
         import Quartz
         return float(Quartz.CGEventSourceSecondsSinceLastEventType(
             Quartz.kCGEventSourceStateCombinedSessionState, Quartz.kCGAnyInputEventType))
 
+    @pooled
     def foreground_window(self):
         import AppKit
         import Quartz
@@ -242,6 +250,7 @@ def _front_window(pid, windows, name, exe, bundle=""):
     }
 
 
+@pooled
 def context_window_matches(expected):
     """Confirm the selected window is still the top normal window of the same app."""
     import Quartz
@@ -270,6 +279,7 @@ _AX_TEXT_ROLES = {"AXStaticText", "AXTextArea", "AXTextField", "AXHeading", "AXL
 _AX_SKIP_ROLES = {"AXSecureTextField", "AXMenuBar", "AXMenu", "AXToolbar", "AXScrollBar"}
 
 
+@pooled
 def accessibility_trusted(prompt: bool = False) -> bool:
     """Whether macOS lets Capy read other apps' text (System Settings > Privacy & Security > Accessibility)."""
     try:
@@ -287,6 +297,7 @@ def _ax(element, attribute):
     return value if err == 0 else None
 
 
+@pooled
 def window_text(pid: int, limit: int = 12000, budget: float = 1.2) -> str:
     """The focused window's real text through the Accessibility API (the UI Automation counterpart): exact, unlike
     OCR. Password fields are never read. Empty when Capy isn't trusted for Accessibility or the app exposes nothing;
@@ -339,6 +350,7 @@ def _to_pixels(box, width, height):
 
 
 class VisionOcr(cp.TextRecognizer):
+    @pooled
     def lines(self, img):
         import Foundation
         import Vision
@@ -602,6 +614,7 @@ def la_result(success, error) -> str:
     return _LA_RESULTS.get(int(error.code()) if error is not None else 0, cp.ERROR)
 
 
+@pooled
 def _login_session() -> tuple[int | None, bool]:
     import Quartz
     import Security
