@@ -1443,7 +1443,7 @@ LOCKED_EXTRA = re.compile(r"^/api/(history/delete_all|delete|clips/clear|clips/\
 SENSITIVE_PREFS = ("lock_with_hello", "lock_minutes", "exclude_processes", "exclude_title_keywords", "exclude_sites", "app_history_rules",
                    "exclude_private", "redact_secrets", "retention_days", "web_brave_key", "screen_aware", "clipboard_history", "clipboard_media", "clipboard_images", "hub_style", "fileindex", "files_roots")
 MASK = "••••••••"
-LOCKED_PATHS = re.compile(r"^/(api/(timeline|search|frame/\d+(?:/question)?|ask|files|files/passages|files/answer|files/thumb/\d+|files/raw/\d+|"
+LOCKED_PATHS = re.compile(r"^/(api/(timeline|history/apps|search|frame/\d+(?:/question)?|ask|files|files/passages|files/answer|files/thumb/\d+|files/raw/\d+|"
                           r"backup/create|backup/restore|files/similar|clips|clips/(manager|clear)|clips/\d+/(action|delete|copy|copy-result|pin|image)|life/sources|life/answer|rewind|agent/start|sim/status|memory|memory/clear|"
                           r"meetings(/[0-9a-f]{12}(\.md|/ask)?)?)|img/\d+(_t)?)$")
 
@@ -2672,9 +2672,10 @@ def helper_alive(name: str) -> bool:
             return True
 HOTKEY_KEYS = ("hub_hotkey", "clicktodo_hotkey", "captions_hotkey", "files_hotkey", "minibar_hotkey", "clipboard_hotkey")
 # The Mac app registers its own shortcuts from these keys (see macos/Sources/CapyCore/HotkeySpec.swift, which holds the
-# same defaults). Settings saves them here and then asks the app to register them again.
+# same defaults). Settings saves them here and then asks the app to register them again. The mini bar has no shortcut
+# until one is set: ⌥Space and the overlay are the main way to ask.
 MAC_HOTKEY_DEFAULTS = {"mac_hotkey": "option+space", "mac_clipboard_hotkey": "ctrl+option+v",
-                       "mac_minibar_hotkey": "ctrl+option+a", "mac_captions_hotkey": "ctrl+option+l",
+                       "mac_minibar_hotkey": "off", "mac_captions_hotkey": "ctrl+option+l",
                        "mac_clicktodo_hotkey": "ctrl+option+q"}
 _MAC_HOTKEY = re.compile(r"((cmd|ctrl|option|shift)\+){0,4}([a-z0-9]|f\d{1,2}|space|[-=\[\];',./`\\])")
 
@@ -4071,6 +4072,11 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                             "SELECT id,ts,app,title FROM frames WHERE ts < ? AND ts >= ? AND (?='' OR app=? COLLATE NOCASE) "
                             "ORDER BY ts DESC,id DESC LIMIT ?", args)])
                     return self._json(historydb.timeline(c, before, limit, before_id))
+                if u.path == "/api/history/apps":
+                    # App names seen in the last 30 days, most recent first, for the per-app rule picker.
+                    return self._json([row[0] for row in c.execute(
+                        "SELECT app FROM frames WHERE ts >= ? AND app != '' GROUP BY app COLLATE NOCASE "
+                        "ORDER BY MAX(ts) DESC LIMIT 40", [time.time() - 30 * 86400])])
                 if u.path == "/api/search":
                     q = qs.get("q", [""])[0].strip()
                     since = qs.get("since", [None])[0]

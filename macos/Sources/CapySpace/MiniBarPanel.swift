@@ -9,7 +9,7 @@ final class MiniBarWindow: NSPanel {
     override func cancelOperation(_ sender: Any?) { onCancel?() }
 }
 
-/// The mini bar on the Mac: a small ask box that floats over any app (⌃⌥A by default, `mac_minibar_hotkey`), the
+/// The mini bar on the Mac: a small ask box that floats over any app (no shortcut by default; set `mac_minibar_hotkey` in Settings, e.g. ⌃⌥A), the
 /// counterpart of app/minibar.py's Tk bar on Windows. Answers stream from the server's /api/quick, follow-ups keep the
 /// previous turn, and "Ask about my screen" attaches a picture of the display you were on. The app you were using
 /// stays active the whole time, so Esc or a click elsewhere puts you straight back. "Open in Capy Space" continues
