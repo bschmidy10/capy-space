@@ -120,6 +120,8 @@ class ApiKeyRows(unittest.TestCase):
             self.assertEqual(reviewed["verification"], "checked", reviewed["notice"])
             return Image.open(BytesIO(base64.b64decode(reviewed["png_b64"]))).convert("RGB")
         archived = ROOT / "qualification/shield_orientation/results"
+        if not (archived / "original-screen-sideways-input.png").is_file():  # kept on the release machine, not in git
+            self.skipTest("needs the archived screenshots in qualification/shield_orientation/results")
         with patch("shieldfaces.detect_faces", return_value=[]):
             final((archived / "original-screen-sideways-input.png").read_bytes())
             self.assertEqual(shieldredaction._verify_png(

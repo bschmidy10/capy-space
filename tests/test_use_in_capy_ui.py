@@ -103,7 +103,7 @@ FOLLOWUPS = r"""
     assert.ok(log);assert.equal(prop(log,'live'),'polite');assert.equal(prop(log,'relevant'),'additions');
     assert.equal(prop(log,'atomic'),false);
     assert.equal(nodes.find(n=>n.role.value==='textbox' && n.name.value==='Ask Capy').description.value,
-      'File · <b>Fixture file</b>');
+      'File · <b>Fixture file</b> On-device answer from the attached item');
     await ax.detach();
 
     const pending=new Promise(done=>{waitForAsk=done;});askStatus=503;
