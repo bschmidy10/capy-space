@@ -1,7 +1,7 @@
 name: Windows installer
 
 # Builds CapySpace-Setup.exe, a per-user installer, from the same version tags the Mac app ships from, and installs and
-# removes it once on a clean runner. The Mac release workflow attaches the tag's installer to the GitHub release.
+# removes it once on a clean runner. Release builds are code-signed once signing is set up (installer/SIGNING.md). The Mac release workflow attaches the tag's installer to the GitHub release.
 on:
   push:
     tags: ["v*"]
@@ -19,6 +19,14 @@ jobs:
   installer:
     runs-on: windows-latest
     timeout-minutes: 20
+    # Code signing (installer/SIGNING.md) runs for version tags once the AZURE_SIGNING_* repository variables exist.
+    # The environment gives Azure's federated credential one fixed subject to trust; pull requests never sign.
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && vars.AZURE_SIGNING_ACCOUNT != '' && 'windows-signing' || '' }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SIGN: ${{ startsWith(github.ref, 'refs/tags/v') && vars.AZURE_SIGNING_ACCOUNT != '' }}
     steps:
       - uses: actions/checkout@v4
       - name: Stage the files the installer ships
@@ -47,6 +55,44 @@ jobs:
           }
           & $iscc /Q "/DAppVersion=$env:APP_VERSION" "/DSourceDir=$env:STAGE" "/DReleaseRepo=$env:GITHUB_REPOSITORY" installer\CapySpace.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Signing status
+        if: env.SIGN != 'true'
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like 'refs/tags/v*') {
+            "::warning::CapySpace-Setup.exe is unsigned (no AZURE_SIGNING_ACCOUNT variable), so Windows shows 'Unknown publisher'. See installer/SIGNING.md."
+          } else { 'Not a version tag: the installer is left unsigned.' }
+      - name: Sign in to Azure (OIDC, no stored password)
+        if: env.SIGN == 'true'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_SIGNING_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_SIGNING_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SIGNING_SUBSCRIPTION_ID }}
+      - name: Sign CapySpace-Setup.exe (Azure Artifact Signing)
+        if: env.SIGN == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\build\CapySpace-Setup.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: Capy Space Setup
+          description-url: https://github.com/${{ github.repository }}
+      - name: Check the signature
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          $sig = Get-AuthenticodeSignature build\CapySpace-Setup.exe
+          if ($sig.Status -ne 'Valid') { throw "The installer's signature isn't valid: $($sig.Status) $($sig.StatusMessage)" }
+          if (-not $sig.TimeStamperCertificate) { throw "The signature has no timestamp, so it would stop working when the certificate expires." }
+          "Signed by: $($sig.SignerCertificate.Subject)"
+      - name: Checksum
+        shell: pwsh
+        run: |
           $hash = (Get-FileHash build\CapySpace-Setup.exe -Algorithm SHA256).Hash.ToLower()
           "$hash  CapySpace-Setup.exe" | Set-Content -NoNewline -Encoding ascii build\CapySpace-Setup.exe.sha256
           "CapySpace-Setup.exe: $hash, $([math]::Round((Get-Item build\CapySpace-Setup.exe).Length / 1MB, 1)) MB"
