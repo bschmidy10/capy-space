@@ -331,11 +331,13 @@ def _is_project(dirpath: str, filenames, dirnames) -> bool:
     return any(marker in names for marker in PROJECT_MARKERS)
 
 
-def scan(roots: list[str], max_mb: int, index_code: bool = False):
+def scan(roots: list[str], max_mb: int, index_code: bool = False, inside_project: bool = False):
+    """Every indexable file under roots. inside_project: the roots are folders inside a code project."""
     for root in roots:
         if not _accessible(root):
             continue
-        project_depth = None  # how deep the outermost code project starts, while inside one
+        # how deep the outermost code project starts, while inside one
+        project_depth = root.rstrip("/\\").count(os.sep) - 1 if inside_project else None
         for dirpath, dirnames, filenames in os.walk(root):
             normalized_dir = dirpath.replace("/", "\\") + "\\"
             if not _accessible(dirpath) or SKIP_DIRS.search(normalized_dir):
@@ -625,19 +627,29 @@ def run_once(c, cfg, vision, stop):
     seen, todo = set(), []
     for path, size, mtime in scan(roots, cfg.get("files_max_mb", 200), cfg.get("files_index_code", False)):
         if stop.is_set() or not cfg.get("fileindex", True):
+            _PASS_COMPLETE[0] = False
             return 0, 0  # A partial scan cannot determine which files are gone.
         seen.add(path)
         k = known.get(path)
         if not k or k[1] != size or abs(k[2] - mtime) > 1:
             todo.append((path, size, mtime))
     if stop.is_set() or not cfg.get("fileindex", True):
+        _PASS_COMPLETE[0] = False
         return 0, 0
     # Keep existing records for sources excluded while protected.
     gone = [known[path][0] for path in known.keys() - seen if _accessible(path)]
+    return _apply(c, cfg, vision, stop, roots, known, todo, gone, len(seen))
+
+
+_PASS_COMPLETE = [False]  # whether the last pass got through all its files (a stopped one is retried by a full walk)
+
+
+def _apply(c, cfg, vision, stop, roots, known, todo, gone, total):
+    """Drop the files that are gone and (re)index the ones in todo. Returns (indexed, removed)."""
+    _PASS_COMPLETE[0] = False
     for fid in gone:
         remove_file(c, fid)
     c.commit()
-    total = len(seen)
     model_failures = 0
     unchanged = 0
     for n, (path, size, mtime) in enumerate(todo, 1):
@@ -665,9 +677,211 @@ def run_once(c, cfg, vision, stop):
         except Exception:
             log.exception("index %s", path)
     write_status(state="idle", done=total, total=total, current="", roots=roots, last_scan=time.time())
+    _PASS_COMPLETE[0] = True
     if unchanged:
         log.info("%d files had a new time but the same contents: kept as indexed", unchanged)
     return len(todo) - unchanged, len(gone)
+
+
+# --------------------------------------------------------------------------- macOS: rescan only what changed
+
+FULL_RESCAN_HOURS = 24  # a full walk now and then still catches anything the event stream missed
+
+
+def _excluded_dir(root: str, d: str) -> bool:
+    """Whether scan() would never enter d (hidden, development, bundle or protected) on its way down from root."""
+    rel = os.path.relpath(d, root)
+    if rel == "." :
+        return False
+    if rel.startswith(".."):
+        return True
+    path = root
+    for part in rel.split(os.sep):
+        path = os.path.join(path, part)
+        if (part.startswith(".") or BUNDLE_DIR.search(part)
+                or SKIP_DIRS.search(path.replace("/", "\\") + "\\") or not _accessible(path)):
+            return True
+    return False
+
+
+def _project_context(root: str, d: str) -> tuple[bool, bool]:
+    """(inside a code project, inside its build output) for folder d under root, judged from d's parents."""
+    rel = os.path.relpath(d, root)
+    parts = [] if rel == "." else rel.split(os.sep)
+    path, project = root, False
+    for i, part in enumerate(parts):
+        path = os.path.join(path, part)
+        if project:
+            if part.lower() in GENERATED_DIRS:
+                return True, True
+            continue
+        try:
+            names = os.listdir(path) if i < len(parts) else []
+        except OSError:
+            names = []
+        if any(m in names for m in PROJECT_MARKERS):
+            project = True
+    return project, False
+
+
+def _known_under(c, folder: str) -> bool:
+    lo = folder.rstrip(os.sep) + os.sep
+    return c.execute("SELECT 1 FROM files WHERE path>=? AND path<? LIMIT 1", (lo, lo[:-1] + chr(ord(os.sep) + 1))).fetchone() is not None
+
+
+def scan_changed(c, roots: list[str], folders, max_mb: int, index_code: bool = False):
+    """The indexable files in the changed folders, as scan() would list them: each folder's own files, plus the whole
+    of any subfolder the index has never seen (a folder copied or moved in). Returns (files, scopes): scopes are the
+    (folder, recursive) pairs whose known files are absent if they aren't in files."""
+    files, scopes = [], []
+    for folder in sorted(set(folders)):
+        root = next((r for r in roots if folder == r or folder.startswith(r.rstrip(os.sep) + os.sep)), None)
+        if root is None or _excluded_dir(root, folder):
+            continue
+        in_project, in_build = _project_context(root, folder)
+        if in_build:
+            continue
+        if not os.path.isdir(folder):
+            scopes.append((folder, True))  # deleted or moved away: everything it held is gone
+            continue
+        scopes.append((folder, False))
+        try:
+            entries = list(os.scandir(folder))
+        except OSError:
+            continue
+        names = [e.name for e in entries]
+        project_here = in_project or (folder != root and any(m in names for m in PROJECT_MARKERS))
+        for e in entries:
+            try:
+                if e.is_dir(follow_symlinks=False):
+                    sub = e.path
+                    if (not _known_under(c, sub) and not e.name.startswith(".") and not BUNDLE_DIR.search(e.name)
+                            and not SKIP_DIRS.search(sub.replace("/", "\\") + "\\")
+                            and not (project_here and e.name.lower() in GENERATED_DIRS)):
+                        files += scan([sub], max_mb, index_code, inside_project=project_here)
+                    continue
+            except OSError:
+                continue
+            for row in scan_files(folder, [e.name], max_mb, project_here and not index_code):
+                files.append(row)
+    return files, scopes
+
+
+def scan_files(folder: str, names, max_mb: int, docs_only: bool):
+    for fn in names:
+        if docs_only and os.path.splitext(fn)[1].lower() not in PROJECT_DOC_EXT:
+            continue
+        p = os.path.join(folder, fn)
+        try:
+            shieldpolicy.require_local_path(p)
+            st = os.stat(p)
+        except OSError:
+            continue
+        attrs = getattr(st, "st_file_attributes", 0)
+        if not stat.S_ISREG(st.st_mode) or attrs & (CLOUD_ONLY | HIDDEN_SYSTEM) or st.st_size > max_mb * 1_000_000:
+            continue
+        yield p, st.st_size, st.st_mtime
+
+
+def run_changed(c, cfg, vision, stop, folders):
+    """A pass over only the folders the event stream named."""
+    roots = configured_roots(cfg)
+    listed, scopes = scan_changed(c, roots, folders, cfg.get("files_max_mb", 200), cfg.get("files_index_code", False))
+    if stop.is_set() or not cfg.get("fileindex", True):
+        _PASS_COMPLETE[0] = False
+        return 0, 0
+    known = {}
+    for folder, recursive in scopes:
+        lo = folder.rstrip(os.sep) + os.sep
+        for r in c.execute("SELECT id, path, size, mtime, sha FROM files WHERE path>=? AND path<?",
+                           (lo, lo[:-1] + chr(ord(os.sep) + 1))):
+            if recursive or os.path.dirname(r["path"]) == folder:
+                known[r["path"]] = (r["id"], r["size"], r["mtime"], r["sha"])
+    for path, *_ in listed:
+        if path not in known:
+            r = c.execute("SELECT id, path, size, mtime, sha FROM files WHERE path=?", (path,)).fetchone()
+            if r:
+                known[path] = (r["id"], r["size"], r["mtime"], r["sha"])
+    seen = {path for path, _, _ in listed}
+    todo = [(path, size, mtime) for path, size, mtime in listed
+            if not known.get(path) or known[path][1] != size or abs(known[path][2] - mtime) > 1]
+    gone = [known[path][0] for path in known.keys() - seen if _accessible(path)]
+    total = c.execute("SELECT COUNT(*) FROM files").fetchone()[0] + len(todo)
+    return _apply(c, cfg, vision, stop, roots, known, todo, gone, total)
+
+
+class ChangeWatch:
+    """Folders changed under the index roots since the last read(), from macOS FSEvents. read() returns None when
+    a full walk is needed (events dropped, too many folders, a root moved, or the stream isn't running)."""
+    MAX_FOLDERS = 4096
+
+    def __init__(self, roots):
+        from findwatch_mac import MacFindWatch
+
+        outer = self
+
+        class Watch(MacFindWatch):
+            def _receive(self, _stream, _info, count, paths, flags, _ids):
+                outer._receive(self, count, paths, flags)
+
+        self.roots = list(roots)
+        self._lock = threading.Lock()
+        self._folders, self._overflow = set(), False
+        self._watches = []
+        try:
+            for root in self.roots:
+                self._watches.append(Watch(root, None))
+        except Exception:
+            self.close()
+            raise
+
+    def _receive(self, watch, count, paths, flags):
+        from findwatch_mac import _REPLACED, _RESCAN
+        with self._lock:
+            for i in range(count):
+                if flags[i] & (_RESCAN | _REPLACED) or not paths[i]:
+                    self._overflow = True
+                    continue
+                p = os.fsdecode(paths[i])
+                is_dir = flags[i] & 0x20000  # kFSEventStreamEventFlagItemIsDir
+                folder = p if is_dir else os.path.dirname(p)
+                # Cheap filter by name so build churn in hidden or development folders never fills the set.
+                if any(part.startswith(".") or BUNDLE_DIR.search(part) for part in folder.split(os.sep)):
+                    continue
+                if SKIP_DIRS.search(folder.replace("/", "\\") + "\\"):
+                    continue
+                if is_dir:  # a folder created, removed or renamed: its parent's listing changed too
+                    self._folders.add(os.path.dirname(p))
+                self._folders.add(folder)
+                if len(self._folders) > self.MAX_FOLDERS:
+                    self._overflow = True
+                    self._folders = set()
+
+    def read(self):
+        with self._lock:
+            folders, self._folders = self._folders, set()
+            if self._overflow:
+                self._overflow = False
+                return None
+            return folders
+
+    def close(self):
+        for w in self._watches:
+            try:
+                w.close()
+            except Exception:
+                pass
+        self._watches = []
+
+
+def _start_watch(roots):
+    if sys.platform != "darwin" or not roots:
+        return None
+    try:
+        return ChangeWatch(roots)
+    except Exception as e:
+        log.info("file changes can't be watched (%s): walking every folder on each pass", e)
+        return None
 
 
 def main():
@@ -708,61 +922,86 @@ def _scan_loop(c, cfg, stop, once, start_model):
     import imagesearch
     vision = None
     tried_legacy_vision = False
-    while not stop.is_set():
-        if not cfg.get("fileindex", True):
-            if once or stop.wait(2):
-                return
-            continue
-        roots = configured_roots(cfg)
-        if start_model and roots:
-            if not wait_for_power(cfg, stop, current="", roots=roots):
-                continue
-            try:
-                start_model()
-            except (OSError, ValueError):
-                log.info("File indexing is waiting for the embedding model.")
-                if once or stop.wait(30):
+    # macOS: after one full walk, a pass looks only at the folders FSEvents named (none changed: no walk at all), and
+    # walks everything again once a day or whenever events were dropped or a pass didn't finish.
+    watch, last_full, full_done = None, 0.0, False
+    try:
+        while not stop.is_set():
+            if not cfg.get("fileindex", True):
+                if once or stop.wait(2):
                     return
                 continue
-        for _ in range(60 if roots else 0):  # wait for Capy Space's embedding server
-            if mr._port_open(cfg["embed_port"]):
-                break
-            if stop.wait(2) or not cfg.get("fileindex", True):
-                break
-        if stop.is_set() or not cfg.get("fileindex", True):
-            continue
-        try:
-            st = json.loads(STATUS.read_text()) if STATUS.exists() else {}
-            if not wait_for_power(cfg, stop, done=st.get("done", 0), total=st.get("total", 0), current="", roots=roots):
+            roots = configured_roots(cfg)
+            if start_model and roots:
+                if not wait_for_power(cfg, stop, current="", roots=roots):
+                    continue
+                try:
+                    start_model()
+                except (OSError, ValueError):
+                    log.info("File indexing is waiting for the embedding model.")
+                    if once or stop.wait(30):
+                        return
+                    continue
+            for _ in range(60 if roots else 0):  # wait for Capy Space's embedding server
+                if mr._port_open(cfg["embed_port"]):
+                    break
+                if stop.wait(2) or not cfg.get("fileindex", True):
+                    break
+            if stop.is_set() or not cfg.get("fileindex", True):
                 continue
-            if roots:
-                vision = imagesearch.vision() or vision
-                if vision is None and not tried_legacy_vision:
-                    tried_legacy_vision = True
-                    try:
-                        vision = VisionEmbedder()
-                    except Exception:
-                        log.exception("vision model unavailable; images indexed by name and text only")
-                if vision is not None:
-                    refresh_image_vectors(c, cfg, vision, stop)  # a new photo model re-embeds every photo once
-            t = time.time()
-            new, gone = run_once(c, cfg, vision, stop)
-            if new or gone:
-                log.info("indexed %d files, removed %d, in %.0fs", new, gone, time.time() - t)
-            if roots and not stop.is_set() and cfg.get("fileindex", True) and cfg.get("files_captions", True):
+            try:
+                st = json.loads(STATUS.read_text()) if STATUS.exists() else {}
+                if not wait_for_power(cfg, stop, done=st.get("done", 0), total=st.get("total", 0), current="", roots=roots):
+                    continue
+                if roots:
+                    vision = imagesearch.vision() or vision
+                    if vision is None and not tried_legacy_vision:
+                        tried_legacy_vision = True
+                        try:
+                            vision = VisionEmbedder()
+                        except Exception:
+                            log.exception("vision model unavailable; images indexed by name and text only")
+                    if vision is not None:
+                        refresh_image_vectors(c, cfg, vision, stop)  # a new photo model re-embeds every photo once
                 t = time.time()
-                n = caption_images(c, cfg, stop)
-                if n:
-                    log.info("described %d images in %.0fs", n, time.time() - t)
-        except Exception:
-            log.exception("scan")
-        if once:
-            break
-        due = time.monotonic() + cfg.get("files_rescan_minutes", 10) * 60
-        roots = cfg.get("files_roots")
-        while time.monotonic() < due and cfg.get("fileindex", True):
-            if stop.wait(2) or cfg.get("files_roots") != roots:
+                folders = None
+                if (watch is not None and watch.roots == roots and full_done
+                        and time.monotonic() - last_full < FULL_RESCAN_HOURS * 3600):
+                    folders = watch.read()  # None: events were dropped, walk everything
+                if folders is not None:
+                    new, gone = run_changed(c, cfg, vision, stop, folders) if folders else (0, 0)
+                    full_done = _PASS_COMPLETE[0] or not folders
+                else:
+                    if watch is None or watch.roots != roots:
+                        if watch is not None:
+                            watch.close()
+                        watch = _start_watch(roots)  # before the walk, so nothing that changes during it is missed
+                    elif watch is not None:
+                        watch.read()  # the walk covers whatever it held
+                    new, gone = run_once(c, cfg, vision, stop)
+                    full_done = _PASS_COMPLETE[0]
+                    if full_done:
+                        last_full = time.monotonic()
+                if new or gone:
+                    log.info("indexed %d files, removed %d, in %.0fs%s", new, gone, time.time() - t,
+                             "" if folders is None else f" ({len(folders)} changed folders)")
+                if roots and not stop.is_set() and cfg.get("fileindex", True) and cfg.get("files_captions", True):
+                    t = time.time()
+                    n = caption_images(c, cfg, stop)
+                    if n:
+                        log.info("described %d images in %.0fs", n, time.time() - t)
+            except Exception:
+                log.exception("scan")
+            if once:
                 break
+            due = time.monotonic() + cfg.get("files_rescan_minutes", 10) * 60
+            roots = cfg.get("files_roots")
+            while time.monotonic() < due and cfg.get("fileindex", True):
+                if stop.wait(2) or cfg.get("files_roots") != roots:
+                    break
+    finally:
+        if watch is not None:
+            watch.close()
 
 
 if __name__ == "__main__":

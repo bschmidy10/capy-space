@@ -150,6 +150,7 @@ jobs:
           mkdir -p "$CAPY_SHELL_PROOF_DIR"
           /tmp/venv/bin/python -m unittest discover -s tests -p test_web_shell_ui.py
           /tmp/venv/bin/python -m unittest discover -s tests -p test_index_unchanged.py
+          /tmp/venv/bin/python -m unittest discover -s tests -p test_index_changes.py
       - name: Hallmark app-scope checks
         run: |
           mkdir -p "$RUNNER_TEMP/capy-design-evidence"
