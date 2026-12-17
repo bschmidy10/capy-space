@@ -22,6 +22,8 @@ final class ClickToDo {
     /// Screen Recording isn't allowed yet.
     var onNeedsPermission: (() -> Void)?
     var log: ((String) -> Void)?
+    /// True while the frozen screen's text is being recognized (the notch island says so), then false.
+    var onReading: ((Bool) -> Void)?
 
     init(client: HubClient) {
         self.client = client
@@ -54,7 +56,9 @@ final class ClickToDo {
             // Freeze the screen right away; the boxes appear when text recognition finishes (a second or more
             // on a large display), so the shortcut never seems to do nothing.
             guard let view = present(image: image, on: screen, state: state) else { return }
+            onReading?(true)
             let lines = await Task.detached(priority: .userInitiated) { Self.recognize(image) }.value
+            onReading?(false)
             guard window?.contentView === view else { return }  // closed, or opened again, in the meantime
             view.show(lines: lines)
         }

@@ -72,6 +72,13 @@ final class OverlayController: NSObject {
     /// Settings saved new shortcuts to config.json: register them again and say which ones another app holds.
     var onReloadShortcuts: (() -> [String])?
     var onToggleCaptions: (() -> Void)?
+    /// Ask Capy started a reply, finished one (with its text, for the notch island's peek), or stopped one.
+    enum AnswerEvent { case started, finished(String), ended }
+    var onAnswer: ((AnswerEvent) -> Void)?
+    /// The overlay opened or closed.
+    var onVisibilityChange: (() -> Void)?
+    /// On screen and in front: the overlay, or the window while Capy is the active app.
+    var isOnScreen: Bool { isShown && panel.isVisible && (!workspace || NSApp.isActive) }
 
     /// Reload the hub now (the server restarted), instead of waiting for the next retry.
     func reload() {
@@ -306,6 +313,7 @@ final class OverlayController: NSObject {
         revealTimer = Timer.scheduledTimer(withTimeInterval: 0.16, repeats: false) { [weak self] _ in
             Task { @MainActor in self?.reveal("timeout") }
         }
+        onVisibilityChange?()
     }
 
     func hide(restoreFocus: Bool) {
@@ -320,6 +328,7 @@ final class OverlayController: NSObject {
         if workspace { workspaceFrame = panel.frame }
         panel.orderOut(nil)
         post(["type": "hide"])
+        onVisibilityChange?()
         if restoreFocus, NSApp.isActive {  // never leave the keyboard with an invisible window
             if let previousApp, !previousApp.isTerminated {
                 previousApp.activate(options: [])
@@ -465,6 +474,8 @@ final class OverlayController: NSObject {
         case "toggle-workspace": toggleWorkspace()
         case "quick-look-close": closeQuickLook()
         case "ready", "prepped": reveal(text)
+        case "answer-start": onAnswer?(.started)
+        case "answer-end": onAnswer?(.ended)
         case "composer-ready":
             if isShown, panel.isKeyWindow, measuringComposer, let start = warmShowStarted {
                 measuringComposer = false
@@ -474,6 +485,7 @@ final class OverlayController: NSObject {
             }
         default:
             if text.hasPrefix("quick-look:") { previewFile(String(text.dropFirst("quick-look:".count))) }
+            if text.hasPrefix("answer-done:") { onAnswer?(.finished(String(text.dropFirst("answer-done:".count).prefix(400)))) }
             if text.hasPrefix("titlebar-drag:") { setTitlebarDrag(String(text.dropFirst("titlebar-drag:".count))) }
         }
     }
