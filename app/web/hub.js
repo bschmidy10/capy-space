@@ -694,7 +694,7 @@ async function handleVision(q, image) {
   await finishAnswer(msg, () => doChat(msg), q, "chat", image, hub.speak);
 }
 
-// The Mac app's notch island shows a reply that finishes while Ask Capy is closed: tell it when one starts and ends.
+// The Mac app's menu-bar icon badges a reply that finishes while Ask Capy is closed: tell it when one starts and ends.
 const islandPost = (message) => { if (window.chrome?.webview?.platform === "macos") window.chrome.webview.postMessage(message); };
 
 async function finishAnswer(msg, run, q, mode, image, readAloud) {
