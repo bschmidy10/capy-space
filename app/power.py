@@ -3,7 +3,10 @@
 mode(cfg) -> "full"    plugged in (or no battery, or the feature is off): everything runs normally
              "battery" on battery: heavy background work (file indexing, image descriptions) waits for the charger,
                        screen history checks half as often, the meaning index catches up in small batches
-             "saver"   energy saver on, or battery at/below the low threshold: screen history pauses too
+             "saver"   low-power mode: screen history, indexing and photo descriptions pause, and on a Mac the chat
+                       model switches to the smaller one if it's installed. One switch, cfg "low_power":
+                       "auto" (default) turns it on with energy saver / macOS Low Power Mode (on a Mac also while
+                       plugged in) or at power_low_percent on battery; "on" keeps it on; "off" never turns it on.
 """
 from __future__ import annotations
 
@@ -22,6 +25,7 @@ if sys.platform == "win32":
                     ("SystemStatusFlag", ctypes.c_ubyte), ("BatteryLifeTime", wt.DWORD), ("BatteryFullLifeTime", wt.DWORD)]
 
 
+IS_MAC = sys.platform == "darwin"
 _NO_BATTERY = {"ac": True, "percent": None, "saver": False, "battery": False}
 
 
@@ -95,12 +99,27 @@ def status() -> dict:
     return v
 
 
+def low_power(cfg: dict) -> bool:
+    """Whether low-power mode is on right now (see the module docstring)."""
+    want = cfg.get("low_power", "auto")
+    if want == "on":
+        return True
+    if want == "off" or not cfg.get("power_save", True):
+        return False
+    s = status()
+    if s["saver"] and (not s["ac"] or IS_MAC):  # macOS Low Power Mode can be on while charging
+        return True
+    return not s["ac"] and s["percent"] is not None and s["percent"] <= int(cfg.get("power_low_percent", 20))
+
+
 def mode(cfg: dict) -> str:
+    if cfg.get("low_power") == "on":
+        return "saver"
     if not cfg.get("power_save", True):
         return "full"
     s = status()
     if s["ac"]:
-        return "full"
+        return "saver" if low_power(cfg) else "full"
     try:  # Capy power mode "Max battery saver" (picked, or stepped down to as the battery drained) = saver here too
         import powermodes
         st = powermodes.load()
@@ -108,15 +127,12 @@ def mode(cfg: dict) -> str:
             return "saver"
     except Exception:
         pass
-    low = int(cfg.get("power_low_percent", 20))
-    if s["saver"] or (s["percent"] is not None and s["percent"] <= low):
-        return "saver"
-    return "battery"
+    return "saver" if low_power(cfg) else "battery"
 
 
 def describe(cfg: dict) -> dict:
     s, m = status(), mode(cfg)
     what = {"full": "", "battery": "On battery: file indexing paused, screen history checks less often",
-            "saver": "Saving energy: screen history and indexing paused" if cfg.get("power_pause_history_on_saver", True)
-            else "Saving energy: indexing paused, screen history slowed"}[m]
-    return {**s, "mode": m, "what": what}
+            "saver": "Low-power mode: screen history and indexing paused" if cfg.get("power_pause_history_on_saver", True)
+            else "Low-power mode: indexing paused, screen history slowed"}[m]
+    return {**s, "mode": m, "what": what, "low_power": m == "saver", "low_power_setting": cfg.get("low_power", "auto")}

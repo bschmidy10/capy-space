@@ -63,7 +63,7 @@ REALESRGAN_FAST_SHA="f7d27addf8c41bf511cf89c4fcbc898becdb22c7cf945a02a01db729fe4
 BIN="$ROOT/bin"
 MODELS="$ROOT/models"
 CHAT_DIR="$HOME/.cache/geniex/models/local/capy-chat-vl"   # same layout as Windows: llmbackend finds it there
-CHECK=0; CLEAN=0; YES=0; MODELS_ONLY=0; IMAGE_MODELS_ONLY=0; LIGHT=0; PHOTO_ONLY=0; EDIT_ONLY=0
+CHECK=0; CLEAN=0; YES=0; MODELS_ONLY=0; IMAGE_MODELS_ONLY=0; LIGHT=0; PHOTO_ONLY=0; EDIT_ONLY=0; SMALL_ONLY=0
 for a in "$@"; do
   case "$a" in
     --check) CHECK=1 ;; --clean) CLEAN=1 ;; --yes|-y) YES=1 ;; --models-only) MODELS_ONLY=1 ;;
@@ -71,12 +71,13 @@ for a in "$@"; do
     --light-image-models-only) IMAGE_MODELS_ONLY=1; LIGHT=1 ;;
     --photo-models-only) PHOTO_ONLY=1 ;;
     --edit-models-only) EDIT_ONLY=1 ;;
+    --low-power-model) SMALL_ONLY=1 ;;
     *) echo "unknown option: $a"; exit 2 ;;
   esac
 done
 
 if [ "$(uname -s)" != "Darwin" ]; then echo "This installer is for macOS. On Windows use install.ps1."; exit 1; fi
-if [ "$MODELS_ONLY" = 0 ] && [ "$IMAGE_MODELS_ONLY" = 0 ] && [ "$PHOTO_ONLY" = 0 ] && [ "$EDIT_ONLY" = 0 ] && [ "$HERE" != "$ROOT" ]; then
+if [ "$MODELS_ONLY" = 0 ] && [ "$IMAGE_MODELS_ONLY" = 0 ] && [ "$PHOTO_ONLY" = 0 ] && [ "$EDIT_ONLY" = 0 ] && [ "$SMALL_ONLY" = 0 ] && [ "$HERE" != "$ROOT" ]; then
   echo "Capy Space lives in: $ROOT"
   echo "This copy is in:     $HERE"
   echo "Clone (or move) the repository there first:  git clone <repo> \"$ROOT\""
@@ -183,6 +184,23 @@ if [ "$IMAGE_MODELS_ONLY" = 1 ]; then
   [ -s "$model_dir/$encoder" ] || get_file "$encoder_url" "$model_dir/$encoder" "Z-Image text encoder" "$encoder_sha"
   [ -s "$model_dir/ae.safetensors" ] || get_file "$ZIMAGE_VAE_URL" "$model_dir/ae.safetensors" "Z-Image decoder" "$ZIMAGE_VAE_SHA"
   echo "Image models ready."
+  exit 0
+fi
+
+if [ "$SMALL_ONLY" = 1 ]; then
+  # The smaller chat model (Gemma 4 E2B, about 3.4 GB) that low-power mode answers with. Its own folder, so the
+  # main model's folder keeps one projector.
+  small_dir="$HOME/.cache/geniex/models/local/capy-chat-small"
+  small="$small_dir/capy-chat-small-Q4_0.gguf"; small_proj="$small_dir/capy-chat-small-mmproj-Q8_0.gguf"
+  if [ "$CHECK" = 1 ]; then
+    status "low-power model" "$([ -s "$small" ] && [ -s "$small_proj" ] && echo installed || echo missing)"
+    exit 0
+  fi
+  mkdir -p "$ROOT/data" "$small_dir"
+  PROGRESS="$ROOT/data/setup-progress.tsv"
+  [ -s "$small" ] || get_file "$E2B_URL" "$small" "low-power chat model Gemma 4 E2B (Apache-2.0)" "$E2B_SHA" || exit 1
+  [ -s "$small_proj" ] || get_file "$E2B_PROJ_URL" "$small_proj" "Gemma 4 E2B vision projector" "$E2B_PROJ_SHA" || exit 1
+  echo "Low-power model ready."
   exit 0
 fi
 
