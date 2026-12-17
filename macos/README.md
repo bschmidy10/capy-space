@@ -39,7 +39,9 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   you approve it in the panel; it needs Accessibility. When the task asks you something, type the answer in the
   panel. Capy checks the same window is still at that point before it sends a question, an approval or an answer.
   The wake word and `capy:` launches open the same panel. Design notes: [ACTIVE-OVERLAY.md](ACTIVE-OVERLAY.md).
-  The app you point at stays active, and the Capy and panel are kept out of screenshots.
+  The app you point at stays active, and the Capy and panel are kept out of screenshots. On macOS 26 they are
+  Liquid Glass (solid with Reduce Transparency) and follow Settings › Theme; long answers scroll in the panel. The
+  Capy moves only when the pointer does, so it costs nothing while you aren't moving the mouse.
 - **Server control**: the server shows and hides the panel through `data/overlay.sock` (owner-only; callers from
   other user accounts are refused), e.g. after "Open as a window" or the wake word.
 - **Global shortcut:** ⌥Space by default. Change it with `"mac_hotkey": "cmd+shift+space"` in `config.json`

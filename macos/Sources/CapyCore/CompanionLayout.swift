@@ -56,3 +56,13 @@ public struct CompanionFollow: Sendable {
         return (origin, false)
     }
 }
+
+/// Settings › Theme for Capy's native panels: "light", "dark", or "auto" (follow the system) for anything else,
+/// including a missing or unreadable config.json. The same choice `preferred_theme` reads in app/activeoverlay.py.
+public enum CompanionTheme {
+    public static func preference(config data: Data?) -> String {
+        guard let data, let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let theme = object["theme"] as? String, theme == "light" || theme == "dark" else { return "auto" }
+        return theme
+    }
+}
