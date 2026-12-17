@@ -462,7 +462,6 @@ class AgentOutcomes(unittest.TestCase):
         self.assertEqual(self.episode("Type my password", [DONE]).state, "refused")
         self.assertFalse(self.dispatches)
 
-    @unittest.skipUnless(sys.platform == "win32", "settings_agent changes settings only on Windows so far")
     def test_settings_readback_and_voice_apply(self):
         c = convo.Conversation()
         c.ctx = {"cfg": {}, "agent": lambda: None, "apply_setting": settings_agent.apply}

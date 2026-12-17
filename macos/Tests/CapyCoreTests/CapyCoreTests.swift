@@ -141,6 +141,8 @@ final class HotkeySpecTests: XCTestCase {
         XCTAssertNil(OverlayCommand("captions home"))
         XCTAssertEqual(OverlayCommand("companion")?.verb, .companion)
         XCTAssertNil(OverlayCommand("companion home"))
+        XCTAssertEqual(OverlayCommand("dock"), OverlayCommand(verb: .dock))
+        XCTAssertNil(OverlayCommand("dock home"))
         XCTAssertEqual(OverlayCommand("hide"), OverlayCommand(verb: .hide))
         XCTAssertNil(OverlayCommand("hide prefs"))
         XCTAssertNil(OverlayCommand("show https://example.com"))

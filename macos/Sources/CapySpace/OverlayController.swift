@@ -24,6 +24,31 @@ final class TitlebarDragView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
+/// The inner edge of the compact side panel: drag it to change the panel's width, double-click it for the default.
+final class SidePanelResizeHandle: NSView {
+    static let width: CGFloat = 6
+    var onDrag: ((CGFloat) -> Void)?
+    var onEnd: (() -> Void)?
+    var onReset: (() -> Void)?
+    private var lastX: CGFloat = 0
+
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 { onReset?(); return }
+        lastX = NSEvent.mouseLocation.x
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        let x = NSEvent.mouseLocation.x
+        onDrag?(lastX - x)  // the handle is on the left edge of a right-docked panel: moving left widens it
+        lastX = x
+    }
+
+    override func mouseUp(with event: NSEvent) { onEnd?() }
+}
+
 /// The Mac counterpart of overlay/MyRecallOverlay/Program.cs: one long-lived WKWebView keeps the hub loaded so it
 /// appears instantly. Between uses the panel is ordered out (the page stays loaded); "show" puts it over the screen
 /// with the pointer, takes focus, and "hide" gives focus back to the app you were in.
@@ -36,6 +61,11 @@ final class OverlayController: NSObject {
     private let webView: WKWebView
     private let glass: NSVisualEffectView
     private let titlebarDrag = TitlebarDragView()
+    /// The panel's content: the glass (or, docked on macOS 26, Liquid Glass) and the side panel's resize handle.
+    private let root = NSView()
+    private let sideHandle = SidePanelResizeHandle()
+    /// NSGlassEffectView while docked as the side panel on macOS 26 with transparency on; nil otherwise.
+    private var liquidGlass: NSView?
     private var ruleList: WKContentRuleList?
     private let quickLook = QuickLookSheet()
     private var quickLookRequest = 0
@@ -55,8 +85,21 @@ final class OverlayController: NSObject {
     private var retryTimer: Timer?
     private var revealTimer: Timer?
     private var lastLoadError: String?
-    private(set) var workspace = false
+    /// How the hub is presented: over the whole screen (the default), as a normal window, or as the compact side
+    /// panel docked to the right edge (hubwin.toggle_dock on Windows).
+    enum Presentation { case overlay, window, sidePanel }
+    private(set) var presentation = Presentation.overlay
+    /// Where undocking the side panel goes back to.
+    private var undockedPresentation = Presentation.overlay
+    var workspace: Bool { presentation == .window }
+    var isSidePanel: Bool { presentation == .sidePanel }
     private var workspaceFrame: NSRect?
+    private static let sidePanelWidthPreference = "SidePanelWidth"
+    private static let sidePanelRadius: CGFloat = 18
+    private var sidePanelWidth: CGFloat? = {
+        let saved = UserDefaults.standard.double(forKey: "SidePanelWidth")
+        return saved > 0 ? CGFloat(saved) : nil
+    }()
     private static let zoomLevels = [75, 90, 100, 110, 125, 150, 175, 200]
     private static let zoomPreference = "WorkspaceZoomPercent"
     var zoomPercent: Int {
@@ -77,7 +120,8 @@ final class OverlayController: NSObject {
     var onAnswer: ((AnswerEvent) -> Void)?
     /// The overlay opened or closed.
     var onVisibilityChange: (() -> Void)?
-    /// On screen and in front: the overlay, or the window while Capy is the active app.
+    /// On screen and in front: the overlay, the side panel (it floats over other apps), or the window while Capy is
+    /// the active app.
     var isOnScreen: Bool { isShown && panel.isVisible && (!workspace || NSApp.isActive) }
 
     /// Reload the hub now (the server restarted), instead of waiting for the next retry.
@@ -114,6 +158,9 @@ final class OverlayController: NSObject {
         webView.uiDelegate = self
         webView.pageZoom = Double(zoomPercent) / 100
         panel.delegate = self
+        sideHandle.onDrag = { [weak self] delta in self?.resizeSidePanel(by: delta) }
+        sideHandle.onEnd = { [weak self] in self?.saveSidePanelWidth() }
+        sideHandle.onReset = { [weak self] in self?.resetSidePanelWidth() }
 
         panel.title = "Capy Space"
         panel.isFloatingPanel = true
@@ -141,7 +188,17 @@ final class OverlayController: NSObject {
         titlebarDrag.isHidden = true
         titlebarDrag.autoresizingMask = [.minYMargin]
         glass.addSubview(titlebarDrag)
-        panel.contentView = glass
+        root.frame = glass.frame
+        glass.frame = root.bounds
+        root.addSubview(glass)
+        sideHandle.isHidden = true
+        sideHandle.autoresizingMask = [.height, .maxXMargin]
+        sideHandle.frame = NSRect(x: 0, y: 0, width: SidePanelResizeHandle.width, height: root.bounds.height)
+        sideHandle.setAccessibilityElement(true)
+        sideHandle.setAccessibilityRole(.splitter)
+        sideHandle.setAccessibilityLabel("Side panel width")
+        root.addSubview(sideHandle)
+        panel.contentView = root
 
         NotificationCenter.default.addObserver(self, selector: #selector(appDidResignActive),
                                                name: NSApplication.didResignActiveNotification, object: nil)
@@ -149,6 +206,14 @@ final class OverlayController: NSObject {
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(systemColorsChanged),
                                                name: NSColor.systemColorsDidChangeNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(accessibilityDisplayChanged),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+    }
+
+    /// Reduce Transparency turned on or off: the docked panel swaps between Liquid Glass and the solid material.
+    @objc private func accessibilityDisplayChanged() {
+        if isSidePanel { installSurface() }
     }
 
     // MARK: Startup
@@ -216,24 +281,126 @@ final class OverlayController: NSObject {
     }
 
     func toggleWorkspace() {
-        if workspace { workspaceFrame = panel.frame }
-        workspace.toggle()
-        panel.styleMask = workspace ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView] : [.borderless]
-        // As a window: a transparent title bar over a full-height sidebar material, like Finder or Notes. As the
-        // overlay: the HUD glass. The page draws its reading area solid either way.
-        panel.titlebarAppearsTransparent = workspace
-        panel.titleVisibility = workspace ? .hidden : .visible
-        glass.material = workspace ? .sidebar : .hudWindow
-        glass.state = workspace ? .followsWindowActiveState : .active
-        titlebarDrag.isHidden = !workspace
-        sendAppearance()
-        panel.level = workspace ? .normal : .statusBar
-        panel.isFloatingPanel = !workspace
-        panel.hasShadow = workspace
-        panel.collectionBehavior = workspace ? [.managed, .fullScreenPrimary] : [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
-        panel.sharingType = .none
-        fitPanel()
+        setPresentation(workspace ? .overlay : .window)
+    }
+
+    /// Dock the hub as the compact side panel, or put it back the way it was (the overlay or the window).
+    func toggleSidePanel() {
+        setPresentation(isSidePanel ? undockedPresentation : .sidePanel)
+    }
+
+    private func setPresentation(_ next: Presentation) {
+        if next != presentation {
+            if workspace { workspaceFrame = panel.frame }
+            if next == .sidePanel { undockedPresentation = presentation }
+            presentation = next
+            applyPresentation()
+            fitPanel()
+        }
         if isShown { focus() } else { show() }
+    }
+
+    private func applyPresentation() {
+        let window = presentation == .window, docked = presentation == .sidePanel
+        panel.styleMask = window ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView] : [.borderless]
+        // As a window: a transparent title bar over a full-height sidebar material, like Finder or Notes. As the
+        // overlay: the HUD glass. Docked: one rounded sheet of glass that goes flat while another app is in front,
+        // so a panel left open beside your work doesn't keep re-blurring what scrolls behind it. The page draws its
+        // reading surfaces solid either way.
+        panel.titlebarAppearsTransparent = window
+        panel.titleVisibility = window ? .hidden : .visible
+        glass.material = window || docked ? .sidebar : .hudWindow
+        glass.state = window || docked ? .followsWindowActiveState : .active
+        titlebarDrag.isHidden = !window
+        panel.level = window ? .normal : docked ? .floating : .statusBar
+        panel.isFloatingPanel = !window
+        panel.hasShadow = !(presentation == .overlay)
+        panel.collectionBehavior = window ? [.managed, .fullScreenPrimary]
+            : docked ? [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            : [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+        panel.sharingType = .none
+        installSurface()
+        sendAppearance()
+    }
+
+    /// The side panel's surface: Liquid Glass on macOS 26 (unless Reduce Transparency is on, where the system draws
+    /// the classic material solid), the rounded sidebar material before that. Otherwise the shared glass.
+    private func installSurface() {
+        let docked = isSidePanel
+        var liquid: NSView?
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), docked, !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+            let view = (liquidGlass as? NSGlassEffectView) ?? NSGlassEffectView()
+            view.cornerRadius = Self.sidePanelRadius
+            if view.contentView !== webView {
+                webView.removeFromSuperview()
+                view.contentView = webView
+            }
+            liquid = view
+        }
+        #endif
+        if let liquid {
+            liquid.frame = root.bounds
+            liquid.autoresizingMask = [.width, .height]
+            if liquid.superview !== root { root.addSubview(liquid, positioned: .below, relativeTo: sideHandle) }
+            glass.isHidden = true
+        } else {
+            #if compiler(>=6.2)
+            if #available(macOS 26.0, *), let old = liquidGlass as? NSGlassEffectView { old.contentView = nil }
+            #endif
+            liquidGlass?.removeFromSuperview()
+            if webView.superview !== glass {
+                webView.removeFromSuperview()
+                webView.frame = glass.bounds
+                webView.autoresizingMask = [.width, .height]
+                glass.addSubview(webView, positioned: .below, relativeTo: titlebarDrag)
+            }
+            glass.isHidden = false
+        }
+        liquidGlass = liquid
+        glass.maskImage = docked && liquid == nil ? Self.roundedMask(Self.sidePanelRadius) : nil
+        // The web view has its own layer; round it too so the page's corners follow the glass.
+        webView.wantsLayer = true
+        webView.layer?.cornerRadius = docked ? Self.sidePanelRadius : 0
+        webView.layer?.masksToBounds = docked
+        sideHandle.isHidden = !docked
+        panel.invalidateShadow()
+    }
+
+    private static func roundedMask(_ radius: CGFloat) -> NSImage {
+        let edge = 2 * radius + 1
+        let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
+        return image
+    }
+
+    private func resizeSidePanel(by delta: CGFloat) {
+        guard isSidePanel, let screen = panel.screen ?? currentScreen() else { return }
+        sidePanelWidth = panel.frame.width + delta
+        fitSidePanel(to: screen)
+    }
+
+    private func saveSidePanelWidth() {
+        guard isSidePanel else { return }
+        sidePanelWidth = panel.frame.width
+        UserDefaults.standard.set(Double(panel.frame.width), forKey: Self.sidePanelWidthPreference)
+    }
+
+    private func resetSidePanelWidth() {
+        sidePanelWidth = nil
+        UserDefaults.standard.removeObject(forKey: Self.sidePanelWidthPreference)
+        if let screen = panel.screen ?? currentScreen() { fitSidePanel(to: screen) }
+    }
+
+    private func fitSidePanel(to screen: NSScreen) {
+        let frame = SidePanelLayout.frame(visible: screen.visibleFrame, preferredWidth: sidePanelWidth)
+        guard !frame.isEmpty, frame != panel.frame else { return }
+        panel.setFrame(frame, display: panel.isVisible)
     }
 
     func changeZoom(by steps: Int) {
@@ -259,6 +426,8 @@ final class OverlayController: NSObject {
             frame.origin.x = max(bounds.minX, min(frame.minX, bounds.maxX - frame.width))
             frame.origin.y = max(bounds.minY, min(frame.minY, bounds.maxY - frame.height))
             panel.setFrame(frame, display: false)
+        } else if isSidePanel {
+            fitSidePanel(to: screen)
         } else {
             fitOverlay(to: screen)
         }
@@ -274,7 +443,7 @@ final class OverlayController: NSObject {
 
     @objc private func displayParametersChanged() {
         guard isShown, !workspace, let screen = panel.screen ?? currentScreen() else { return }
-        fitOverlay(to: screen)
+        if isSidePanel { fitSidePanel(to: screen) } else { fitOverlay(to: screen) }
     }
 
     func show(view: String = "home", imageJob: String? = nil) {
@@ -402,7 +571,7 @@ final class OverlayController: NSObject {
     }
 
     private func sendAppearance() {
-        var message: [String: Any] = ["type": "appearance", "window": workspace]
+        var message: [String: Any] = ["type": "appearance", "window": workspace, "panel": isSidePanel]
         if let light = accentHex(.aqua), let dark = accentHex(.darkAqua) {
             message["accent"] = ["light": light, "dark": dark]
         }
@@ -452,10 +621,10 @@ final class OverlayController: NSObject {
         alert.runModal()
     }
 
-    // Clicking into another app hides Capy, like Spotlight. Its own sheets and panels (file pickers, alerts) keep
-    // the app active, so they don't count.
+    // Clicking into another app hides the overlay, like Spotlight. Its own sheets and panels (file pickers, alerts)
+    // keep the app active, so they don't count. The window and the docked side panel stay where they are.
     @objc private func appDidResignActive() {
-        if !workspace && isShown && !awaitingReveal { hide(restoreFocus: false) }
+        if presentation == .overlay && isShown && !awaitingReveal { hide(restoreFocus: false) }
     }
 
     fileprivate func received(_ message: WKScriptMessage) {
@@ -472,6 +641,7 @@ final class OverlayController: NSObject {
         case "reload-shortcuts": post(["type": "shortcuts-applied", "failed": onReloadShortcuts?() ?? []])
         case "toggle-captions": onToggleCaptions?()
         case "toggle-workspace": toggleWorkspace()
+        case "toggle-side-panel": toggleSidePanel()
         case "quick-look-close": closeQuickLook()
         case "ready", "prepped": reveal(text)
         case "answer-start": onAnswer?(.started)

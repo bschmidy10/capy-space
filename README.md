@@ -17,7 +17,8 @@ with a Snapdragon X Elite. Reports from other machines are welcome.
 - **Files**: find documents and photos by meaning ("the lease PDF", "beach sunset photo") and ask what's inside them
 - **Meetings and captions**: local transcription and notes, with a "Take meeting notes?" prompt when a call starts
 - **"Do it for me"**: an agent that works your apps and asks before every change (details below)
-- **Power-aware**: background work slows down on battery and in Low Power Mode
+- **Power-aware**: background work slows down on battery; on a Mac, Capy's low-power mode turns on by itself on low
+  battery or with macOS Low Power Mode
 - **Capy Shield**: block general web requests and microphone or system-audio recording
 
 ### "Do it for me" on each platform
@@ -30,8 +31,10 @@ secrets, and it won't type into password fields.
   apps. It needs the **Accessibility** permission for Capy Space (System Settings › Privacy & Security ›
   Accessibility). With the Active Overlay (Settings › Window mode), **Do it** works
   on the control under the pointer: press, select, expand or collapse, or fill in a field, again only after you
-  approve.
-- **Windows**: the same agent works through Windows UI Automation and keyboard input.
+  approve. Capy can also change Mac settings for you (Dark Mode, Do Not Disturb, volume, brightness, Wi-Fi and
+  Bluetooth) and reads each one back to confirm it took.
+- **Windows**: the same agent works through Windows UI Automation and keyboard input, and changes Windows settings
+  the same way.
 
 ## Requirements
 
@@ -89,7 +92,8 @@ cd ~/Library/Application\ Support/MyRecall
 ### Windows
 
 Download `CapySpace-Setup.exe` from the [latest release](https://github.com/bschmidy10/capy-space/releases/latest)
-and run it. It installs for your account only (no administrator rights), lists every download and the model terms
+and run it (release builds are code-signed once [signing is set up](installer/SIGNING.md)). It installs for your
+account only (no administrator rights), lists every download and the model terms
 before fetching anything, and later updates itself from new releases. It needs Python 3.11 and the .NET 9 Desktop
 Runtime (`winget install Python.Python.3.11 Microsoft.DotNet.DesktopRuntime.9`).
 
@@ -125,6 +129,7 @@ original working name). It asks before every download and shows its source and s
 - **⌥Space** opens Capy over your screen, **⌃⌥Q** Click to Do, **⌃⌥V** the clipboard and **⌃⌥L** live captions; or
   use the menu-bar icon. The mini bar can get its own shortcut in Settings › Shortcuts.
 - Tap **⌘** twice to ask about the window you're in
+- **Dock as Side Panel** in the menu keeps Capy as a narrow column beside your apps
 - **Ask Capy about this** in the Services menu sends selected text or files to Capy
 - Private data (history, files, meetings) is locked behind **Touch ID** or your Mac password
 

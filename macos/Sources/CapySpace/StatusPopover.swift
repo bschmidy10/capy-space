@@ -36,7 +36,7 @@ struct CapyStatus {
         case "permission": return "Screen Recording access needed"
         case "viewer", "unavailable", "settings": return "Screen history unavailable"
         case "paused": return "Screen history paused"
-        case "low_power": return "Paused for energy saver"
+        case "low_power": return "Paused for low-power mode"
         case "idle": return "Screen history idle"
         case "retrying": return "Screen history waiting"
         default: return "Screen history on"

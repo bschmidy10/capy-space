@@ -242,10 +242,12 @@ class FindTests(unittest.TestCase):
 
     def semantic_fixture(self, model="models/embeddinggemma-300M-Q8_0.gguf"):
         """The real utility_context/FILEVEC loader with only the local embedding transport mocked."""
+        import filesearch
         import myrecall as mr
         import numpy as np
 
         self.enterContext(patch.object(mr, "DATA", self.data))
+        self.enterContext(patch.object(filesearch, "DATA", self.data))  # files.db lives beside the other data
         self.enterContext(patch.object(mr, "ROOT", self.tmp))
         self.enterContext(patch.object(mr, "FILEVEC", mr.FileVectors()))
         self.enterContext(patch.object(mr.LOCK, "locked", side_effect=lambda _: not self.permit.is_set()))

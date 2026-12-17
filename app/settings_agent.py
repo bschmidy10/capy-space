@@ -1,10 +1,12 @@
-"""Capy Space Settings agent - describe what you want in plain words, get the right Windows setting.
+"""Capy Space Settings agent - describe what you want in plain words, get the right Windows or Mac setting.
 
 Search: nomic-embed-text over a catalog of Windows settings (title + plain-English description + keywords),
 combined with keyword overlap. A handful of settings can be changed directly, but only after the user presses
 Apply in the UI (each change returns the previous value so it can be undone):
   theme (dark/light), brightness, volume, mute, bluetooth, wifi
 Everything else opens the exact Settings page (ms-settings: URI).
+On a Mac, settings_mac.py supplies the same readers and writers (plus Do Not Disturb, minus power mode) and the
+matching System Settings page for each catalog row.
 """
 from __future__ import annotations
 
@@ -149,8 +151,15 @@ def search(cfg, q: str, k: int = 5) -> list[dict]:
         scored.append((float(sims[i]) + 0.03 * len(words & kw), i))
     scored.sort(reverse=True)
     out = []
-    for s, i in scored[:k]:
+    for s, i in scored:
+        if len(out) == k:
+            break
         sid, title, uri, desc, action = CATALOG[i]
+        if sys.platform == "darwin":
+            if sid not in settings_mac.PAGES:
+                continue
+            uri, title = settings_mac.PAGES[sid][0], settings_mac.PAGES[sid][1] or title
+            action = sid if sid in settings_mac.ACTIONS else None
         out.append({"id": sid, "title": title, "uri": uri, "description": desc, "action": action,
                     "score": round(s, 3), "suggest": suggest(action, q) if action else None})
     return out
@@ -169,7 +178,7 @@ def suggest(action: str, q: str):
     if action in ("brightness", "volume"):
         if num:
             return max(0, min(100, int(num.group(1))))
-        cur = state().get(action)
+        cur = _read(action)
         if cur is None:
             return None
         if re.search(r"too (bright|loud)|lower|down|dim|quieter|less|reduce", ql):
@@ -179,7 +188,7 @@ def suggest(action: str, q: str):
         return cur
     if action == "mute":
         return not bool(re.search(r"unmute|can'?t hear|cannot hear|no sound|hear nothing|silent", ql))
-    if action in ("bluetooth", "wifi"):
+    if action in ("bluetooth", "wifi", "dnd"):
         return False if off and not on else True
     if action == "power_mode":
         if re.search(r"windows default|reset|stop (limiting|managing)|turn off (capy'?s? )?power", ql):
@@ -287,6 +296,12 @@ def _set_radio(kind: int, on: bool):
 
 RADIO = {"wifi": 1, "bluetooth": 3}
 
+if sys.platform == "darwin":  # same names, Mac implementations; Windows code above stays unused
+    import settings_mac
+    from settings_mac import (theme_dark as _theme_dark, set_theme as _set_theme, brightness as _brightness,
+                              set_brightness as _set_brightness, volume as _volume, set_volume as _set_volume,
+                              set_mute as _set_mute, radio_state as _radio_state, set_radio as _set_radio)
+
 
 def _read_power_mode():
     import powermodes
@@ -305,6 +320,9 @@ _READERS = {
     "wifi": lambda: _radio_state(1),
     "power_mode": _read_power_mode,
 }
+if sys.platform == "darwin":
+    del _READERS["power_mode"]  # Mac power modes are not Windows power plans
+    _READERS["dnd"] = lambda: settings_mac.focus_on()
 
 
 def _read(action):
@@ -322,7 +340,7 @@ def _requested(action, value):
     if action in ("brightness", "volume"):
         if type(value) is int and 0 <= value <= 100:
             return value
-    elif action in ("mute", *RADIO):
+    elif action in ("mute", "dnd", *RADIO):
         if type(value) is bool:
             return value
     elif action == "theme" and value in ("light", "dark"):
@@ -334,10 +352,14 @@ def _requested(action, value):
 
 def apply(action: str, value) -> dict:
     """Apply once, then verify only the requested setting. HTTP maps ValueError to 400."""
-    if sys.platform != "win32":  # System Settings / osascript on macOS later (PORTING.md)
-        raise ValueError("Changing settings is only available on Windows for now.")
+    if sys.platform not in ("win32", "darwin"):
+        raise ValueError("Changing settings is only available on Windows and macOS for now.")
+    if action not in _READERS:
+        raise ValueError(f"Capy can't change {action.replace('_', ' ')} on this computer. Open its Settings page instead.")
     value = _requested(action, value)
     before = _read(action)
+    if sys.platform == "darwin" and action == "brightness" and before is None:
+        raise ValueError("Capy can only change the built-in display's brightness. Use your monitor's own buttons.")
     if action == "theme":
         _set_theme(value == "dark")
     elif action == "brightness":
@@ -348,14 +370,20 @@ def apply(action: str, value) -> dict:
         _set_mute(value)
     elif action in RADIO:
         _set_radio(RADIO[action], value)
+    elif action == "dnd":
+        settings_mac.set_focus(value)
     elif action == "power_mode":
         import powermodes
         powermodes.apply({"mode": value})
 
     after = _read(action)
-    if after != value or type(after) != type(value):
+    for _ in range(10 if action == "dnd" else 1):  # Focus lands in its database a moment after the shortcut
+        if after == value and type(after) == type(value):
+            break
         time.sleep(0.2)
         after = _read(action)
+    if action == "dnd" and after is None:
+        raise ValueError(settings_mac.focus_unreadable_hint())
     if after != value or type(after) != type(value):
         observed = "unavailable" if after is None else str(after)
         raise ValueError(f"Couldn't verify {action}. Requested {value}. Read back {observed}.")
@@ -364,6 +392,10 @@ def apply(action: str, value) -> dict:
 
 
 def open_page(uri: str):
+    if sys.platform == "darwin":
+        if uri not in {page for page, _ in settings_mac.PAGES.values()}:
+            raise ValueError("invalid settings page")
+        return settings_mac.open_url(uri)
     if uri not in {row[2] for row in CATALOG}:
         raise ValueError("invalid settings page")
     if sys.platform != "win32":

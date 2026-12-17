@@ -146,6 +146,19 @@ class HubControlSocket(unittest.TestCase):
         self.assertEqual(["show prefs\n", "toggle\n", "hide\n"], self.got)
         popen.assert_not_called()
 
+    def test_dock_toggles_the_side_panel(self):
+        with patch.object(hubmac, "_send", return_value=True) as send, \
+                patch.object(hubmac.subprocess, "Popen") as popen:
+            self.assertEqual("toggled", hubmac.toggle_dock())
+        send.assert_called_once_with("dock")
+        popen.assert_not_called()
+
+    def test_dock_without_the_app_reports_it(self):
+        with patch.object(hubmac, "_send", return_value=False), patch.object(hubmac.subprocess, "Popen"), \
+                patch.object(hubmac.time, "sleep"):
+            with self.assertRaises(LookupError):
+                hubmac.toggle_dock()
+
     def test_unknown_views_are_dropped(self):
         with patch.object(hubmac, "SOCKET", self.path):
             hubmac.overlay_cmd("show https://example.com")
@@ -159,6 +172,24 @@ class HubControlSocket(unittest.TestCase):
             hubmac.overlay_cmd("hide")  # never launches just to hide
         self.assertEqual(1, popen.call_count)
         self.assertIn(hubmac.BUNDLE_ID, popen.call_args[0][0])
+
+    def test_active_overlay_toggles_the_companion(self):
+        posted = []
+        with patch.object(hubmac, "SOCKET", self.path), \
+                patch.object(hubmac, "_post_to_hub", lambda cfg, path, body: posted.append((path, body))):
+            hubmac.toggle_hub({"hub_style": "active"})
+            hubmac.toggle_hub({"hub_style": "active"}, "files")  # other views still open the hub
+            hubmac.companion_command({}, "prompt")
+        self.assertEqual([("/api/active-overlay/open", {"command": "toggle"}),
+                          ("/api/active-overlay/open", {"command": "prompt"})], posted)
+        self.assertEqual(["toggle files\n"], self.got)
+
+    def test_active_overlay_falls_back_to_settings(self):
+        def refuse(cfg, path, body):
+            raise OSError("Active Overlay is off")
+        with patch.object(hubmac, "SOCKET", self.path), patch.object(hubmac, "_post_to_hub", refuse):
+            hubmac.toggle_hub({"hub_style": "active"})
+        self.assertEqual(["show prefs\n"], self.got)
 
 
 class Exclusions(unittest.TestCase):
@@ -423,13 +454,15 @@ class MacSettings(unittest.TestCase):
         self.assertEqual(77, capture.call_args[1]["helper_pid"])
         self.assertTrue(capture.call_args[1]["want_image"])
 
-    def test_mini_bar_settings_route_is_windows_only(self):
+    def test_mini_bar_settings_route_on_windows_and_mac(self):
         import myrecall
-        question = "turn on dark mode"
-        with patch.object(myrecall, "IS_WINDOWS", True):
-            self.assertEqual("settings", myrecall.quick_route(question, allow_web=False))
-        with patch.object(myrecall, "IS_WINDOWS", False):
-            self.assertNotEqual("settings", myrecall.quick_route(question, allow_web=False))
+        for question in ("turn on dark mode", "turn on do not disturb"):
+            with patch.object(myrecall, "IS_WINDOWS", True):
+                self.assertEqual("settings", myrecall.quick_route(question, allow_web=False))
+            with patch.object(myrecall, "IS_WINDOWS", False), patch.object(myrecall.sys, "platform", "darwin"):
+                self.assertEqual("settings", myrecall.quick_route(question, allow_web=False))
+            with patch.object(myrecall, "IS_WINDOWS", False), patch.object(myrecall.sys, "platform", "linux"):
+                self.assertNotEqual("settings", myrecall.quick_route(question, allow_web=False))
 
 class PortableBackup(unittest.TestCase):
     def test_same_record_format_as_windows(self):

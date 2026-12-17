@@ -64,7 +64,7 @@ def call_notice(event: str, app: str) -> bool:
 
 
 def overlay_cmd(cmd: str, cfg: dict | None = None) -> bool:
-    """show [view] | toggle [view] | hide | quit | captions | companion. Starts the app for show/toggle/captions when it isn't
+    """show [view] | toggle [view] | hide | quit | captions | companion | dock. Starts the app for show/toggle/captions when it isn't
     running. True once the app took the command."""
     cmd = " ".join(cmd.split()) or "prep"
     verb, _, view = cmd.partition(" ")
@@ -121,6 +121,15 @@ def show_hub(cfg: dict, view: str = "home"):
 
 
 def toggle_hub(cfg: dict, view: str = "home"):
+    """With Active Overlay on, the Capy shortcut and the wake word open the companion's panel about the window under
+    the pointer, as on Windows; if the server can't take that, Settings opens so the mode can be changed."""
+    if view == "home" and (cfg.get("hub_style") or hub_style()) == "active":
+        try:
+            companion_command(cfg, "toggle")
+            return
+        except OSError:
+            overlay_cmd("show prefs", cfg)
+            return
     overlay_cmd("toggle" if view == "home" else f"toggle {view}", cfg)
 
 
@@ -135,7 +144,11 @@ def open_window(cfg: dict, view: str = "home"):
 
 
 def toggle_dock() -> str:
-    raise LookupError("hub not open")
+    """Compact mode: the menu-bar app docks the hub as a side panel on the right edge, or puts it back the way it
+    was. Starts the app if it isn't running; LookupError when it never answers."""
+    if not overlay_cmd("dock"):
+        raise LookupError("hub not open")
+    return "toggled"
 
 
 def _post_to_hub(cfg, path, body):
@@ -147,7 +160,10 @@ def _post_to_hub(cfg, path, body):
 
 
 def companion_command(cfg, command):
-    raise OSError("The Active Overlay is not available on macOS yet")
+    """"prompt" opens the Active Overlay's panel, "toggle" opens or closes it. The server keeps the command and tells
+    the menu-bar app (activemode.MacCompanion), which runs the companion. Raises OSError when the server is
+    unreachable or Active Overlay is off (HTTP 409)."""
+    _post_to_hub(cfg, "/api/active-overlay/open", {"command": command})
 
 
 def copilot_key_thread(*args, **kwargs):
