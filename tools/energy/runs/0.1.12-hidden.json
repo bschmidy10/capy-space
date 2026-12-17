@@ -1,0 +1,130 @@
+{
+  "label": "Ask Capy hidden",
+  "version": "0.1.12",
+  "started": "2026-12-16T23:04:10",
+  "seconds": 300,
+  "mac": "27.3",
+  "machine": "Apple M3 Pro",
+  "on_ac": true,
+  "user_idle_min_s": 0.0,
+  "user_idle_max_s": 134.4,
+  "processes": {
+    "menu-bar app": {
+      "cpu_pct": 0.5803111698410097,
+      "energy_w": 0.0013438226692743152,
+      "wakeups_per_s": 0.023332993929037378,
+      "gpu_pct": 0.0,
+      "footprint_mb": 55.788696,
+      "pids": [
+        50065
+      ]
+    },
+    "SetStoreUpdateService": {
+      "cpu_pct": 0.001994457099518784,
+      "energy_w": 4.625849378552861e-06,
+      "wakeups_per_s": 0.0,
+      "gpu_pct": 0.0,
+      "footprint_mb": 3.113344,
+      "pids": [
+        50067
+      ]
+    },
+    "WebKit GPU": {
+      "cpu_pct": 0.13784160605194887,
+      "energy_w": 0.0001573769707772731,
+      "wakeups_per_s": 0.10333183025716554,
+      "gpu_pct": 0.10676716928634619,
+      "footprint_mb": 28.329112,
+      "pids": [
+        50068
+      ]
+    },
+    "Python service": {
+      "cpu_pct": 2.2635046998116937,
+      "energy_w": 0.05183284545706248,
+      "wakeups_per_s": 0.06333241209310146,
+      "gpu_pct": 0.0,
+      "footprint_mb": 343.13208,
+      "pids": [
+        50069
+      ]
+    },
+    "WebKit content": {
+      "cpu_pct": 0.11421156088829583,
+      "energy_w": 0.00016420161483858198,
+      "wakeups_per_s": 0.013333139388021359,
+      "gpu_pct": 0.0,
+      "footprint_mb": 156.730544,
+      "pids": [
+        50081
+      ]
+    },
+    "WebKit network": {
+      "cpu_pct": 0.00932457269707335,
+      "energy_w": 1.3819952306787148e-05,
+      "wakeups_per_s": 0.0,
+      "gpu_pct": 0.0,
+      "footprint_mb": 8.389112,
+      "pids": [
+        50083
+      ]
+    },
+    "com.apple.audio.SandboxHelper": {
+      "cpu_pct": 0.0,
+      "energy_w": 0.0,
+      "wakeups_per_s": 0.0,
+      "gpu_pct": 0.0,
+      "footprint_mb": 3.162544,
+      "pids": [
+        50084
+      ]
+    },
+    "text embedder": {
+      "cpu_pct": 0.5392651419010454,
+      "energy_w": 0.0019225114049376574,
+      "wakeups_per_s": 1.313314229720104,
+      "gpu_pct": 0.0,
+      "footprint_mb": 119.145552,
+      "pids": [
+        50087
+      ]
+    },
+    "MTLCompilerService": {
+      "cpu_pct": 0.0,
+      "energy_w": 0.0,
+      "wakeups_per_s": 0.0,
+      "gpu_pct": 0.0,
+      "footprint_mb": 11.829752,
+      "pids": [
+        50176
+      ]
+    },
+    "com.apple.SafariPlatformSupport.Helper": {
+      "cpu_pct": 0.04335410547752458,
+      "energy_w": 8.242774766358321e-05,
+      "wakeups_per_s": 0.0,
+      "gpu_pct": 0.0,
+      "footprint_mb": 15.008296,
+      "pids": [
+        50179
+      ]
+    }
+  },
+  "capy_total": {
+    "cpu_pct": 3.68980731376811,
+    "energy_w": 0.05552163166623923,
+    "wakeups_per_s": 1.5166446053874296,
+    "gpu_pct": 0.10676716928634619,
+    "footprint_mb": 744.6290319999999
+  },
+  "gpu_utilization_avg_pct": 52.3,
+  "system_watts_avg": 35.7,
+  "log": {
+    "index_passes": 0,
+    "files_indexed": 0,
+    "index_seconds": 0,
+    "describe_passes": 0,
+    "images_described": 0,
+    "describe_seconds": 0
+  }
+}
