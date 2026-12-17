@@ -512,7 +512,18 @@ def _audit(event, args):
         host = addr[0] if isinstance(addr, tuple) and addr else addr
         if _loopback(host):
             return
+        if event == "socket.connect" and _own_control_socket(args[0], addr):
+            return
     raise PermissionError(_BLOCKED)
+
+
+def _own_control_socket(sock, addr):
+    """The Mac menu-bar app's control socket (data/overlay.sock, owner-only; app/hubmac.py): a local Unix socket in
+    Capy's own data folder, through which the server shows the hub and offers meeting notes. Nothing else."""
+    family = getattr(socket, "AF_UNIX", None)
+    if family is None or getattr(sock, "family", None) != family or type(addr) is not str:
+        return False
+    return addr == str(_state_path().parent / "overlay.sock")
 
 
 
