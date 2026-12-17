@@ -483,6 +483,10 @@ body.overlay #main .conversation-home #homeRecent > summary { color: var(--text)
   #navDrawer[open] { --drawer-offset: -8px; }
   #chatDetails[open]:not(:modal) { --drawer-offset: 8px; }
   #conv > .new-question { animation: question-enter var(--surface-enter) var(--ease-out); }
+  #main.page-enter > *, #main .empty { animation: page-enter var(--surface-enter) var(--ease-out); }
+}
+@keyframes page-enter {
+  from { translate: 0 6px; }
 }
 @keyframes surface-enter {
   from { translate: 0 5px; scale: .99; }

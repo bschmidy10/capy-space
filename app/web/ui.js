@@ -302,7 +302,14 @@ function setNav(id) {
     captureWorkspace();
     workspaceRestore++;
   }
-  if (document.body.dataset.workspace !== id) workspaceFocus = "";
+  if (document.body.dataset.workspace !== id) {
+    workspaceFocus = "";
+    // A new page settles in (CSS only animates it when Reduce Motion is off).
+    const main = document.getElementById("main");
+    main.classList.remove("page-enter");
+    void main.offsetWidth;
+    main.classList.add("page-enter");
+  }
   navRevision++;
   document.getElementById("workspaceTitle").textContent = workspaceNames[id] || "Capy Space";
   document.body.dataset.workspace = id;
@@ -323,6 +330,9 @@ function setNav(id) {
       (link.dataset.nav === "tools" && toolIsOpen));
   }
 }
+document.getElementById("main").addEventListener("animationend", (e) => {
+  if (e.animationName === "page-enter" && e.target.parentElement === e.currentTarget) e.currentTarget.classList.remove("page-enter");
+});
 const drawerMQ = matchMedia("(max-width:760px)");
 const sidebar = document.getElementById("appNav");
 const shell = sidebar.parentNode;

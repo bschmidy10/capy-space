@@ -342,6 +342,9 @@ body.mac-window .content { background: var(--bg); }
   content: ""; width: 44px; height: 44px; border-radius: 12px; opacity: .9;
   background: var(--space-inset) url("/icon-192.png") center / 30px no-repeat;
 }
+/* Loading, opening and retry moments are not empty pages: no mascot, and they sit closer to what they replace. */
+#main .empty:is([role="status"], :has(.spinner, button, [role="alert"])) { margin-top: 24px; color: var(--muted); }
+#main .empty:is([role="status"], :has(.spinner, button, [role="alert"]))::before { display: none; }
 #main [data-utility-locked], #main > .capytools[data-utility-locked] {
   width: min(24rem, 100%) !important;
   display: grid; justify-items: center; gap: 12px; max-width: 24rem; margin: clamp(24px, 12dvh, 120px) auto 0;
