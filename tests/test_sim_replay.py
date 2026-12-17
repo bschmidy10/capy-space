@@ -11,7 +11,10 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
+import sys
 
+# The app's own modules import each other by bare name (osenv, capyplatform ...), as when app/ is the script folder.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 from app import qualify_sim_replay as q
 from app import sim_replay as r
 

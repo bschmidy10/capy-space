@@ -25,7 +25,8 @@ def setUpModule():
     modules = patch.dict(sys.modules)
     modules.start()
     unittest.addModuleCleanup(modules.stop)
-    for name in ("myrecall", "launch", "hubwin", "briefing", "websearch"):
+    # hubwin.py is the Win32 hub finder; on a Mac osenv maps the name to hubmac, so leave that mapping alone.
+    for name in ("myrecall", "launch", "briefing", "websearch") + (("hubwin",) if sys.platform == "win32" else ()):
         sys.modules.pop(name, None)
     path = list(sys.path)
     unittest.addModuleCleanup(sys.path.__setitem__, slice(None), path)
@@ -33,7 +34,7 @@ def setUpModule():
     import myrecall as mr
     import branding
     import briefing
-    import hubwin
+    import hubwin  # hubmac on a Mac
     import launch
     import screenctx
     import shieldredaction
@@ -68,6 +69,7 @@ class AppBrand(unittest.TestCase):
                 if name == "Capy Here":
                     self.assertEqual(("/changename", guid, "Capy Space"), pc.call_args.args[:3])
 
+    @unittest.skipUnless(sys.platform == "win32", "Win32 window titles (hubwin)")
     def test_recognizes_current_and_legacy_hubs(self):
         self.assertEqual("Capy Space", hubwin.TITLE)
         for name in ("Capy Space", "Capy Here", "MyRecall"):
@@ -128,6 +130,7 @@ class AppBrand(unittest.TestCase):
         for identity in (clsid, '"myrecall.ask.fallback"', '"myrecall:" + Uri.EscapeDataString(q.Trim())'):
             self.assertIn(identity, ext)
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows Start menu shortcuts")
     def test_per_user_windows_shortcuts(self):
         powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
         with tempfile.TemporaryDirectory(prefix="Capy link fixture ") as folder:

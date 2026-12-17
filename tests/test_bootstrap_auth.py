@@ -115,6 +115,7 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(self.request("/", Cookie="myrecall=expired!", **{"X-MyRecall-Token": self.token})[0], 403)
         self.assertEqual(self.request("/app.js?t=" + self.token, Cookie="myrecall=expired")[0], 403)
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows native smoke (qualification/native_smoke.py)")
     def test_edge_loaded_accessibility_and_refresh(self):
         from test_capyplugins_ui import PluginsBrowserTests as runtime
         runtime.setUpClass()

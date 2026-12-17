@@ -7,6 +7,9 @@ from threading import Thread
 import unittest
 from unittest.mock import patch
 
+if sys.platform != "win32":
+    raise unittest.SkipTest("the Windows audio DLL (WASAPI)")
+
 import numpy as np
 
 APP = Path(__file__).resolve().parents[1] / "app"

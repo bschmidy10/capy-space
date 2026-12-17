@@ -27,6 +27,9 @@ const documentHTML = '<!doctype html><html data-theme="dark"><head><style>' + cf
     '--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND']});
   try {
     const page = await browser.newPage({offline:true, serviceWorkers:'block', viewport:{width:390,height:820}});
+    // Start from full transparency whatever the host's setting is (macOS CI machines report Reduce Transparency).
+    await (await page.context().newCDPSession(page)).send('Emulation.setEmulatedMedia',
+      {features:[{name:'prefers-reduced-transparency', value:'no-preference'}]});
     const unexpected = [], errors = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.route('**/*', route => {

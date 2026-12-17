@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 import myrecall as mr
 
 
+@unittest.skipUnless(sys.platform == "win32", "Windows clipboard listener and global hotkeys; test_mac_shortcuts.py covers the Mac")
 class ClipboardIntegration(unittest.TestCase):
     def test_duplicate_notifications_cannot_store_the_skipped_copy(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(mr, "STATE_PATH", Path(folder) / "state.json"):

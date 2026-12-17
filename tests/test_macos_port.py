@@ -119,6 +119,10 @@ class HubControlSocket(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(dir="/tmp")
         self.path = Path(self.dir) / "overlay.sock"
+        # With Shield on (the default) the server may reach only <data folder>/overlay.sock. Put this fixture's
+        # socket there, so it passes Shield's guard whether or not an earlier test installed it.
+        import shieldpolicy
+        self.enterContext(patch.object(shieldpolicy, "_STATE_PATH", Path(self.dir) / "shield-policy.json"))
         self.got = []
         self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.server.bind(str(self.path))

@@ -251,6 +251,10 @@ class ForegroundTests(unittest.TestCase):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))  # Reserved but not listening.
             self.cfg_path.write_text(json.dumps({"web_port": sock.getsockname()[1]}), encoding="utf-8")
+            if os.name != "nt":
+                # macOS drops a connection to a bound socket that isn't listening (a timeout, not a refusal),
+                # so free the port: nothing listening there is what "Capy is absent" looks like on a Mac.
+                sock.close()
             self.assertTrue(q.capy_idle(600))
         self.cfg_path.write_text("invalid", encoding="utf-8")
         self.assertFalse(q.capy_idle(0))

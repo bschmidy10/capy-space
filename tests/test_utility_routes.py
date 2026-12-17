@@ -63,7 +63,7 @@ class Boundaries(unittest.TestCase):
         self.locked = True
         self.assertEqual(self.request(switch, {"enabled": False}, self.auth)[0], 423)
         self.locked = False
-        with patch("os.startfile") as handoff:
+        with patch("capyplatform.open_path") as handoff:
             self.assertEqual(self.request("/api/open-source-link", link, self.auth)[0], 403)
             handoff.assert_not_called()
             self.assertFalse(self.request(switch, {"enabled": False}, self.auth)[1]["enabled"])

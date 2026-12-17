@@ -34,6 +34,7 @@ class ActiveOverlayTests(unittest.TestCase):
         self.o.status(dict(STATUS, command="prompt"))
         self.assertEqual(self.o.target,T)
 
+    @unittest.skipUnless(sys.platform == "win32", "Win32 named mutex (ctypes.set_last_error)")
     def test_singleton_reacquires_after_old_child_and_bounds_its_wait(self):
         create=Mock(side_effect=(71,72,73))
         close,wait=Mock(),Mock()
