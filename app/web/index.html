@@ -528,6 +528,11 @@
   @keyframes capypulse { 0% { opacity: .55; transform: scale(.92); } 100% { opacity: 0; transform: scale(1.25); } }
   @keyframes capytalk { 50% { transform: translateY(1.5%) scaleY(.985); } }
   @media (prefers-reduced-motion: reduce) { .capy svg, .capy * { animation: none !important; } .capy.listening::after { display: none; } }
+  /* While the overlay is put away the page stays loaded for an instant show, but WebKit may still count it as visible:
+     stop every animation and live blur so the hidden page costs no GPU or WindowServer time. */
+  body.overlay-hidden *, body.overlay-hidden *::before, body.overlay-hidden *::after {
+    animation-play-state: paused !important; transition: none !important;
+    backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
   .capythink { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
   .capythink i { width: 5px; height: 5px; border-radius: 50%; background: var(--capy-orange); opacity: .35; animation: capydot 1.2s infinite; }
   .capythink i:nth-of-type(2) { animation-delay: .2s; } .capythink i:nth-of-type(3) { animation-delay: .4s; }
