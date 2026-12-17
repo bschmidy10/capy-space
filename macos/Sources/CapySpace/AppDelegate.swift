@@ -145,7 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             self.refreshModelsItem()
         }
         models.onFinished = { [weak supervisor] target, ok in
-            if (target == .core || target == .photo) && ok { supervisor?.restart() }
+            if (target == .core || target == .photo || target == .smart) && ok { supervisor?.restart() }
         }
         overlay.onMediaSetup = { [weak models] in models?.offerMedia() }
         overlay.onPrivacySetup = { [weak self] in self?.openPrivacySettings() }

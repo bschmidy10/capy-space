@@ -116,8 +116,52 @@ def llamacpp_exe(cfg) -> Path:
     return bin_dir(ROOT) / LLAMA
 
 
+# The optional smarter chat model for Apple Silicon Macs with 32 GB or more: Gemma 4 12B (Q4_0, ~6.7 GB, + its vision
+# projector), downloaded on request by install-mac.sh --smart-model-only into its own folder so it never replaces the
+# standard E4B/E2B chat model. Once installed it is used instead of the standard model unless llm_smart is false.
+SMART_DIR = ROOT / "models" / "chat-12b"
+SMART_MODEL = "gemma-4-12b-it-Q4_0.gguf"
+SMART_PROJ = "mmproj-gemma-4-12b-it-F16.gguf"
+SMART_MIN_RAM = 32 * 2**30
+SMART_MIN_BYTES = 6_000_000_000  # a complete Q4_0 file (6.74 GB); anything smaller is a partial copy
+
+
+def total_ram() -> int:
+    """Physical memory in bytes (0 when unknown). Only needed on a Mac here."""
+    if not IS_MAC:
+        return 0
+    try:
+        return int(subprocess.run(["/usr/sbin/sysctl", "-n", "hw.memsize"], capture_output=True, text=True,
+                                  timeout=5).stdout.strip() or 0)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 0
+
+
+def smart_supported() -> bool:
+    """Apple Silicon with at least 32 GB of unified memory: the 12B weights, their context and the rest of Capy fit
+    without pushing other apps into swap."""
+    return metal() and total_ram() >= SMART_MIN_RAM
+
+
+def smart_installed() -> bool:
+    try:
+        return ((SMART_DIR / SMART_MODEL).stat().st_size >= SMART_MIN_BYTES
+                and (SMART_DIR / SMART_PROJ).stat().st_size > 0)
+    except OSError:
+        return False
+
+
+def smart_active(cfg) -> bool:
+    """Use the 12B model: it's installed, this Mac can hold it, the user hasn't turned it off, and no explicit
+    llm_gguf override is set."""
+    return not cfg.get("llm_gguf") and cfg.get("llm_smart") is not False and smart_supported() and smart_installed()
+
+
 def gguf_paths(cfg) -> tuple[Path | None, Path | None]:
-    """The chat model and its vision projector for llama.cpp: cfg llm_gguf / llm_mmproj, else GenieX's cached copy."""
+    """The chat model and its vision projector for llama.cpp: cfg llm_gguf / llm_mmproj, else the optional 12B model
+    on a Mac that has it, else GenieX's cached copy."""
+    if smart_active(cfg):
+        return SMART_DIR / SMART_MODEL, SMART_DIR / SMART_PROJ
     m = Path(cfg["llm_gguf"]) if cfg.get("llm_gguf") else None
     v = Path(cfg["llm_mmproj"]) if cfg.get("llm_mmproj") else None
     if not m:

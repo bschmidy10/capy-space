@@ -389,6 +389,55 @@ class KeyFile(unittest.TestCase):
             self.assertEqual("not a key", key_path.read_text())  # never silently replaced
 
 
+class SmartChatModel(unittest.TestCase):
+    """Gemma 4 12B is used on Apple silicon with 32 GB or more once both files are installed, unless turned off."""
+
+    def setUp(self):
+        import llmbackend
+        self.llm = llmbackend
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.smart = Path(self.folder.name) / "chat-12b"
+        self.smart.mkdir()
+        for target in (patch.object(llmbackend, "SMART_DIR", self.smart), patch.object(llmbackend, "SMART_MIN_BYTES", 4),
+                       patch.object(llmbackend, "metal", return_value=True)):
+            target.start()
+            self.addCleanup(target.stop)
+
+    def install(self):
+        (self.smart / self.llm.SMART_MODEL).write_bytes(b"GGUF")
+        (self.smart / self.llm.SMART_PROJ).write_bytes(b"GGUF")
+
+    def test_used_once_installed_on_a_32_gb_mac(self):
+        self.install()
+        with patch.object(self.llm, "total_ram", return_value=36 * 2**30):
+            self.assertEqual(self.llm.gguf_paths({}), (self.smart / self.llm.SMART_MODEL, self.smart / self.llm.SMART_PROJ))
+            self.assertTrue(self.llm.smart_active({"llm_smart": True}))
+
+    def test_not_used_below_32_gb_off_or_partial(self):
+        with patch.object(self.llm, "total_ram", return_value=36 * 2**30):
+            self.assertFalse(self.llm.smart_active({}))  # nothing installed
+            (self.smart / self.llm.SMART_MODEL).write_bytes(b"GG")  # a partial download
+            (self.smart / self.llm.SMART_PROJ).write_bytes(b"GGUF")
+            self.assertFalse(self.llm.smart_active({}))
+            self.install()
+            self.assertFalse(self.llm.smart_active({"llm_smart": False}))
+            self.assertFalse(self.llm.smart_active({"llm_gguf": "/elsewhere/custom.gguf"}))
+        with patch.object(self.llm, "total_ram", return_value=24 * 2**30):
+            self.assertFalse(self.llm.smart_active({}))
+        with patch.object(self.llm, "total_ram", return_value=64 * 2**30), patch.object(self.llm, "metal", return_value=False):
+            self.assertFalse(self.llm.smart_active({}))
+
+    def test_installer_pins_both_files(self):
+        script = (APP.parent / "install-mac.sh").read_text()
+        self.assertIn("--smart-model-only) SMART_ONLY=1", script)
+        self.assertRegex(script, r'SMART_SHA="[0-9a-f]{64}"')
+        self.assertRegex(script, r'SMART_PROJ_SHA="[0-9a-f]{64}"')
+        self.assertIn(f"chat-12b/{self.llm.SMART_MODEL}", script)
+        self.assertIn(f"chat-12b/{self.llm.SMART_PROJ}", script)
+        self.assertIn('[ "$RAM_GB" -ge 32 ]', script)
+
+
 class MacSettings(unittest.TestCase):
     def test_deep_think_needs_memory(self):
         import myrecall

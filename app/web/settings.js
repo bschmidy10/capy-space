@@ -543,6 +543,8 @@ function renderMorePrefs(p, shortcuts) {
     <div class="prefs" id="scbox"></div>
     </details>
     <details class="pref-sub"><summary>Local model tuning</summary><div class="prefs">
+      ${p.smart_model_installed ? tog("llm_smart", "Use the smarter chat model", "Gemma 4 12B gives better answers than the standard model but writes them about half as fast and uses about 9 GB of memory while loaded. It switches on the next question.")
+        : p.smart_model_supported ? `<p class="muted">This Mac has enough memory for a smarter chat model, Gemma 4 12B (about 6.9 GB). Download it from Media setup in the Capy Space menu.</p>` : ""}
       <div class="pref"><label for="pref-llm_context_tokens"><b>Conversation context</b></label>
         <span class="pref-measure"><input id="pref-llm_context_tokens" data-pk="llm_context_tokens" type="number" min="4096" max="32768" value="${p.llm_context_tokens ?? 8192}" class="hkrec"> tokens</span></div>
       <div class="pref"><label for="pref-llm_threads"><b>CPU threads</b></label>
