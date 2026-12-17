@@ -255,7 +255,7 @@ class FileIndexPausesWithoutAModel(unittest.TestCase):
         import fileindex
         c = sqlite3.connect(":memory:")
         c.row_factory = sqlite3.Row
-        c.execute("CREATE TABLE files (id INTEGER PRIMARY KEY, path TEXT, size INTEGER, mtime REAL)")
+        c.execute("CREATE TABLE files (id INTEGER PRIMARY KEY, path TEXT, size INTEGER, mtime REAL, sha TEXT)")
         files = [(f"/tmp/f{i}.txt", 10, 1.0) for i in range(50)]
         calls = []
 

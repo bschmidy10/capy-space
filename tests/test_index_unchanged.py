@@ -26,10 +26,14 @@ class UnchangedFiles(unittest.TestCase):
         self.root.mkdir()
         dbfile = self.tmp / "files.db"
 
+        opened = []
+
         def connect():
             c = sqlite3.connect(dbfile, check_same_thread=False)
             c.row_factory = sqlite3.Row
+            opened.append(c)
             return c
+        self.addCleanup(lambda: [c.close() for c in opened])  # Windows can't delete an open database
         self.enterContext(patch.object(fileindex, "files_db", connect))
         self.enterContext(patch.object(fileindex, "STATUS", self.tmp / "status.json"))
         self.enterContext(patch.object(power, "mode", return_value="full"))
@@ -38,7 +42,6 @@ class UnchangedFiles(unittest.TestCase):
             self.embeds.extend(texts), [np.zeros(2, dtype=np.float32) for _ in texts])[1]))
         fileindex.init_files_db()
         self.c = connect()
-        self.addCleanup(self.c.close)
         self.cfg = {"files_roots": [str(self.root)]}
         self.note = self.root / "note.txt"
         self.note.write_text("quarterly plan")
