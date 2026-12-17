@@ -25,7 +25,8 @@ def setUpModule():
     modules = patch.dict(sys.modules)
     modules.start()
     unittest.addModuleCleanup(modules.stop)
-    for name in ("myrecall", "launch", "hubwin", "briefing", "websearch"):
+    # hubwin.py is the Win32 hub finder; on a Mac osenv maps the name to hubmac, so leave that mapping alone.
+    for name in ("myrecall", "launch", "briefing", "websearch") + (("hubwin",) if sys.platform == "win32" else ()):
         sys.modules.pop(name, None)
     path = list(sys.path)
     unittest.addModuleCleanup(sys.path.__setitem__, slice(None), path)
@@ -33,7 +34,10 @@ def setUpModule():
     import myrecall as mr
     import branding
     import briefing
-    import hubwin
+    if sys.platform == "win32":
+        import hubwin
+    else:
+        hubwin = None
     import launch
     import screenctx
     import shieldredaction
