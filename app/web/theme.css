@@ -318,6 +318,16 @@ body.mac-window .content { background: var(--bg); }
 }
 :root[data-transparency="reduced"] body.mac-window { background: var(--side-bg) !important; }
 
+/* Mac compact side panel: one docked sheet of Liquid Glass beside your apps. The host draws the glass and rounds
+   its corners, so the page tints it more lightly than the full-screen overlay and lays its chrome flat on it
+   instead of floating a second card. Reading surfaces stay solid. */
+:root { --side-panel-tint: light-dark(rgb(246 249 255 / .52), rgb(16 24 37 / .6)); }
+:root:not([data-transparency="reduced"]) body.overlay.native-backdrop.mac-side-panel { background: var(--side-panel-tint) !important; }
+body.overlay.mac-side-panel :is(#appNav, .content > header) {
+  box-shadow: inset 0 1px 0 var(--space-highlight); border-color: var(--hairline);
+}
+#ovdock[aria-pressed="true"] { color: var(--accent); background: var(--hover); }
+
 /* Motion: new surfaces settle in, nothing bounces. */
 @keyframes surface-enter { from { translate: 0 6px; scale: .985; opacity: 0; } }
 @keyframes question-enter { from { translate: 0 8px; opacity: 0; } }
