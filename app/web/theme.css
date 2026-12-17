@@ -208,8 +208,8 @@ header .search { border-color: transparent !important; box-shadow: none; }
   background: var(--panel); background-image: none; box-shadow: var(--shadow-float); backdrop-filter: none;
 }
 #main .home-hub .ask:focus-within, #main .conversation-home .ask:focus-within {
-  border-color: color-mix(in srgb, var(--capy-accent) 50%, transparent) !important;
-  box-shadow: var(--shadow-float), 0 0 0 4px var(--workspace-accent-bg) !important;
+  border-color: color-mix(in srgb, var(--capy-accent) 38%, transparent) !important;
+  box-shadow: var(--shadow-float), 0 0 0 3px color-mix(in srgb, var(--capy-accent) 9%, transparent) !important;
 }
 .ask .askbar { border-top-color: var(--hairline); }
 #main .home-hub .askbar .btn.go { border-radius: 10px; padding-inline: 14px; }
@@ -258,7 +258,7 @@ header .search { border-color: transparent !important; box-shadow: none; }
 #main .conversation-home .home-shortcuts .ico { width: 15px; height: 15px; color: var(--capy-accent-ink); }
 #main .conversation-home:not(.in-chat) .home-recent { border-top: 0; text-align: center; color: var(--muted); }
 #main .conversation-home:not(.in-chat) .home-recent[open] { text-align: start; }
-#main .conversation-home .home-recent summary { display: inline-block; font-weight: 550; font-size: 13px; color: var(--muted); }
+#main .conversation-home .home-recent summary { font-weight: 550; font-size: 13px; color: var(--muted); }
 #main .conversation-home .home-recent summary:hover { color: var(--text); }
 .composer-context { border-color: transparent !important; background: transparent; color: var(--text2); }
 .composer-context:hover { background: var(--hover); border-color: transparent; }
@@ -288,14 +288,14 @@ header .search { border-color: transparent !important; box-shadow: none; }
 
 /* Overlay: a launcher over the desktop. Chrome is one glass strip with ghost controls; the narrow layout's page
    switcher is a segmented control instead of a second toolbar. */
-body.overlay:not(.mac-window) :is(#appNav, .content > header) { border-radius: 16px; box-shadow: var(--shadow-pop); }
+body.overlay:not(.mac-window) :is(#appNav, .content > header) { border-radius: 16px; box-shadow: var(--shadow-float); }
 .ovctl { gap: 2px; }
 .ovctl button { width: 30px; height: 30px; border-radius: 8px; border-color: transparent !important; background: transparent; box-shadow: none; }
 .ovctl button:hover { background: var(--hover); }
 body.overlay .nav-trigger { border-color: transparent !important; background: transparent; box-shadow: none; }
 @media (max-width: 760px) {
   body.overlay .workspace-nav:not([hidden]) {
-    margin: 0 8px 8px; padding: 2px; gap: 2px; border-radius: 10px; background: var(--space-inset);
+    margin: 0 8px 8px; padding: 2px; gap: 2px; border-radius: 10px; background: var(--hover);
   }
   body.overlay .workspace-nav button { min-height: 30px; border-radius: 8px; font-size: 12.5px; color: var(--text2); }
   body.overlay .workspace-nav button.on { background: var(--panel); color: var(--text); box-shadow: var(--shadow-segment); }
@@ -375,21 +375,21 @@ body.mac-window .content { background: var(--bg); }
 /* ---------- Secondary screens ---------- */
 
 /* Disclosures read as quiet text buttons with a chevron that turns, the way Finder and Settings do it. */
-:is(#historyFilters, .cl-manage, .cl-actions) > summary {
+:is(#historyFilters, .cl-manage, .cl-actions, .home-recent) > summary {
   list-style: none; display: inline-flex; align-items: center; gap: 6px; width: fit-content;
   padding: 5px 10px 5px 8px; border: 1px solid transparent; border-radius: 8px;
   color: var(--text2); font-size: 13px; font-weight: 550; cursor: pointer; background: transparent;
 }
-:is(#historyFilters, .cl-manage, .cl-actions) > summary::-webkit-details-marker { display: none; }
-:is(#historyFilters, .cl-manage, .cl-actions) > summary::marker { content: ""; }
-:is(#historyFilters, .cl-manage, .cl-actions) > summary::before {
+:is(#historyFilters, .cl-manage, .cl-actions, .home-recent) > summary::-webkit-details-marker { display: none; }
+:is(#historyFilters, .cl-manage, .cl-actions, .home-recent) > summary::marker { content: ""; }
+:is(#historyFilters, .cl-manage, .cl-actions, .home-recent) > summary::before {
   content: ""; width: 10px; height: 10px; flex: none; background: currentColor; transition: transform .15s ease;
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 2l3 3-3 3'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 2l3 3-3 3'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-:is(#historyFilters, .cl-manage, .cl-actions)[open] > summary::before { transform: rotate(90deg); }
-:is(#historyFilters, .cl-manage, .cl-actions) > summary:hover,
-:is(#historyFilters, .cl-manage, .cl-actions)[open] > summary { color: var(--text); background: var(--hover); }
+:is(#historyFilters, .cl-manage, .cl-actions, .home-recent)[open] > summary::before { transform: rotate(90deg); }
+:is(#historyFilters, .cl-manage, .cl-actions, .home-recent) > summary:hover,
+:is(#historyFilters, .cl-manage, .cl-actions, .home-recent)[open] > summary { color: var(--text); background: var(--hover); }
 #historyFilters > summary { margin-inline-start: -8px; }
 
 /* Screen history: snapshots sit like photos, with the details under them instead of in a box. */
@@ -502,3 +502,37 @@ body.mac-window .content { background: var(--bg); }
 #preferences .app-rule .pref-measure { color: var(--text2); font-size: 13px; }
 #preferences .app-rule-add { justify-self: start; }
 #preferences .app-rules-pref > .pref-copy { display: grid; gap: 3px; flex: none; min-height: 0; }
+
+/* Pop-up menus: a quiet field with a small chevron, not a bold system button. */
+#main select:is(.btn, .hkrec) {
+  appearance: none; -webkit-appearance: none; font-weight: 500; padding-inline: 10px 28px;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 15px) 52%, calc(100% - 11px) 52%; background-size: 4px 4px; background-repeat: no-repeat;
+}
+
+/* Meeting notes: name and start on one line, source and microphone beneath, then a searchable list. */
+#main .mrec-main { display: flex; gap: 10px; align-items: center; }
+#main .mrec-main #mtitle {
+  flex: 1; min-width: 0; height: var(--field-height); padding-inline: 12px; font-size: 13px;
+  border: 1px solid var(--hairline); border-radius: var(--field-radius); background: var(--panel); box-shadow: none;
+}
+#main .mrec-main .recgo { height: var(--field-height); flex: none; }
+#main .mrec-options { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-top: 12px; }
+#main #mmicLabel { display: inline-flex; align-items: center; gap: 8px; color: var(--text2); font-size: 13px; }
+#main #mmicLabel[hidden] { display: none; }
+#main .mrec-hint { margin: 12px 0 0; font-size: 12.5px; }
+#main .recgo .rec-dot { display: inline-block; width: 8px; height: 8px; margin-inline-end: 8px; border-radius: 50%; background: currentColor; }
+#main .mlist-head { display: flex; align-items: center; gap: 12px; margin-top: 28px; }
+#main .mlist-head h2 { margin: 0; flex: 1; }
+#main .msearch { position: relative; display: block; width: min(16rem, 100%); }
+#main .msearch::before {
+  content: ""; position: absolute; inset-inline-start: 10px; top: 50%; width: 13px; height: 13px; translate: 0 -50%;
+  background: var(--muted); pointer-events: none;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Ccircle cx='6' cy='6' r='4.25'/%3E%3Cpath d='M9.2 9.2L12.5 12.5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Ccircle cx='6' cy='6' r='4.25'/%3E%3Cpath d='M9.2 9.2L12.5 12.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+#main .msearch input {
+  width: 100%; height: var(--control-height); padding-inline: 30px 10px; font: inherit; font-size: 13px; color: var(--text);
+  border: 1px solid var(--hairline); border-radius: var(--field-radius); background: var(--panel);
+}
+#main .msearch input:focus-visible { outline: 2px solid var(--workspace-focus); outline-offset: 1px; }
