@@ -288,14 +288,14 @@ header .search { border-color: transparent !important; box-shadow: none; }
 
 /* Overlay: a launcher over the desktop. Chrome is one glass strip with ghost controls; the narrow layout's page
    switcher is a segmented control instead of a second toolbar. */
-body.overlay:not(.mac-window) :is(#appNav, .content > header) { border-radius: 16px; box-shadow: var(--shadow-pop); }
+body.overlay:not(.mac-window) :is(#appNav, .content > header) { border-radius: 16px; box-shadow: var(--shadow-float); }
 .ovctl { gap: 2px; }
 .ovctl button { width: 30px; height: 30px; border-radius: 8px; border-color: transparent !important; background: transparent; box-shadow: none; }
 .ovctl button:hover { background: var(--hover); }
 body.overlay .nav-trigger { border-color: transparent !important; background: transparent; box-shadow: none; }
 @media (max-width: 760px) {
   body.overlay .workspace-nav:not([hidden]) {
-    margin: 0 8px 8px; padding: 2px; gap: 2px; border-radius: 10px; background: var(--space-inset);
+    margin: 0 8px 8px; padding: 2px; gap: 2px; border-radius: 10px; background: var(--hover);
   }
   body.overlay .workspace-nav button { min-height: 30px; border-radius: 8px; font-size: 12.5px; color: var(--text2); }
   body.overlay .workspace-nav button.on { background: var(--panel); color: var(--text); box-shadow: var(--shadow-segment); }
