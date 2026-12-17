@@ -38,7 +38,7 @@ leave the machine.
 ## Install
 
 **Windows:** download `CapySpace-Setup.exe` from the [latest release](https://github.com/bschmidy10/capy-space/releases/latest)
-and run it. It installs for your account only (no administrator rights), lists every download and the model terms
+and run it (release builds are code-signed once [signing is set up](installer/SIGNING.md)). It installs for your account only (no administrator rights), lists every download and the model terms
 before fetching anything, and later updates itself from new releases. It needs Python 3.11 and the .NET 9 Desktop
 Runtime (`winget install Python.Python.3.11 Microsoft.DotNet.DesktopRuntime.9`).
 
