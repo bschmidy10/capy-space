@@ -50,6 +50,19 @@ DOC_EXT = {".pdf", ".docx", ".pptx", ".xlsx"}
 IMG_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
 SKIP_DIRS = re.compile(r"\\(node_modules|\.git|\.svn|\.venv|venv|__pycache__|AppData|\$Recycle\.Bin|site-packages|"
                        r"\.cache|\.idea|\.vs|bin\\Debug|obj)(\\|$)", re.I)
+# Folders that are one thing to the user (an app, a Photos library) or that tools regenerate (build output): their
+# insides are never what someone searches for, and coding tools rewrite thousands of them a day, each one a re-index.
+BUNDLE_DIR = re.compile(r"\.(app|framework|bundle|plugin|appex|xpc|kext|dsym|xcarchive|photoslibrary|musiclibrary|"
+                        r"tvlibrary|pkg|mpkg)$", re.I)
+GENERATED_DIRS = {"dist", "build", "target", "out", ".next", ".nuxt", ".svelte-kit", "deriveddata", "coverage", "pods",
+                  ".gradle", ".tox", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".turbo", ".parcel-cache",
+                  ".build", ".swiftpm", "vendor"}
+# A folder holding one of these is a code project. Its source files churn all day under editors and coding agents;
+# only its documents are indexed unless files_index_code is on. Its build output is never indexed.
+PROJECT_MARKERS = (".git", "package.json", "Cargo.toml", "pyproject.toml", "setup.py", "go.mod", "Package.swift",
+                   "pom.xml", "build.gradle", "build.gradle.kts", "Gemfile", "composer.json", "CMakeLists.txt",
+                   "Makefile", "requirements.txt")
+PROJECT_DOC_EXT = {".md", ".markdown", ".txt", ".rtf", ".pdf", ".docx", ".pptx", ".xlsx"}
 CLOUD_ONLY = 0x400000 | 0x40000 | 0x1000  # RECALL_ON_DATA_ACCESS | RECALL_ON_OPEN | OFFLINE
 HIDDEN_SYSTEM = 0x2 | 0x4
 CHUNK, OVERLAP, MAX_CHUNKS = 1200, 200, 250  # 250 chunks ~ 250 KB of text, enough for long PDFs
@@ -309,19 +322,36 @@ def _accessible(path):
     return True
 
 
-def scan(roots: list[str], max_mb: int):
+def _is_project(dirpath: str, filenames, dirnames) -> bool:
+    names = set(filenames) | set(dirnames)
+    return any(marker in names for marker in PROJECT_MARKERS)
+
+
+def scan(roots: list[str], max_mb: int, index_code: bool = False):
     for root in roots:
         if not _accessible(root):
             continue
+        project_depth = None  # how deep the outermost code project starts, while inside one
         for dirpath, dirnames, filenames in os.walk(root):
             normalized_dir = dirpath.replace("/", "\\") + "\\"
             if not _accessible(dirpath) or SKIP_DIRS.search(normalized_dir):
                 dirnames[:] = []
                 continue
+            depth = dirpath.rstrip("/\\").count(os.sep)
+            if project_depth is not None and depth <= project_depth:
+                project_depth = None  # walked back out of the project
+            if project_depth is None and dirpath != root and _is_project(dirpath, filenames, dirnames):
+                project_depth = depth
+            in_project = project_depth is not None
+            code_only_docs = in_project and not index_code
             dirnames[:] = [d for d in dirnames if not d.startswith(".")
                            and not SKIP_DIRS.search(normalized_dir + d + "\\")
+                           and not BUNDLE_DIR.search(d)
+                           and not (in_project and d.lower() in GENERATED_DIRS)
                            and _accessible(os.path.join(dirpath, d))]
             for fn in filenames:
+                if code_only_docs and os.path.splitext(fn)[1].lower() not in PROJECT_DOC_EXT:
+                    continue
                 p = os.path.join(dirpath, fn)
                 try:
                     shieldpolicy.require_local_path(p)
@@ -510,7 +540,7 @@ def run_once(c, cfg, vision, stop):
     roots = configured_roots(cfg)
     known = {r["path"]: (r["id"], r["size"], r["mtime"]) for r in c.execute("SELECT id, path, size, mtime FROM files")}
     seen, todo = set(), []
-    for path, size, mtime in scan(roots, cfg.get("files_max_mb", 200)):
+    for path, size, mtime in scan(roots, cfg.get("files_max_mb", 200), cfg.get("files_index_code", False)):
         if stop.is_set() or not cfg.get("fileindex", True):
             return 0, 0  # A partial scan cannot determine which files are gone.
         seen.add(path)
