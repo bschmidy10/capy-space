@@ -39,6 +39,12 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   when it is already open. The shortcut uses a listen-only Input Monitoring permission and can be turned off in
   the menu. Review the window label, choose **Use window**, and send a question to capture it. You can also open
   the chooser from the **Window** button in Ask Capy or through **Go to** (⇧⌘K).
+- **Hold Command to talk:** Hold one Command key on its own for a moment (0.4 s) and speak. The screen dims and
+  blurs slightly while a glass card shows your words live; let go and Ask Capy opens with the question and answers or
+  acts on it. Any other key, modifier or click cancels, so ⌘ shortcuts are unaffected. Speech is recognized by macOS's
+  on-device recognizer only (Microphone and Speech Recognition permissions, asked on first use); the microphone is on
+  only while you hold. It shares the double-tap listener and can be turned off in the menu
+  (Advanced › Keyboard shortcuts).
 - **Full-screen panel** uses the safe area on the display with the pointer, leaving room for the camera housing,
   menu bar and Dock. It hides on Esc, the ✕ button, or a click into another app,
   and gives focus back to the app you were in. The page stays loaded between uses.

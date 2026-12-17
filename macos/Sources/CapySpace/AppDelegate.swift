@@ -29,6 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var hotKey: GlobalHotKey?
     private var commandTapShortcut: GlobalCommandTap?
     private var commandTapItem: NSMenuItem?
+    private var voiceModeItem: NSMenuItem?
+    private var voiceMode: VoiceMode?
     private var commandTapPermissionItem: NSMenuItem?
     private enum CommandTapState: String {
         case off = "Off"
@@ -37,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         case ready = "Ready"
     }
     private static let commandTapPreference = "DoubleCommandTap"
+    private static let voiceModePreference = "HoldCommandVoice"
     private var clipboardHotKey: GlobalHotKey?
     private var captionsHotKey: GlobalHotKey?
     private var captions: CaptionPanel?
@@ -192,8 +195,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                              view: "home")
             }
         }
+        let voice = VoiceMode()
+        // Released ⌘: the words go to Ask Capy's inbox as a typed question would, and Ask Capy opens to answer or act.
+        voice.onAsk = { [weak self] words in
+            guard let self, let client = self.client else { return }
+            client.call("/api/hub/inject", body: ["text": words]) { [weak self] _ in self?.overlay?.show(view: "home") }
+        }
+        voiceMode = voice
         let commandStatus = refreshCommandTapShortcut()
         overlay.log("Double-tap Command: \(commandStatus.rawValue)")
+        overlay.log("Hold Command to talk: \(voiceModeEnabled ? commandStatus.rawValue : CommandTapState.off.rawValue)")
 
         clickToDo.log = { [weak overlay] message in overlay?.log(message) }
 
@@ -261,6 +272,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         guard let supervisor, !terminating else { return .terminateNow }
         terminating = true
         commandTapShortcut = nil
+        voiceMode?.cancel()
         statusPopover?.close()
         overlay?.hide(restoreFocus: true)
         captions?.hide()
@@ -407,6 +419,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         actualSizeItem = add(view, "Actual Size", #selector(resetZoom), key: "0")
         let shortcuts = addSubmenu(advanced, "Keyboard shortcuts")
         commandTapItem = add(shortcuts, "Double-tap ⌘ for window context", #selector(toggleCommandTapShortcut))
+        voiceModeItem = add(shortcuts, "Hold ⌘ to talk to Capy", #selector(toggleVoiceMode))
         commandTapPermissionItem = add(shortcuts, "Allow Input Monitoring…",
                                        #selector(requestCommandTapPermission))
         add(shortcuts, "Check shortcuts…", #selector(checkShortcuts))
@@ -682,18 +695,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         UserDefaults.standard.object(forKey: Self.commandTapPreference) as? Bool ?? true
     }
 
+    private var voiceModeEnabled: Bool {
+        UserDefaults.standard.object(forKey: Self.voiceModePreference) as? Bool ?? true
+    }
+
+    /// One listen-only event tap serves double-tap ⌘ and hold ⌘; it exists only while either is on and permitted.
     @discardableResult
     private func refreshCommandTapShortcut() -> CommandTapState {
-        let enabled = commandTapEnabled
+        let doubleTap = commandTapEnabled
+        let voice = voiceModeEnabled
+        let enabled = doubleTap || voice
         let permitted = enabled && GlobalCommandTap.isPermitted
         if !permitted {
             commandTapShortcut = nil
         } else if commandTapShortcut?.isActive != true {
-            commandTapShortcut = GlobalCommandTap { [weak self] in
-                self?.overlay?.toggle(view: "context")
+            commandTapShortcut = GlobalCommandTap()
+        }
+        if let tap = commandTapShortcut {
+            if doubleTap {
+                tap.onDoubleTap = { [weak self] in self?.overlay?.toggle(view: "context") }
+            } else {
+                tap.onDoubleTap = nil
+            }
+            if voice {
+                tap.onHold = { [weak self] event in self?.voiceHold(event) }
+            } else {
+                tap.onHold = nil
             }
         }
-        commandTapItem?.state = enabled ? .on : .off
+        if !voice || commandTapShortcut == nil { voiceMode?.cancel() }
+        commandTapItem?.state = doubleTap ? .on : .off
+        voiceModeItem?.state = voice ? .on : .off
         commandTapPermissionItem?.isHidden = !enabled || permitted
         if !enabled { return .off }
         if !permitted { return .needsPermission }
@@ -702,6 +734,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     @objc private func toggleCommandTapShortcut() {
         UserDefaults.standard.set(!commandTapEnabled, forKey: Self.commandTapPreference)
+        refreshCommandTapShortcut()
+    }
+
+    private func voiceHold(_ event: CommandHoldGesture.Output) {
+        switch event {
+        case .began: voiceMode?.begin()
+        case .ended: voiceMode?.finish()
+        case .cancelled: voiceMode?.cancel()
+        case .none, .armed: break
+        }
+    }
+
+    @objc private func toggleVoiceMode() {
+        UserDefaults.standard.set(!voiceModeEnabled, forKey: Self.voiceModePreference)
         refreshCommandTapShortcut()
     }
 
@@ -724,7 +770,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let clash = clashes.isEmpty ? "" : "\n\n\(clashes.joined(separator: " and ")) also use\(clashes.count == 1 ? "s" : "") "
             + "\(hotkeySpec) by default. If \(hotkeySpec) opens \(clashes.count == 1 ? "it" : "them") instead of Capy, "
             + "change the shortcut there, or set mac_hotkey (for example \"ctrl+option+space\") in Capy's config.json."
-        alert.informativeText = "\(hotkeySpec) — \(primary)\(ask)\nDouble-tap ⌘ — \(command.rawValue)" + click + clash
+        let doubleTap = commandTapEnabled ? command.rawValue : CommandTapState.off.rawValue
+        let hold = voiceModeEnabled ? command.rawValue : CommandTapState.off.rawValue
+        alert.informativeText = "\(hotkeySpec) — \(primary)\(ask)\nDouble-tap ⌘ — \(doubleTap)\nHold ⌘ to talk — \(hold)"
+            + click + clash
         alert.addButton(withTitle: "Done")
         if command == .needsPermission {
             alert.addButton(withTitle: "Open Input Monitoring")
