@@ -691,7 +691,11 @@ async function handleVision(q, image) {
   await finishAnswer(msg, () => doChat(msg), q, "chat", image, hub.speak);
 }
 
+// The Mac app's notch island shows a reply that finishes while Ask Capy is closed: tell it when one starts and ends.
+const islandPost = (message) => { if (window.chrome?.webview?.platform === "macos") window.chrome.webview.postMessage(message); };
+
 async function finishAnswer(msg, run, q, mode, image, readAloud) {
+  islandPost("answer-start");
   try {
     await run();
   } catch (error) {
@@ -705,6 +709,8 @@ async function finishAnswer(msg, run, q, mode, image, readAloud) {
       if ($("#chatAnnouncement")) $("#chatAnnouncement").textContent = stopped ? "Reply stopped." : "Capy’s reply is ready.";
       if (!stopped && readAloud) speak(msg.spoken || msg.content);
     }
+    const reply = String(msg.spoken || msg.content || "").slice(0, 400);
+    islandPost(!stopped && !msg.retry && reply.trim() && hub.chat.includes(msg) ? "answer-done:" + reply : "answer-end");
   }
 }
 
