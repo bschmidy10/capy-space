@@ -887,6 +887,27 @@ async function checkHistoryStatus(page, proof) {
       await page.waitForFunction(()=>fixture.host.at(-1)==="titlebar-drag:full");
       await page.evaluate(() => fixture.receive({type:"appearance", window:false}));
       assert.equal(await page.evaluate(()=>document.body.classList.contains("mac-window")),false);
+      // Docked as the compact side panel: the host says so, the header's dock control and the tool catalog both
+      // ask the host to undock, and the hub fits the narrow column without sideways scrolling.
+      await page.setViewportSize({width:420,height:860});
+      await page.evaluate(() => fixture.receive({type:"show", view:"home", bg:"native"}));
+      await page.evaluate(() => fixture.receive({type:"appearance", window:false, panel:true}));
+      assert.equal(await page.evaluate(()=>document.body.classList.contains("mac-side-panel")),true);
+      const dock = page.getByRole("button",{name:"Side panel",exact:true});
+      assert.equal(await dock.getAttribute("aria-pressed"),"true");
+      assert.equal(await dock.getAttribute("title"),"Undock the side panel");
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      await shot("mac-side-panel");
+      await page.emulateMedia({colorScheme:"dark"}); await shot("mac-side-panel-dark");
+      await page.emulateMedia({colorScheme:"light"});
+      await dock.press("Enter");
+      assert.equal(await page.evaluate(()=>fixture.host.at(-1)),"toggle-side-panel");
+      await page.evaluate(()=>showTools());
+      await catalog.getByRole("button",{name:"Compact side panel",exact:true}).press("Enter");
+      await page.waitForFunction(()=>fixture.host.filter(m=>m==="toggle-side-panel").length===2);
+      await page.evaluate(() => fixture.receive({type:"appearance", window:false, panel:false}));
+      assert.equal(await page.evaluate(()=>document.body.classList.contains("mac-side-panel")),false);
+      assert.equal(await dock.getAttribute("aria-pressed"),"false");
       await page.setViewportSize({width:1280,height:800});
       await page.evaluate(() => fixture.receive({type:"show", view:"create", job:"aabbccddeeff", bg:"native"}));
       await el("#cstatus").filter({hasText:"Waiting for power"}).waitFor();

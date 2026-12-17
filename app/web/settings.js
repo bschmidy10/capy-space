@@ -527,6 +527,8 @@ function renderMorePrefs(p, shortcuts) {
       ${tog("power_save", "Save battery", "On battery: file indexing and image descriptions wait for the charger, screen history checks half as often, and the search index catches up in small batches")}
       ${tog("power_pause_history_on_saver", "Pause screen history in energy saver", "Pause snapshots in Energy Saver or when the battery is low.")}
       <div class="pref"><label for="pref-power_low_percent"><b>Treat the battery as low at</b></label><span class="pref-measure"><input type="number" id="pref-power_low_percent" data-pk="power_low_percent" min="5" max="60" value="${p.power_low_percent ?? 20}" class="hkrec" style="width:80px"> %</span></div>
+      ${mac ? `<div class="pref"><label for="pref-low_power"><b>Low-power mode<br><span class="muted" style="font-weight:400">Pauses screen history, indexing and photo descriptions, and answers with the smaller model if it's installed. Automatic turns it on with macOS Low Power Mode or a low battery.</span></b></label>
+        <select id="pref-low_power" data-pk="low_power" class="hkrec" style="width:200px">${[["auto", "Automatic"], ["on", "On"], ["off", "Off"]].map(([v, l]) => `<option value="${v}" ${(p.low_power || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>` : ""}
     </div>
     ${windows ? `<details class="pref-sub" id="prefs-power"><summary>Windows power modes</summary>
     <div class="prefs" id="pwrbox"><div class="pref"><span class="spinner"></span></div></div>
@@ -543,6 +545,8 @@ function renderMorePrefs(p, shortcuts) {
     <div class="prefs" id="scbox"></div>
     </details>
     <details class="pref-sub"><summary>Local model tuning</summary><div class="prefs">
+      ${p.smart_model_installed ? tog("llm_smart", "Use the smarter chat model", "Gemma 4 12B gives better answers than the standard model but writes them about half as fast and uses about 9 GB of memory while loaded. It switches on the next question.")
+        : p.smart_model_supported ? `<p class="muted">This Mac has enough memory for a smarter chat model, Gemma 4 12B (about 6.9 GB). Download it from Media setup in the Capy Space menu.</p>` : ""}
       <div class="pref"><label for="pref-llm_context_tokens"><b>Conversation context</b></label>
         <span class="pref-measure"><input id="pref-llm_context_tokens" data-pk="llm_context_tokens" type="number" min="4096" max="32768" value="${p.llm_context_tokens ?? 8192}" class="hkrec"> tokens</span></div>
       <div class="pref"><label for="pref-llm_threads"><b>CPU threads</b></label>

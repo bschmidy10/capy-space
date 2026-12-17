@@ -14,6 +14,7 @@ from unittest.mock import patch
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+import editsessions
 import myrecall as app
 import photoedit
 import upscale
@@ -111,7 +112,7 @@ class ServiceQuality(unittest.TestCase):
         from concurrent.futures import ThreadPoolExecutor
         from test_media_quality import TileModel
 
-        self.enterContext(patch.object(app, "EDITS", {}))
+        self.enterContext(patch.object(editsessions, "EDITS", {}))
         self.enterContext(patch.object(app, "db", side_effect=AssertionError("Archive access")))
         handler = app.make_handler({"lock_with_hello": False}, None, None, "fixture", threading.Event())
         server = self.enterContext(ThreadingHTTPServer(("127.0.0.1", 0), handler))
@@ -162,7 +163,7 @@ class ServiceQuality(unittest.TestCase):
                     self.assertEqual(status, 200)
                 other_path = "/api/edit/" + other["id"] + "/image.png?version=1"
                 self.assertEqual(request("GET", other_path), (200, app._png(original)))
-                self.assertEqual(len(app.EDITS), 5)
+                self.assertEqual(len(editsessions.EDITS), 5)
                 duplicate = pool.submit(request, "POST", path)
             finally:
                 release.set()
@@ -196,8 +197,8 @@ class ServiceQuality(unittest.TestCase):
 
         session = app.EditSession(Image.new("RGB", (3, 4), "blue"), "synthetic.png")
         session.push(Image.new("RGB", (6, 8), "red"))
-        with patch.dict(app.EDITS, fixture=session), ThreadPoolExecutor(1) as pool:
-            with app._edit_lock:  # a different session is using the model
+        with patch.dict(editsessions.EDITS, fixture=session), ThreadPoolExecutor(1) as pool:
+            with editsessions._edit_lock:  # a different session is using the model
                 undo = pool.submit(app.edit_action, "fixture", "undo", b"", {"version": ["2"]}).result(timeout=2)
                 self.assertEqual((undo["version"], undo["w"], undo["h"], undo["can_undo"]), (3, 3, 4, False))
                 session.push(Image.new("RGB", (12, 16), "green"))
@@ -207,7 +208,7 @@ class ServiceQuality(unittest.TestCase):
 
     def test_failed_upscale_keeps_pixels_history_and_revision(self):
         session = app.EditSession(Image.new("RGBA", (8, 4), (2, 9, 128, 42)), "fixture.png")
-        with patch.dict(app.EDITS, fixture=session), patch.object(upscale, "_session", side_effect=RuntimeError("fixture model offline")) as model:
+        with patch.dict(editsessions.EDITS, fixture=session), patch.object(upscale, "_session", side_effect=RuntimeError("fixture model offline")) as model:
             for qs in ({}, {"version": ["7"]}, {"version": ["1"], "scale": ["3"]}):
                 with self.assertRaises(ValueError):
                     app.edit_action("fixture", "upscale", b"", qs)
@@ -243,7 +244,7 @@ class ServiceQuality(unittest.TestCase):
         image.putpixel((0, 0), (30, 100, 200, 0))
         editor = app.EditSession(image, "transparent.png")
         cutout = Image.new("RGBA", image.size, (40, 60, 100, 128))
-        with patch.dict(app.EDITS, demo=editor), patch.object(photoedit, "remove_background", return_value=cutout), \
+        with patch.dict(editsessions.EDITS, demo=editor), patch.object(photoedit, "remove_background", return_value=cutout), \
              patch.object(photoedit, "blur_background", return_value=image.convert("RGB")):
             app.edit_action("demo", "blur", b"", {})
             self.assertEqual(editor.current.getchannel("A").tobytes(), bytes([0, 128]))

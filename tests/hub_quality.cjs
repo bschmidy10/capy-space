@@ -182,7 +182,7 @@ async function conversation(page) {
   await page.evaluate(() => commit());
   await textIs(page,".sres","Applied");
   await card.getByRole("button", {name:"Open Settings page"}).press("Enter");
-  await textIs(page, ".card.setting", "Couldn’t open Windows Settings");
+  await textIs(page, ".card.setting", "Couldn’t open Settings");
   await page.evaluate(async () => { await showPrefs(); await showHome(); });
   const undo = card.getByRole("button",{name:"Undo"});
   await undo.press("Space"); await textIs(page, ".card.setting", "Couldn’t undo");
@@ -625,7 +625,9 @@ async function jobs(page) {
     }
     if (["settings","macSettings"].includes(cfg.case)) await page.addStyleTag({path:path.join(cfg.web,"settings-workspace.css")});
     await page.addScriptTag({path:path.join(cfg.web,"settings.js")});
-    await page.addScriptTag({path:path.join(cfg.web,"hub.js")});
+    for (const script of ["hub.js", "hub-voice.js", "hub-conversation.js", "hub-web.js", "hub-routing.js"]) {
+      await page.addScriptTag({path:path.join(cfg.web, script)});
+    }
     await ({home,temporaryAndBranches,conversation,chatLifecycle,chatLayout,settings,macSettings,tools,jobs})[cfg.case](page);
     assert.deepEqual(errors, []);
     assert.deepEqual(unexpected, []);

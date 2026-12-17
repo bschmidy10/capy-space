@@ -25,10 +25,39 @@ Use one Gemma 4 baseline across platforms and choose the runtime and optional mo
 
 | Hardware | Daily model | Candidate to qualify separately |
 |---|---|---|
-| Apple Silicon laptop with 16 GB or more | Gemma 4 E4B GGUF with its matching vision projector, llama.cpp Metal | Gemma 4 12B on machines with at least 32 GB unified memory. Compare latency, memory pressure and battery draw before offering it as an optional quality choice. |
+| Apple Silicon laptop with 16 GB or more | Gemma 4 E4B GGUF with its matching vision projector, llama.cpp Metal | Offered: Gemma 4 12B Q4_0 on Macs with at least 32 GB unified memory, as an optional download (see below). Battery draw is still to be measured. |
 | Apple Silicon with 8 GB, and CPU-only Windows | Gemma 4 E2B for constrained machines | E4B when the machine meets the interactive latency target and has enough memory left for other apps. |
 | Windows on Snapdragon X | Gemma 4 E4B with GenieX on battery and Capy's existing llama.cpp performance path on AC | Qualify any replacement on the NPU before changing the default, including screenshot questions. |
 | Windows with a discrete GPU | Gemma 4 E4B with CUDA or Vulkan as the portable starting point | Gemma 4 12B or 26B A4B where weights, vision buffers and context fit the available VRAM with room for the desktop. |
+
+#### Gemma 4 12B on 32 GB Macs
+
+**Media setup… › Download smarter chat** (or `install-mac.sh --smart-model-only`) installs Gemma 4 12B Q4_0 and its
+F16 vision projector (about 6.9 GB, Apache-2.0) into `models/chat-12b/`, on Apple silicon with 32 GB or more only.
+ggml-org publishes only the base 12B model, so the instruction-tuned GGUF comes from Unsloth, pinned to one revision
+and checked by SHA-256. Once both files are complete, `llmbackend.gguf_paths` uses it in place of E4B. **Settings ›
+Advanced › Local model tuning › Use the smarter chat model** switches back (`llm_smart: false`) and unloads the running
+model so the next question loads the other one. An explicit `llm_gguf` still wins.
+
+Measured on an M3 Pro with 36 GB, plugged in, llama.cpp b12966 Metal, Capy's launch flags
+([results](qualification/smart_model/results-m3pro-36gb.json), [script](qualification/smart_model/bench_12b.py)):
+
+| | Gemma 4 E4B Q4_0 | Gemma 4 12B Q4_0 |
+|---|---|---|
+| Checkable questions right (28: arithmetic, dates, extraction, logic) | 21 | 27 |
+| Synthetic invoice screenshot read correctly | yes | yes |
+| Writing speed | 27 tok/s | 14-15 tok/s |
+| Reading speed (prompt) | 779 tok/s | 190 tok/s |
+| First word, short question (warm) | 0.05-0.08 s | 0.10-0.29 s |
+| First word, new ~2,900-token prompt | 3.7 s | 15.4 s |
+| Screenshot question, whole answer | 1.4 s | 3.2 s |
+| Load time | 3.6 s | 4.8 s |
+| Resident memory while loaded | 5.6-5.7 GB | 9.1-9.5 GB |
+
+The 12B model answers noticeably better but writes at half the speed and reads long context four times more slowly,
+so questions that pull in a lot of screen history wait longer for the first word. That is why it stays an opt-in
+download rather than the default. Still to measure: battery draw over equal intervals, and memory pressure beside a
+busy desktop.
 
 Use the same embedding model until a migration has been qualified. Changing the chat model does not require changing
 the search index. Keep the vision projector matched to the selected GGUF. Sports scores continue to use provider data.
@@ -104,13 +133,18 @@ also tests the bundled runtime and packages the disk image.
   socket. `activecontext_mac.py` binds the point, window number and process id with the same checks as
   `activecontext.py`. Do it runs one approved Accessibility operation on that control (`agent._MacPointedAction`,
   `agent_mac.PointedControl`): press, select, expand or collapse, or set a field's value; no scrolling yet.
+  The Capy follows mouse events rather than a timer and looks up the window only once the pointer rests; the panel
+  is Liquid Glass on macOS 26. Design and the Windows comparison: `macos/ACTIVE-OVERLAY.md`.
 - **Mini bar**: the menu-bar app draws it (`macos/Sources/CapySpace/MiniBarPanel.swift`, ⌃⌥A,
-  `mac_minibar_hotkey`) and streams `/api/quick` like the Tk bar. The quick route never answers with a Windows
-  Settings page on a Mac. Explorer's right-click Summarize has no Finder twin yet; use Services › Ask Capy about this.
+  `mac_minibar_hotkey`) and streams `/api/quick` like the Tk bar. Setting requests open Mac System Settings pages. Explorer's right-click Summarize has no Finder twin yet; use Services › Ask Capy about this.
 - **Click to Do**: the menu-bar app does it natively (`macos/Sources/CapySpace/ClickToDo.swift`, ⌃⌥Q,
   `mac_clicktodo_hotkey`): ScreenCaptureKit freezes the screen, Vision finds the text, and the boxes, selection and
   action panel are AppKit. AI actions and "Add to calendar" go through `/api/clicktodo/action`; the prompts are shared
   with Windows in `clickactions.py`.
+- **Settings agent**: `app/settings_mac.py`. After Apply, Capy changes and reads back Dark Mode, volume, mute,
+  built-in display brightness, Wi-Fi, Bluetooth and Do Not Disturb. Every other match opens its System Settings page
+  (`x-apple.systempreferences:`). Do Not Disturb runs the user's "Capy Focus On" / "Capy Focus Off" shortcuts,
+  because macOS has no public Focus switch, and confirms the change only with Full Disk Access.
 - **Still Windows-only**: power plans, and clipboard
   file-list entries.
 

@@ -119,6 +119,10 @@ class HubControlSocket(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(dir="/tmp")
         self.path = Path(self.dir) / "overlay.sock"
+        # With Shield on (the default) the server may reach only <data folder>/overlay.sock. Put this fixture's
+        # socket there, so it passes Shield's guard whether or not an earlier test installed it.
+        import shieldpolicy
+        self.enterContext(patch.object(shieldpolicy, "_STATE_PATH", Path(self.dir) / "shield-policy.json"))
         self.got = []
         self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.server.bind(str(self.path))
@@ -146,6 +150,19 @@ class HubControlSocket(unittest.TestCase):
         self.assertEqual(["show prefs\n", "toggle\n", "hide\n"], self.got)
         popen.assert_not_called()
 
+    def test_dock_toggles_the_side_panel(self):
+        with patch.object(hubmac, "_send", return_value=True) as send, \
+                patch.object(hubmac.subprocess, "Popen") as popen:
+            self.assertEqual("toggled", hubmac.toggle_dock())
+        send.assert_called_once_with("dock")
+        popen.assert_not_called()
+
+    def test_dock_without_the_app_reports_it(self):
+        with patch.object(hubmac, "_send", return_value=False), patch.object(hubmac.subprocess, "Popen"), \
+                patch.object(hubmac.time, "sleep"):
+            with self.assertRaises(LookupError):
+                hubmac.toggle_dock()
+
     def test_unknown_views_are_dropped(self):
         with patch.object(hubmac, "SOCKET", self.path):
             hubmac.overlay_cmd("show https://example.com")
@@ -159,6 +176,24 @@ class HubControlSocket(unittest.TestCase):
             hubmac.overlay_cmd("hide")  # never launches just to hide
         self.assertEqual(1, popen.call_count)
         self.assertIn(hubmac.BUNDLE_ID, popen.call_args[0][0])
+
+    def test_active_overlay_toggles_the_companion(self):
+        posted = []
+        with patch.object(hubmac, "SOCKET", self.path), \
+                patch.object(hubmac, "_post_to_hub", lambda cfg, path, body: posted.append((path, body))):
+            hubmac.toggle_hub({"hub_style": "active"})
+            hubmac.toggle_hub({"hub_style": "active"}, "files")  # other views still open the hub
+            hubmac.companion_command({}, "prompt")
+        self.assertEqual([("/api/active-overlay/open", {"command": "toggle"}),
+                          ("/api/active-overlay/open", {"command": "prompt"})], posted)
+        self.assertEqual(["toggle files\n"], self.got)
+
+    def test_active_overlay_falls_back_to_settings(self):
+        def refuse(cfg, path, body):
+            raise OSError("Active Overlay is off")
+        with patch.object(hubmac, "SOCKET", self.path), patch.object(hubmac, "_post_to_hub", refuse):
+            hubmac.toggle_hub({"hub_style": "active"})
+        self.assertEqual(["show prefs\n"], self.got)
 
 
 class Exclusions(unittest.TestCase):
@@ -389,6 +424,55 @@ class KeyFile(unittest.TestCase):
             self.assertEqual("not a key", key_path.read_text())  # never silently replaced
 
 
+class SmartChatModel(unittest.TestCase):
+    """Gemma 4 12B is used on Apple silicon with 32 GB or more once both files are installed, unless turned off."""
+
+    def setUp(self):
+        import llmbackend
+        self.llm = llmbackend
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.smart = Path(self.folder.name) / "chat-12b"
+        self.smart.mkdir()
+        for target in (patch.object(llmbackend, "SMART_DIR", self.smart), patch.object(llmbackend, "SMART_MIN_BYTES", 4),
+                       patch.object(llmbackend, "metal", return_value=True)):
+            target.start()
+            self.addCleanup(target.stop)
+
+    def install(self):
+        (self.smart / self.llm.SMART_MODEL).write_bytes(b"GGUF")
+        (self.smart / self.llm.SMART_PROJ).write_bytes(b"GGUF")
+
+    def test_used_once_installed_on_a_32_gb_mac(self):
+        self.install()
+        with patch.object(self.llm, "total_ram", return_value=36 * 2**30):
+            self.assertEqual(self.llm.gguf_paths({}), (self.smart / self.llm.SMART_MODEL, self.smart / self.llm.SMART_PROJ))
+            self.assertTrue(self.llm.smart_active({"llm_smart": True}))
+
+    def test_not_used_below_32_gb_off_or_partial(self):
+        with patch.object(self.llm, "total_ram", return_value=36 * 2**30):
+            self.assertFalse(self.llm.smart_active({}))  # nothing installed
+            (self.smart / self.llm.SMART_MODEL).write_bytes(b"GG")  # a partial download
+            (self.smart / self.llm.SMART_PROJ).write_bytes(b"GGUF")
+            self.assertFalse(self.llm.smart_active({}))
+            self.install()
+            self.assertFalse(self.llm.smart_active({"llm_smart": False}))
+            self.assertFalse(self.llm.smart_active({"llm_gguf": "/elsewhere/custom.gguf"}))
+        with patch.object(self.llm, "total_ram", return_value=24 * 2**30):
+            self.assertFalse(self.llm.smart_active({}))
+        with patch.object(self.llm, "total_ram", return_value=64 * 2**30), patch.object(self.llm, "metal", return_value=False):
+            self.assertFalse(self.llm.smart_active({}))
+
+    def test_installer_pins_both_files(self):
+        script = (APP.parent / "install-mac.sh").read_text()
+        self.assertIn("--smart-model-only) SMART_ONLY=1", script)
+        self.assertRegex(script, r'SMART_SHA="[0-9a-f]{64}"')
+        self.assertRegex(script, r'SMART_PROJ_SHA="[0-9a-f]{64}"')
+        self.assertIn(f"chat-12b/{self.llm.SMART_MODEL}", script)
+        self.assertIn(f"chat-12b/{self.llm.SMART_PROJ}", script)
+        self.assertIn('[ "$RAM_GB" -ge 32 ]', script)
+
+
 class MacSettings(unittest.TestCase):
     def test_deep_think_needs_memory(self):
         import myrecall
@@ -423,13 +507,15 @@ class MacSettings(unittest.TestCase):
         self.assertEqual(77, capture.call_args[1]["helper_pid"])
         self.assertTrue(capture.call_args[1]["want_image"])
 
-    def test_mini_bar_settings_route_is_windows_only(self):
+    def test_mini_bar_settings_route_on_windows_and_mac(self):
         import myrecall
-        question = "turn on dark mode"
-        with patch.object(myrecall, "IS_WINDOWS", True):
-            self.assertEqual("settings", myrecall.quick_route(question, allow_web=False))
-        with patch.object(myrecall, "IS_WINDOWS", False):
-            self.assertNotEqual("settings", myrecall.quick_route(question, allow_web=False))
+        for question in ("turn on dark mode", "turn on do not disturb"):
+            with patch.object(myrecall, "IS_WINDOWS", True):
+                self.assertEqual("settings", myrecall.quick_route(question, allow_web=False))
+            with patch.object(myrecall, "IS_WINDOWS", False), patch.object(myrecall.sys, "platform", "darwin"):
+                self.assertEqual("settings", myrecall.quick_route(question, allow_web=False))
+            with patch.object(myrecall, "IS_WINDOWS", False), patch.object(myrecall.sys, "platform", "linux"):
+                self.assertNotEqual("settings", myrecall.quick_route(question, allow_web=False))
 
 class PortableBackup(unittest.TestCase):
     def test_same_record_format_as_windows(self):

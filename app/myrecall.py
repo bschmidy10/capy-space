@@ -16,7 +16,7 @@ import http.server
 import io
 import json
 import logging
-import math
+import math  # noqa: F401  (the route modules use these through myrecall)
 import os
 import re
 import secrets
@@ -39,11 +39,12 @@ from pathlib import Path
 import osenv  # noqa: F401  (sets LOCALAPPDATA on macOS/Linux before the modules below read it)
 from osenv import EXE, IS_WINDOWS, bin_dir, profile_root
 import numpy as np
-from PIL import Image, ImageChops, ImageOps, UnidentifiedImageError
+from PIL import Image, UnidentifiedImageError
 
 from branding import DISPLAY_NAMES, HUB_TITLES
 import attachments
 import capyutilities
+import editsessions
 import clipprivacy
 import clipstore
 from activemode import COMPANION
@@ -53,6 +54,10 @@ import history as historydb
 import foreground
 import meetings
 import workspaces
+from editsessions import EditSession, _png, do_upscale  # noqa: F401  (myrecall.EditSession etc.)
+from filesearch import (FILEVEC, QUESTION_WORDS, STOPWORDS, FileVectors, file_context, files_db,  # noqa: F401
+                        files_passages, files_search, files_similar)
+from wakeword import WakeWord
 import trustedlocal
 import shieldlocal
 import shieldpolicy
@@ -179,6 +184,7 @@ DEFAULT_CONFIG = {
     "power_save": True,                   # battery-aware: on battery, pause indexing and check the screen less often
     "power_pause_history_on_saver": True, # energy saver on (or battery low): pause screen history, like Windows Recall
     "power_low_percent": 20,              # battery % treated like energy saver
+    "low_power": "auto",                  # low-power mode: "auto" (energy saver / Low Power Mode / low battery), "on", "off"
     "captions_language": None,            # None = auto-detect, or e.g. "es"
     "captions_translate_to": "English",   # or "Off", "Spanish", ...
     "captions_show_original": True,
@@ -1150,183 +1156,7 @@ def ask(c, cfg, embedder: Embedder, question: str) -> dict:
     return {"answer": out["choices"][0]["message"]["content"], "sources": hits, "seconds": round(time.time() - t, 1)}
 
 
-# --------------------------------------------------------------------------- file search (index built by fileindex.py)
-
-
-class FileVectors:
-    """Cached matrices of file-chunk embeddings, kept current as the index grows.
-
-    Memory: this is the largest thing the service holds (768 floats per chunk), so it is loaded in batches rather
-    than as one list of every blob plus a joined copy, new chunks are appended instead of reloading everything on
-    each search while the indexer runs, and release() lets the memory guard drop it (the next search reloads)."""
-
-    WIDTH = 768
-    BATCH = 4096
-
-    def __init__(self):
-        self.lock = threading.Lock()
-        self.release()
-
-    def release(self):
-        with self.lock:
-            self.sig = None
-            self.text = self.image = (np.zeros(0, np.int64), np.zeros((0, self.WIDTH), np.float32))
-            self.text_cids = np.zeros(0, np.int64)  # chunk id of each row in self.text (for Ask my files)
-
-    def _rows(self, fc, space, after):
-        cur = fc.execute("SELECT file_id, emb, id FROM chunks WHERE space=? AND emb IS NOT NULL AND id>? ORDER BY id",
-                         (space, after))
-        fids, mats, cids = [], [], []
-        width = self.WIDTH * 4
-        while True:
-            batch = cur.fetchmany(self.BATCH)
-            if not batch:
-                break
-            batch = [r for r in batch if r[1] is not None and len(r[1]) == width]
-            if not batch:
-                continue
-            fids.append(np.fromiter((r[0] for r in batch), np.int64, len(batch)))
-            cids.append(np.fromiter((r[2] for r in batch), np.int64, len(batch)))
-            mats.append(np.frombuffer(b"".join(r[1] for r in batch), np.float32).reshape(-1, self.WIDTH).copy())
-        if not mats:
-            return np.zeros(0, np.int64), np.zeros((0, self.WIDTH), np.float32), np.zeros(0, np.int64)
-        return np.concatenate(fids), np.concatenate(mats), np.concatenate(cids)
-
-    def get(self, fc):
-        count, top = fc.execute("SELECT count(*), max(id) FROM chunks").fetchone()
-        sig = (count, top)
-        with self.lock:
-            if sig == self.sig:
-                return self.text, self.image
-            after = 0
-            if self.sig is not None and self.sig[1] is not None and top is not None and top >= self.sig[1]:
-                added = fc.execute("SELECT count(*) FROM chunks WHERE id>?", (self.sig[1],)).fetchone()[0]
-                if count - self.sig[0] == added:  # only new chunks since the last load: append them
-                    after = self.sig[1]
-            for space in ("text", "image"):
-                ids, mat, cids = self._rows(fc, space, after)
-                if after:
-                    old_ids, old_mat = getattr(self, space)
-                    ids, mat = np.concatenate([old_ids, ids]), np.concatenate([old_mat, mat])
-                    if space == "text":
-                        cids = np.concatenate([self.text_cids, cids])
-                setattr(self, space, (ids, mat))
-                if space == "text":
-                    self.text_cids = cids
-            self.sig = sig
-            return self.text, self.image
-
-
-FILEVEC = FileVectors()
-
-
-def files_db():
-    return capydb.connect(DATA / "files.db", rows=True, timeout=30, check_same_thread=False)
-
-
-def _highlight(text: str, q: str) -> str:
-    terms = [t for t in re.findall(r"\w{3,}", q.lower())]
-    low = text.lower()
-    pos = min([low.find(t) for t in terms if low.find(t) >= 0] or [0])
-    snip = text[max(0, pos - 60): pos + 220].replace("\n", " ")
-    for t in sorted(set(terms), key=len, reverse=True):
-        snip = re.sub(rf"(?i)\b({re.escape(t)}\w*)", r"[[\1]]", snip)
-    return ("… " if pos > 60 else "") + snip
-
-
-STOPWORDS = set("""a an the of or and for to in on at with from by my me i is are was were be been it its this that
-these those some any all find show search look looking file files document documents about like""".split())
-
-
-def files_search(embedder: Embedder, q: str, limit=40) -> dict:
-    if not (DATA / "files.db").exists():
-        return {"files": [], "images": []}
-    fc = files_db()
-    try:
-        terms = [t for t in re.findall(r"\w+", q.lower()) if len(t) >= 2 and t not in STOPWORDS]
-        fts_rank: dict[int, int] = {}
-        best_chunk: dict[int, int] = {}
-        loose: set[int] = set()  # matched only some of the words
-        for mode, cap in (("AND", 200), ("OR", 30)):
-            if not terms or (mode == "OR" and (len(terms) < 2 or len(fts_rank) >= 5)):
-                break
-            # all words: allow prefixes (invoice -> invoices); some words: exact only (photo must not hit Photoshop)
-            fq = " AND ".join(f'"{t}"*' for t in terms) if mode == "AND" else " OR ".join(f'"{t}"' for t in terms)
-            rows = fc.execute("SELECT ch.id, ch.file_id FROM chunks_fts JOIN chunks ch ON ch.id = chunks_fts.rowid "
-                              "WHERE chunks_fts MATCH ? ORDER BY bm25(chunks_fts, 1.0, 3.0) LIMIT ?", (fq, cap)).fetchall()
-            for r in rows:
-                if r["file_id"] not in fts_rank:
-                    fts_rank[r["file_id"]] = len(fts_rank)
-                    best_chunk[r["file_id"]] = r["id"]
-                    if mode == "OR":
-                        loose.add(r["file_id"])
-        (tids, tmat), (iids, imat) = FILEVEC.get(fc)
-        vec_rank: dict[int, int] = {}
-        img_rank: dict[int, int] = {}
-        img_score: dict[int, float] = {}
-        try:
-            qv = embedder.embed([f"search_query: {q}"])[0]
-            if len(tids):
-                sims = tmat @ qv
-                per_file: dict[int, float] = {}
-                for fid, s in zip(tids.tolist(), sims.tolist()):
-                    if s > per_file.get(fid, -1):
-                        per_file[fid] = s
-                if per_file:
-                    # keep only matches close to the best one; unrelated text still scores ~0.55-0.62 with nomic
-                    floor = max(0.62, max(per_file.values()) - 0.07)
-                    ranked = sorted((f for f in per_file if per_file[f] >= floor), key=lambda f: -per_file[f])[:60]
-                    vec_rank = {f: i for i, f in enumerate(ranked)}
-            import imagesearch
-            qi = imagesearch.query_vector(q) if len(iids) else None  # the photo model's own words (one shared space)
-            if qi is not None:
-                isims = imat @ qi
-                order = np.argsort(-isims)
-                # keep the clear leaders of this query among all photos
-                cutoff = float(np.median(isims) + 1.5 * isims.std())
-                for i in order[:16]:
-                    if isims[i] >= cutoff:
-                        img_rank[int(iids[i])] = len(img_rank)
-                        img_score[int(iids[i])] = float(isims[i])
-        except Exception as e:
-            log.warning("file semantic search unavailable: %s", e)
-        # a partial keyword hit only counts when the meaning also matches
-        fts_rank = {f: r for f, r in fts_rank.items() if f not in loose or f in vec_rank or f in img_rank}
-        cand = set(fts_rank) | set(vec_rank) | set(img_rank)
-        meta = {r["id"]: r for r in fc.execute(
-            f"SELECT id, path, name, kind, size, mtime FROM files WHERE id IN ({','.join(map(str, cand)) or '0'})")}
-        scores: dict[int, float] = {}
-        for f in cand:
-            s = 1 / (60 + fts_rank[f]) if f in fts_rank else 0
-            s += 1 / (60 + vec_rank[f]) if f in vec_rank else 0
-            if f in img_rank:  # how an image looks counts more than stray words found inside it
-                s += 1.5 / (60 + img_rank[f])
-            scores[f] = s
-        top = sorted((f for f in cand if f in meta), key=lambda f: -scores[f])
-
-        def snippet(fid):
-            cid = best_chunk.get(fid)
-            row = (fc.execute("SELECT text FROM chunks WHERE id=?", (cid,)).fetchone() if cid else
-                   fc.execute("SELECT text FROM chunks WHERE file_id=? AND space='text' ORDER BY idx DESC LIMIT 1", (fid,)).fetchone())
-            return _highlight(row["text"], q) if row and row["text"] else ""
-
-        def item(fid, how):
-            m = meta[fid]
-            return {"id": fid, "name": m["name"], "path": m["path"], "folder": str(Path(m["path"]).parent),
-                    "kind": m["kind"], "size": m["size"], "mtime": m["mtime"], "match": how}
-
-        docs, images = [], []
-        for f in top:
-            if meta[f]["kind"] == "image":
-                if len(images) < 16:
-                    how = "looks like" if f in img_rank else "text in image"
-                    images.append({**item(f, how), "score": round(img_score.get(f, 0), 3)})
-            elif len(docs) < limit:
-                how = "both" if f in fts_rank and f in vec_rank else ("keyword" if f in fts_rank else "meaning")
-                docs.append({**item(f, how), "snippet": snippet(f)})
-        return {"files": docs, "images": images}
-    finally:
-        fc.close()
+# --------------------------------------------------------------------------- file search: filesearch.py
 
 
 # --------------------------------------------------------------------------- Ask my files (answers from your documents)
@@ -1552,8 +1382,8 @@ def quick_route(q: str, previous=None, allow_web=True) -> str:
         return "meeting"
     if re.search(_Q, s) and re.search(_DOCS, s):
         return "files"
-    # Settings answers name a Windows Settings page; elsewhere the question goes on to the other routes.
-    if IS_WINDOWS and re.search(r"\b(turn (on|off)|brightness|volume|mute|dark mode|light mode|bluetooth|wi-?fi|night light|too (bright|dim|loud|quiet)|"
+    # Settings answers name a Windows Settings or Mac System Settings page; elsewhere the question goes on.
+    if (IS_WINDOWS or sys.platform == "darwin") and re.search(r"\b(turn (on|off)|brightness|volume|mute|dark mode|light mode|bluetooth|wi-?fi|night (light|shift)|do not disturb|too (bright|dim|loud|quiet)|"
                  r"power (mode|saving|saver)|battery saver|performance mode|max(imum)? performance|save (power|battery)|"
                  r"make the battery last)\b", s):
         return "settings"
@@ -1578,78 +1408,6 @@ def quick_route(q: str, previous=None, allow_web=True) -> str:
     except Exception:
         log.exception("web route")
     return "chat"
-
-
-def file_context(path: str, limit: int = 14000) -> tuple[str, str | None]:
-    """(text, image data URL) for a file the user right-clicked: documents as text (scans OCR'd), images for vision."""
-    import base64
-    import fileindex
-    p = Path(path)
-    if not p.is_file():
-        raise ValueError("file not found")
-    if p.suffix.lower() in fileindex.IMG_EXT:
-        with Image.open(p) as im:
-            from PIL import ImageOps
-            im = ImageOps.exif_transpose(im).convert("RGB")
-            im.thumbnail((1280, 1280))
-            buf = io.BytesIO()
-            im.save(buf, "JPEG", quality=88)
-        return "", "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
-    text = PAGE_MARK.sub(lambda m: f"(page {m.group(1)})", fileindex.extract_text(p) or "")
-    if len(text) > limit:  # long file: beginning and end, which usually carry the gist and the conclusions
-        text = text[: int(limit * 0.75)] + "\n\n[… middle of the document skipped …]\n\n" + text[-int(limit * 0.25):]
-    return text, None
-
-
-def files_similar(embedder: Embedder, path: str, k: int = 12) -> dict:
-    """Files most like this one: by look for pictures (image vectors), by meaning for documents (text vectors)."""
-    p = Path(path)
-    out = {"name": p.name, "path": path, "files": [], "images": []}
-    if not (DATA / "files.db").exists():
-        return out
-    fc = files_db()
-    try:
-        row = fc.execute("SELECT id, kind FROM files WHERE path=? COLLATE NOCASE", (str(p),)).fetchone()
-        (tids, tmat), (iids, imat) = FILEVEC.get(fc)
-        me = row["id"] if row else -1
-        image = (row["kind"] == "image") if row else p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif")
-        if image and row and len(iids):
-            sel = imat[iids == me]
-            ids, mat = iids, imat
-        else:
-            sel = tmat[tids == me] if row and len(tids) else np.zeros((0, 768), np.float32)
-            if row:  # skip the name-only stub vector: it would just find files with similar names
-                rows = fc.execute("SELECT emb FROM chunks WHERE file_id=? AND space='text' AND idx>0 AND emb IS NOT NULL", (me,)).fetchall()
-                if rows:
-                    sel = np.frombuffer(b"".join(r[0] for r in rows), np.float32).reshape(-1, 768)
-            if not len(sel):  # not indexed (yet): read it now
-                import fileindex
-                text = (fileindex.extract_text(p) or p.stem)[:3000]
-                sel = embedder.embed([f"search_document: {p.stem}: {text}"])
-            ids, mat = tids, tmat
-        if not len(sel) or not len(ids):
-            return out
-        q = sel.mean(axis=0)
-        q /= (np.linalg.norm(q) or 1)
-        sims = mat @ q
-        best: dict[int, float] = {}
-        for fid, s in zip(ids.tolist(), sims.tolist()):
-            if fid != me and s > best.get(fid, -1):
-                best[fid] = s
-        top = sorted(best, key=lambda f: -best[f])[: k * 2]
-        meta = {r["id"]: r for r in fc.execute(
-            f"SELECT id, path, name, kind, size, mtime FROM files WHERE id IN ({','.join(map(str, top)) or '0'})")}
-        for f in top:
-            m = meta.get(f)
-            if not m or m["path"].lower() == str(p).lower():
-                continue
-            item = {"id": f, "name": m["name"], "path": m["path"], "folder": str(Path(m["path"]).parent), "kind": m["kind"],
-                    "score": round(best[f], 3)}
-            (out["images"] if m["kind"] == "image" else out["files"]).append(item)
-        out["files"], out["images"] = out["files"][:k], out["images"][:k]
-        return out
-    finally:
-        fc.close()
 
 
 # --------------------------------------------------------------------------- AI clipboard
@@ -1969,6 +1727,29 @@ def deep_idle_loop(stop: threading.Event):
             _deep["proc"] = None
 
 
+def reload_chat_model() -> bool:
+    """The chat model choice changed (Gemma 4 12B on or off): stop the llama.cpp server Capy started so the next
+    question loads the other model. Gives up (the service restart then applies it) if a cold start holds the lock."""
+    global _llm_proc
+    if not _llm_start_lock.acquire(timeout=15):
+        return False
+    try:
+        proc = _llm_proc
+        if _llm_engine[0] != "llamacpp" or proc is None or proc.poll() is not None:
+            return False
+        log.info("chat model choice changed: unloading it (the new one loads on the next question)")
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        _llm_proc = None
+        _llm_power[0] = _llm_engine[0] = None
+        return True
+    finally:
+        _llm_start_lock.release()
+
+
 def llm_idle_unload(cfg, now: float | None = None) -> bool:
     """On battery, stop the chat model server (llama.cpp) after llm_unload_on_battery_minutes (5) without a question, to
     free its memory and GPU (several GB on a Mac). It starts again on the next question, which then waits a few
@@ -2003,10 +1784,44 @@ def llm_idle_unload(cfg, now: float | None = None) -> bool:
         _llm_start_lock.release()
 
 
+def llm_model_switch(cfg, now: float | None = None) -> bool:
+    """Low-power mode turned on or off and that changes which chat model llama.cpp should run (the smaller one on a
+    Mac): stop the server Capy started once it has been idle 45 s, and the next question starts the right model."""
+    global _llm_proc
+    proc = _llm_proc
+    if proc is None or proc.poll() is not None or _llm_engine[0] != "llamacpp":
+        return False
+    args = list(getattr(proc, "args", None) or [])
+    if "-m" not in args:
+        return False
+    import llmbackend
+    want = llmbackend.gguf_paths(cfg)[0]
+    if want is None or Path(want) == Path(args[args.index("-m") + 1]):
+        return False
+    if (time.time() if now is None else now) - _llm_last[0] < 45:  # never cut an answer off
+        return False
+    if not _llm_start_lock.acquire(blocking=False):
+        return False
+    try:
+        if _llm_proc is not proc:
+            return False
+        log.info("low-power mode changed: switching the chat model to %s on the next question", Path(want).name)
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        _llm_proc = None
+        _llm_power[0] = _llm_engine[0] = None
+        return True
+    finally:
+        _llm_start_lock.release()
+
+
 def llm_idle_loop(cfg, stop: threading.Event):
     while not stop.wait(60):
         try:
-            llm_idle_unload(cfg)
+            llm_idle_unload(cfg) or llm_model_switch(cfg)
         except Exception:
             log.exception("chat model idle unload")
 
@@ -2015,87 +1830,7 @@ DEEP_WORDS = re.compile(r"\b(think (hard|carefully|deeply|it through)|deep think
                         r"design (a|an|the)|architecture|debug this|why exactly)\b", re.I)
 
 
-# --------------------------------------------------------------------------- "Hey Capy" wake word
-
-class WakeWord:
-    _event = re.compile(r"WAKE (0[.,][89]\d|1[.,]00) (hey (?:cappy|capy)(?: space)?|hi cappy|okay cappy|hey (?:my )?recall|okay recall|hi recall)")
-
-    def __init__(self):
-        self.proc = None
-        self.last = ""
-
-    def run(self, cfg, stop: threading.Event, on_wake):
-        import shieldspeech
-
-        import shieldpolicy
-
-        grant = utility_context(cfg, None, stop)["grant_id"]
-
-        def permission():
-            if stop.is_set() or not cfg.get("wake_word", True) or power.mode(cfg) == "saver":
-                return None
-            revision = shieldpolicy.revision()
-            if revision == "invalid":
-                return None
-            identity = grant()
-            return (revision, identity) if identity is not None else None
-
-        original = None
-        try:
-            while not stop.wait(3):
-                current = permission()
-                if self.proc is not None and (current != original or self.proc.poll() is not None):
-                    self._close()
-                if current is not None and self.proc is None:
-                    original = current
-                    allowed = lambda expected=current: permission() == expected
-                    try:
-                        proc = shieldspeech.start_wake_listener(permitted=allowed)
-                    except (OSError, RuntimeError) as exc:
-                        log.warning("wake listener unavailable: %s", type(exc).__name__)
-                        continue
-                    self.proc = proc
-                    threading.Thread(target=self._read, args=(proc, allowed, on_wake),
-                                     daemon=True, name="wake-read").start()
-        finally:
-            self._close()
-
-    def _close(self):
-        proc, self.proc = self.proc, None
-        if proc is None:
-            return
-        try:
-            if proc.stdin:
-                try:
-                    proc.stdin.close()
-                except OSError:
-                    pass
-            if proc.poll() is None:
-                proc.terminate()
-            try:
-                proc.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait()
-        except OSError:
-            log.warning("wake listener stopped during cleanup")
-
-    def _read(self, proc, permitted, on_wake):
-        ready = False
-        with proc.stdout as lines:
-            for line in lines:
-                if self.proc is not proc or not permitted():
-                    return
-                line = line.rstrip("\r\n")
-                if line == "READY":
-                    ready = True
-                elif ready and self._event.fullmatch(line):
-                    self.last = line
-                    try:
-                        on_wake()
-                    except Exception:
-                        log.exception("wake")
-
+# --------------------------------------------------------------------------- "Hey Capy" wake word (wakeword.py)
 
 WAKE = WakeWord()
 
@@ -2179,88 +1914,6 @@ def agent_ctx(cfg, embedder, careful: bool = False) -> dict:
 
 _PASSAGES = {}
 _passage_lock = threading.Lock()
-QUESTION_WORDS = set("""what when where which who whom whose why how does do did can could should would will has have had
-say says said tell according please there any much many long need needs my our your their is are was were""".split())
-PAGE_MARK = re.compile(r"\[p\. (\d+)\]")
-
-
-def _page_of(fc, file_id: int, idx: int, text: str) -> int | None:
-    """PDF page a chunk starts on: its own first marker, else the last marker in the chunks before it."""
-    m = PAGE_MARK.search(text)
-    if m and m.start() < 40:
-        return int(m.group(1))
-    for (t,) in fc.execute("SELECT text FROM chunks WHERE file_id=? AND space='text' AND idx BETWEEN 1 AND ? "
-                           "ORDER BY idx DESC LIMIT 40", (file_id, idx - 1)):
-        found = PAGE_MARK.findall(t)
-        if found:
-            return int(found[-1])
-    return max(1, int(m.group(1)) - 1) if m else None
-
-
-def files_passages(embedder: Embedder, q: str, k: int = 8, per_file: int = 3) -> list[dict]:
-    """Best-matching passages (not whole files) for a question: keyword (FTS5) + meaning (nomic), fused by rank."""
-    if not (DATA / "files.db").exists():
-        return []
-    try:
-        import sim
-        k = int(sim.harness().get("budget", {}).get("files_k", k))  # SIM-tunable
-    except Exception:
-        pass
-    fc = files_db()
-    try:
-        terms = [t for t in re.findall(r"\w+", q.lower()) if len(t) >= 2 and t not in STOPWORDS and t not in QUESTION_WORDS]
-        fts: dict[int, int] = {}
-        for fq in ((" AND ".join(f'"{t}"*' for t in terms)), (" OR ".join(f'"{t}"' for t in terms))):
-            if not terms or len(fts) >= 12:
-                break
-            for (cid,) in fc.execute("SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY bm25(chunks_fts, 1.0, 3.0) "
-                                     "LIMIT 60", (fq,)):
-                fts.setdefault(cid, len(fts))
-        vec: dict[int, int] = {}
-        sim: dict[int, float] = {}
-        (tids, tmat), _ = FILEVEC.get(fc)
-        cids = FILEVEC.text_cids
-        if len(tids):
-            qv = embedder.embed([f"search_query: {q}"])[0]
-            sims = tmat @ qv
-            sim = dict(zip(cids.tolist(), sims.tolist()))  # meaning score of every passage, keyword hits included
-            for n, i in enumerate(np.argsort(-sims)[:80]):
-                vec[int(cids[i])] = n
-        cand = set(fts) | set(vec)
-        if not cand:
-            return []
-        score = {c: (1 / (20 + fts[c]) if c in fts else 0) + (1 / (20 + vec[c]) if c in vec else 0) for c in cand}
-        rows = {r["id"]: r for r in fc.execute(
-            "SELECT ch.id, ch.file_id, ch.idx, ch.text, f.name, f.path, f.kind, f.mtime FROM chunks ch JOIN files f ON f.id = ch.file_id "
-            f"WHERE ch.id IN ({','.join(map(str, cand))}) AND ch.space='text'")}
-        # relevance floor: unrelated text still scores ~0.55-0.6 with nomic, so keep only passages near the best one;
-        # a keyword hit gets more slack, but not when its meaning is far off (a stray "design" in a screenshot)
-        best = max((sim.get(c, 0) for c in cand), default=0)
-        floor_meaning, floor_keyword = max(0.6, best - 0.08), best - 0.15
-        out, used = [], {}
-        for c in sorted(cand, key=lambda c: -score[c]):
-            r = rows.get(c)
-            if not r or (r["idx"] == 0 and len(r["text"]) < 120):  # the name-only stub of a file says nothing
-                continue
-            s = sim.get(c, 0)
-            if s < (floor_keyword if c in fts else floor_meaning):
-                continue
-            if used.get(r["file_id"], 0) >= per_file:
-                continue
-            used[r["file_id"]] = used.get(r["file_id"], 0) + 1
-            page = _page_of(fc, r["file_id"], r["idx"], r["text"]) if r["kind"] == "pdf" else None
-            text = PAGE_MARK.sub(lambda m: f"(page {m.group(1)})", r["text"]).strip()
-            if r["idx"] == -2:
-                text = text.replace("Image description:", "Picture shows:")
-            out.append({"cid": c, "file_id": r["file_id"], "name": r["name"], "path": r["path"], "folder": str(Path(r["path"]).parent),
-                        "kind": r["kind"], "mtime": r["mtime"], "page": page, "text": text,
-                        "match": "both" if c in fts and c in vec else ("keyword" if c in fts else "meaning"),
-                        "similarity": round(sim.get(c, 0), 3)})
-            if len(out) >= k:
-                break
-        return out
-    finally:
-        fc.close()
 
 
 def decision_endpoint(cfg, attempt, deep):
@@ -2479,175 +2132,13 @@ def _learned_rules(kind: str) -> str:
     return "".join(f"- {r}\n" for r in rules[:12])
 
 
-_upscaled: dict[str, bytes] = {}
-_upscale_lock = threading.Lock()
-
-
-def do_upscale(raw: bytes, scale: int, mode: str) -> dict:
-    import upscale as up  # loads onnxruntime-qnn only when first used
-    try:
-        source = Image.open(io.BytesIO(raw))
-    except OSError as exc:
-        raise ValueError("Choose a readable image to upscale.") from exc
-    with source, _upscale_lock:
-        out, info = up.upscale(source, scale=scale, mode=mode)
-    buf = io.BytesIO()
-    out.save(buf, "PNG", optimize=False, compress_level=3)
-    rid = secrets.token_hex(8)
-    while len(_upscaled) >= 6:
-        _upscaled.pop(next(iter(_upscaled)))
-    _upscaled[rid] = buf.getvalue()
-    return {"id": rid, **info, "bytes": len(_upscaled[rid])}
-
-
-# --------------------------------------------------------------------------- photo editor sessions
-
-
-class EditSession:
-    MAX_SIDE = 4096
-
-    def __init__(self, img: Image.Image, name: str):
-        if img.getexif().get(274) in range(2, 9):
-            img = ImageOps.exif_transpose(img)
-        transparent = "A" in img.getbands() or "transparency" in img.info
-        img = img.convert("RGBA" if transparent else "RGB")
-        if max(img.size) > self.MAX_SIDE:
-            img.thumbnail((self.MAX_SIDE, self.MAX_SIDE), Image.LANCZOS)
-        self.original = img
-        self.history = [img]
-        self.history_labels = ["Original"]
-        self.version = 1
-        self.upscale_progress = None
-        self.lock = threading.Lock()
-        self.name = name
-        self.touched = time.time()
-
-    @property
-    def current(self) -> Image.Image:
-        return self.history[-1]
-
-    def push(self, img: Image.Image, label="Edit"):
-        self.history = (self.history + [img])[-12:]
-        self.history_labels = (self.history_labels + [label])[-12:]
-        self.version += 1
-
-    def state(self):
-        return {"version": self.version, "can_undo": len(self.history) > 1,
-                "w": self.current.width, "h": self.current.height, "history": list(self.history_labels)}
-
-
-EDITS: dict[str, EditSession] = {}
-_edit_sessions_lock = threading.Lock()
-_edit_lock = threading.Lock()
-
-
-def _png(img: Image.Image) -> bytes:
-    buf = io.BytesIO()
-    img.save(buf, "PNG", compress_level=3)
-    return buf.getvalue()
+# --------------------------------------------------------------------------- photo editor (editsessions.py)
 
 
 def edit_action(sid: str, action: str, body: bytes, qs: dict) -> dict:
-    import base64
-    import photoedit as pe
-    s = EDITS.get(sid)
-    if not s:
-        raise ValueError("This edit session expired - load the image again.")
-    s.touched = time.time()
-    t0 = time.time()
-
-    def check_version():
-        if EDITS.get(sid) is not s:
-            raise ValueError("This edit session expired - load the image again.")
-        if "version" in qs and qs["version"] != [str(s.version)]:
-            raise ValueError("The photo has changed since this edit was requested.")
-
-    if action == "restyle":  # long GPU job: keep the same snapshot for description and generation
-        with s.lock:
-            check_version()
-            cur = s.current
-        import imagegen
-        p = json.loads(body or b"{}")
-        desc = ""
-        try:
-            desc = describe_image(cfg_global(), cur, "In one sentence, describe the main subjects and setting of "
-                                  "this image for an artist (no style words).", 60)
-        except Exception as e:
-            log.warning("restyle description failed: %s", e)
-        job = imagegen.start_restyle(cur, str(p.get("style", "watercolor")), float(p.get("strength", 0.6)),
-                                     desc, bool(p.get("quick")))
-        return {"job": job["id"], "description": desc}
-    # History changes use this session's lock alone, even while another photo is running inference.
-    from contextlib import nullcontext
-    model_lock = nullcontext() if action in ("undo", "reset", "restore") else _edit_lock
-    with s.lock, model_lock:
-        check_version()
-        cur = s.current
-        if action == "select":
-            p = json.loads(body or b"{}")
-            mask, score = pe.select_object(cur.convert("RGB"), [(float(p["x"]), float(p["y"]))])
-            return {"mask": "data:image/png;base64," + base64.b64encode(_png(mask)).decode(), "score": round(score, 2),
-                    "seconds": round(time.time() - t0, 2)}
-        if action == "upscale":
-            import upscale
-            if "version" not in qs:
-                raise ValueError("Choose the current photo before upscaling.")
-            scale = int(qs.get("scale", ["4"])[0])
-            mode = qs.get("mode", ["quality"])[0]
-
-            def progress(fraction):
-                s.upscale_progress = (s.version, fraction)
-
-            with _upscale_lock:
-                progress(0)
-                try:
-                    out, info = upscale.upscale(cur, scale=scale, mode=mode, progress=progress)
-                    s.push(out, "Upscale")
-                finally:
-                    s.upscale_progress = None
-        elif action == "adopt":
-            import imagegen
-            name = os.path.basename(json.loads(body or b"{}").get("name", ""))
-            path = imagegen.OUT_DIR / name
-            if not path.is_file():
-                raise ValueError("result not found")
-            with Image.open(path) as im:
-                s.push(im.convert("RGB").resize(cur.size, Image.LANCZOS), "Restyle")
-        elif action == "erase":
-            mask = Image.open(io.BytesIO(body)).convert("L")
-            out = pe.erase(cur.convert("RGB"), mask)
-            if cur.mode == "RGBA":
-                out.putalpha(cur.getchannel("A"))
-            s.push(out, "Erase selection")
-        elif action == "removebg":
-            out = pe.remove_background(cur.convert("RGB"))
-            if cur.mode == "RGBA":
-                out.putalpha(ImageChops.multiply(out.getchannel("A"), cur.getchannel("A")))
-            s.push(out, "Remove background")
-        elif action == "blur":
-            amount = float(qs.get("amount", ["0.6"])[0])
-            out = pe.blur_background(cur.convert("RGB"), max(0.0, min(1.0, amount)))
-            if cur.mode == "RGBA":
-                out.putalpha(cur.getchannel("A"))
-            s.push(out, "Blur background")
-        elif action == "undo":
-            if len(s.history) > 1:
-                s.history.pop()
-                s.history_labels.pop()
-                s.version += 1
-        elif action == "restore":
-            index = json.loads(body or b"{}").get("index")
-            if type(index) is not int or not 0 <= index < len(s.history):
-                raise ValueError("Choose an available edit.")
-            s.push(s.history[index], "Restore " + s.history_labels[index][:48])
-        elif action == "reset":
-            s.history = [s.original]
-            s.history_labels = ["Original"]
-            s.version += 1
-        else:
-            raise ValueError("unknown action")
-        return {"ok": True, **s.state(), "transparent": s.current.mode == "RGBA",
-                "seconds": round(time.time() - t0, 2), **({"device": info["device"]} if action == "upscale" else {})}
+    """A photo editor action (editsessions.py); a restyle describes the photo with the local vision model."""
+    return editsessions.edit_action(sid, action, body, qs,
+                                    lambda img, prompt, tokens: describe_image(cfg_global(), img, prompt, tokens))
 
 
 # --------------------------------------------------------------------------- hub: helpers, triggers, chat
@@ -2791,12 +2282,12 @@ def watchdog(cfg: dict, embedder, stop: threading.Event):
 
 PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "interval_seconds": (int, 1, 60), "idle_pause_seconds": (int, 30, 7200), "input_free_recheck_seconds": (int, 0, 600), "llm_unload_on_battery_minutes": (int, 0, 240), "llm_unload_idle_minutes": (int, 0, 1440), "retention_days": (int, 1, 3650),
-    "llm_context_tokens": (int, 4096, 32768), "llm_threads": (int, 0, 128),
+    "llm_context_tokens": (int, 4096, 32768), "llm_threads": (int, 0, 128), "llm_smart": (bool, None, None),
     "exclude_processes": (list, None, None), "exclude_title_keywords": (list, None, None), "app_history_rules": (list, None, None),
     "clicktodo": (bool, None, None), "livecaptions": (bool, None, None), "fileindex": (bool, None, None), "files_index_code": (bool, None, None),
     "files_roots": (list, None, None), "captions_translate_to": (str, None, None), "captions_source": (str, None, None),
     "meetings_detect": (str, None, None), "meetings_detect_ignore": (list, None, None), "meetings_autostop": (bool, None, None),
-    "power_save": (bool, None, None), "power_pause_history_on_saver": (bool, None, None), "power_low_percent": (int, 5, 60),
+    "power_save": (bool, None, None), "power_pause_history_on_saver": (bool, None, None), "power_low_percent": (int, 5, 60), "low_power": (str, None, None),
     "exclude_private": (bool, None, None), "exclude_sites": (list, None, None), "redact_secrets": (bool, None, None),
     "lock_with_hello": (bool, None, None), "lock_minutes": (int, 0, 240),
     "meetings_detect_browsers": (bool, None, None), "dnd": (bool, None, None), "theme": (str, None, None), "hub_style": (str, None, None),
@@ -2812,7 +2303,7 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "clipboard_auto_paste": (bool, None, None),
     "wake_word": (bool, None, None), "voice_name": (str, None, None), "deep_draft": (bool, None, None),
 }
-PREF_CHOICES = {"meetings_detect": ("ask", "auto", "off"), "captions_source": ("system", "mic"), "theme": ("auto", "dark", "light"),
+PREF_CHOICES = {"low_power": ("auto", "on", "off"), "meetings_detect": ("ask", "auto", "off"), "captions_source": ("system", "mic"), "theme": ("auto", "dark", "light"),
                 "hub_style": ("overlay", "active", "window"), "web_units": ("us", "metric"), "sim_proposer": ("hybrid", "gemma", "inkling"),
                 "sim_mode": ("auto", "suggest")}
 if not (IS_WINDOWS or sys.platform == "darwin"):  # the companion is pythonw.exe on Windows, the menu-bar app on a Mac
@@ -2832,6 +2323,10 @@ def get_prefs(cfg: dict) -> dict:
     out["platform"] = capyplatform.current().name
     out["voice_pack_available"] = tts.available()
     out["review_model_available"] = review_model_available()
+    import llmbackend
+    out["smart_model_supported"] = llmbackend.smart_supported()
+    out["smart_model_installed"] = out["smart_model_supported"] and llmbackend.smart_installed()
+    out["llm_smart"] = cfg.get("llm_smart") is not False
     return out
 
 
@@ -2905,8 +2400,10 @@ def _apply_prefs(cfg, body):
             LOCK.lock()
         if "hub_style" in changed and not entering_active:
             COMPANION.close()
+        if "llm_smart" in changed:
+            reload_chat_model()
         for name in ("clicktodo", "livecaptions", "fileindex"):
-            if name in changed or (name == "fileindex" and {"files_roots", "files_index_code", "power_save", "power_low_percent"} & changed.keys()) or \
+            if name in changed or (name == "fileindex" and {"files_roots", "files_index_code", "power_save", "power_low_percent", "low_power"} & changed.keys()) or \
                     (name == "livecaptions" and {"captions_translate_to", "captions_source"} & changed.keys()):
                 start_helper(name, cfg)  # starts, restarts or (when turned off) stops it
     return changed
@@ -3669,15 +3166,16 @@ class _GlobalsView:
 
 def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: threading.Event):
     import chatarchive
-    import chatroutes
+    import cliproutes
     import devicechecks
     import macselection
-    import meetingroutes
-    import controlroutes
+    import getroutes
+    import postroutes
     utilities = utility_context(cfg, embedder, stop)
     device_checks = devicechecks.DeviceChecks(grant_id=utilities["grant_id"], stop=stop)
     selections = macselection.Selections(DATA) if sys.platform == "darwin" else None
-    # Route modules (chatroutes, meetingroutes) get the handler's state here and read module globals through app_globals.
+    # Route modules (getroutes, postroutes, cliproutes and the ones postroutes hands on to) get the handler's state
+    # here and read module globals through app_globals.
     env = types.SimpleNamespace(cfg=cfg, embedder=embedder, utilities=utilities, state=state, stop=stop, token=token,
                                 selections=selections, device_checks=device_checks)
     app_globals = _GlobalsView(globals())
@@ -3845,475 +3343,10 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 return self._json({"error": "Capy couldn’t access saved chats."}, 500)
 
         def _clipboard(self, method, u, qs):
-            origin = self.headers.get("Origin")
-            if ((origin and origin != "http://" + self.headers.get("Host", ""))
-                    or self.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site")):
-                return self._json({"error": "Open Clipboard in Capy Space."}, 403)
-            grant = utilities["grant_id"]()
-
-            def current():
-                return grant is not None and utilities["grant_id"]() == grant
-
-            locked = {"locked": True, "error": "Capy Space is locked"}
-            if not current():
-                return self._json(locked, 423)
-            try:
-                if method == "GET":
-                    with closing(db()) as c:
-                        if u.path == "/api/clips/manager":
-                            result = clipstore.page(c, *clipstore.manager_args(qs))
-                            result["capture"] = clip_capture_status(cfg, state)
-                        elif u.path == "/api/clips":
-                            q = qs.get("q", [""])[0].strip()[:300]
-                            result = clips_search(c, embedder, q, limit=30 if q else 60)
-                        else:
-                            image = re.fullmatch(r"/api/clips/([0-9]+)/image", u.path)
-                            if not image:
-                                return self._json({"error": "Unknown clipboard route."}, 404)
-                            cid = clipstore.canonical_id(c, clipstore.number(image[1], 1, 2**63-1))
-                            row = c.execute("""SELECT protected FROM clip_payloads JOIN clips USING(id)
-                                               WHERE id=? AND kind='image'""", (cid,)).fetchone()
-                            if row is None:
-                                return self._json({"error": "Clipboard image not found."}, 404)
-                            png = decrypt(row[0])
-                            if not current():
-                                return self._json(locked, 423)
-                            return self._send(200, png, "image/png", {"Cross-Origin-Resource-Policy": "same-origin"})
-                    return self._json(result) if current() else self._json(locked, 423)
-
-                match = re.fullmatch(r"/api/clips/([0-9]+)/(copy|copy-result|pin|delete|action)", u.path)
-                if not match and u.path not in ("/api/clips/clear", "/api/clips/skip-next"):
-                    return self._json({"error": "Unknown clipboard route."}, 404)
-                cid = clipstore.number(match[1], 1, 2**63-1) if match else None
-                op = match[2] if match else u.path.rsplit("/", 1)[1]
-                length = int(self.headers.get("Content-Length") or 0)
-                max_body = 128 * 1024 if op == "copy-result" else 4096
-                if self.headers.get("Transfer-Encoding") or not 0 <= length <= max_body:
-                    return self._deny_post(413, b"Invalid clipboard request size", "text/plain")
-                if op == "action":
-                    self._clip_current = current
-                    with closing(db()) as c:
-                        return self._post_route(c, u)
-                raw = self.rfile.read(length)
-                if op in ("pin", "delete", "clear"):
-                    if u.query:
-                        raise ValueError
-                    body = clipstore.command_body(raw)
-                else:
-                    body = json.loads(raw) if raw else {}
-                if not isinstance(body, dict):
-                    raise ValueError
-                if op == "skip-next":
-                    if body:
-                        raise ValueError
-                    if not current():
-                        return self._json(locked, 423)
-                    state.skip_next_clip()
-                    return self._json({"ok": True})
-                if op == "clear" and (set(body) - {"confirm", "keep_pinned"} or body.get("confirm") != "DELETE"
-                                      or type(body.get("keep_pinned", False)) is not bool):
-                    return self._json({"error": "Confirm DELETE to clear clipboard history."}, 400)
-                if op == "pin" and (set(body) != {"pinned"} or type(body["pinned"]) is not bool):
-                    raise ValueError
-                if op == "copy" and (set(body) - {"plain"} or type(body.get("plain", False)) is not bool):
-                    raise ValueError
-                if op == "copy-result":
-                    text = body.get("text")
-                    if (set(body) != {"text"} or not isinstance(text, str) or not text.strip() or "\0" in text
-                            or len(text) > clipstore.MAX_TEXT or len(text.encode("utf-16-le")) > 2 * clipstore.MAX_TEXT):
-                        raise ValueError
-                if op == "delete" and body:
-                    raise ValueError
-                may_remove = op in ("delete", "clear") or (op == "pin" and not body["pinned"])
-                with closing(db()) as c, clipprivacy.writer(c, truncate=may_remove, compact=False):
-                    # Serialize against capture, retention, and removal; recheck after any writer wait.
-                    c.execute("BEGIN IMMEDIATE")
-                    if not current():
-                        return self._json(locked, 423)
-                    if cid is not None and op not in ("delete", "pin"):
-                        cid = clipstore.canonical_id(c, cid)
-                    if op == "clear":
-                        result = {"deleted": clipstore.clear(c, body.get("keep_pinned", False))}
-                    elif op == "delete":
-                        if not clipstore.delete(c, cid):
-                            raise KeyError(cid)
-                        result = {"ok": True}
-                    elif op == "pin":
-                        key = clipstore.set_pin(c, cid, body["pinned"])
-                        result = {"ok": True, "pinned": body["pinned"], "pin_key": key}
-                    else:
-                        if op == "copy-result":
-                            row = c.execute("SELECT kind FROM clips WHERE id=?", (cid,)).fetchone()
-                            if row is None:
-                                raise KeyError(cid)
-                            if row[0] != "text":
-                                return self._json({"error": "AI actions require a text clip."}, 400)
-                            item = ("text", text, None)
-                        else:
-                            item = clipstore.entry(c, cid, decrypt)
-                            if item is None:
-                                raise KeyError(cid)
-                        if not current():
-                            return self._json(locked, 423)
-                        clipboard = _clipboard_module()
-                        plain = op == "copy-result" or body.get("plain", False)
-                        sequence = clipboard.restore_entry_with_sequence(*item, plain=plain, allowed=current)
-                        if not current():
-                            return self._json(locked, 423)
-                        if type(sequence) is not int or not 0 < sequence <= 0xffffffff:
-                            return self._json({"error": "Could not verify the clipboard copy. Try again."}, 503)
-                        if op == "copy":
-                            c.execute("UPDATE clips SET ts=? WHERE id=?", (time.time(), cid))
-                        result = {"ok": True, "sequence": sequence}
-                    if may_remove and not clipprivacy._native_fts_erasure():
-                        c.execute("INSERT INTO clips_fts(clips_fts) VALUES('optimize')")
-                    c.execute("PRAGMA busy_timeout=0")
-                    if not current():
-                        c.rollback()
-                        return self._json(locked, 423)
-                    c.commit()
-                return self._json(result) if current() else self._json(locked, 423)
-            except KeyError:
-                return self._json({"error": "Clipboard item not found."}, 404)
-            except (ValueError, UnicodeError, RecursionError):
-                return self._json({"error": "Invalid clipboard request."}, 400)
-            except (OSError, *capydb.errors()):
-                return self._json({"error": "Clipboard storage is unavailable."}, 503)
+            return cliproutes.handle(self, method, u, qs, env, app_globals)
 
         def _get_route(self, c, u, qs):
-            try:
-                if u.path == "/api/hub/launch-code":
-                    import launchcodes
-                    return self._json({"code": launchcodes.mint()})
-                if u.path == "/api/activity/follow":
-                    return self._json({"games": cfg.get("activity_games") or [], "available": sys.platform == "darwin"})
-                if u.path == "/api/context/window":
-                    if cfg.get("config_recovery_required"):
-                        return self._json({"reason": "Restore Capy’s privacy settings before using a window."})
-                    if not CAPTURE_OS or not cfg.get("screen_aware"):
-                        return self._json({"reason": "Window context is off. You can enable it in Privacy settings."})
-                    if sys.platform == "darwin" and not capture_available():
-                        return self._json({"reason": "Allow Screen Recording in Mac privacy settings and reopen Capy.",
-                                           "permission": "screen"})
-                    grant = LOCK.grant_id(cfg)
-                    if grant is None:
-                        return self._json({"reason": "Unlock Capy to choose a window.", "locked": True})
-                    import screenctx
-                    result = screenctx.source_preview(cfg, excluded, grant=grant)
-                    if LOCK.grant_id(cfg) != grant:
-                        return self._json({"reason": "Unlock Capy to choose a window.", "locked": True})
-                    return self._json(result)
-                if u.path == "/":
-                    cookie = {"Set-Cookie": f"myrecall={token}; HttpOnly; SameSite=Strict; Path=/"}
-                    # Keep other fields byte-for-byte. Browsers carry the fragment across the redirect.
-                    fields = u.query.split("&")
-                    kept = [field for field in fields if urllib.parse.unquote_plus(field.partition("=")[0]) not in ("t", "c")]
-                    if len(kept) != len(fields):
-                        query = "&".join(kept)
-                        location = "/?" + query if query else "/"
-                        return self._send(303, b"", extra={**cookie, "Location": location})
-                    body = (WEB_DIR / "index.html").read_bytes()
-                    return self._send(200, body, "text/html; charset=utf-8",
-                                      {**cookie,
-                                       "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:; "
-                                       "style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; "
-                                       "base-uri 'none'; frame-ancestors 'none'"})
-                if u.path == "/api/power":  # power modes + live battery numbers
-                    import powermodes
-                    return self._json(powermodes.describe() | {"npu_running": (_llm_power[0] or "").rstrip("?") or None,
-                                                               "engine": _llm_engine[0]})
-                if u.path == "/api/briefing":  # the morning briefing (yesterday + reminders only while unlocked)
-                    import briefing
-                    return self._json(briefing.build(cfg, briefing_ctx(cfg), intro=qs.get("intro", ["1"])[0] == "1"))
-                if u.path == "/api/memory":  # Capy's memory (locked with the rest of your personal data)
-                    import capymem
-                    return self._json(capymem.public())
-                if u.path == "/api/sim/status":  # self-improvement: harness version, rounds, the SIM record, your reports
-                    import sim
-                    result = sim.status(cfg, {"locked": lambda: LOCK.locked(cfg)})
-                    if LOCK.locked(cfg) or result.get("locked"):
-                        return self._json({"locked": True, "error": "Capy Space is locked"}, 423)
-                    return self._json(result)
-                if u.path == "/api/web/live":  # live score cards refresh themselves with this
-                    import websearch
-                    qs = urllib.parse.parse_qs(u.query)
-                    ids = [x for x in (qs.get("ids", [""])[0]).split(",") if x][:20]
-                    try:
-                        return self._json({"games": websearch.live_games(qs.get("league", [""])[0], ids)})
-                    except Exception as e:
-                        return self._json({"error": str(e)}, 502)
-                if u.path == "/api/web/img":  # team logos, fetched once and kept locally (the page never talks to ESPN)
-                    import hashlib
-                    src = urllib.parse.parse_qs(u.query).get("u", [""])[0]
-                    if urllib.parse.urlparse(src).netloc not in ("a.espncdn.com", "secure.espncdn.com") or not src.startswith("https://"):
-                        return self._send(404, b"", "text/plain")
-                    p = DATA / "webimg" / (hashlib.sha256(src.encode()).hexdigest()[:24] + ".png")
-                    if not p.exists():
-                        import websearch
-                        r = websearch._S.get(src, timeout=5)
-                        if r.status_code != 200 or not r.headers.get("Content-Type", "").startswith("image/"):
-                            return self._send(404, b"", "text/plain")
-                        p.parent.mkdir(parents=True, exist_ok=True)
-                        p.write_bytes(r.content[:400_000])
-                    return self._send(200, p.read_bytes(), "image/png", {"Cache-Control": "max-age=604800"})
-                if u.path == "/api/shield/status":
-                    return self._json(shieldpolicy.status())
-                if u.path == "/api/captions/state" and sys.platform == "darwin":
-                    return self._json(mac_captions(cfg).state())
-                if u.path == "/api/status":
-                    with closing(db()) as history:
-                        n, oldest, newest, pending = historydb.rows(history, "stats")[0]
-                    size = frame_storage_bytes(FRAMES)
-                    ui_version = int(max(f.stat().st_mtime for f in WEB_DIR.glob("*")))
-                    _, _, transparency_enabled = windows_appearance()
-                    return self._json({**screen_history_status(cfg, state, newest), "frames": n, "oldest": oldest, "newest": newest,
-                                       "startup_fingerprint": STARTUP_FINGERPRINT, "native_files_at_startup": STARTUP_NATIVE_FILES,
-                                       "policy_fingerprint": policy_fingerprint(cfg),
-                                       "ui_version": ui_version, "platform": capyplatform.current().name, "meeting": meetings.REC.status(), "power": power.describe(cfg),
-                                       "quiet": quiet(cfg), "dnd": bool(cfg.get("dnd")), "theme": cfg.get("theme", "auto"),
-                                       "transparency_reduced": not transparency_enabled, "hub_style": cfg.get("hub_style", "overlay"),
-                                       "selfcheck": selfcheck_summary(), "nudges": list(__import__("briefing").NUDGES),
-                                       "lock": LOCK.status(cfg), "shield": shieldpolicy.status(),
-                                       "pending_embeddings": pending, "disk_mb": round(size / 1e6, 1),
-                                       "review_model_available": review_model_available(),
-                                       "last_capture": state.last_capture, "skip_reason": state.last_skip_reason,
-                                       "retention_days": cfg["retention_days"],
-                                       "llm_running": _port_open(urllib.parse.urlparse(cfg["llm_url"]).port or 80)})
-                if u.path == "/api/timeline":
-                    try:
-                        before = float(qs.get("before", [time.time() + 1])[0])
-                        limit = max(0, min(int(qs.get("limit", [60])[0]), 200))
-                        before_id = int(qs["before_id"][0]) if "before_id" in qs else None
-                        if not math.isfinite(before) or before_id is not None and not 0 <= before_id < 2**63:
-                            raise ValueError
-                    except (ValueError, OverflowError):
-                        return self._json({"error": "Invalid timeline cursor."}, 400)
-                    app = qs.get("app", [""])[0][:120]
-                    days = qs.get("days", ["0"])[0]
-                    if days not in ("0", "1", "7", "30"):
-                        return self._json({"error": "Choose a valid history period."}, 400)
-                    if app or days != "0":
-                        args = [before, time.time() - int(days) * 86400 if days != "0" else 0, app, app, limit]
-                        return self._json([dict(row) for row in c.execute(
-                            "SELECT id,ts,app,title FROM frames WHERE ts < ? AND ts >= ? AND (?='' OR app=? COLLATE NOCASE) "
-                            "ORDER BY ts DESC,id DESC LIMIT ?", args)])
-                    return self._json(historydb.timeline(c, before, limit, before_id))
-                if u.path == "/api/history/apps":
-                    # App names seen in the last 30 days, most recent first, for the per-app rule picker.
-                    return self._json([row[0] for row in c.execute(
-                        "SELECT app FROM frames WHERE ts >= ? AND app != '' GROUP BY app COLLATE NOCASE "
-                        "ORDER BY MAX(ts) DESC LIMIT 40", [time.time() - 30 * 86400])])
-                if u.path == "/api/search":
-                    q = qs.get("q", [""])[0].strip()
-                    since = qs.get("since", [None])[0]
-                    return self._json(search(c, embedder, q, since=float(since) if since else None) if q else [])
-                m = re.fullmatch(r"/api/frame/(\d+)", u.path)
-                if m:
-                    fid = int(m.group(1))
-                    r = historydb.detail(c, fid) if fid < 2**63 else None
-                    return self._json(r) if r else self._json({"error": "not found"}, 404)
-                m = re.fullmatch(r"/img/(\d+)(_t)?", u.path)
-                if m:
-                    fid = int(m.group(1))
-                    identity = historydb.identity(c, fid) if fid < 2**63 else None
-                    if identity is None:
-                        return self._send(404, b"", "text/plain")
-                    if "captured_at" in qs:
-                        try:
-                            matches = len(qs["captured_at"]) == 1 and float(qs["captured_at"][0]) == identity[0]
-                        except (ValueError, OverflowError):
-                            matches = False
-                        if not matches:
-                            return self._send(409, b"", "text/plain")
-                    try:
-                        image = historydb.raster(FRAMES, identity[1], decrypt, thumbnail=bool(m.group(2)))
-                    except FileNotFoundError:
-                        return self._send(404, b"", "text/plain")
-                    except historydb.UnsafeFramePath:
-                        return self._send(409, b"", "text/plain")
-                    if historydb.identity(c, fid) != identity:
-                        return self._send(409, b"", "text/plain")
-                    return self._send(200, image, "image/webp")
-                if u.path == "/api/files":
-                    q = qs.get("q", [""])[0].strip()
-                    return self._json(files_search(embedder, q) if q else {"files": [], "images": []})
-                if u.path == "/api/files/passages":  # Ask my files, step 1: the sources (shown while the answer streams)
-                    q = qs.get("q", [""])[0].strip()[:500]
-                    grant = utilities["grant_id"]()
-                    if grant is None:
-                        return self._json({"locked": True}, 423)
-                    ps = files_passages(embedder, q) if q else []
-                    if utilities["grant_id"]() != grant:
-                        return self._json({"locked": True}, 423)
-                    receipt = secrets.token_urlsafe(18)
-                    with _passage_lock:
-                        _PASSAGES[receipt] = (q, grant, ps)
-                        while len(_PASSAGES) > 20:
-                            _PASSAGES.pop(next(iter(_PASSAGES)))
-                    return self._json({"passages": ps, "receipt": receipt})
-                if u.path == "/api/life/sources":  # Ask my life, step 1: numbered sources from everything
-                    q = qs.get("q", [""])[0].strip()[:500]
-                    grant = utilities["grant_id"]()
-                    if grant is None:
-                        return self._json({"locked": True}, 423)
-                    src = life_sources(c, embedder, q) if q else []
-                    if utilities["grant_id"]() != grant:
-                        return self._json({"locked": True}, 423)
-                    cache_life_sources(q, grant, src)
-                    return self._json({"sources": src})
-                if u.path == "/api/rewind":  # compact index of every snapshot + markers, for the time-travel view
-                    frames = historydb.rows(c, "rewind")
-                    clipsr = clipstore.timeline(c)
-                    mts = [{"id": m["id"], "start": m["started"], "end": m["started"] + (m.get("duration") or 0),
-                            "title": m.get("title") or "Meeting"} for m in meetings.all_meetings()]
-                    return self._json({"frames": frames,
-                                       "clips": [[r["id"], round(r["ts"], 1), r["app"]] for r in clipsr], "meetings": mts})
-                if u.path == "/api/files/similar":  # right-click "Find similar files"
-                    return self._json(files_similar(embedder, qs.get("path", [""])[0]))
-                if u.path == "/api/files/status":
-                    p = DATA / "fileindex_status.json"
-                    return self._json(json.loads(p.read_text()) if p.exists() else {"state": "not started"})
-                if u.path == "/api/settings/search":
-                    import settings_agent
-                    return self._json(settings_agent.search(cfg, qs.get("q", [""])[0][:300]))
-                if u.path == "/api/settings/state":
-                    import settings_agent
-                    return self._json(settings_agent.state())
-                if u.path == "/api/health":
-                    return self._json(health(cfg))
-                if u.path == "/api/backup/status":
-                    import backup
-                    folder = Path(cfg.get("backup_folder") or backup.default_folder())
-                    shieldpolicy.require_local_path(folder)
-                    return self._json({"job": {k: v for k, v in backup.JOB.items()}, "folder": str(folder),
-                                       "backups": backup.list_backups(folder)})
-                if u.path == "/api/selfcheck":
-                    return self._json({"last": SELFCHECK.last, "models": SELFCHECK.models, "running": SELFCHECK.running})
-                if u.path == "/api/agent/status":
-                    import agent
-                    return self._json(agent_status(cfg, agent.CURRENT))
-                if u.path == "/api/convo/status":
-                    import convo
-                    return self._json(conversation_status(cfg, {**convo.CONVO.status(), "deep_available": deep_available(), "wake": WAKE.last}))
-                if u.path == "/api/voice/status":
-                    from voice import VOICE
-                    return self._json(VOICE.status())
-                if u.path == "/api/hub/inbox":
-                    msgs = [m for m in HUB_INBOX if time.time() - m["t"] < 60]
-                    HUB_INBOX.clear()
-                    return self._json(msgs)
-                if u.path == "/api/prefs/all":
-                    return self._json(get_prefs(cfg))
-                if u.path == "/api/hub/prefs" and sys.platform == "darwin":
-                    return self._json({**mac_hotkey_report(cfg), "briefing_auto": cfg.get("briefing_auto", True)})
-                if u.path == "/api/hub/prefs":
-                    return self._json({**hotkey_report(cfg), "briefing_auto": cfg.get("briefing_auto", True),
-                                       "helpers": {n: bool(p.poll() is None) for n, p in HELPERS.items()}})
-                if u.path.startswith("/api/meetings"):
-                    R = meetings.REC
-                    if u.path == "/api/meetings":
-                        q = qs.get("q", [""])[0].strip()
-                        rows = meetings.search(q) if q else [meetings.summary_row(m) for m in meetings.all_meetings()]
-                        for r in rows:
-                            r["phase"] = R.processing.get(r["id"])
-                        return self._json(rows)
-                    if u.path == "/api/meetings/status":
-                        return self._json(R.status())
-                    if u.path == "/api/meetings/inputs":
-                        return self._json(meetings.input_devices())
-                    if u.path == "/api/meetings/live":
-                        return self._json(R.live(int(qs.get("since", [0])[0])))
-                    m = re.fullmatch(r"/api/meetings/([0-9a-f]{12})(\.md)?", u.path)
-                    if m:
-                        try:
-                            mt = meetings.load(m.group(1))
-                        except (FileNotFoundError, ValueError):
-                            return self._json({"error": "meeting not found"}, 404)
-                        if m.group(2):
-                            name = re.sub(r"[^\w\- ]+", "", mt.get("title") or "meeting").strip()[:60] or "meeting"
-                            return self._send(200, meetings.to_markdown(mt).encode("utf-8"), "text/markdown; charset=utf-8",
-                                              {"Content-Disposition": f'attachment; filename="{name}.md"'})
-                        return self._json({**mt, "phase": R.processing.get(mt["id"])})
-                if u.path.startswith("/api/create"):
-                    import imagegen
-                    if u.path == "/api/create/info":
-                        return self._json(imagegen.capabilities())
-                    if u.path == "/api/create/recent":
-                        return self._json(imagegen.recent())
-                    if u.path == "/api/create/queue":
-                        return self._json(imagegen.active_jobs())
-                    m = re.fullmatch(r"/api/create/job/([0-9a-f]{12})", u.path)
-                    if m:
-                        j = imagegen.JOBS.get(m.group(1))
-                        return self._json(imagegen.public(j) if j else {"error": "unknown job"}, 200 if j else 404)
-                    m = re.fullmatch(r"/api/create/img/([\w.\-]+\.png)", u.path)
-                    if m and (imagegen.OUT_DIR / m.group(1)).is_file():
-                        path = imagegen.OUT_DIR / m.group(1)
-                        if qs.get("clean") == ["1"]:
-                            return self._send(200, imagegen.clean_png(path), "image/png",
-                                              {"Content-Disposition": 'attachment; filename="capy-image.png"'})
-                        return self._send(200, path.read_bytes(), "image/png")
-                    return self._send(404, b"not found", "text/plain")
-                m = re.fullmatch(r"/api/edit/([0-9a-f]{16})/state", u.path)
-                if m:
-                    session = EDITS.get(m.group(1))
-                    if not session:
-                        return self._json({"error": "Photo session expired."}, 404)
-                    with session.lock:
-                        edit_state = session.state()
-                    return self._json(edit_state)
-                m = re.fullmatch(r"/api/edit/([0-9a-f]{16})/upscale-progress", u.path)
-                if m:
-                    session = EDITS.get(m.group(1))
-                    status = session.upscale_progress if session else None
-                    return self._json({"version": status[0], "fraction": status[1]} if status else {})
-                m = re.fullmatch(r"/api/edit/([0-9a-f]{16})/(image|original)\.png", u.path)
-                if m:
-                    s = EDITS.get(m.group(1))
-                    if not s:
-                        return self._send(404, b"expired", "text/plain")
-                    if m.group(2) == "original":
-                        image = s.original
-                    else:
-                        with s.lock:
-                            if "version" in qs and qs["version"] != [str(s.version)]:
-                                return self._send(409, b"This photo revision has changed.", "text/plain")
-                            image = s.current
-                    return self._send(200, _png(image), "image/png")
-                m = re.fullmatch(r"/api/upscale/([0-9a-f]{16})\.png", u.path)
-                if m:
-                    b = _upscaled.get(m.group(1))
-                    return self._send(200, b, "image/png") if b else self._send(404, b"expired", "text/plain")
-                m = re.fullmatch(r"/api/files/raw/(\d+)", u.path)
-                if m:  # original bytes of an indexed image (for the upscaler)
-                    fc = files_db()
-                    try:
-                        r = fc.execute("SELECT path FROM files WHERE id=? AND kind='image'", (int(m.group(1)),)).fetchone()
-                    finally:
-                        fc.close()
-                    if r:
-                        shieldpolicy.require_local_path(r["path"])
-                    if not r or not os.path.exists(r["path"]):
-                        return self._send(404, b"", "text/plain")
-                    return self._send(200, Path(r["path"]).read_bytes(), "application/octet-stream",
-                                      {"X-File-Name": urllib.parse.quote(Path(r["path"]).name)})
-                m = re.fullmatch(r"/api/files/thumb/(\d+)", u.path)
-                if m:
-                    b = file_thumb(int(m.group(1)))
-                    return self._send(200, b, "image/webp") if b else self._send(404, b"", "text/plain")
-                if u.path in ("/liquid.css", "/tools-workspace.css", "/plugins-workspace.css", "/settings-workspace.css", "/clipboard-workspace.css", "/workspace.css", "/navigation.css", "/theme.css"):
-                    return self._send(200, (WEB_DIR / u.path[1:]).read_bytes(), "text/css; charset=utf-8")
-                if u.path in ("/app.js", "/settings.js", "/hub.js", "/meetings.js", "/ui.js", "/features.js", "/toolsview.js", "/devicechecks.js") or u.path in capyutilities.ASSETS:
-                    return self._send(200, (WEB_DIR / u.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
-                if u.path in ("/icon-192.png", "/favicon-32.png", "/favicon.ico"):
-                    p = WEB_DIR / ("favicon-32.png" if u.path == "/favicon.ico" else u.path[1:])
-                    return self._send(200, p.read_bytes(), "image/png")
-                return self._send(404, b"not found", "text/plain")
-            except PermissionError:
-                return self._json({"error": "This operation was denied. Check Shield and local file access."}, 403)
-            except Exception as e:
-                log.exception("GET %s", u.path)
-                return self._json({"error": str(e)}, 500)
+            return getroutes.get(self, c, u, qs, env, app_globals)
 
         def _deny_post(self, code, body, content_type):
             # Return the denial before draining. Winsock can otherwise reset the
@@ -4354,385 +3387,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 return self._post_route(None, u)
 
         def _post_route(self, c, u):
-            if u.path.startswith("/api/device-checks/"):
-                if not utilities["unlocked"]():
-                    return self._deny_post(423, b'{"state":"locked"}', "application/json")
-                origin = self.headers.get("Origin")
-                if origin is not None and origin != "http://" + self.headers.get("Host", ""):
-                    return self._deny_post(403, b'{"state":"invalid"}', "application/json")
-                return devicechecks.handle_post(self, u.path.removeprefix("/api/device-checks/"), device_checks)
-            if u.path.startswith("/api/utilities/"):
-                return capyutilities.handle(self, u.path, utilities)
-            if u.path == "/api/unlock":  # shows the Windows Hello prompt and waits for it
-                return self._json(LOCK.unlock(cfg))
-            if u.path == "/api/lock":
-                LOCK.lock()
-                if selections:
-                    selections.discard()
-                __import__("screenctx").revoke_sources()
-                return self._json({"locked": LOCK.required(cfg)})
-            try:
-                n = int(self.headers.get("Content-Length") or 0)
-            except ValueError:
-                self.close_connection = True
-                return self._json({"error": "Invalid content length."}, 400)
-            if n < 0 or self.headers.get("Transfer-Encoding"):
-                return self._deny_post(400, b'{"error":"Expected a fixed content length."}', "application/json")
-            if u.path == "/api/chat-archive":
-                if self.headers.get_content_type() != "application/json" or not 0 < n <= chatarchive.MAX_REQUEST:
-                    return self._deny_post(413, b'{"error":"Choose a smaller conversation."}', "application/json")
-                try:
-                    action = json.loads(self.rfile.read(n))
-                    if not isinstance(action, dict):
-                        raise ValueError()
-                except (UnicodeError, ValueError, RecursionError):
-                    return self._json({"error": "Invalid saved chat request."}, 400)
-                return self._archive(None, action)
-            if u.path == "/api/workspaces":
-                if not 0 < n <= 4096 or self.headers.get_content_type() != "application/json":
-                    return self._deny_post(400, b'{"error":"Invalid workspace request."}', "application/json")
-                try:
-                    body = json.loads(self.rfile.read(n))
-                except (ValueError, UnicodeError, RecursionError):
-                    body = None
-                return self._workspaces(body) if isinstance(body, dict) else self._json({"error": "Invalid workspace request."}, 400)
-            if u.path in ("/api/native/selection", "/api/attachments/discard-selection"):
-                native = u.path.startswith("/api/native/")
-                if not selections or (native and not self._native_shell()):
-                    return self._deny_post(403, b'{"error":"Use the macOS app."}', "application/json")
-                if self.headers.get_content_type() != "application/json" or not 0 < n <= (100_000 if native else 100):
-                    return self._deny_post(413, b'{"error":"Selection size is outside the limit."}', "application/json")
-                try:
-                    body = json.loads(self.rfile.read(n))
-                    if native:
-                        before = utilities["grant_id"]()
-                        if not before:
-                            return self._json({"error": "Unlock Capy, then use Services again."}, 423)
-                        receipt = selections.add(body, before)
-                        if utilities["grant_id"]() != before:
-                            selections.discard(receipt["id"])
-                            return self._json({"error": "Unlock Capy, then use Services again."}, 423)
-                        return self._json(receipt)
-                    selection_id = body.get("id") if isinstance(body, dict) else None
-                    if not isinstance(selection_id, str) or not re.fullmatch(r"[0-9a-f]{32}", selection_id):
-                        raise ValueError()
-                    selections.discard(selection_id)
-                    return self._json({"ok": True})
-                except (OSError, ValueError, RecursionError):
-                    return self._json({"error": "Choose supported text or up to four local files under 8 MB each."}, 400)
-            if u.path in ("/api/attachments/ask", "/api/attachments/compare"):
-                return attachments.handle_post(self, n, grant_id=utilities["grant_id"], data=DATA, frames=FRAMES, compare=u.path.endswith("/compare"),
-                    selections=selections, history=db, decrypt=decrypt, chat=lambda messages, current: trustedlocal.chat(
-                        cfg, ROOT, ensure_llm, lambda: _llm_proc, current, messages, max_tokens=600))
-            frame_question = re.fullmatch(r"/api/frame/([0-9]{1,19})/question", u.path)
-            if frame_question:
-                if self.headers.get_content_type() != "application/json":
-                    return self._deny_post(415, b'{"error":"Expected JSON."}', "application/json")
-                if self.headers.get("Transfer-Encoding") or not 0 < n <= 16384:
-                    return self._deny_post(413, b'{"error":"Question size is outside the allowed range."}', "application/json")
-                try:
-                    request = json.loads(self.rfile.read(n))
-                except (UnicodeError, ValueError, RecursionError):
-                    return self._json({"error": "Invalid question."}, 400)
-                fid = int(frame_question[1])
-                if fid > (1 << 63) - 1:
-                    return self._json({"error": "Snapshot not found."}, 404)
-                if not moment.SLOT.acquire(blocking=False):
-                    return self._json({"error": "Capy is answering another snapshot question. Try again shortly."}, 429)
-                try:
-                    with historydb.grant(utilities["grant_id"]), closing(db()) as history:
-                        result = moment.answer(history, fid, request, grant_id=utilities["grant_id"],
-                            load_image=lambda path: moment.snapshot_image(FRAMES, path, decrypt),
-                            chat=lambda messages, current: trustedlocal.chat(cfg, ROOT, ensure_llm, lambda: _llm_proc,
-                                                                           current, messages, 300,
-                                                                           response_schema=moment.REPLY_SCHEMA))
-                        return self._json(result)
-                except (moment.MomentLocked, historydb.Locked):
-                    return self._json({"locked": True, "error": "Unlock History and ask again."}, 423)
-                except moment.MomentGone:
-                    return self._json({"error": "This snapshot is no longer available."}, 404)
-                except moment.MomentChanged:
-                    return self._json({"error": "This moment changed. Select the snapshot again."}, 409)
-                except moment.InvalidQuestion:
-                    return self._json({"error": "Enter a question of up to 1,800 characters for this snapshot."}, 400)
-                except (ValueError, OSError, RuntimeError, KeyError, IndexError, TypeError, *capydb.errors(), http.client.HTTPException):
-                    return self._json({"error": "The saved evidence or Capy’s local model is unavailable."}, 503)
-                finally:
-                    moment.SLOT.release()
-            if u.path.startswith("/api/active-overlay/"):
-                if not 0 <= n <= 16384:
-                    return self._deny_post(413, b"Request too large", "text/plain")
-                try:
-                    request = json.loads(self.rfile.read(n) if n else b"{}")
-                    if not isinstance(request, dict):
-                        raise ValueError("Expected a JSON object.")
-                    response, code = active_overlay_request(u.path.removeprefix("/api/active-overlay/"), request, cfg, embedder, stop, utilities["grant_id"])
-                    return self._json(response, code)
-                except (ValueError, UnicodeError):
-                    return self._json({"error": "Invalid companion request."}, 400)
-                except PermissionError:
-                    return self._json({"error": "This window is private or no longer available."}, 403)
-                except Exception:
-                    return self._json({"error": "The companion could not complete this request."}, 503)
-            if u.path.startswith("/api/edit"):  # photo editor: raw image / mask bytes or small JSON
-                if n > 80_000_000:
-                    return self._json({"error": "file too large"}, 400)
-                raw = self.rfile.read(n) if n else b""
-                qs = urllib.parse.parse_qs(u.query)
-                try:
-                    if u.path == "/api/edit/load":
-                        try:
-                            with Image.open(io.BytesIO(raw)) as im:
-                                sess = EditSession(im, urllib.parse.unquote(qs.get("name", ["image"])[0]))
-                        except OSError as exc:
-                            raise ValueError("This image is unreadable or incomplete. Choose another copy.") from exc
-                        sid = secrets.token_hex(8)
-                        with _edit_sessions_lock:
-                            if len(EDITS) >= 5:
-                                for key, old in sorted(EDITS.items(), key=lambda item: item[1].touched):
-                                    if old.lock.acquire(blocking=False):
-                                        try:
-                                            del EDITS[key]
-                                        finally:
-                                            old.lock.release()
-                                        break
-                                else:
-                                    raise ValueError("All photo editors are busy. Try again when an edit finishes.")
-                            EDITS[sid] = sess
-                        result = {"id": sid, **sess.state()}
-                        import imagegen
-                        import photoedit
-                        import upscale
-                        result["actions"] = photoedit.available_actions()
-                        engines = imagegen.engines()
-                        if engines["best"] or engines["light"]:
-                            result["actions"].append("restyle")
-                        result["upscale_modes"] = upscale.available_modes()
-                        return self._json(result)
-                    m = re.fullmatch(r"/api/edit/([0-9a-f]{16})/(select|erase|removebg|blur|undo|reset|restore|restyle|adopt|upscale)", u.path)
-                    if m:
-                        return self._json(edit_action(m.group(1), m.group(2), raw, qs))
-                    return self._send(404, b"not found", "text/plain")
-                except (UnidentifiedImageError, Image.DecompressionBombError):
-                    return self._json({"error": "Choose a readable image within the supported size."}, 400)
-                except ValueError as e:
-                    return self._json({"error": str(e)}, 400)
-                except Exception as e:
-                    log.exception("edit")
-                    return self._json({"error": str(e)}, 500)
-            if u.path == "/api/upscale":  # raw image bytes, not JSON
-                if not 0 < n <= 60_000_000:
-                    return self._json({"error": "image must be under 60 MB"}, 400)
-                raw = self.rfile.read(n)
-                qs = urllib.parse.parse_qs(u.query)
-                try:
-                    return self._json(do_upscale(raw, 2 if qs.get("scale", ["4"])[0] == "2" else 4,
-                                                 "fast" if qs.get("mode", [""])[0] == "fast" else "quality"))
-                except (UnidentifiedImageError, Image.DecompressionBombError):
-                    return self._json({"error": "Choose a readable image within the supported size."}, 400)
-                except ValueError as e:
-                    return self._json({"error": str(e)}, 400)
-                except Exception as e:
-                    log.exception("upscale")
-                    return self._json({"error": str(e)}, 500)
-            if n > MAX_JSON_REQUEST:
-                return self._deny_post(413, b'{"error":"Request body is too large."}', "application/json")
-            try:
-                body = json.loads(self.rfile.read(n)) if n else {}
-                if not isinstance(body, dict):
-                    raise ValueError("Expected an object")
-            except (UnicodeError, ValueError, RecursionError):
-                return self._json({"error": "Expected a valid JSON object."}, 400)
-            try:
-                if u.path == "/api/open-source-link":
-                    url = body.get("url")
-                    if (set(body) != {"url"} or type(url) is not str or len(url) > 4096
-                            or re.search(r"[\x00-\x20\\\x7f]", url)):
-                        return self._json({"error": "Invalid source link."}, 400)
-                    link = urllib.parse.urlsplit(url)
-                    if link.scheme not in ("http", "https") or not link.hostname or link.username is not None or link.password is not None:
-                        return self._json({"error": "Unsupported source link."}, 400)
-                    if shieldpolicy.enabled():
-                        return self._json({"error": "Shield blocks opening this external source while protection is on."}, 403)
-                    with shieldpolicy.unprotected_operation():
-                        capyplatform.open_path(url)
-                    return self._json({"ok": True})
-                if u.path == "/api/pause":
-                    state.set("paused", True)
-                    return self._json({"paused": True})
-                if u.path == "/api/resume":
-                    if cfg.get("config_recovery_required"):
-                        return self._json({"error": "Restore your Capy settings and restart before resuming history."}, 409)
-                    if sys.platform == "darwin" and not capture_available():
-                        return self._json({"error": "Allow Screen Recording in Mac privacy settings first."}, 409)
-                    state.set("paused", False)
-                    return self._json({"paused": False})
-                if u.path == "/api/ask":
-                    try:
-                        with historydb.grant(utilities["grant_id"]), closing(db()) as history:
-                            return self._json(ask(history, cfg, embedder, str(body.get("q", ""))[:500]))
-                    except historydb.Locked:
-                        return self._json({"locked": True}, 423)
-                m_clip = re.fullmatch(r"/api/clips/([0-9]+)/action", u.path)
-                if m_clip or u.path == "/api/life/answer":
-                    if m_clip:
-                        if not self._clip_current():
-                            return self._json({"locked": True}, 423)
-                        cid = clipstore.canonical_id(c, int(m_clip[1]))
-                        row = c.execute("SELECT text FROM clips WHERE id=? AND kind='text'", (cid,)).fetchone()
-                        act = str(body.get("action", ""))
-                        if not row or act not in CLIP_ACTIONS:
-                            return self._json({"error": "unknown clip or action"}, 400)
-                        instr = CLIP_ACTIONS[act].format(lang=str(body.get("lang") or "English")[:30])
-                        system, msgs = ("You transform text the user copied. Follow the instruction exactly.",
-                                        [{"role": "user", "content": f"{instr}\n\n---\n{row['text']}"}])
-                    else:
-                        q = str(body.get("q", "")).strip()[:500]
-                        grant = utilities["grant_id"]()
-                        if grant is None:
-                            return self._json({"locked": True}, 423)
-                        with historydb.grant(utilities["grant_id"], expected=grant), closing(db()) as history:
-                            src = cached_life_sources(history, q, grant)
-                            if src is None:
-                                src = life_sources(history, embedder, q)
-                        if not src:
-                            system, msgs = None, None
-                        else:
-                            system, msgs = life_prompt(q, src), [{"role": "user", "content": q}]
-                    current = self._clip_current if m_clip else lambda: utilities["grant_id"]() == grant
-                    if not current():
-                        return self._json({"locked": True}, 423)
-                    self.send_response(200)
-                    self.send_header("Content-Type", "text/plain; charset=utf-8")
-                    self.send_header("Cache-Control", "no-store")
-                    self.end_headers()
-
-                    def write(t):
-                        if not current():
-                            raise PermissionError("Clipboard session ended.")
-                        self.wfile.write(t.encode("utf-8"))
-                        self.wfile.flush()
-                    if msgs is None:
-                        write("I couldn't find anything about that in your screen history, files, meetings or clipboard.")
-                        return
-                    try:
-                        stream_chat(cfg, msgs, write, system=system, limit=24000)
-                    except PermissionError:
-                        return
-                    except Exception as e:
-                        write(f"\n[error: {e}]")
-                    return
-                if u.path == "/api/tts":  # natural voice: a WAV of the text (the hub plays it)
-                    import tts
-                    if not tts.available():
-                        return self._json({"error": "natural voice not installed"}, 404)
-                    wav = tts.wav_bytes(str(body.get("text", ""))[:600], str(body.get("voice") or cfg.get("voice_name") or "af_heart"))
-                    return self._send(200, wav, "audio/wav")
-                routed = controlroutes.post(self, c, u, body, env, app_globals)
-                if routed is not controlroutes.NOT_HANDLED:
-                    return routed
-                routed = chatroutes.post(self, c, u, body, env, app_globals)
-                if routed is not chatroutes.NOT_HANDLED:
-                    return routed
-                routed = meetingroutes.post(self, c, u, body, env, app_globals)
-                if routed is not meetingroutes.NOT_HANDLED:
-                    return routed
-                if u.path in ("/api/captions/start", "/api/captions/stop") and sys.platform == "darwin":
-                    if u.path.endswith("start") and not cfg.get("livecaptions", True):
-                        return self._json({"error": "Live Captions are turned off in Preferences."}, 409)
-                    service = mac_captions(cfg)
-                    return self._json(service.start() if u.path.endswith("start") else service.stop())
-                if u.path == "/api/selfcheck/run":
-                    threading.Thread(target=SELFCHECK.run, args=(cfg, embedder, selfcheck_ctx()), daemon=True).start()
-                    return self._json({"started": True})
-                if u.path == "/api/clicktodo/state":  # the Mac overlay, as it opens: may it hand things to other apps?
-                    return self._json({"shield": shieldpolicy.enabled(), "langs": __import__("clickactions").LANGS})
-                if u.path == "/api/clicktodo/action":  # the Mac overlay's AI actions (Windows runs them in clicktodo.py)
-                    return clicktodo_action(self, cfg, body)
-                if u.path == "/api/hub/trigger":
-                    what = str(body.get("what"))
-                    if what == "clicktodo" and sys.platform == "darwin":
-                        import hubmac
-                        return self._json({"ok": cfg.get("clicktodo", True) and hubmac.overlay_cmd("clicktodo")})
-                    ok = (trigger_helper("clicktodo", "clicktodo") if what == "clicktodo" else
-                          trigger_helper("livecaptions", "toggle") if what == "captions" else False)
-                    return self._json({"ok": ok})
-                if u.path == "/api/hub/prefs":
-                    return self._json(save_mac_prefs(cfg, body) if sys.platform == "darwin" else save_prefs(cfg, body))
-                if u.path == "/api/create":
-                    import imagegen
-                    try:
-                        return self._json(imagegen.start_job(
-                            str(body.get("prompt", "")), str(body.get("engine", "auto")), str(body.get("style", "none")),
-                            str(body.get("negative", "")), body.get("steps"), float(body.get("guidance", 7.5)),
-                            int(body.get("seed", -1)), int(body.get("count", 1)), int(body.get("size", 1024)),
-                            preview=body.get("preview") is True, on_ac=body.get("on_ac") is True))
-                    except ValueError as e:
-                        return self._json({"error": str(e)}, 400)
-                if u.path == "/api/create/cancel":
-                    import imagegen
-                    job = imagegen.cancel(str(body.get("id", "")))
-                    if job is None:
-                        return self._json({"error": "Image job not found."}, 404)
-                    return self._json({"ok": True, "status": job["status"]})
-                if u.path == "/api/create/enhance":
-                    return self._json({"prompt": enhance_prompt(cfg, str(body.get("prompt", ""))[:400])})
-                if u.path == "/api/create/reveal":
-                    import imagegen
-                    p = imagegen.OUT_DIR / os.path.basename(str(body.get("name", "")))
-                    if p.is_file():
-                        capyplatform.reveal(str(p))
-                    return self._json({"ok": p.is_file()})
-                if u.path == "/api/files/open":
-                    fc = files_db()
-                    try:
-                        r = fc.execute("SELECT path,mtime FROM files WHERE id=?", (int(body.get("id", 0)),)).fetchone()
-                    finally:
-                        fc.close()
-                    if r and "mtime" in body:
-                        try:
-                            file = Path(r["path"])
-                            shieldpolicy.require_local_storage_path(file)
-                            if file.stat().st_mtime != r["mtime"] or body["mtime"] != r["mtime"]:
-                                raise ValueError
-                        except (OSError, ValueError):
-                            return self._json({"error": "This file has changed since the passage was indexed."}, 409)
-                    if r and shieldpolicy.enabled():
-                        if not body.get("reveal"):
-                            return self._json({"error": "Shield keeps the file inside Capy. Use Show in folder to locate a local file."}, 403)
-                        shieldpolicy.require_local_path(r["path"])
-                    if not r or not os.path.exists(r["path"]):
-                        return self._json({"error": "file not found"}, 404)
-                    page = int(body.get("page") or 0)
-                    if body.get("reveal"):
-                        capyplatform.reveal(r["path"])
-                    elif page > 0 and r["path"].lower().endswith(".pdf"):
-                        import hubwin  # Edge's PDF viewer can jump to a page (the default app can't be told to)
-                        uri = Path(r["path"]).as_uri() + f"#page={page}"
-                        if hubwin.EDGE:
-                            subprocess.Popen([str(hubwin.EDGE), uri])
-                        else:
-                            capyplatform.open_path(r["path"])
-                    else:
-                        capyplatform.open_path(r["path"])
-                    return self._json({"ok": True})
-                if u.path == "/api/delete":
-                    if "id" in body:
-                        where, values = "id = ?", (int(body["id"]),)
-                    elif "minutes" in body:
-                        where, values = "ts >= ?", (time.time() - float(body["minutes"]) * 60,)
-                    else:
-                        return self._json({"error": "id or minutes required"}, 400)
-                    with closing(db()) as history:
-                        return self._json({"deleted": delete_frames(history, where, values)})
-                return self._send(404, b"not found", "text/plain")
-            except historydb.Locked:
-                return self._json({"locked": True}, 423)
-            except PermissionError:
-                return self._json({"error": "This operation was denied. Check Shield and local access."}, 403)
-            except Exception as e:
-                log.exception("POST %s", u.path)
-                return self._json({"error": str(e)}, 500)
+            return postroutes.post(self, c, u, env, app_globals)
 
     return H
 
@@ -4930,7 +3585,8 @@ def main():
         import hubwin
         threading.Thread(target=hubwin.show_hub, args=(cfg,), daemon=True).start()
     if CAPTURE_OS:  # "Hey Capy": the Windows speech recognizer, or Apple's on-device one (wake_mac.py)
-        threading.Thread(target=WAKE.run, args=(cfg, stop, on_wake), name="wakeword", daemon=True).start()
+        grant = utility_context(cfg, None, stop)["grant_id"]
+        threading.Thread(target=WAKE.run, args=(cfg, stop, on_wake, grant), name="wakeword", daemon=True).start()
     import websearch
     import scorefeed
     threading.Thread(target=scorefeed.run, args=(stop,), name="sports-plugin", daemon=True).start()

@@ -17,6 +17,7 @@
 #   --light-image-models-only  download the smaller Z-Image variant
 #   --photo-models-only  download the optional photo search models
 #   --edit-models-only  download background removal and Fast upscaling
+#   --smart-model-only  download the optional smarter chat model, Gemma 4 12B (Apple silicon with 32 GB or more)
 # Nothing is downloaded without asking first, and your data and settings are never touched.
 set -euo pipefail
 
@@ -41,6 +42,13 @@ E2B_URL="$HF/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_0.gguf"
 E2B_SHA="8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52"
 E2B_PROJ_URL="$HF/gemma-4-E2B-it-GGUF/resolve/main/mmproj-gemma-4-E2B-it-Q8_0.gguf"
 E2B_PROJ_SHA="042cc2561806cd3b5cb5efb25cab76911e3100c43cc09d854904f921924b1429"
+# Gemma 4 12B (instruction-tuned) for Macs with 32 GB or more. ggml-org publishes only the base model at Q8_0/BF16,
+# so this is Unsloth's GGUF of google/gemma-4-12b-it, pinned to one revision.
+SMART_REV="fc034cfff751157913579611efad8462ac1be606"
+SMART_URL="https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/resolve/$SMART_REV/gemma-4-12b-it-Q4_0.gguf"
+SMART_SHA="7cef807d864aed1cbb9b93623df3724bb5d19a943fca01c56146dda78004233a"
+SMART_PROJ_URL="https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/resolve/$SMART_REV/mmproj-F16.gguf"
+SMART_PROJ_SHA="91f086971e56d7a7d8d39e271873fccdb49541bd259d6e02c401a4f1cb7a219e"
 PHOTO_URL="$HF/embeddinggemma-2-GGUF/resolve/main/embeddinggemma-2-Q8_0.gguf"
 PHOTO_SHA="2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135"
 PHOTO_PROJ_URL="$HF/embeddinggemma-2-GGUF/resolve/main/mmproj-embeddinggemma-2-Q8_0.gguf"
@@ -63,7 +71,7 @@ REALESRGAN_FAST_SHA="f7d27addf8c41bf511cf89c4fcbc898becdb22c7cf945a02a01db729fe4
 BIN="$ROOT/bin"
 MODELS="$ROOT/models"
 CHAT_DIR="$HOME/.cache/geniex/models/local/capy-chat-vl"   # same layout as Windows: llmbackend finds it there
-CHECK=0; CLEAN=0; YES=0; MODELS_ONLY=0; IMAGE_MODELS_ONLY=0; LIGHT=0; PHOTO_ONLY=0; EDIT_ONLY=0
+CHECK=0; CLEAN=0; YES=0; MODELS_ONLY=0; IMAGE_MODELS_ONLY=0; LIGHT=0; PHOTO_ONLY=0; EDIT_ONLY=0; SMALL_ONLY=0; SMART_ONLY=0
 for a in "$@"; do
   case "$a" in
     --check) CHECK=1 ;; --clean) CLEAN=1 ;; --yes|-y) YES=1 ;; --models-only) MODELS_ONLY=1 ;;
@@ -71,12 +79,14 @@ for a in "$@"; do
     --light-image-models-only) IMAGE_MODELS_ONLY=1; LIGHT=1 ;;
     --photo-models-only) PHOTO_ONLY=1 ;;
     --edit-models-only) EDIT_ONLY=1 ;;
+    --low-power-model) SMALL_ONLY=1 ;;
+    --smart-model-only) SMART_ONLY=1 ;;
     *) echo "unknown option: $a"; exit 2 ;;
   esac
 done
 
 if [ "$(uname -s)" != "Darwin" ]; then echo "This installer is for macOS. On Windows use install.ps1."; exit 1; fi
-if [ "$MODELS_ONLY" = 0 ] && [ "$IMAGE_MODELS_ONLY" = 0 ] && [ "$PHOTO_ONLY" = 0 ] && [ "$EDIT_ONLY" = 0 ] && [ "$HERE" != "$ROOT" ]; then
+if [ "$MODELS_ONLY" = 0 ] && [ "$IMAGE_MODELS_ONLY" = 0 ] && [ "$PHOTO_ONLY" = 0 ] && [ "$EDIT_ONLY" = 0 ] && [ "$SMALL_ONLY" = 0 ] && [ "$SMART_ONLY" = 0 ] && [ "$HERE" != "$ROOT" ]; then
   echo "Capy Space lives in: $ROOT"
   echo "This copy is in:     $HERE"
   echo "Clone (or move) the repository there first:  git clone <repo> \"$ROOT\""
@@ -186,6 +196,23 @@ if [ "$IMAGE_MODELS_ONLY" = 1 ]; then
   exit 0
 fi
 
+if [ "$SMALL_ONLY" = 1 ]; then
+  # The smaller chat model (Gemma 4 E2B, about 3.4 GB) that low-power mode answers with. Its own folder, so the
+  # main model's folder keeps one projector.
+  small_dir="$HOME/.cache/geniex/models/local/capy-chat-small"
+  small="$small_dir/capy-chat-small-Q4_0.gguf"; small_proj="$small_dir/capy-chat-small-mmproj-Q8_0.gguf"
+  if [ "$CHECK" = 1 ]; then
+    status "low-power model" "$([ -s "$small" ] && [ -s "$small_proj" ] && echo installed || echo missing)"
+    exit 0
+  fi
+  mkdir -p "$ROOT/data" "$small_dir"
+  PROGRESS="$ROOT/data/setup-progress.tsv"
+  [ -s "$small" ] || get_file "$E2B_URL" "$small" "low-power chat model Gemma 4 E2B (Apache-2.0)" "$E2B_SHA" || exit 1
+  [ -s "$small_proj" ] || get_file "$E2B_PROJ_URL" "$small_proj" "Gemma 4 E2B vision projector" "$E2B_PROJ_SHA" || exit 1
+  echo "Low-power model ready."
+  exit 0
+fi
+
 if [ "$PHOTO_ONLY" = 1 ]; then
   photo="$MODELS/embeddinggemma-2-Q8_0.gguf"
   projector="$MODELS/mmproj-embeddinggemma-2-Q8_0.gguf"
@@ -197,6 +224,24 @@ if [ "$PHOTO_ONLY" = 1 ]; then
   PROGRESS="$ROOT/data/setup-progress.tsv"
   [ -s "$photo" ] || get_file "$PHOTO_URL" "$photo" "photo search model" "$PHOTO_SHA"
   [ -s "$projector" ] || get_file "$PHOTO_PROJ_URL" "$projector" "photo search projector" "$PHOTO_PROJ_SHA"
+  exit 0
+fi
+
+if [ "$SMART_ONLY" = 1 ]; then
+  smart="$MODELS/chat-12b/gemma-4-12b-it-Q4_0.gguf"
+  smart_proj="$MODELS/chat-12b/mmproj-gemma-4-12b-it-F16.gguf"
+  if [ "$CHECK" = 1 ]; then
+    status "smarter chat model" "$([ -s "$smart" ] && [ -s "$smart_proj" ] && echo installed || echo missing)"
+    exit 0
+  fi
+  [ "$ARCH" = arm64 ] || { echo "The smarter chat model requires Apple silicon."; exit 1; }
+  [ "$RAM_GB" -ge 32 ] || { echo "The smarter chat model needs 32 GB of memory; this Mac has $RAM_GB GB."; exit 1; }
+  mkdir -p "$ROOT/data" "$MODELS/chat-12b"
+  PROGRESS="$ROOT/data/setup-progress.tsv"
+  # The projector first: the app switches to the 12B model only once both files are complete.
+  [ -s "$smart_proj" ] || get_file "$SMART_PROJ_URL" "$smart_proj" "Gemma 4 12B vision projector" "$SMART_PROJ_SHA" || exit 1
+  [ -s "$smart" ] || get_file "$SMART_URL" "$smart" "smarter chat model Gemma 4 12B (Apache-2.0)" "$SMART_SHA" || exit 1
+  echo "Smarter chat model ready."
   exit 0
 fi
 

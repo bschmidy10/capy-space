@@ -22,6 +22,7 @@ const ICON_PATHS = {
   meetings: '<rect x="9" y="2.8" width="6" height="11.4" rx="3"/><path d="M5.2 11a6.8 6.8 0 0 0 13.6 0"/><path d="M12 17.8v3.4"/><path d="M8.6 21.2h6.8"/>',
   create: '<rect x="3" y="3.5" width="18" height="17" rx="2.5"/><circle cx="9" cy="9.2" r="1.9"/><path d="m21 15.5-4.6-4.6L6.5 20.5"/>',
   edit: '<path d="M4 20 14.6 9.4"/><path d="m15.8 3.5.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z"/><path d="m19.5 10.5.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5z"/><path d="m8.2 3.8.4 1 1 .4-1 .4-.4 1-.4-1-1-.4 1-.4z"/>',
+  sidepanel: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M14.5 4v16"/><path d="M17 8.5h1.5M17 11.5h1.5"/>',
   upscale: '<path d="M14.5 3.5h6v6"/><path d="M9.5 20.5h-6v-6"/><path d="m20.5 3.5-7 7"/><path d="m3.5 20.5 7-7"/>',
   clicktodo: '<path d="m4.5 4.5 6.4 15.4 2.3-6.7 6.7-2.3z"/><path d="m13.6 13.6 5 5"/>',
   captions: '<rect x="2.8" y="5" width="18.4" height="14" rx="2.5"/><path d="M10.4 10.2a2 2 0 1 0 0 3.6"/><path d="M16.6 10.2a2 2 0 1 0 0 3.6"/>',
@@ -534,6 +535,10 @@ picker.addEventListener("click", e => {
   if (b.dataset.prompt) { showHome(); handle(b.dataset.prompt,"auto"); }
 }, true);
 async function toggleToolDock() {
+  if (isNativeMacApp()) {  // the Mac app docks its own panel; no round trip through the server
+    window.chrome.webview.postMessage("toggle-side-panel");
+    return;
+  }
   const r = await fetch("/api/hub/dock", {method:"POST", headers:{"Content-Type":"application/json","X-MyRecall":"1"}, body:"{}"});
   if (!r.ok) throw new Error("Open the compact panel from the Capy Space window.");
 }
@@ -640,6 +645,14 @@ function readableOn(color, background, toward) {
 }
 let titlebarObserver = null;
 function applyHostAppearance(m) {
+  if (typeof m.panel === "boolean") {
+    document.body.classList.toggle("mac-side-panel", m.panel);
+    const dock = document.getElementById("ovdock");
+    if (dock) {
+      dock.setAttribute("aria-pressed", String(m.panel));
+      dock.title = m.panel ? "Undock the side panel" : "Dock as a side panel";
+    }
+  }
   const hex = /^#[0-9a-f]{6}$/i, root = document.documentElement.style;
   const light = hex.test(m.accent?.light || "") ? m.accent.light : null;
   const dark = hex.test(m.accent?.dark || "") ? m.accent.dark : light;
@@ -672,14 +685,16 @@ if (OVERLAY) {
   document.body.classList.add("overlay", "overlay-hidden");
   localStorage.mrOnboarded = "1";  // the overlay has its own WebView2 profile; the tour already ran in the window
   document.body.insertAdjacentHTML("afterbegin", '<div id="ovbg" aria-hidden="true"></div>');
-  document.getElementById("dockBtn")?.remove();
   const hideOverlay = () => window.chrome.webview.postMessage("hide");
   const hasNativeWindow = window.chrome.webview.platform === "macos";
+  if (!hasNativeWindow) document.getElementById("dockBtn")?.remove();  // the Mac app can dock itself
   const bar = document.querySelector("header .bar");
-  bar.insertAdjacentHTML("beforeend", `<span class="ovctl">
+  bar.insertAdjacentHTML("beforeend", `<span class="ovctl">${hasNativeWindow ? `
+    <button type="button" id="ovdock" aria-label="Side panel" aria-pressed="false" title="Dock as a side panel">${icon("sidepanel")}</button>` : ""}
     <button type="button" id="ovpop" title="${hasNativeWindow ? "Switch between overlay and native window" : "Open as a normal window (for long jobs beside your apps)"}">${icon("upscale")}</button>
     <button type="button" id="ovclose" aria-label="Close overlay" title="Close overlay (Esc)">✕</button></span>`);
   document.getElementById("ovclose").addEventListener("click", hideOverlay);
+  document.getElementById("ovdock")?.addEventListener("click", () => window.chrome.webview.postMessage("toggle-side-panel"));
   document.getElementById("ovpop").addEventListener("click", () => {
     if (hasNativeWindow) {
       window.chrome.webview.postMessage("toggle-workspace");

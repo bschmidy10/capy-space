@@ -8,6 +8,9 @@ from unittest.mock import patch
 import sys
 import unittest
 
+if sys.platform != "win32":
+    raise unittest.SkipTest("qualification/visible_episodes.py runs on Windows (WebView2 on a private desktop)")
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "qualification"))
 import visible_episodes as visible
 

@@ -30,7 +30,8 @@ class CompanionRoutes(unittest.TestCase):
         self.context.capture.return_value = {"text": binding.text, "target": binding,
                                              "verify": self.context.verify, "source": "uia"}
         self.context.verify.return_value = None
-        self.enterContext(patch.dict(sys.modules, activecontext=self.context))
+        # The routes read the target through activecontext (Windows) or activecontext_mac; both get the fixture.
+        self.enterContext(patch.dict(sys.modules, activecontext=self.context, activecontext_mac=self.context))
         self.companion = self.enterContext(patch.object(mr, "COMPANION"))
         self.companion.state.return_value = {"helper_pid": 111, "command": "idle", "command_id": 1}
         self.shield = self.enterContext(patch.object(mr.shieldpolicy, "enabled", return_value=False))
@@ -146,6 +147,7 @@ class CompanionRoutes(unittest.TestCase):
         self.enterContext(patch.object(mr, "CONFIG_PATH", config))
         self.assertEqual(self.request("toggle-mode", {}), (200, {"enabled": False, "hub_style": "overlay"}))
 
+    @unittest.skipUnless(sys.platform == "win32", "the Windows companion child (activemode.Companion)")
     def test_controller_registers_once_per_child(self):
         controller = activemode.Companion()
         process = Mock()

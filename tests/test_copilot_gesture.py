@@ -6,6 +6,9 @@ import sys
 import unittest
 from unittest.mock import Mock, patch
 
+if sys.platform != "win32":
+    raise unittest.SkipTest("the Windows Copilot key hook; the Mac app has its own shortcuts")
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 import clicktodo
 import hubwin

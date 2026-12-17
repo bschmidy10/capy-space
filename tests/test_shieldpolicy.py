@@ -96,6 +96,33 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(sock.sendall.call_count, 1)
         self.assertTrue(p.enabled())
 
+    @unittest.skipUnless(hasattr(socket, "AF_UNIX") and os.name == "posix", "Unix sockets only")
+    def test_mac_app_control_socket_is_the_only_local_socket_allowed(self):
+        self.assertTrue(self.policy.enabled())
+        data = self.path.parent
+        data.mkdir(parents=True, exist_ok=True)
+        short = Path(tempfile.mkdtemp(dir="/tmp"))  # sun_path is short; the other socket lives outside data/
+        self.addCleanup(lambda: [f.unlink() for f in short.iterdir()] and None or short.rmdir())
+        for path, allowed in ((data / "overlay.sock", True), (short / "overlay.sock", False),
+                              (data / "other.sock", False)):
+            with self.subTest(path=path.name, allowed=allowed):
+                if len(str(path)) > 100:
+                    self.skipTest("temporary folder too long for a Unix socket")
+                server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                self.addCleanup(server.close)
+                server.bind(str(path))
+                server.listen(1)
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                    if allowed:
+                        client.connect(str(path))
+                    else:
+                        with self.assertRaises(PermissionError):
+                            client.connect(str(path))
+                path.unlink()
+        # A look-alike address on another socket family is still outbound.
+        with self.assertRaises(PermissionError):
+            sys.audit("socket.connect", Mock(family=socket.AF_INET), str(data / "overlay.sock"))
+
     def test_unknown_peers_fail_closed(self):
         conn = http.client.HTTPConnection("127.0.0.1", 18200)
         conn.sock = Mock()
@@ -196,6 +223,7 @@ class PolicyTests(unittest.TestCase):
             with self.assertRaises(PermissionError), p.approved_provider(conn, lambda: None):
                 self.fail("arbitrary provider")
 
+    @unittest.skipUnless(sys.platform == "win32", "UNC paths and drive types exist only on Windows")
     def test_network_paths_are_rejected_before_filesystem_lookup(self):
         p = self.policy
         p.set_enabled(True)
@@ -244,6 +272,7 @@ class PolicyTests(unittest.TestCase):
                 with self.assertRaises(PermissionError):
                     run._execute(tool, {}, None)
 
+    @unittest.skipUnless(sys.platform == "win32", "the Windows Click to Do panel (clicktodo.py); the Mac one is ClickToDo.swift")
     def test_clipboard_shell_and_calendar_handoffs(self):
         import clicktodo
         panel = object.__new__(clicktodo.ActionPanel)
@@ -268,7 +297,8 @@ class PolicyTests(unittest.TestCase):
         from queue import Queue
         with patch.dict(sys.modules, foundry_local_sdk=None):
             check = object.__new__(selfcheck.SelfCheck)
-            self.assertEqual(check._speech()[0], "warn")
+            # A Mac uses Apple's on-device recognizer, so there is no speech catalog for Shield to pause.
+            self.assertEqual(check._speech()[0], "ok" if sys.platform == "darwin" else "warn")
             with self.assertRaises(PermissionError):
                 check.check_models({})
             with self.assertRaises(PermissionError):

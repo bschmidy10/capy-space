@@ -100,11 +100,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Python checks on macOS (platform layer, Mac port, audio)
+      - name: Python packages and Mac framework imports
         run: |
           python3.13 -m venv /tmp/venv
-          /tmp/venv/bin/pip install -q -r requirements.txt -r requirements-macos.txt pytest
-          /tmp/venv/bin/python -m pytest -q tests/test_capyplatform.py tests/test_macos_port.py tests/test_mac_calls.py tests/test_clickactions.py tests/test_capture_callers.py tests/test_media_quality.py tests/test_energy.py tests/test_caption_politeness.py tests/test_mac_shortcuts.py
+          /tmp/venv/bin/pip install -q -r requirements.txt -r requirements-macos.txt
           /tmp/venv/bin/python -c "import sys; sys.path.insert(0, 'app'); import platform_macos, speech_mac, clipboard_mac, hubmac, audio_mac, wake_mac, captions_mac, agent_mac, agent; import Speech, ScreenCaptureKit, Vision, ApplicationServices, LocalAuthentication, Security, AVFoundation, CoreMedia, Quartz, AppKit; audio_mac._make_output_class(); agent_mac.parse_combo('cmd+s')"
           bash -n install-mac.sh myrecall.sh
       - name: Exercise encrypted search-index copies with the current FTS schemas
@@ -119,38 +118,25 @@ jobs:
           python -m pip install --only-binary=:all: --no-deps --require-hashes -r "$RUNNER_TEMP/cipher-requirements.txt"
           export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)"
           python qualification/search_index_cipher.py
-      - name: Approved local file actions on macOS
-        run: |
-          export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)" PYTHONPATH="app:tests"
-          /tmp/venv/bin/python -m pytest -q tests/test_agent_outcomes.py -k 'literal_move or approved_move_identity'
-      - name: Sports scores and chat routes
-        run: |
-          export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)"
-          /tmp/venv/bin/python -m unittest discover -s tests -p 'test_score*.py'
-          /tmp/venv/bin/python -m unittest discover -s tests -p test_m4_grounding.py
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Backup, chat and keyboard regressions
+      - name: Install the browser the UI tests drive
+        run: |
+          npm install --prefix "$RUNNER_TEMP/capy-ui" --ignore-scripts --no-audit --no-fund playwright@1.58.2 axe-core@4.10.3
+          "$RUNNER_TEMP/capy-ui/node_modules/.bin/playwright" install chromium
+          browser="$(find "$HOME/Library/Caches/ms-playwright" -type f -name chrome-headless-shell -print -quit)"
+          test -x "$browser"
+          echo "NODE_PATH=$RUNNER_TEMP/capy-ui/node_modules" >> "$GITHUB_ENV"
+          echo "CAPY_TEST_BROWSER=$browser" >> "$GITHUB_ENV"
+      - name: Full Python test suite
+        # Every file in tests/, as the Windows tests workflow runs it. Tests that need Windows skip themselves.
+        timeout-minutes: 40
         run: |
           export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)"
-          /tmp/venv/bin/python -m unittest discover -s tests -p test_backup_recovery.py
-          /tmp/venv/bin/python -m unittest discover -s tests -p test_chatarchive.py
-          npm install --prefix "$RUNNER_TEMP/capy-ui" --ignore-scripts --no-audit --no-fund playwright@1.58.2 axe-core@4.10.3
-          export NODE_PATH="$RUNNER_TEMP/capy-ui/node_modules"
-          "$RUNNER_TEMP/capy-ui/node_modules/.bin/playwright" install chromium
-          export CAPY_TEST_BROWSER="$(find "$HOME/Library/Caches/ms-playwright" -type f -name chrome-headless-shell -print -quit)"
-          test -x "$CAPY_TEST_BROWSER"
-          /tmp/venv/bin/python -m unittest discover -s tests -p test_hub_quality_ui.py
-          /tmp/venv/bin/python -m unittest discover -s tests -p test_secondary_tools_ui.py
-          /tmp/venv/bin/python -m unittest discover -s tests -p test_files_workspace_ui.py
-          /tmp/venv/bin/python -m unittest discover -s tests -p test_attachments.py
-          /tmp/venv/bin/python -m unittest discover -s tests -p test_preferences_ui.py
           export CAPY_SHELL_PROOF_DIR="$RUNNER_TEMP/capy-design-evidence"
           mkdir -p "$CAPY_SHELL_PROOF_DIR"
-          /tmp/venv/bin/python -m unittest discover -s tests -p test_web_shell_ui.py
-          /tmp/venv/bin/python -m unittest discover -s tests -p test_index_unchanged.py
-          /tmp/venv/bin/python -m unittest discover -s tests -p test_index_changes.py
+          /tmp/venv/bin/python -m unittest discover -s tests
       - name: Hallmark app-scope checks
         run: |
           mkdir -p "$RUNNER_TEMP/capy-design-evidence"

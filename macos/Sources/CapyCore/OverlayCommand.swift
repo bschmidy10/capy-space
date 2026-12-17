@@ -5,7 +5,8 @@ import Foundation
 /// this app also runs the server: quitting is the user's call, from the menu bar. "captions" shows or hides the
 /// Live Captions bar (on Windows that's the livecaptions helper's own "toggle"). "callprompt <App>" offers meeting
 /// notes for a call that app just started; "callstarted <App>" and "callended <App>" say notes started or stopped by
-/// themselves (app/meetings.py, CallWatcher). "clicktodo" opens Click to Do on the screen with the pointer.
+/// themselves (app/meetings.py, CallWatcher). "clicktodo" opens Click to Do on the screen with the pointer. "dock"
+/// switches the hub between the compact side panel and the overlay (hubwin.toggle_dock on Windows).
 public struct OverlayCommand: Equatable, Sendable {
     public enum Verb: String, Sendable {
         case show, toggle, hide, prep, quit, captions
@@ -17,6 +18,7 @@ public struct OverlayCommand: Equatable, Sendable {
         case callStarted = "callstarted"
         case callEnded = "callended"
         case clickToDo = "clicktodo"
+        case dock
 
         var takesApp: Bool { self == .callPrompt || self == .callStarted || self == .callEnded }
     }
