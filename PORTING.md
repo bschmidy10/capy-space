@@ -104,6 +104,8 @@ also tests the bundled runtime and packages the disk image.
   socket. `activecontext_mac.py` binds the point, window number and process id with the same checks as
   `activecontext.py`. Do it runs one approved Accessibility operation on that control (`agent._MacPointedAction`,
   `agent_mac.PointedControl`): press, select, expand or collapse, or set a field's value; no scrolling yet.
+  The Capy follows mouse events rather than a timer and looks up the window only once the pointer rests; the panel
+  is Liquid Glass on macOS 26. Design and the Windows comparison: `macos/ACTIVE-OVERLAY.md`.
 - **Mini bar**: the menu-bar app draws it (`macos/Sources/CapySpace/MiniBarPanel.swift`, ⌃⌥A,
   `mac_minibar_hotkey`) and streams `/api/quick` like the Tk bar. Setting requests open Mac System Settings pages. Explorer's right-click Summarize has no Finder twin yet; use Services › Ask Capy about this.
 - **Click to Do**: the menu-bar app does it natively (`macos/Sources/CapySpace/ClickToDo.swift`, ⌃⌥Q,

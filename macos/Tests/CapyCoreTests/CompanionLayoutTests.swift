@@ -36,3 +36,14 @@ final class CompanionLayoutTests: XCTestCase {
         XCTAssertEqual(moved, CGPoint(x: 219, y: 537))
     }
 }
+
+final class CompanionThemeTests: XCTestCase {
+    func testReadsLightAndDarkElseFollowsTheSystem() {
+        XCTAssertEqual(CompanionTheme.preference(config: Data(#"{"theme": "dark"}"#.utf8)), "dark")
+        XCTAssertEqual(CompanionTheme.preference(config: Data(#"{"theme": "light", "web_port": 18200}"#.utf8)), "light")
+        XCTAssertEqual(CompanionTheme.preference(config: Data(#"{"theme": "auto"}"#.utf8)), "auto")
+        XCTAssertEqual(CompanionTheme.preference(config: Data(#"{"theme": "neon"}"#.utf8)), "auto")
+        XCTAssertEqual(CompanionTheme.preference(config: Data("not json".utf8)), "auto")
+        XCTAssertEqual(CompanionTheme.preference(config: nil), "auto")
+    }
+}
