@@ -65,8 +65,9 @@ def main():
     try:
         if args.phase=="public":
             checks["unauthenticated_denied"]=request("/api/status",auth=False)[0]==403
-            code, asset=request("/hub.js")
-            checks["overlay_asset"]=code==200 and "/api/webchat" in asset
+            code, _=request("/hub.js")
+            routing, asset=request("/hub-routing.js")  # the hub's chat entry point (hub.js is split into five scripts)
+            checks["overlay_asset"]=code==200 and routing==200 and "/api/webchat" in asset
             # Each UI path can answer this synthetic follow-up without personal memory or live providers.
             q="What was their record afterward?"
             for name, path, body in (("overlay_chat", "/api/webchat", {"messages":[{"role":"user","content":q}],"fresh":True}),
