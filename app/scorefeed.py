@@ -22,6 +22,8 @@ _IDLE = 900
 _LIVE = 60
 _FINAL_WATCH = 15 * 60
 _POLL = 10
+_IDLE_POLL = 300  # no league subscribed: nothing can come due, so look rarely (configure() wakes the loop at once)
+_WAKE = threading.Event()
 _MAX_GAMES = 100
 _MAX_CACHE = 192 * 1024
 _LEAGUES = tuple(shieldpolicy._SCORE_SPORTS)
@@ -97,6 +99,7 @@ def configure(leagues):
                 db.execute("INSERT OR IGNORE INTO subscriptions (league) VALUES (?)", (league,))
             else:
                 db.execute("DELETE FROM subscriptions WHERE league=?", (league,))
+    _WAKE.set()  # a new subscription is due now: don't wait out the idle poll
     return status()
 
 
@@ -579,33 +582,43 @@ def _refresh(league, day, attempt, stop):
 
 
 def _tick(stop):
+    """Refresh what's due. Returns whether any league is subscribed."""
     now = int(time.time())
     try:
         with _database("ro") as db:
             leagues = [r[0] for r in db.execute("SELECT league FROM subscriptions LIMIT 6")]
+            if not leagues:
+                return False
             scheduled = {(r["league"], r["source_day"]) for r in db.execute(
                 "SELECT league, source_day FROM score_pages WHERE due>? AND attempted_at<=? LIMIT 26", (now, now))}
     except FileNotFoundError:
-        return
+        return False
     # Today's page first. Yesterday and the fixed timezone/calendar padding follow.
     today = date.today()
     for offset in (0, -1, 1, -2, 2):
         day = today + timedelta(days=offset)
         for league in leagues:
             if stop.is_set():
-                return
+                return True
             if league in _LEAGUES and (league, day.isoformat()) not in scheduled:
                 attempt = _claim(league, day)
                 if attempt:
                     _refresh(league, day, attempt, stop)
+    return True
 
 
 def run(stop):
     """Poll due pages without consulting prompts, plugin views or chat activity."""
     while not stop.is_set():
+        subscribed = True
         try:
-            _tick(stop)
+            subscribed = _tick(stop)
         except _STORAGE_ERRORS:
             _LOG.warning("Local scoreboard storage unavailable")
-        stop.wait(_POLL)
+        if subscribed:
+            stop.wait(_POLL)
+            continue
+        # A daemon thread: the service exiting ends it, so this needn't wake up just to notice `stop`.
+        _WAKE.wait(_IDLE_POLL)
+        _WAKE.clear()
 

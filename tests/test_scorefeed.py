@@ -52,6 +52,25 @@ class FeedTests(unittest.TestCase):
         self.enterContext(patch.object(feed.time, "time", side_effect=lambda: self.now))
         self.stop = threading.Event()
 
+    def test_no_subscription_polls_rarely_and_a_new_one_wakes_it(self):
+        self.assertFalse(feed._tick(self.stop))
+        waits = []
+        real_wait = feed._WAKE.wait
+
+        def wait(timeout=None):
+            waits.append(timeout)
+            if len(waits) == 1:
+                feed.configure(["nba"])  # the user subscribes while the loop sleeps
+            else:
+                self.stop.set()
+            return real_wait(0)
+        with patch.object(feed._WAKE, "wait", side_effect=wait), \
+                patch.object(self.stop, "wait", side_effect=lambda t=None: (waits.append(("poll", t)), self.stop.set())), \
+                patch.object(feed, "_refresh"):
+            feed.run(self.stop)
+        self.assertEqual(waits[0], feed._IDLE_POLL)
+        self.assertEqual(waits[1], ("poll", feed._POLL))  # subscribed: back to the normal cadence
+
     def fill(self, leagues, pages=None):
         pages = pages or {}
         feed.configure(leagues)

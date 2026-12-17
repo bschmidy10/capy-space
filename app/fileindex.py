@@ -366,7 +366,9 @@ def index_file(c, cfg, vision, path: str, size: int, mtime: float):
             texts = chunks_of(extract_text(p))
     except Exception as e:
         status = f"error: {type(e).__name__}"
-        log.info("could not read %s: %s", path, e)
+        # A file that vanished between the scan and now (build output, temp files) is routine: one line per such
+        # file filled a 72 MB log in 12 days. The next scan drops it.
+        (log.debug if isinstance(e, FileNotFoundError) else log.info)("could not read %s: %s", path, e)
     # every file is findable by name/folder, even with no readable content
     texts = [f"{p.stem} (in {folder})"] + texts
     for i in range(0, len(texts), 16):
