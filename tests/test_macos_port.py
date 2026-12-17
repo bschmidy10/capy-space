@@ -146,6 +146,19 @@ class HubControlSocket(unittest.TestCase):
         self.assertEqual(["show prefs\n", "toggle\n", "hide\n"], self.got)
         popen.assert_not_called()
 
+    def test_dock_toggles_the_side_panel(self):
+        with patch.object(hubmac, "_send", return_value=True) as send, \
+                patch.object(hubmac.subprocess, "Popen") as popen:
+            self.assertEqual("toggled", hubmac.toggle_dock())
+        send.assert_called_once_with("dock")
+        popen.assert_not_called()
+
+    def test_dock_without_the_app_reports_it(self):
+        with patch.object(hubmac, "_send", return_value=False), patch.object(hubmac.subprocess, "Popen"), \
+                patch.object(hubmac.time, "sleep"):
+            with self.assertRaises(LookupError):
+                hubmac.toggle_dock()
+
     def test_unknown_views_are_dropped(self):
         with patch.object(hubmac, "SOCKET", self.path):
             hubmac.overlay_cmd("show https://example.com")

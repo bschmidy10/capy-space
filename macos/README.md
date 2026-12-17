@@ -13,6 +13,14 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   and requires its own authenticated child. macOS grants Screen Recording and Accessibility under "Capy Space".
 - **Glass panel**: the panel is a live blur of the desktop (NSVisualEffectView) with the page tinted on top, like the
   Windows overlay's blurred screenshot but without needing a screenshot. Reduce Transparency makes it solid.
+- **Compact side panel**: **Dock as Side Panel** in the menu, the side-panel button in the hub's header, or
+  Tools › Compact side panel docks the hub as a narrow full-height column on the right of the display under the
+  pointer, beside your apps (the counterpart of the Windows hub's compact mode). On macOS 26 it is one sheet of
+  Liquid Glass (`NSGlassEffectView`); earlier versions and Reduce Transparency use the sidebar material. It floats
+  over other apps and stays put when you click into them; drag its left edge to change the width (double-click for
+  the default, 420 pt). While hidden it is ordered out and the page pauses every animation, and while another app is
+  in front the older material goes flat instead of re-blurring what moves behind it. ⌥Space shows and hides it;
+  toggle again to undock back to the overlay or window.
 - **Clipboard shortcut**: ⌃⌥V opens the clipboard view (`"mac_clipboard_hotkey"`, or `"off"`).
 - **Live Captions**: ⌃⌥L (`"mac_captions_hotkey"`, or `"off"`), the menu, or the hub's Captions button shows a
   floating caption bar (`CaptionPanel.swift`). The server listens and translates (`app/captions_mac.py`); the bar

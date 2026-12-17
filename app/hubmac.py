@@ -64,7 +64,7 @@ def call_notice(event: str, app: str) -> bool:
 
 
 def overlay_cmd(cmd: str, cfg: dict | None = None) -> bool:
-    """show [view] | toggle [view] | hide | quit | captions | companion. Starts the app for show/toggle/captions when it isn't
+    """show [view] | toggle [view] | hide | quit | captions | companion | dock. Starts the app for show/toggle/captions when it isn't
     running. True once the app took the command."""
     cmd = " ".join(cmd.split()) or "prep"
     verb, _, view = cmd.partition(" ")
@@ -144,7 +144,11 @@ def open_window(cfg: dict, view: str = "home"):
 
 
 def toggle_dock() -> str:
-    raise LookupError("hub not open")
+    """Compact mode: the menu-bar app docks the hub as a side panel on the right edge, or puts it back the way it
+    was. Starts the app if it isn't running; LookupError when it never answers."""
+    if not overlay_cmd("dock"):
+        raise LookupError("hub not open")
+    return "toggled"
 
 
 def _post_to_hub(cfg, path, body):
