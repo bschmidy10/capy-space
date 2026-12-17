@@ -28,7 +28,9 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   **Ask** answers from the control at that point (Accessibility) and a picture of that window (Screen Recording),
   read by the server (`app/activecontext_mac.py`) only when you ask. Either permission alone is enough for Ask.
   **Do it** proposes one operation on that control (press, select, expand, or fill a field), which runs only after
-  you approve it in the panel; it needs Accessibility.
+  you approve it in the panel; it needs Accessibility. When the task asks you something, type the answer in the
+  panel. Capy checks the same window is still at that point before it sends a question, an approval or an answer.
+  The wake word and `capy:` launches open the same panel. Design notes: [ACTIVE-OVERLAY.md](ACTIVE-OVERLAY.md).
   The app you point at stays active, and the Capy and panel are kept out of screenshots.
 - **Server control**: the server shows and hides the panel through `data/overlay.sock` (owner-only; callers from
   other user accounts are refused), e.g. after "Open as a window" or the wake word.

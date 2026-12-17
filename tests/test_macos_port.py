@@ -160,6 +160,24 @@ class HubControlSocket(unittest.TestCase):
         self.assertEqual(1, popen.call_count)
         self.assertIn(hubmac.BUNDLE_ID, popen.call_args[0][0])
 
+    def test_active_overlay_toggles_the_companion(self):
+        posted = []
+        with patch.object(hubmac, "SOCKET", self.path), \
+                patch.object(hubmac, "_post_to_hub", lambda cfg, path, body: posted.append((path, body))):
+            hubmac.toggle_hub({"hub_style": "active"})
+            hubmac.toggle_hub({"hub_style": "active"}, "files")  # other views still open the hub
+            hubmac.companion_command({}, "prompt")
+        self.assertEqual([("/api/active-overlay/open", {"command": "toggle"}),
+                          ("/api/active-overlay/open", {"command": "prompt"})], posted)
+        self.assertEqual(["toggle files\n"], self.got)
+
+    def test_active_overlay_falls_back_to_settings(self):
+        def refuse(cfg, path, body):
+            raise OSError("Active Overlay is off")
+        with patch.object(hubmac, "SOCKET", self.path), patch.object(hubmac, "_post_to_hub", refuse):
+            hubmac.toggle_hub({"hub_style": "active"})
+        self.assertEqual(["show prefs\n"], self.got)
+
 
 class Exclusions(unittest.TestCase):
     def test_bundle_id_or_name(self):
