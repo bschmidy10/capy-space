@@ -372,6 +372,7 @@ def private_tk():
 
 
 class NativePickerTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "Win32 window station")
     def test_real_edit_paste_on_private_window_station(self):
         with tempfile.TemporaryDirectory(prefix="capy-picker-station-") as tmp:
             run = subprocess.run([sys.executable, "-I", "-S", "-B", __file__, "--station-edit"], cwd=tmp,
@@ -382,6 +383,7 @@ class NativePickerTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertIn("Verified EDIT paste", run.stdout)
 
+    @unittest.skipUnless(sys.platform == "win32", "Win32 private desktop")
     def test_private_desktop_shortcuts_lifecycle_and_stale_results(self):
         sys.path.insert(0, str(PROJECT / "qualification"))
         import native_smoke as ns

@@ -7,6 +7,9 @@ import unittest
 from unittest.mock import Mock, patch
 import urllib.error
 
+if sys.platform != "win32":
+    raise unittest.SkipTest("the Windows (Tk) mini bar; the Mac mini bar is MiniBarPanel.swift")
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 import minibar
 

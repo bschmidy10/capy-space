@@ -1,5 +1,5 @@
 """Synthetic offline Find regressions. Set CAPYFIND_BENCHMARK=1 for the 10,240-file prototype."""
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 import ctypes
 from datetime import datetime
 import json
@@ -532,7 +532,10 @@ class FindTests(unittest.TestCase):
         self.assertIsNone(find._indexes[self.data].worker)
 
     def test_notification_failure_falls_back(self):
-        with patch.object(find, "_Watch", side_effect=OSError()), patch.object(find, "_INTERVAL", .08):
+        # Both live watchers fail: ReadDirectoryChangesW on Windows, FSEvents on a Mac.
+        mac_watch = patch("findwatch_mac.MacFindWatch", side_effect=OSError()) if sys.platform == "darwin" \
+            else nullcontext()
+        with patch.object(find, "_Watch", side_effect=OSError()), mac_watch, patch.object(find, "_INTERVAL", .08):
             self.apply(self.root, live=True)
             self.assertEqual(self.wait()["monitor"], "timer")
             self.write("fallback.zip")

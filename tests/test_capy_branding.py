@@ -68,6 +68,7 @@ class AppBrand(unittest.TestCase):
                 if name == "Capy Here":
                     self.assertEqual(("/changename", guid, "Capy Space"), pc.call_args.args[:3])
 
+    @unittest.skipUnless(sys.platform == "win32", "Win32 window titles (hubwin)")
     def test_recognizes_current_and_legacy_hubs(self):
         self.assertEqual("Capy Space", hubwin.TITLE)
         for name in ("Capy Space", "Capy Here", "MyRecall"):
@@ -128,6 +129,7 @@ class AppBrand(unittest.TestCase):
         for identity in (clsid, '"myrecall.ask.fallback"', '"myrecall:" + Uri.EscapeDataString(q.Trim())'):
             self.assertIn(identity, ext)
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows Start menu shortcuts")
     def test_per_user_windows_shortcuts(self):
         powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
         with tempfile.TemporaryDirectory(prefix="Capy link fixture ") as folder:

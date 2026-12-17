@@ -19,6 +19,8 @@ class ActiveAgentTests(unittest.TestCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.dict(os.environ, LOCALAPPDATA=str(root), MYRECALL_ROOT=str(root)))
         self.enterContext(patch.object(agent.shieldpolicy, "_STATE_PATH", root / "shield.json"))
+        # These fixtures drive the Windows (UI Automation) pointed action; test_active_agent_mac.py covers the Mac one.
+        self.enterContext(patch.object(agent, "MAC", False))
         agent.shieldpolicy.set_enabled(False)
         self.target = activecontext._Binding(hwnd=101, pid=22, x=-17, y=210)
         self.current = dict(self.target)

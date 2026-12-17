@@ -196,6 +196,7 @@ class PolicyTests(unittest.TestCase):
             with self.assertRaises(PermissionError), p.approved_provider(conn, lambda: None):
                 self.fail("arbitrary provider")
 
+    @unittest.skipUnless(sys.platform == "win32", "UNC paths and drive types exist only on Windows")
     def test_network_paths_are_rejected_before_filesystem_lookup(self):
         p = self.policy
         p.set_enabled(True)
@@ -244,6 +245,7 @@ class PolicyTests(unittest.TestCase):
                 with self.assertRaises(PermissionError):
                     run._execute(tool, {}, None)
 
+    @unittest.skipUnless(sys.platform == "win32", "the Windows Click to Do panel (clicktodo.py); the Mac one is ClickToDo.swift")
     def test_clipboard_shell_and_calendar_handoffs(self):
         import clicktodo
         panel = object.__new__(clicktodo.ActionPanel)
@@ -268,7 +270,8 @@ class PolicyTests(unittest.TestCase):
         from queue import Queue
         with patch.dict(sys.modules, foundry_local_sdk=None):
             check = object.__new__(selfcheck.SelfCheck)
-            self.assertEqual(check._speech()[0], "warn")
+            # A Mac uses Apple's on-device recognizer, so there is no speech catalog for Shield to pause.
+            self.assertEqual(check._speech()[0], "ok" if sys.platform == "darwin" else "warn")
             with self.assertRaises(PermissionError):
                 check.check_models({})
             with self.assertRaises(PermissionError):
