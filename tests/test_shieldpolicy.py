@@ -7,7 +7,6 @@ from pathlib import Path
 import socket
 import ssl
 import subprocess
-import shutil
 import sys
 import tempfile
 import unittest
@@ -97,23 +96,32 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(sock.sendall.call_count, 1)
         self.assertTrue(p.enabled())
 
-    @unittest.skipUnless(hasattr(socket, "AF_UNIX") and os.name != "nt", "Unix-domain sockets")
-    def test_unix_domain_sockets_stay_local(self):
-        # The Mac server tells the menu-bar app what to show over data/overlay.sock, with Shield on.
+    @unittest.skipUnless(hasattr(socket, "AF_UNIX") and os.name == "posix", "Unix sockets only")
+    def test_mac_app_control_socket_is_the_only_local_socket_allowed(self):
         self.assertTrue(self.policy.enabled())
-        folder = tempfile.mkdtemp(dir="/tmp")
-        self.addCleanup(shutil.rmtree, folder, True)
-        path = os.path.join(folder, "overlay.sock")
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
-            server.bind(path)
-            server.listen(1)
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
-                client.connect(path)
-        fake = Mock(family=socket.AF_UNIX)
+        data = self.path.parent
+        data.mkdir(parents=True, exist_ok=True)
+        short = Path(tempfile.mkdtemp(dir="/tmp"))  # sun_path is short; the other socket lives outside data/
+        self.addCleanup(lambda: [f.unlink() for f in short.iterdir()] and None or short.rmdir())
+        for path, allowed in ((data / "overlay.sock", True), (short / "overlay.sock", False),
+                              (data / "other.sock", False)):
+            with self.subTest(path=path.name, allowed=allowed):
+                if len(str(path)) > 100:
+                    self.skipTest("temporary folder too long for a Unix socket")
+                server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                self.addCleanup(server.close)
+                server.bind(str(path))
+                server.listen(1)
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                    if allowed:
+                        client.connect(str(path))
+                    else:
+                        with self.assertRaises(PermissionError):
+                            client.connect(str(path))
+                path.unlink()
+        # A look-alike address on another socket family is still outbound.
         with self.assertRaises(PermissionError):
-            sys.audit("socket.connect", fake, path)  # only a real Unix-domain socket counts
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as inet, self.assertRaises(PermissionError):
-            sys.audit("socket.connect", inet, path)
+            sys.audit("socket.connect", Mock(family=socket.AF_INET), str(data / "overlay.sock"))
 
     def test_unknown_peers_fail_closed(self):
         conn = http.client.HTTPConnection("127.0.0.1", 18200)

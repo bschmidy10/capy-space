@@ -1727,6 +1727,29 @@ def deep_idle_loop(stop: threading.Event):
             _deep["proc"] = None
 
 
+def reload_chat_model() -> bool:
+    """The chat model choice changed (Gemma 4 12B on or off): stop the llama.cpp server Capy started so the next
+    question loads the other model. Gives up (the service restart then applies it) if a cold start holds the lock."""
+    global _llm_proc
+    if not _llm_start_lock.acquire(timeout=15):
+        return False
+    try:
+        proc = _llm_proc
+        if _llm_engine[0] != "llamacpp" or proc is None or proc.poll() is not None:
+            return False
+        log.info("chat model choice changed: unloading it (the new one loads on the next question)")
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        _llm_proc = None
+        _llm_power[0] = _llm_engine[0] = None
+        return True
+    finally:
+        _llm_start_lock.release()
+
+
 def llm_idle_unload(cfg, now: float | None = None) -> bool:
     """On battery, stop the chat model server (llama.cpp) after llm_unload_on_battery_minutes (5) without a question, to
     free its memory and GPU (several GB on a Mac). It starts again on the next question, which then waits a few
@@ -2259,7 +2282,7 @@ def watchdog(cfg: dict, embedder, stop: threading.Event):
 
 PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "interval_seconds": (int, 1, 60), "idle_pause_seconds": (int, 30, 7200), "input_free_recheck_seconds": (int, 0, 600), "llm_unload_on_battery_minutes": (int, 0, 240), "llm_unload_idle_minutes": (int, 0, 1440), "retention_days": (int, 1, 3650),
-    "llm_context_tokens": (int, 4096, 32768), "llm_threads": (int, 0, 128),
+    "llm_context_tokens": (int, 4096, 32768), "llm_threads": (int, 0, 128), "llm_smart": (bool, None, None),
     "exclude_processes": (list, None, None), "exclude_title_keywords": (list, None, None), "app_history_rules": (list, None, None),
     "clicktodo": (bool, None, None), "livecaptions": (bool, None, None), "fileindex": (bool, None, None), "files_index_code": (bool, None, None),
     "files_roots": (list, None, None), "captions_translate_to": (str, None, None), "captions_source": (str, None, None),
@@ -2300,6 +2323,10 @@ def get_prefs(cfg: dict) -> dict:
     out["platform"] = capyplatform.current().name
     out["voice_pack_available"] = tts.available()
     out["review_model_available"] = review_model_available()
+    import llmbackend
+    out["smart_model_supported"] = llmbackend.smart_supported()
+    out["smart_model_installed"] = out["smart_model_supported"] and llmbackend.smart_installed()
+    out["llm_smart"] = cfg.get("llm_smart") is not False
     return out
 
 
@@ -2373,6 +2400,8 @@ def _apply_prefs(cfg, body):
             LOCK.lock()
         if "hub_style" in changed and not entering_active:
             COMPANION.close()
+        if "llm_smart" in changed:
+            reload_chat_model()
         for name in ("clicktodo", "livecaptions", "fileindex"):
             if name in changed or (name == "fileindex" and {"files_roots", "files_index_code", "power_save", "power_low_percent", "low_power"} & changed.keys()) or \
                     (name == "livecaptions" and {"captions_translate_to", "captions_source"} & changed.keys()):

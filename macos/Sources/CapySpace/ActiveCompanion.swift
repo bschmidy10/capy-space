@@ -28,9 +28,20 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
     private let client: HubClient
     private let sprite: NSPanel
     private let panel: MiniBarWindow
-    private let glass = NSVisualEffectView()
+    private static let answerMaxHeight: CGFloat = 300
+
+    /// What the panel's glass card holds; the card itself is rebuilt when Reduce Transparency changes.
+    private let content = NSView()
+    private let spriteView: SpriteView
+    private let icon = NSImageView()
+    private var spriteSurface: NSView?
+    /// Reduce Transparency is on: plain materials and bordered buttons instead of Liquid Glass.
+    private var solid = false
     private let header = NSTextField(labelWithString: "")
-    private let message = NSTextField(wrappingLabelWithString: "")
+    /// The answer or step text: selectable, and scrolls inside the panel when it is long.
+    private let message = NSTextView(usingTextLayoutManager: false)  // TextKit 1: measured with its layout manager
+    private let messageScroll = NSScrollView()
+    private var messageHeight: NSLayoutConstraint?
     private let entry = NSTextField()
     private let buttons = NSStackView()
     private let stack = NSStackView()
@@ -71,6 +82,7 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
                          styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel = MiniBarWindow(contentRect: NSRect(x: 0, y: 0, width: Self.panelWidth, height: 120),
                               styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        spriteView = SpriteView(frame: NSRect(x: 0, y: 0, width: size, height: size))
         super.init()
 
         for window in [sprite, panel] as [NSPanel] {
@@ -87,20 +99,10 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
         }
         sprite.title = "Capy Space · Active Overlay"
         sprite.becomesKeyOnlyIfNeeded = true
-        let spriteView = SpriteView(frame: NSRect(x: 0, y: 0, width: size, height: size))
         spriteView.onClick = { [weak self] in self?.openPanel() }
-        let disc = NSVisualEffectView(frame: spriteView.bounds)
-        disc.material = .hudWindow
-        disc.blendingMode = .behindWindow
-        disc.state = .active
-        disc.wantsLayer = true
-        disc.layer?.cornerRadius = size / 2
-        disc.layer?.masksToBounds = true
-        disc.autoresizingMask = [.width, .height]
-        let icon = NSImageView(frame: spriteView.bounds.insetBy(dx: 7, dy: 7))
+        icon.frame = spriteView.bounds.insetBy(dx: 7, dy: 7)
         icon.image = NSApp.applicationIconImage
         icon.imageScaling = .scaleProportionallyUpOrDown
-        spriteView.addSubview(disc)
         spriteView.addSubview(icon)
         spriteView.setAccessibilityRole(.button)
         spriteView.setAccessibilityLabel("Ask Capy about this window")
@@ -109,19 +111,28 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
         panel.title = "Capy Space · Active Overlay"
         panel.delegate = self
         panel.onCancel = { [weak self] in self?.dismiss() }
-        glass.material = .hudWindow
-        glass.blendingMode = .behindWindow
-        glass.state = .active
-        glass.wantsLayer = true
-        glass.layer?.cornerRadius = 14
-        glass.layer?.masksToBounds = true
 
         header.font = .systemFont(ofSize: 11, weight: .medium)
         header.textColor = .secondaryLabelColor
         header.lineBreakMode = .byTruncatingTail
         message.font = .systemFont(ofSize: 13)
+        message.textColor = .labelColor
+        message.isEditable = false
         message.isSelectable = true
-        message.maximumNumberOfLines = 14
+        message.drawsBackground = false
+        message.textContainerInset = .zero
+        message.textContainer?.lineFragmentPadding = 0
+        message.textContainer?.widthTracksTextView = true
+        message.isVerticallyResizable = true
+        message.isHorizontallyResizable = false
+        message.autoresizingMask = [.width]
+        message.frame = NSRect(x: 0, y: 0, width: Self.panelWidth - 28, height: 20)
+        messageScroll.documentView = message
+        messageScroll.drawsBackground = false
+        messageScroll.borderType = .noBorder
+        messageScroll.hasVerticalScroller = true
+        messageScroll.autohidesScrollers = true
+        messageScroll.scrollerStyle = .overlay
         entry.placeholderString = "Ask about this window"
         entry.font = .systemFont(ofSize: 14)
         entry.bezelStyle = .roundedBezel
@@ -135,18 +146,30 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
         stack.alignment = .leading
         stack.spacing = 8
         stack.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
-        for view in [header, message, entry, buttons] { stack.addArrangedSubview(view) }
+        for view in [header, messageScroll, entry, buttons] { stack.addArrangedSubview(view) }
         stack.translatesAutoresizingMaskIntoConstraints = false
-        glass.addSubview(stack)
+        content.addSubview(stack)
+        let height = messageScroll.heightAnchor.constraint(equalToConstant: 20)
+        messageHeight = height
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: glass.leadingAnchor),
-            stack.topAnchor.constraint(equalTo: glass.topAnchor),
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            stack.topAnchor.constraint(equalTo: content.topAnchor),
             stack.widthAnchor.constraint(equalToConstant: Self.panelWidth),
             header.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28),
-            message.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28),
+            messageScroll.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28),
+            height,
             entry.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28),
         ])
-        panel.contentView = glass
+        installSurfaces()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.solid != NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency else { return }
+                self.installSurfaces()
+                self.fitPanel()
+            }
+        }
 
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
@@ -159,6 +182,65 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
                 MainActor.assumeIsolated { self?.suspend(false) }
             }
         }
+    }
+
+    // MARK: Look
+
+    /// Liquid Glass on macOS 26 (the round disc behind the Capy, an 18 pt card for the panel), the HUD material on
+    /// macOS 14 and 15, and the system's opaque version of that material with Reduce Transparency on.
+    private func installSurfaces() {
+        solid = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        spriteSurface?.removeFromSuperview()
+        let disc = Self.surface(cornerRadius: Self.spriteSize / 2, solid: solid, holding: nil)
+        disc.frame = spriteView.bounds
+        disc.autoresizingMask = [.width, .height]
+        spriteView.addSubview(disc, positioned: .below, relativeTo: icon)
+        spriteSurface = disc
+        content.removeFromSuperview()
+        panel.contentView = Self.surface(cornerRadius: 18, solid: solid, holding: content)
+        for case let button as NSButton in buttons.arrangedSubviews { style(button) }
+    }
+
+    private static func surface(cornerRadius: CGFloat, solid: Bool, holding inner: NSView?) -> NSView {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), !solid {
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = cornerRadius
+            if let inner {
+                inner.autoresizingMask = [.width, .height]
+                glass.contentView = inner
+            }
+            return glass
+        }
+        #endif
+        let effect = NSVisualEffectView()
+        effect.material = .hudWindow
+        effect.blendingMode = .behindWindow
+        effect.state = .active
+        effect.wantsLayer = true
+        effect.layer?.cornerRadius = cornerRadius
+        effect.layer?.masksToBounds = true
+        if let inner {
+            inner.frame = effect.bounds
+            inner.autoresizingMask = [.width, .height]
+            effect.addSubview(inner)
+        }
+        return effect
+    }
+
+    private func style(_ button: NSButton) {
+        button.bezelStyle = .push
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), !solid { button.bezelStyle = .glass }
+        #endif
+    }
+
+    /// Settings › Theme: light or dark for the Capy and the panel, else the system's appearance.
+    private func applyTheme() {
+        let theme = CompanionTheme.preference(config: try? Data(contentsOf: CapyPaths.current().config))
+        let appearance = theme == "auto" ? nil : NSAppearance(named: theme == "dark" ? .darkAqua : .aqua)
+        sprite.appearance = appearance
+        panel.appearance = appearance
     }
 
     /// Asleep: hide the Capy and stop listening and polling. Awake: pick up where it was, and read the status.
@@ -222,6 +304,7 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
         if on {
             mode = .follow
             follow = CompanionFollow()
+            applyTheme()
             startFollowing()
             schedulePolling()
         } else {
@@ -398,6 +481,7 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
         }
         stopFollowing()
         mode = .panel
+        applyTheme()
         schedulePolling()
         refresh()  // locking and Settings, fresh for this panel
         generation += 1
@@ -465,8 +549,7 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
         header.stringValue = text
         entry.placeholderString = placeholder
         entry.setAccessibilityLabel(placeholder == "Your answer" ? "Your answer to Capy's question" : "Question about this window")
-        message.stringValue = body
-        message.isHidden = body.isEmpty
+        setMessage(body)
         entry.isHidden = !input
         entry.isEnabled = input && !busy
         for view in buttons.arrangedSubviews {
@@ -475,7 +558,7 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
         }
         for (title, action, primary) in actions {
             let button = NSButton(title: title, target: self, action: action)
-            button.bezelStyle = .push
+            style(button)
             button.isEnabled = !busy
             if primary { button.bezelColor = .controlAccentColor }
             buttons.addArrangedSubview(button)
@@ -483,12 +566,24 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
         fitPanel()
     }
 
+    /// The text grows the panel up to `answerMaxHeight`, then scrolls; a new text starts at the top.
+    private func setMessage(_ text: String) {
+        message.string = text
+        messageScroll.isHidden = text.isEmpty
+        guard !text.isEmpty, let container = message.textContainer, let layout = message.layoutManager else { return }
+        message.frame.size.width = Self.panelWidth - 28
+        layout.ensureLayout(for: container)
+        let needed = ceil(layout.usedRect(for: container).height) + 2
+        messageHeight?.constant = min(needed, Self.answerMaxHeight)
+        message.scroll(.zero)
+    }
+
     private func placePanel() {
         let anchor = mode == .panel && sprite.isVisible ? NSPoint(x: sprite.frame.midX, y: sprite.frame.midY)
                                                          : NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(anchor, $0.frame, false) } ?? NSScreen.main
         let area = screen?.visibleFrame ?? .zero
-        glass.layoutSubtreeIfNeeded()
+        content.layoutSubtreeIfNeeded()
         let size = CGSize(width: Self.panelWidth, height: ceil(stack.fittingSize.height))
         let origin = CompanionLayout.anchored(point: anchor, area: area, size: size, gap: Self.spriteSize / 2 + 6)
         panel.setFrame(NSRect(origin: origin, size: size), display: true)
@@ -497,7 +592,7 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
     /// Keep the top edge where it is while the answer grows.
     private func fitPanel() {
         guard panel.isVisible else { return }
-        glass.layoutSubtreeIfNeeded()
+        content.layoutSubtreeIfNeeded()
         let height = ceil(stack.fittingSize.height)
         var frame = panel.frame
         let top = frame.maxY
@@ -614,7 +709,7 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
             pending = nil
             let text = ["thinking": "Planning the next step…", "waiting": "Waiting for the agent…",
                         "acting": "Performing the approved step…"][state] ?? "Waiting for the agent…"
-            if message.stringValue != text || buttons.arrangedSubviews.count != 1 {
+            if message.string != text || buttons.arrangedSubviews.count != 1 {
                 show(header: "Do it in \(app)", message: text, input: false, actions: [("Stop", #selector(stopPressed), false)])
             }
             schedulePoll()
@@ -689,7 +784,7 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
 
     @objc private func copyPressed() {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(message.stringValue, forType: .string)
+        NSPasteboard.general.setString(message.string, forType: .string)
     }
 
     @objc private func unlockPressed() {

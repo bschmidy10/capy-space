@@ -120,6 +120,7 @@ original working name). It asks before every download and shows its source and s
 | Gemma 4 E2B (on Macs with 8 GB of memory) | chat, reading screenshots | ~3.4 GB | Apache-2.0 |
 | [EmbeddingGemma 300M](https://huggingface.co/ggml-org/embeddinggemma-300M-GGUF) | search by meaning | 318 MB | [Gemma Terms of Use](https://ai.google.dev/gemma/terms) |
 | [EmbeddingGemma 2](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF) + projector (optional) | photo search by look | 825 MB | Apache-2.0 |
+| [Gemma 4 12B](https://huggingface.co/unsloth/gemma-4-12b-it-GGUF) (Q4_0 + vision projector, optional, Macs with 32 GB or more) | smarter chat | ~6.9 GB | Apache-2.0 |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) server | runs the models | ~15-40 MB | MIT |
 
 ## Use

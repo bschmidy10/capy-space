@@ -1,0 +1,576 @@
+{
+  "when": "2026-12-16 23:04 CST",
+  "cpu": "Apple M3 Pro",
+  "memory_gb": 36,
+  "power": [
+    "Now drawing from 'AC Power'"
+  ],
+  "llama_cpp": "b12966",
+  "runs": [
+    {
+      "model": "Gemma 4 E4B Q4_0 (standard)",
+      "file_mb": 4378,
+      "load_s": 3.57,
+      "long_prompt": {
+        "ttft_s": 3.74,
+        "total_s": 9.614,
+        "prompt_tok_s": 778.7,
+        "gen_tok_s": 26.7,
+        "gen_tokens": 158
+      },
+      "short_answer": {
+        "ttft_s": 0.076,
+        "total_s": 1.483,
+        "gen_tok_s": 27.0,
+        "gen_tokens": 39
+      },
+      "memory_after_load": {
+        "rss_mb": 5621,
+        "footprint_mb": 1290
+      },
+      "memory_after_vision": {
+        "rss_mb": 5719,
+        "footprint_mb": 1397
+      },
+      "quiz_correct": 6,
+      "quiz_total": 8,
+      "quiz": [
+        {
+          "q": "A bat and a ball cost $1.10 in total. The bat costs $1.00 mo",
+          "answer": "$0.05",
+          "correct": true,
+          "total_s": 0.328
+        },
+        {
+          "q": "If it takes 5 machines 5 minutes to make 5 widgets, how many",
+          "answer": "5",
+          "correct": true,
+          "total_s": 0.176
+        },
+        {
+          "q": "I have a meeting at 3:40 PM that lasts 95 minutes. What time",
+          "answer": "5:15 PM",
+          "correct": true,
+          "total_s": 0.29
+        },
+        {
+          "q": "Which is larger, 9.11 or 9.9? Answer with just the number.",
+          "answer": "9.9",
+          "correct": true,
+          "total_s": 0.192
+        },
+        {
+          "q": "Sort these words alphabetically and reply with them comma-se",
+          "answer": "apple, banana, cherry, mango, pear",
+          "correct": true,
+          "total_s": 0.399
+        },
+        {
+          "q": "A file is 3.5 GB. My disk has 12,800 MB free. After copying ",
+          "answer": "10240",
+          "correct": false,
+          "total_s": 0.304
+        },
+        {
+          "q": "Tom is older than Ann. Ann is older than Raj. Raj is older t",
+          "answer": "Ann",
+          "correct": false,
+          "total_s": 0.153
+        },
+        {
+          "q": "Extract the date from this note and write it as YYYY-MM-DD: ",
+          "answer": "2027-03-03",
+          "correct": true,
+          "total_s": 0.454
+        }
+      ],
+      "vision": {
+        "ttft_s": 0.75,
+        "total_s": 1.41,
+        "text": "The total due is $382.50, and it is billed to Harbor Street Bakery.",
+        "prompt_tok_s": 412.2,
+        "gen_tok_s": 31.8,
+        "gen_tokens": 22,
+        "correct": true
+      },
+      "model_bench": {
+        "label": "Gemma 4 E4B Q4_0 (standard)",
+        "system": "Darwin",
+        "arch": "arm64",
+        "results": {
+          "short": {
+            "first_run_ms": 113,
+            "median_first_ms": 57,
+            "median_total_ms": 128,
+            "correct": 3,
+            "runs": [
+              {
+                "first_ms": 113,
+                "total_ms": 182,
+                "decode_tokens_per_second": 28.95738920178957,
+                "matches": true
+              },
+              {
+                "first_ms": 57,
+                "total_ms": 125,
+                "decode_tokens_per_second": 29.480262963945638,
+                "matches": true
+              },
+              {
+                "first_ms": 56,
+                "total_ms": 128,
+                "decode_tokens_per_second": 27.879615818894017,
+                "matches": true
+              }
+            ]
+          },
+          "grounded": {
+            "first_run_ms": 118,
+            "median_first_ms": 63,
+            "median_total_ms": 205,
+            "correct": 3,
+            "runs": [
+              {
+                "first_ms": 118,
+                "total_ms": 256,
+                "decode_tokens_per_second": 28.927651942491824,
+                "matches": true
+              },
+              {
+                "first_ms": 63,
+                "total_ms": 205,
+                "decode_tokens_per_second": 28.306359731372645,
+                "matches": true
+              },
+              {
+                "first_ms": 58,
+                "total_ms": 197,
+                "decode_tokens_per_second": 28.85586495455201,
+                "matches": true
+              }
+            ]
+          },
+          "long": {
+            "first_run_ms": 2743,
+            "median_first_ms": 45,
+            "median_total_ms": 194,
+            "correct": 3,
+            "runs": [
+              {
+                "first_ms": 2743,
+                "total_ms": 2892,
+                "decode_tokens_per_second": 26.75155827826971,
+                "matches": true
+              },
+              {
+                "first_ms": 41,
+                "total_ms": 187,
+                "decode_tokens_per_second": 27.362775679964976,
+                "matches": true
+              },
+              {
+                "first_ms": 45,
+                "total_ms": 194,
+                "decode_tokens_per_second": 26.78936194437189,
+                "matches": true
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "model": "Gemma 4 12B Q4_0",
+      "file_mb": 6426,
+      "load_s": 4.84,
+      "long_prompt": {
+        "ttft_s": 15.377,
+        "total_s": 26.589,
+        "prompt_tok_s": 189.5,
+        "gen_tok_s": 14.2,
+        "gen_tokens": 160
+      },
+      "short_answer": {
+        "ttft_s": 0.292,
+        "total_s": 2.944,
+        "gen_tok_s": 15.1,
+        "gen_tokens": 41
+      },
+      "memory_after_load": {
+        "rss_mb": 9117,
+        "footprint_mb": 4649
+      },
+      "memory_after_vision": {
+        "rss_mb": 9465,
+        "footprint_mb": 4975
+      },
+      "quiz_correct": 7,
+      "quiz_total": 8,
+      "quiz": [
+        {
+          "q": "A bat and a ball cost $1.10 in total. The bat costs $1.00 mo",
+          "answer": "$0.05",
+          "correct": true,
+          "total_s": 0.781
+        },
+        {
+          "q": "If it takes 5 machines 5 minutes to make 5 widgets, how many",
+          "answer": "5",
+          "correct": true,
+          "total_s": 0.521
+        },
+        {
+          "q": "I have a meeting at 3:40 PM that lasts 95 minutes. What time",
+          "answer": "5:15 PM",
+          "correct": true,
+          "total_s": 0.766
+        },
+        {
+          "q": "Which is larger, 9.11 or 9.9? Answer with just the number.",
+          "answer": "9.9",
+          "correct": true,
+          "total_s": 0.443
+        },
+        {
+          "q": "Sort these words alphabetically and reply with them comma-se",
+          "answer": "apple, banana, cherry, mango, pear",
+          "correct": true,
+          "total_s": 0.84
+        },
+        {
+          "q": "A file is 3.5 GB. My disk has 12,800 MB free. After copying ",
+          "answer": "1,120",
+          "correct": false,
+          "total_s": 0.771
+        },
+        {
+          "q": "Tom is older than Ann. Ann is older than Raj. Raj is older t",
+          "answer": "Raj",
+          "correct": true,
+          "total_s": 0.527
+        },
+        {
+          "q": "Extract the date from this note and write it as YYYY-MM-DD: ",
+          "answer": "2027-03-03",
+          "correct": true,
+          "total_s": 1.102
+        }
+      ],
+      "vision": {
+        "ttft_s": 1.815,
+        "total_s": 3.192,
+        "text": "The total due is $382.50, and it is billed to Harbor Street Bakery.",
+        "prompt_tok_s": 171.7,
+        "gen_tok_s": 15.3,
+        "gen_tokens": 22,
+        "correct": true
+      },
+      "model_bench": {
+        "label": "Gemma 4 12B Q4_0",
+        "system": "Darwin",
+        "arch": "arm64",
+        "results": {
+          "short": {
+            "first_run_ms": 375,
+            "median_first_ms": 142,
+            "median_total_ms": 282,
+            "correct": 3,
+            "runs": [
+              {
+                "first_ms": 375,
+                "total_ms": 513,
+                "decode_tokens_per_second": 14.486665024844632,
+                "matches": true
+              },
+              {
+                "first_ms": 142,
+                "total_ms": 282,
+                "decode_tokens_per_second": 14.302980025888395,
+                "matches": true
+              },
+              {
+                "first_ms": 142,
+                "total_ms": 281,
+                "decode_tokens_per_second": 14.38652270552946,
+                "matches": true
+              }
+            ]
+          },
+          "grounded": {
+            "first_run_ms": 459,
+            "median_first_ms": 141,
+            "median_total_ms": 425,
+            "correct": 3,
+            "runs": [
+              {
+                "first_ms": 459,
+                "total_ms": 734,
+                "decode_tokens_per_second": 14.589328635569512,
+                "matches": true
+              },
+              {
+                "first_ms": 138,
+                "total_ms": 399,
+                "decode_tokens_per_second": 15.350666794588891,
+                "matches": true
+              },
+              {
+                "first_ms": 141,
+                "total_ms": 425,
+                "decode_tokens_per_second": 14.068655036578503,
+                "matches": true
+              }
+            ]
+          },
+          "long": {
+            "first_run_ms": 11396,
+            "median_first_ms": 101,
+            "median_total_ms": 396,
+            "correct": 3,
+            "runs": [
+              {
+                "first_ms": 11396,
+                "total_ms": 11674,
+                "decode_tokens_per_second": 14.370448609479467,
+                "matches": true
+              },
+              {
+                "first_ms": 101,
+                "total_ms": 383,
+                "decode_tokens_per_second": 14.195219759745905,
+                "matches": true
+              },
+              {
+                "first_ms": 101,
+                "total_ms": 396,
+                "decode_tokens_per_second": 13.554267900105044,
+                "matches": true
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "quiz_20": [
+    {
+      "model": "Gemma 4 E4B Q4_0 (standard)",
+      "correct": 15,
+      "total": 20,
+      "answers": [
+        {
+          "q": "What is 17 multiplied by 23? Answer with just the number.",
+          "answer": "391",
+          "correct": true
+        },
+        {
+          "q": "A train leaves at 9:47 and arrives at 13:05 the same day. How long is ",
+          "answer": "238",
+          "correct": false
+        },
+        {
+          "q": "If today is Wednesday, what day of the week is it 100 days from now? J",
+          "answer": "Wednesday",
+          "correct": false
+        },
+        {
+          "q": "How many letters 'r' are in the word 'strawberry'? Just the number.",
+          "answer": "2",
+          "correct": false
+        },
+        {
+          "q": "A shirt costs $40 after a 20% discount. What was the original price? J",
+          "answer": "50",
+          "correct": true
+        },
+        {
+          "q": "Which planet in our solar system has the most moons confirmed as of 20",
+          "answer": "Jupiter",
+          "correct": false
+        },
+        {
+          "q": "Reverse the word 'capybara'. Reply with the reversed word only.",
+          "answer": "arabypac",
+          "correct": true
+        },
+        {
+          "q": "What is the next number: 2, 6, 12, 20, 30, ? Just the number.",
+          "answer": "42",
+          "correct": true
+        },
+        {
+          "q": "I save $35 a week. How many whole weeks until I have at least $1,000? ",
+          "answer": "29",
+          "correct": true
+        },
+        {
+          "q": "Convert 72 degrees Fahrenheit to Celsius, rounded to one decimal place",
+          "answer": "22.2",
+          "correct": true
+        },
+        {
+          "q": "Note: 'Call Priya Tuesday about the Q3 budget; Marco owns the slides.'",
+          "answer": "Marco",
+          "correct": true
+        },
+        {
+          "q": "Email: 'Flight UA 482 departs SFO 6:15am, gate G9, seat 14C.' What is ",
+          "answer": "G9",
+          "correct": true
+        },
+        {
+          "q": "Alice has twice as many apples as Bob. Together they have 18. How many",
+          "answer": "12",
+          "correct": true
+        },
+        {
+          "q": "How many minutes are in 2.75 hours? Just the number.",
+          "answer": "165",
+          "correct": true
+        },
+        {
+          "q": "Is 221 a prime number? Answer yes or no, then the factors if not.",
+          "answer": "No, the factors are 1, 13, 17, 13, 17, 221.",
+          "correct": true
+        },
+        {
+          "q": "A recipe for 4 people uses 300 g of rice. How many grams for 10 people",
+          "answer": "750",
+          "correct": true
+        },
+        {
+          "q": "What is the capital of Australia? Just the city.",
+          "answer": "Canberra",
+          "correct": true
+        },
+        {
+          "q": "List the odd numbers between 10 and 20, comma-separated.",
+          "answer": "11, 13, 15, 17, 19",
+          "correct": true
+        },
+        {
+          "q": "A meeting starts at 11:30 PM Monday and lasts 2 hours 45 minutes. On w",
+          "answer": "Here's how to calculate the end time:\n\n**1. Start Time:** 11:30 PM Monday\n**2. Duration:** 2 hours and 45 minutes\n\n**Step 1: Add the hours**\n11:30 PM + 2 hours ",
+          "correct": false
+        },
+        {
+          "q": "In Python, what does len('hello world') return? Just the number.",
+          "answer": "11",
+          "correct": true
+        }
+      ]
+    },
+    {
+      "model": "Gemma 4 12B Q4_0",
+      "correct": 20,
+      "total": 20,
+      "answers": [
+        {
+          "q": "What is 17 multiplied by 23? Answer with just the number.",
+          "answer": "391",
+          "correct": true
+        },
+        {
+          "q": "A train leaves at 9:47 and arrives at 13:05 the same day. How long is ",
+          "answer": "198",
+          "correct": true
+        },
+        {
+          "q": "If today is Wednesday, what day of the week is it 100 days from now? J",
+          "answer": "Friday",
+          "correct": true
+        },
+        {
+          "q": "How many letters 'r' are in the word 'strawberry'? Just the number.",
+          "answer": "3",
+          "correct": true
+        },
+        {
+          "q": "A shirt costs $40 after a 20% discount. What was the original price? J",
+          "answer": "$50",
+          "correct": true
+        },
+        {
+          "q": "Which planet in our solar system has the most moons confirmed as of 20",
+          "answer": "Saturn",
+          "correct": true
+        },
+        {
+          "q": "Reverse the word 'capybara'. Reply with the reversed word only.",
+          "answer": "arabypac",
+          "correct": true
+        },
+        {
+          "q": "What is the next number: 2, 6, 12, 20, 30, ? Just the number.",
+          "answer": "42",
+          "correct": true
+        },
+        {
+          "q": "I save $35 a week. How many whole weeks until I have at least $1,000? ",
+          "answer": "29",
+          "correct": true
+        },
+        {
+          "q": "Convert 72 degrees Fahrenheit to Celsius, rounded to one decimal place",
+          "answer": "22.2",
+          "correct": true
+        },
+        {
+          "q": "Note: 'Call Priya Tuesday about the Q3 budget; Marco owns the slides.'",
+          "answer": "Marco",
+          "correct": true
+        },
+        {
+          "q": "Email: 'Flight UA 482 departs SFO 6:15am, gate G9, seat 14C.' What is ",
+          "answer": "G9",
+          "correct": true
+        },
+        {
+          "q": "Alice has twice as many apples as Bob. Together they have 18. How many",
+          "answer": "12",
+          "correct": true
+        },
+        {
+          "q": "How many minutes are in 2.75 hours? Just the number.",
+          "answer": "165",
+          "correct": true
+        },
+        {
+          "q": "Is 221 a prime number? Answer yes or no, then the factors if not.",
+          "answer": "No. The factors are 1, 13, 17, and 221.",
+          "correct": true
+        },
+        {
+          "q": "A recipe for 4 people uses 300 g of rice. How many grams for 10 people",
+          "answer": "750",
+          "correct": true
+        },
+        {
+          "q": "What is the capital of Australia? Just the city.",
+          "answer": "Canberra",
+          "correct": true
+        },
+        {
+          "q": "List the odd numbers between 10 and 20, comma-separated.",
+          "answer": "11, 13, 15, 17, 19",
+          "correct": true
+        },
+        {
+          "q": "A meeting starts at 11:30 PM Monday and lasts 2 hours 45 minutes. On w",
+          "answer": "To find the end time, follow these steps:\n\n1.  **Add the hours:**\n    11:30 PM + 2 hours = 1:30 AM (Tuesday)\n\n2.  **Add the minutes:**\n    1:30 AM + 45 minutes ",
+          "correct": true
+        },
+        {
+          "q": "In Python, what does len('hello world') return? Just the number.",
+          "answer": "11",
+          "correct": true
+        }
+      ]
+    }
+  ],
+  "revisions": {
+    "Gemma 4 12B": "unsloth/gemma-4-12b-it-GGUF@fc034cfff751157913579611efad8462ac1be606 gemma-4-12b-it-Q4_0.gguf sha256 7cef807d864aed1cbb9b93623df3724bb5d19a943fca01c56146dda78004233a + mmproj-F16.gguf sha256 91f086971e56d7a7d8d39e271873fccdb49541bd259d6e02c401a4f1cb7a219e",
+    "Gemma 4 E4B": "ggml-org/gemma-4-E4B-it-GGUF Q4_0 + mmproj Q8_0 (Capy's standard Mac chat model)"
+  },
+  "notes": "Plugged in, Capy's chat model stopped, llama.cpp Metal with Capy's launch flags (-c 8192, -ngl 99). One run per model; the model_bench section has 3 repeats per case. Battery draw not measured."
+}

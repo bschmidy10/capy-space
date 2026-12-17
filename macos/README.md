@@ -39,7 +39,9 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   you approve it in the panel; it needs Accessibility. When the task asks you something, type the answer in the
   panel. Capy checks the same window is still at that point before it sends a question, an approval or an answer.
   The wake word and `capy:` launches open the same panel. Design notes: [ACTIVE-OVERLAY.md](ACTIVE-OVERLAY.md).
-  The app you point at stays active, and the Capy and panel are kept out of screenshots.
+  The app you point at stays active, and the Capy and panel are kept out of screenshots. On macOS 26 they are
+  Liquid Glass (solid with Reduce Transparency) and follow Settings › Theme; long answers scroll in the panel. The
+  Capy moves only when the pointer does, so it costs nothing while you aren't moving the mouse.
 - **Server control**: the server shows and hides the panel through `data/overlay.sock` (owner-only; callers from
   other user accounts are refused), e.g. after "Open as a window" or the wake word.
 - **Global shortcut:** ⌥Space by default. Change it with `"mac_hotkey": "cmd+shift+space"` in `config.json`
@@ -97,6 +99,9 @@ Two ways to install:
   adds background removal and Fast upscaling in one download of about 70 MB. Image Creator offers a 512-pixel Preview
   and can hold jobs for AC power.
   The same renderer handles generation from Ask Capy and photo restyling.
+- **Smarter chat** (Apple silicon with 32 GB or more): **Media setup… › Download smarter chat** installs Gemma 4 12B
+  (about 6.9 GB). Capy uses it once it's installed; it answers better than the standard model but about half as fast.
+  Switch back under **Settings › Advanced › Local model tuning**. See [PORTING.md](../PORTING.md#gemma-4-12b-on-32-gb-macs).
 - Choose **Switch between overlay and window** from the Capy Space menu to open the resizable chat. The details
   panel docks when the window is wide enough.
 - **A clone** in that folder: `install-mac.sh` puts `venv/` and `app/` there and builds this app, which then runs the
