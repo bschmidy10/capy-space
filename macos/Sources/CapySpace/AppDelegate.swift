@@ -51,8 +51,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var minibarSpec: HotkeySpec?
     private var minibar: MiniBarPanel?
     private var companion: ActiveCompanion?
-    private var island: NotchIsland?
-    private var islandItem: NSMenuItem?
+    private var menuBarIcon: MenuBarIcon?
+    private var serviceWasUp = false
     private var models: ModelSetup?
     private var modelsItem: NSMenuItem?
     private var imageModelsItem: NSMenuItem?
@@ -119,7 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         captions = CaptionPanel(client: client)
         let callPrompt = CallPromptPanel(client: client)
         callPrompt.onTake = { [weak self] app in
-            self?.island?.notesStarted()
+            self?.menuBarIcon?.notesStarted()
             self?.postActivity("Taking notes for your \(app) call. They stop when it ends.", view: "meetings", unique: true)
         }
         self.callPrompt = callPrompt
@@ -137,7 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let overlay = OverlayController(paths: paths, hub: hub, client: client)
         overlay.onAvailabilityChange = { [weak self] up in self?.availabilityChanged(up) }
         self.overlay = overlay
-        setUpIsland(overlay: overlay, client: client, callPrompt: callPrompt, clickToDo: clickToDo)
+        setUpMenuBarIcon(overlay: overlay, client: client, clickToDo: clickToDo)
 
         // The server is this app's child: it starts with the app and stops when you quit it.
         supervisor.onChange = { [weak self] status in self?.serviceChanged(status) }
@@ -232,13 +232,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         case .dock: overlay.toggleSidePanel()
         case .callPrompt: if let app = command.app { callPrompt?.show(app: app) }
         case .callStarted:
-            island?.notesStarted()
+            menuBarIcon?.notesStarted()
             if let app = command.app {
                 postActivity("Taking notes for your \(app) call. They stop when it ends.", view: "meetings", unique: true)
             }
         case .callEnded:
             callPrompt?.close()
-            island?.notesEnded()
+            menuBarIcon?.notesEnded()
             if let app = command.app {
                 postActivity("Your \(app) call ended. Writing the notes on this Mac…", view: "meetings", unique: true)
             }
@@ -366,7 +366,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         guard reply?["recording"] as? Bool == true else {
             throw CapyIntentError.action(reply?["error"] as? String ?? "Couldn’t start taking notes. Check audio permissions in Capy Space.")
         }
-        island?.notesStarted()
+        menuBarIcon?.notesStarted()
         overlay?.show(view: "meetings")
     }
 
@@ -395,6 +395,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             button.target = self
             button.action = #selector(statusItemPressed)
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            menuBarIcon?.button = button
         }
 
         let menu = NSMenu()
@@ -427,7 +428,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                                        #selector(requestCommandTapPermission))
         add(shortcuts, "Check shortcuts…", #selector(checkShortcuts))
         pauseItem = add(advanced, "Pause screen history", #selector(togglePause))
-        islandItem = add(advanced, "Show activity at the notch", #selector(toggleIsland))
         advanced.addItem(.separator())
         let state = NSMenuItem(title: "Waiting for the Capy Space service…", action: nil, keyEquivalent: "")
         state.isEnabled = false
@@ -467,6 +467,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     @objc private func statusItemPressed() {
         guard let button = statusItem?.button else { return }
+        // A reply finished while Ask Capy was closed (the icon has a dot): a click opens it.
+        if NSApp.currentEvent?.type != .rightMouseUp, menuBarIcon?.takeReadyAnswer() == true {
+            statusPopover?.close()
+            overlay?.show(view: "home")
+            return
+        }
         if NSApp.currentEvent?.type == .rightMouseUp || statusPopover == nil {
             statusPopover?.close()
             showStatusMenu()
@@ -513,9 +519,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         if !hotkeyTaken && !(models?.isRunning ?? false), up || supervisor?.status == .starting {
             stateItem?.title = up ? "Ready (\(hotkeySpec))" : "Waiting for the Capy Space service…"
         }
-        if let image = Bundle.main.image(forResource: up ? "tray-normal" : "tray-starting") {
-            image.size = NSSize(width: 18, height: 18)
-            statusItem?.button?.image = image
+        menuBarIcon?.serviceChanged(up: up)
+        // Once per start of the service: badge the icon if history is paused or notes are already being taken.
+        defer { serviceWasUp = up }
+        if up && !serviceWasUp {
+            client?.call("/api/native/status") { [weak self] reply in
+                guard let self, let status = CapyStatus(reply) else { return }
+                self.historyNeedsPermission = status.needsRecordingPermission
+                self.updatePauseState(status.paused)
+                if status.recording { self.menuBarIcon?.notesStarted() }
+            }
         }
     }
 
@@ -567,7 +580,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         zoomOutItem?.isEnabled = overlay?.canZoomOut ?? false
         actualSizeItem?.isEnabled = (overlay?.zoomPercent ?? 100) != 100
         loginItem?.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        islandItem?.state = island?.enabled == true ? .on : .off
         #if canImport(Sparkle)
         updatesItem?.isEnabled = updater?.updater.canCheckForUpdates ?? true
         #endif
@@ -795,49 +807,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         NSWorkspace.shared.open(url)
     }
 
-    // MARK: Notch island
+    // MARK: Live menu-bar icon
 
-    private func setUpIsland(overlay: OverlayController, client: HubClient, callPrompt: CallPromptPanel, clickToDo: ClickToDo) {
-        let island = NotchIsland()
-        island.openAsk = { [weak self] view in self?.overlay?.show(view: view) }
-        island.openClickToDo = { [weak self] in self?.openClickToDo() }
-        island.toggleHistory = { [weak self] in self?.togglePause() }
-        island.callChoice = { [weak callPrompt] choice in callPrompt?.choose(choice) }
-        island.askOnScreen = { [weak overlay] in overlay?.isOnScreen ?? false }
-        island.checkRecording = { [weak client] done in
+    private func setUpMenuBarIcon(overlay: OverlayController, client: HubClient, clickToDo: ClickToDo) {
+        let icon = MenuBarIcon()
+        icon.askOnScreen = { [weak overlay] in overlay?.isOnScreen ?? false }
+        icon.checkRecording = { [weak client] done in
             guard let client else { return done(false) }
             client.call("/api/meetings/status") { status in
                 // No answer (the service is restarting): assume still recording, the next check decides.
                 done(status.map { $0["recording"] as? Bool == true } ?? true)
             }
         }
-        overlay.onAnswer = { [weak island] event in
+        overlay.onAnswer = { [weak icon] event in
             switch event {
-            case .started: island?.answerStarted()
-            case .finished(let text): island?.answerFinished(preview: text)
-            case .ended: island?.answerEnded()
+            case .started: icon?.answerStarted()
+            case .finished(let text): icon?.answerFinished(text: text)
+            case .ended: icon?.answerEnded()
             }
         }
-        overlay.onVisibilityChange = { [weak island] in island?.askVisibilityChanged() }
+        overlay.onVisibilityChange = { [weak icon] in icon?.askVisibilityChanged() }
         // In window mode Ask Capy can fall behind other apps without closing.
         for name in [NSApplication.didResignActiveNotification, NSApplication.didBecomeActiveNotification] {
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak island] _ in
-                MainActor.assumeIsolated { island?.askVisibilityChanged() }
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak icon] _ in
+                MainActor.assumeIsolated { icon?.askVisibilityChanged() }
             }
         }
-        callPrompt.island = island
-        clickToDo.onReading = { [weak island] reading in island?.clickToDoReading(reading) }
-        self.island = island
-    }
-
-    @objc private func toggleIsland() {
-        guard let island else { return }
-        island.enabled.toggle()
-        if !island.enabled, callPrompt?.isShown == true, let app = callPrompt?.currentApp {
-            callPrompt?.close()
-            callPrompt?.show(app: app)  // move the offer back to the corner panel
-        }
-        islandItem?.state = island.enabled ? .on : .off
+        clickToDo.onReading = { [weak icon] reading in icon?.clickToDoReading(reading) }
+        menuBarIcon = icon
     }
 
     @objc private func togglePause() {
@@ -859,17 +856,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         client.call(pause ? "/api/pause" : "/api/resume", body: [:], includeErrors: true) { [weak self] reply in
             let updated = reply?["paused"] as? Bool
             if let updated { self?.updatePauseState(updated) }
-            if let updated, updated == pause {
-                let needsPermission = updated == false && self?.historyNeedsPermission == true
-                self?.island?.notice(needsPermission ? .historyNeedsPermission : updated ? .historyPaused : .historyResumed)
-            }
             completion(updated == pause ? nil : (reply?["error"] as? String ?? "The service didn’t confirm the change."))
         }
     }
 
     private func updatePauseState(_ paused: Bool) {
         self.paused = paused
-        island?.historyPaused = paused
+        menuBarIcon?.history(paused: paused, needsPermission: historyNeedsPermission)
         if paused && historyNeedsPermission {
             pauseItem?.title = "Screen Recording access needed…"
         } else {

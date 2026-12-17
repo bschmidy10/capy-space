@@ -115,7 +115,7 @@ final class OverlayController: NSObject {
     /// Settings saved new shortcuts to config.json: register them again and say which ones another app holds.
     var onReloadShortcuts: (() -> [String])?
     var onToggleCaptions: (() -> Void)?
-    /// Ask Capy started a reply, finished one (with its text, for the notch island's peek), or stopped one.
+    /// Ask Capy started a reply, finished one (with its text, for the menu-bar icon's tooltip), or stopped one.
     enum AnswerEvent { case started, finished(String), ended }
     var onAnswer: ((AnswerEvent) -> Void)?
     /// The overlay opened or closed.

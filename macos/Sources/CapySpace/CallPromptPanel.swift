@@ -21,8 +21,6 @@ final class CallPromptPanel: NSObject {
     private var checking = false
     /// Called after "Take notes", with the app's name, so the menu bar can say notes are on.
     var onTake: ((String) -> Void)?
-    /// When the notch island is on, the offer shows there instead of in this corner panel.
-    weak var island: NotchIsland?
 
     init(client: HubClient) {
         self.client = client
@@ -85,18 +83,12 @@ final class CallPromptPanel: NSObject {
     }
 
     var isShown: Bool { app != nil }
-    var currentApp: String? { app }
 
     func show(app name: String) {
         app = name
         shownAt = Date()
         title.stringValue = "\(name) is using your microphone"
         never.title = "Never for \(name)"
-        if let island, island.enabled {
-            island.offerCall(app: name)
-            startChecking()
-            return
-        }
         let size = panel.contentView?.fittingSize ?? NSSize(width: 400, height: 140)
         // Top right, under the menu bar, where macOS shows notifications.
         let screen = NSScreen.main ?? NSScreen.screens.first
@@ -123,11 +115,7 @@ final class CallPromptPanel: NSObject {
         timer = nil
         app = nil
         panel.orderOut(nil)
-        island?.endCallOffer()
     }
-
-    /// "take", "later" or "never", from the island's buttons.
-    func choose(_ choice: String) { answer(choice) }
 
     @objc private func takeClicked() { answer("take") }
     @objc private func laterClicked() { answer("later") }

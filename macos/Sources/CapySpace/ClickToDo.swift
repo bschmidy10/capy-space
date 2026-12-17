@@ -22,7 +22,7 @@ final class ClickToDo {
     /// Screen Recording isn't allowed yet.
     var onNeedsPermission: (() -> Void)?
     var log: ((String) -> Void)?
-    /// True while the frozen screen's text is being recognized (the notch island says so), then false.
+    /// True while the frozen screen's text is being recognized (the menu-bar icon says so), then false.
     var onReading: ((Bool) -> Void)?
 
     init(client: HubClient) {
