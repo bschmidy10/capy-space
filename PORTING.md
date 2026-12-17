@@ -134,12 +134,15 @@ also tests the bundled runtime and packages the disk image.
   `activecontext.py`. Do it runs one approved Accessibility operation on that control (`agent._MacPointedAction`,
   `agent_mac.PointedControl`): press, select, expand or collapse, or set a field's value; no scrolling yet.
 - **Mini bar**: the menu-bar app draws it (`macos/Sources/CapySpace/MiniBarPanel.swift`, ⌃⌥A,
-  `mac_minibar_hotkey`) and streams `/api/quick` like the Tk bar. The quick route never answers with a Windows
-  Settings page on a Mac. Explorer's right-click Summarize has no Finder twin yet; use Services › Ask Capy about this.
+  `mac_minibar_hotkey`) and streams `/api/quick` like the Tk bar. Setting requests open Mac System Settings pages. Explorer's right-click Summarize has no Finder twin yet; use Services › Ask Capy about this.
 - **Click to Do**: the menu-bar app does it natively (`macos/Sources/CapySpace/ClickToDo.swift`, ⌃⌥Q,
   `mac_clicktodo_hotkey`): ScreenCaptureKit freezes the screen, Vision finds the text, and the boxes, selection and
   action panel are AppKit. AI actions and "Add to calendar" go through `/api/clicktodo/action`; the prompts are shared
   with Windows in `clickactions.py`.
+- **Settings agent**: `app/settings_mac.py`. After Apply, Capy changes and reads back Dark Mode, volume, mute,
+  built-in display brightness, Wi-Fi, Bluetooth and Do Not Disturb. Every other match opens its System Settings page
+  (`x-apple.systempreferences:`). Do Not Disturb runs the user's "Capy Focus On" / "Capy Focus Off" shortcuts,
+  because macOS has no public Focus switch, and confirms the change only with Full Disk Access.
 - **Still Windows-only**: power plans, and clipboard
   file-list entries.
 

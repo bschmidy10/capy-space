@@ -157,13 +157,30 @@ def smart_active(cfg) -> bool:
     return not cfg.get("llm_gguf") and cfg.get("llm_smart") is not False and smart_supported() and smart_installed()
 
 
+# The smaller chat model for low-power mode on a Mac (Gemma 4 E2B, install-mac.sh --low-power-model). Its own folder,
+# so the main model's folder never holds two projectors.
+SMALL_CHAT_DIR = Path.home() / ".cache" / "geniex" / "models" / "local" / "capy-chat-small"
+
+
+def small_model() -> tuple[Path | None, Path | None]:
+    m, v = SMALL_CHAT_DIR / "capy-chat-small-Q4_0.gguf", SMALL_CHAT_DIR / "capy-chat-small-mmproj-Q8_0.gguf"
+    return (m, v if v.is_file() else None) if m.is_file() else (None, None)
+
+
 def gguf_paths(cfg) -> tuple[Path | None, Path | None]:
-    """The chat model and its vision projector for llama.cpp: cfg llm_gguf / llm_mmproj, else the optional 12B model
-    on a Mac that has it, else GenieX's cached copy."""
-    if smart_active(cfg):
-        return SMART_DIR / SMART_MODEL, SMART_DIR / SMART_PROJ
+    """The chat model and its vision projector for llama.cpp: cfg llm_gguf / llm_mmproj, else GenieX's cached copy.
+    On a Mac in low-power mode: the smaller model, when it's installed. Otherwise on a Mac with 32 GB or more that
+    has it: the optional 12B model."""
     m = Path(cfg["llm_gguf"]) if cfg.get("llm_gguf") else None
     v = Path(cfg["llm_mmproj"]) if cfg.get("llm_mmproj") else None
+    if not m and IS_MAC:
+        import power
+        if power.mode(cfg) == "saver":
+            small, proj = small_model()
+            if small:
+                return small, proj
+    if not m and smart_active(cfg):
+        return SMART_DIR / SMART_MODEL, SMART_DIR / SMART_PROJ
     if not m:
         name = str(cfg.get("llm_model", "")).split(":")[0].replace("/", os.sep)
         d = Path.home() / ".cache" / "geniex" / "models" / name

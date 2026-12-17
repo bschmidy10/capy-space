@@ -59,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var loginItem: NSMenuItem?
     private var updatesItem: NSMenuItem?
     private var windowModeItem: NSMenuItem?
+    private var sidePanelItem: NSMenuItem?
     private var zoomInItem: NSMenuItem?
     private var zoomOutItem: NSMenuItem?
     private var actualSizeItem: NSMenuItem?
@@ -217,6 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         case .imageReady: postActivity("A Capy image is ready", view: "create")
         case .scoreFinal: postActivity("A game you follow has a final score", view: "scoreboard")
         case .clickToDo: openClickToDo()
+        case .dock: overlay.toggleSidePanel()
         case .callPrompt: if let app = command.app { callPrompt?.show(app: app) }
         case .callStarted:
             island?.notesStarted()
@@ -396,6 +398,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         minibarItem = add(menu, "Ask Capy…", #selector(toggleMinibar))
         refreshMinibarItem()
         windowModeItem = add(menu, "Open as Window", #selector(toggleWorkspace))
+        sidePanelItem = add(menu, "Dock as Side Panel", #selector(toggleSidePanel))
         clickToDoItem = add(menu, "Click to Do", #selector(openClickToDo))
         add(menu, "Settings", #selector(openPrefs))
         updatesItem = add(menu, "Check for Updates…", #selector(checkForUpdates))
@@ -546,6 +549,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         refreshCommandTapShortcut()
         refreshModelsItem()
         windowModeItem?.title = overlay?.workspace == true ? "Use Full-Screen Overlay" : "Open as Window"
+        sidePanelItem?.title = overlay?.isSidePanel == true ? "Undock Side Panel" : "Dock as Side Panel"
         zoomInItem?.isEnabled = overlay?.canZoomIn ?? false
         zoomOutItem?.isEnabled = overlay?.canZoomOut ?? false
         actualSizeItem?.isEnabled = (overlay?.zoomPercent ?? 100) != 100
@@ -831,6 +835,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     @objc private func downloadModels() { models?.offer() }
     @objc private func downloadImageModels() { models?.offerMedia() }
     @objc private func toggleWorkspace() { overlay?.toggleWorkspace() }
+    @objc private func toggleSidePanel() { overlay?.toggleSidePanel() }
 
     /// Click to Do over the screen with the pointer; the Capy Space panel steps aside first so it isn't in the way.
     @objc private func openClickToDo() {

@@ -367,7 +367,7 @@ def _moment(c, ref, frames, decrypt, grant, question):
 def _document(data, path, row, question, budget, grant):
     """Return all current indexed text that fits, or ranked passages from this file alone."""
     import fileindex
-    from myrecall import QUESTION_WORDS, STOPWORDS
+    from filesearch import QUESTION_WORDS, STOPWORDS
 
     # The indexer bounds both dimensions. Older oversized rows can still supply
     # evidence from either end without loading a whole unbounded SQLite value.

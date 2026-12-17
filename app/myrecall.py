@@ -39,11 +39,12 @@ from pathlib import Path
 import osenv  # noqa: F401  (sets LOCALAPPDATA on macOS/Linux before the modules below read it)
 from osenv import EXE, IS_WINDOWS, bin_dir, profile_root
 import numpy as np
-from PIL import Image, ImageChops, ImageOps, UnidentifiedImageError
+from PIL import Image, UnidentifiedImageError
 
 from branding import DISPLAY_NAMES, HUB_TITLES
 import attachments
 import capyutilities
+import editsessions
 import clipprivacy
 import clipstore
 from activemode import COMPANION
@@ -53,6 +54,10 @@ import history as historydb
 import foreground
 import meetings
 import workspaces
+from editsessions import EditSession, _png, do_upscale  # noqa: F401  (myrecall.EditSession etc.)
+from filesearch import (FILEVEC, QUESTION_WORDS, STOPWORDS, FileVectors, file_context, files_db,  # noqa: F401
+                        files_passages, files_search, files_similar)
+from wakeword import WakeWord
 import trustedlocal
 import shieldlocal
 import shieldpolicy
@@ -179,6 +184,7 @@ DEFAULT_CONFIG = {
     "power_save": True,                   # battery-aware: on battery, pause indexing and check the screen less often
     "power_pause_history_on_saver": True, # energy saver on (or battery low): pause screen history, like Windows Recall
     "power_low_percent": 20,              # battery % treated like energy saver
+    "low_power": "auto",                  # low-power mode: "auto" (energy saver / Low Power Mode / low battery), "on", "off"
     "captions_language": None,            # None = auto-detect, or e.g. "es"
     "captions_translate_to": "English",   # or "Off", "Spanish", ...
     "captions_show_original": True,
@@ -1150,183 +1156,7 @@ def ask(c, cfg, embedder: Embedder, question: str) -> dict:
     return {"answer": out["choices"][0]["message"]["content"], "sources": hits, "seconds": round(time.time() - t, 1)}
 
 
-# --------------------------------------------------------------------------- file search (index built by fileindex.py)
-
-
-class FileVectors:
-    """Cached matrices of file-chunk embeddings, kept current as the index grows.
-
-    Memory: this is the largest thing the service holds (768 floats per chunk), so it is loaded in batches rather
-    than as one list of every blob plus a joined copy, new chunks are appended instead of reloading everything on
-    each search while the indexer runs, and release() lets the memory guard drop it (the next search reloads)."""
-
-    WIDTH = 768
-    BATCH = 4096
-
-    def __init__(self):
-        self.lock = threading.Lock()
-        self.release()
-
-    def release(self):
-        with self.lock:
-            self.sig = None
-            self.text = self.image = (np.zeros(0, np.int64), np.zeros((0, self.WIDTH), np.float32))
-            self.text_cids = np.zeros(0, np.int64)  # chunk id of each row in self.text (for Ask my files)
-
-    def _rows(self, fc, space, after):
-        cur = fc.execute("SELECT file_id, emb, id FROM chunks WHERE space=? AND emb IS NOT NULL AND id>? ORDER BY id",
-                         (space, after))
-        fids, mats, cids = [], [], []
-        width = self.WIDTH * 4
-        while True:
-            batch = cur.fetchmany(self.BATCH)
-            if not batch:
-                break
-            batch = [r for r in batch if r[1] is not None and len(r[1]) == width]
-            if not batch:
-                continue
-            fids.append(np.fromiter((r[0] for r in batch), np.int64, len(batch)))
-            cids.append(np.fromiter((r[2] for r in batch), np.int64, len(batch)))
-            mats.append(np.frombuffer(b"".join(r[1] for r in batch), np.float32).reshape(-1, self.WIDTH).copy())
-        if not mats:
-            return np.zeros(0, np.int64), np.zeros((0, self.WIDTH), np.float32), np.zeros(0, np.int64)
-        return np.concatenate(fids), np.concatenate(mats), np.concatenate(cids)
-
-    def get(self, fc):
-        count, top = fc.execute("SELECT count(*), max(id) FROM chunks").fetchone()
-        sig = (count, top)
-        with self.lock:
-            if sig == self.sig:
-                return self.text, self.image
-            after = 0
-            if self.sig is not None and self.sig[1] is not None and top is not None and top >= self.sig[1]:
-                added = fc.execute("SELECT count(*) FROM chunks WHERE id>?", (self.sig[1],)).fetchone()[0]
-                if count - self.sig[0] == added:  # only new chunks since the last load: append them
-                    after = self.sig[1]
-            for space in ("text", "image"):
-                ids, mat, cids = self._rows(fc, space, after)
-                if after:
-                    old_ids, old_mat = getattr(self, space)
-                    ids, mat = np.concatenate([old_ids, ids]), np.concatenate([old_mat, mat])
-                    if space == "text":
-                        cids = np.concatenate([self.text_cids, cids])
-                setattr(self, space, (ids, mat))
-                if space == "text":
-                    self.text_cids = cids
-            self.sig = sig
-            return self.text, self.image
-
-
-FILEVEC = FileVectors()
-
-
-def files_db():
-    return capydb.connect(DATA / "files.db", rows=True, timeout=30, check_same_thread=False)
-
-
-def _highlight(text: str, q: str) -> str:
-    terms = [t for t in re.findall(r"\w{3,}", q.lower())]
-    low = text.lower()
-    pos = min([low.find(t) for t in terms if low.find(t) >= 0] or [0])
-    snip = text[max(0, pos - 60): pos + 220].replace("\n", " ")
-    for t in sorted(set(terms), key=len, reverse=True):
-        snip = re.sub(rf"(?i)\b({re.escape(t)}\w*)", r"[[\1]]", snip)
-    return ("… " if pos > 60 else "") + snip
-
-
-STOPWORDS = set("""a an the of or and for to in on at with from by my me i is are was were be been it its this that
-these those some any all find show search look looking file files document documents about like""".split())
-
-
-def files_search(embedder: Embedder, q: str, limit=40) -> dict:
-    if not (DATA / "files.db").exists():
-        return {"files": [], "images": []}
-    fc = files_db()
-    try:
-        terms = [t for t in re.findall(r"\w+", q.lower()) if len(t) >= 2 and t not in STOPWORDS]
-        fts_rank: dict[int, int] = {}
-        best_chunk: dict[int, int] = {}
-        loose: set[int] = set()  # matched only some of the words
-        for mode, cap in (("AND", 200), ("OR", 30)):
-            if not terms or (mode == "OR" and (len(terms) < 2 or len(fts_rank) >= 5)):
-                break
-            # all words: allow prefixes (invoice -> invoices); some words: exact only (photo must not hit Photoshop)
-            fq = " AND ".join(f'"{t}"*' for t in terms) if mode == "AND" else " OR ".join(f'"{t}"' for t in terms)
-            rows = fc.execute("SELECT ch.id, ch.file_id FROM chunks_fts JOIN chunks ch ON ch.id = chunks_fts.rowid "
-                              "WHERE chunks_fts MATCH ? ORDER BY bm25(chunks_fts, 1.0, 3.0) LIMIT ?", (fq, cap)).fetchall()
-            for r in rows:
-                if r["file_id"] not in fts_rank:
-                    fts_rank[r["file_id"]] = len(fts_rank)
-                    best_chunk[r["file_id"]] = r["id"]
-                    if mode == "OR":
-                        loose.add(r["file_id"])
-        (tids, tmat), (iids, imat) = FILEVEC.get(fc)
-        vec_rank: dict[int, int] = {}
-        img_rank: dict[int, int] = {}
-        img_score: dict[int, float] = {}
-        try:
-            qv = embedder.embed([f"search_query: {q}"])[0]
-            if len(tids):
-                sims = tmat @ qv
-                per_file: dict[int, float] = {}
-                for fid, s in zip(tids.tolist(), sims.tolist()):
-                    if s > per_file.get(fid, -1):
-                        per_file[fid] = s
-                if per_file:
-                    # keep only matches close to the best one; unrelated text still scores ~0.55-0.62 with nomic
-                    floor = max(0.62, max(per_file.values()) - 0.07)
-                    ranked = sorted((f for f in per_file if per_file[f] >= floor), key=lambda f: -per_file[f])[:60]
-                    vec_rank = {f: i for i, f in enumerate(ranked)}
-            import imagesearch
-            qi = imagesearch.query_vector(q) if len(iids) else None  # the photo model's own words (one shared space)
-            if qi is not None:
-                isims = imat @ qi
-                order = np.argsort(-isims)
-                # keep the clear leaders of this query among all photos
-                cutoff = float(np.median(isims) + 1.5 * isims.std())
-                for i in order[:16]:
-                    if isims[i] >= cutoff:
-                        img_rank[int(iids[i])] = len(img_rank)
-                        img_score[int(iids[i])] = float(isims[i])
-        except Exception as e:
-            log.warning("file semantic search unavailable: %s", e)
-        # a partial keyword hit only counts when the meaning also matches
-        fts_rank = {f: r for f, r in fts_rank.items() if f not in loose or f in vec_rank or f in img_rank}
-        cand = set(fts_rank) | set(vec_rank) | set(img_rank)
-        meta = {r["id"]: r for r in fc.execute(
-            f"SELECT id, path, name, kind, size, mtime FROM files WHERE id IN ({','.join(map(str, cand)) or '0'})")}
-        scores: dict[int, float] = {}
-        for f in cand:
-            s = 1 / (60 + fts_rank[f]) if f in fts_rank else 0
-            s += 1 / (60 + vec_rank[f]) if f in vec_rank else 0
-            if f in img_rank:  # how an image looks counts more than stray words found inside it
-                s += 1.5 / (60 + img_rank[f])
-            scores[f] = s
-        top = sorted((f for f in cand if f in meta), key=lambda f: -scores[f])
-
-        def snippet(fid):
-            cid = best_chunk.get(fid)
-            row = (fc.execute("SELECT text FROM chunks WHERE id=?", (cid,)).fetchone() if cid else
-                   fc.execute("SELECT text FROM chunks WHERE file_id=? AND space='text' ORDER BY idx DESC LIMIT 1", (fid,)).fetchone())
-            return _highlight(row["text"], q) if row and row["text"] else ""
-
-        def item(fid, how):
-            m = meta[fid]
-            return {"id": fid, "name": m["name"], "path": m["path"], "folder": str(Path(m["path"]).parent),
-                    "kind": m["kind"], "size": m["size"], "mtime": m["mtime"], "match": how}
-
-        docs, images = [], []
-        for f in top:
-            if meta[f]["kind"] == "image":
-                if len(images) < 16:
-                    how = "looks like" if f in img_rank else "text in image"
-                    images.append({**item(f, how), "score": round(img_score.get(f, 0), 3)})
-            elif len(docs) < limit:
-                how = "both" if f in fts_rank and f in vec_rank else ("keyword" if f in fts_rank else "meaning")
-                docs.append({**item(f, how), "snippet": snippet(f)})
-        return {"files": docs, "images": images}
-    finally:
-        fc.close()
+# --------------------------------------------------------------------------- file search: filesearch.py
 
 
 # --------------------------------------------------------------------------- Ask my files (answers from your documents)
@@ -1552,8 +1382,8 @@ def quick_route(q: str, previous=None, allow_web=True) -> str:
         return "meeting"
     if re.search(_Q, s) and re.search(_DOCS, s):
         return "files"
-    # Settings answers name a Windows Settings page; elsewhere the question goes on to the other routes.
-    if IS_WINDOWS and re.search(r"\b(turn (on|off)|brightness|volume|mute|dark mode|light mode|bluetooth|wi-?fi|night light|too (bright|dim|loud|quiet)|"
+    # Settings answers name a Windows Settings or Mac System Settings page; elsewhere the question goes on.
+    if (IS_WINDOWS or sys.platform == "darwin") and re.search(r"\b(turn (on|off)|brightness|volume|mute|dark mode|light mode|bluetooth|wi-?fi|night (light|shift)|do not disturb|too (bright|dim|loud|quiet)|"
                  r"power (mode|saving|saver)|battery saver|performance mode|max(imum)? performance|save (power|battery)|"
                  r"make the battery last)\b", s):
         return "settings"
@@ -1578,78 +1408,6 @@ def quick_route(q: str, previous=None, allow_web=True) -> str:
     except Exception:
         log.exception("web route")
     return "chat"
-
-
-def file_context(path: str, limit: int = 14000) -> tuple[str, str | None]:
-    """(text, image data URL) for a file the user right-clicked: documents as text (scans OCR'd), images for vision."""
-    import base64
-    import fileindex
-    p = Path(path)
-    if not p.is_file():
-        raise ValueError("file not found")
-    if p.suffix.lower() in fileindex.IMG_EXT:
-        with Image.open(p) as im:
-            from PIL import ImageOps
-            im = ImageOps.exif_transpose(im).convert("RGB")
-            im.thumbnail((1280, 1280))
-            buf = io.BytesIO()
-            im.save(buf, "JPEG", quality=88)
-        return "", "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
-    text = PAGE_MARK.sub(lambda m: f"(page {m.group(1)})", fileindex.extract_text(p) or "")
-    if len(text) > limit:  # long file: beginning and end, which usually carry the gist and the conclusions
-        text = text[: int(limit * 0.75)] + "\n\n[… middle of the document skipped …]\n\n" + text[-int(limit * 0.25):]
-    return text, None
-
-
-def files_similar(embedder: Embedder, path: str, k: int = 12) -> dict:
-    """Files most like this one: by look for pictures (image vectors), by meaning for documents (text vectors)."""
-    p = Path(path)
-    out = {"name": p.name, "path": path, "files": [], "images": []}
-    if not (DATA / "files.db").exists():
-        return out
-    fc = files_db()
-    try:
-        row = fc.execute("SELECT id, kind FROM files WHERE path=? COLLATE NOCASE", (str(p),)).fetchone()
-        (tids, tmat), (iids, imat) = FILEVEC.get(fc)
-        me = row["id"] if row else -1
-        image = (row["kind"] == "image") if row else p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif")
-        if image and row and len(iids):
-            sel = imat[iids == me]
-            ids, mat = iids, imat
-        else:
-            sel = tmat[tids == me] if row and len(tids) else np.zeros((0, 768), np.float32)
-            if row:  # skip the name-only stub vector: it would just find files with similar names
-                rows = fc.execute("SELECT emb FROM chunks WHERE file_id=? AND space='text' AND idx>0 AND emb IS NOT NULL", (me,)).fetchall()
-                if rows:
-                    sel = np.frombuffer(b"".join(r[0] for r in rows), np.float32).reshape(-1, 768)
-            if not len(sel):  # not indexed (yet): read it now
-                import fileindex
-                text = (fileindex.extract_text(p) or p.stem)[:3000]
-                sel = embedder.embed([f"search_document: {p.stem}: {text}"])
-            ids, mat = tids, tmat
-        if not len(sel) or not len(ids):
-            return out
-        q = sel.mean(axis=0)
-        q /= (np.linalg.norm(q) or 1)
-        sims = mat @ q
-        best: dict[int, float] = {}
-        for fid, s in zip(ids.tolist(), sims.tolist()):
-            if fid != me and s > best.get(fid, -1):
-                best[fid] = s
-        top = sorted(best, key=lambda f: -best[f])[: k * 2]
-        meta = {r["id"]: r for r in fc.execute(
-            f"SELECT id, path, name, kind, size, mtime FROM files WHERE id IN ({','.join(map(str, top)) or '0'})")}
-        for f in top:
-            m = meta.get(f)
-            if not m or m["path"].lower() == str(p).lower():
-                continue
-            item = {"id": f, "name": m["name"], "path": m["path"], "folder": str(Path(m["path"]).parent), "kind": m["kind"],
-                    "score": round(best[f], 3)}
-            (out["images"] if m["kind"] == "image" else out["files"]).append(item)
-        out["files"], out["images"] = out["files"][:k], out["images"][:k]
-        return out
-    finally:
-        fc.close()
 
 
 # --------------------------------------------------------------------------- AI clipboard
@@ -2026,10 +1784,44 @@ def llm_idle_unload(cfg, now: float | None = None) -> bool:
         _llm_start_lock.release()
 
 
+def llm_model_switch(cfg, now: float | None = None) -> bool:
+    """Low-power mode turned on or off and that changes which chat model llama.cpp should run (the smaller one on a
+    Mac): stop the server Capy started once it has been idle 45 s, and the next question starts the right model."""
+    global _llm_proc
+    proc = _llm_proc
+    if proc is None or proc.poll() is not None or _llm_engine[0] != "llamacpp":
+        return False
+    args = list(getattr(proc, "args", None) or [])
+    if "-m" not in args:
+        return False
+    import llmbackend
+    want = llmbackend.gguf_paths(cfg)[0]
+    if want is None or Path(want) == Path(args[args.index("-m") + 1]):
+        return False
+    if (time.time() if now is None else now) - _llm_last[0] < 45:  # never cut an answer off
+        return False
+    if not _llm_start_lock.acquire(blocking=False):
+        return False
+    try:
+        if _llm_proc is not proc:
+            return False
+        log.info("low-power mode changed: switching the chat model to %s on the next question", Path(want).name)
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        _llm_proc = None
+        _llm_power[0] = _llm_engine[0] = None
+        return True
+    finally:
+        _llm_start_lock.release()
+
+
 def llm_idle_loop(cfg, stop: threading.Event):
     while not stop.wait(60):
         try:
-            llm_idle_unload(cfg)
+            llm_idle_unload(cfg) or llm_model_switch(cfg)
         except Exception:
             log.exception("chat model idle unload")
 
@@ -2038,87 +1830,7 @@ DEEP_WORDS = re.compile(r"\b(think (hard|carefully|deeply|it through)|deep think
                         r"design (a|an|the)|architecture|debug this|why exactly)\b", re.I)
 
 
-# --------------------------------------------------------------------------- "Hey Capy" wake word
-
-class WakeWord:
-    _event = re.compile(r"WAKE (0[.,][89]\d|1[.,]00) (hey (?:cappy|capy)(?: space)?|hi cappy|okay cappy|hey (?:my )?recall|okay recall|hi recall)")
-
-    def __init__(self):
-        self.proc = None
-        self.last = ""
-
-    def run(self, cfg, stop: threading.Event, on_wake):
-        import shieldspeech
-
-        import shieldpolicy
-
-        grant = utility_context(cfg, None, stop)["grant_id"]
-
-        def permission():
-            if stop.is_set() or not cfg.get("wake_word", True) or power.mode(cfg) == "saver":
-                return None
-            revision = shieldpolicy.revision()
-            if revision == "invalid":
-                return None
-            identity = grant()
-            return (revision, identity) if identity is not None else None
-
-        original = None
-        try:
-            while not stop.wait(3):
-                current = permission()
-                if self.proc is not None and (current != original or self.proc.poll() is not None):
-                    self._close()
-                if current is not None and self.proc is None:
-                    original = current
-                    allowed = lambda expected=current: permission() == expected
-                    try:
-                        proc = shieldspeech.start_wake_listener(permitted=allowed)
-                    except (OSError, RuntimeError) as exc:
-                        log.warning("wake listener unavailable: %s", type(exc).__name__)
-                        continue
-                    self.proc = proc
-                    threading.Thread(target=self._read, args=(proc, allowed, on_wake),
-                                     daemon=True, name="wake-read").start()
-        finally:
-            self._close()
-
-    def _close(self):
-        proc, self.proc = self.proc, None
-        if proc is None:
-            return
-        try:
-            if proc.stdin:
-                try:
-                    proc.stdin.close()
-                except OSError:
-                    pass
-            if proc.poll() is None:
-                proc.terminate()
-            try:
-                proc.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait()
-        except OSError:
-            log.warning("wake listener stopped during cleanup")
-
-    def _read(self, proc, permitted, on_wake):
-        ready = False
-        with proc.stdout as lines:
-            for line in lines:
-                if self.proc is not proc or not permitted():
-                    return
-                line = line.rstrip("\r\n")
-                if line == "READY":
-                    ready = True
-                elif ready and self._event.fullmatch(line):
-                    self.last = line
-                    try:
-                        on_wake()
-                    except Exception:
-                        log.exception("wake")
-
+# --------------------------------------------------------------------------- "Hey Capy" wake word (wakeword.py)
 
 WAKE = WakeWord()
 
@@ -2202,88 +1914,6 @@ def agent_ctx(cfg, embedder, careful: bool = False) -> dict:
 
 _PASSAGES = {}
 _passage_lock = threading.Lock()
-QUESTION_WORDS = set("""what when where which who whom whose why how does do did can could should would will has have had
-say says said tell according please there any much many long need needs my our your their is are was were""".split())
-PAGE_MARK = re.compile(r"\[p\. (\d+)\]")
-
-
-def _page_of(fc, file_id: int, idx: int, text: str) -> int | None:
-    """PDF page a chunk starts on: its own first marker, else the last marker in the chunks before it."""
-    m = PAGE_MARK.search(text)
-    if m and m.start() < 40:
-        return int(m.group(1))
-    for (t,) in fc.execute("SELECT text FROM chunks WHERE file_id=? AND space='text' AND idx BETWEEN 1 AND ? "
-                           "ORDER BY idx DESC LIMIT 40", (file_id, idx - 1)):
-        found = PAGE_MARK.findall(t)
-        if found:
-            return int(found[-1])
-    return max(1, int(m.group(1)) - 1) if m else None
-
-
-def files_passages(embedder: Embedder, q: str, k: int = 8, per_file: int = 3) -> list[dict]:
-    """Best-matching passages (not whole files) for a question: keyword (FTS5) + meaning (nomic), fused by rank."""
-    if not (DATA / "files.db").exists():
-        return []
-    try:
-        import sim
-        k = int(sim.harness().get("budget", {}).get("files_k", k))  # SIM-tunable
-    except Exception:
-        pass
-    fc = files_db()
-    try:
-        terms = [t for t in re.findall(r"\w+", q.lower()) if len(t) >= 2 and t not in STOPWORDS and t not in QUESTION_WORDS]
-        fts: dict[int, int] = {}
-        for fq in ((" AND ".join(f'"{t}"*' for t in terms)), (" OR ".join(f'"{t}"' for t in terms))):
-            if not terms or len(fts) >= 12:
-                break
-            for (cid,) in fc.execute("SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY bm25(chunks_fts, 1.0, 3.0) "
-                                     "LIMIT 60", (fq,)):
-                fts.setdefault(cid, len(fts))
-        vec: dict[int, int] = {}
-        sim: dict[int, float] = {}
-        (tids, tmat), _ = FILEVEC.get(fc)
-        cids = FILEVEC.text_cids
-        if len(tids):
-            qv = embedder.embed([f"search_query: {q}"])[0]
-            sims = tmat @ qv
-            sim = dict(zip(cids.tolist(), sims.tolist()))  # meaning score of every passage, keyword hits included
-            for n, i in enumerate(np.argsort(-sims)[:80]):
-                vec[int(cids[i])] = n
-        cand = set(fts) | set(vec)
-        if not cand:
-            return []
-        score = {c: (1 / (20 + fts[c]) if c in fts else 0) + (1 / (20 + vec[c]) if c in vec else 0) for c in cand}
-        rows = {r["id"]: r for r in fc.execute(
-            "SELECT ch.id, ch.file_id, ch.idx, ch.text, f.name, f.path, f.kind, f.mtime FROM chunks ch JOIN files f ON f.id = ch.file_id "
-            f"WHERE ch.id IN ({','.join(map(str, cand))}) AND ch.space='text'")}
-        # relevance floor: unrelated text still scores ~0.55-0.6 with nomic, so keep only passages near the best one;
-        # a keyword hit gets more slack, but not when its meaning is far off (a stray "design" in a screenshot)
-        best = max((sim.get(c, 0) for c in cand), default=0)
-        floor_meaning, floor_keyword = max(0.6, best - 0.08), best - 0.15
-        out, used = [], {}
-        for c in sorted(cand, key=lambda c: -score[c]):
-            r = rows.get(c)
-            if not r or (r["idx"] == 0 and len(r["text"]) < 120):  # the name-only stub of a file says nothing
-                continue
-            s = sim.get(c, 0)
-            if s < (floor_keyword if c in fts else floor_meaning):
-                continue
-            if used.get(r["file_id"], 0) >= per_file:
-                continue
-            used[r["file_id"]] = used.get(r["file_id"], 0) + 1
-            page = _page_of(fc, r["file_id"], r["idx"], r["text"]) if r["kind"] == "pdf" else None
-            text = PAGE_MARK.sub(lambda m: f"(page {m.group(1)})", r["text"]).strip()
-            if r["idx"] == -2:
-                text = text.replace("Image description:", "Picture shows:")
-            out.append({"cid": c, "file_id": r["file_id"], "name": r["name"], "path": r["path"], "folder": str(Path(r["path"]).parent),
-                        "kind": r["kind"], "mtime": r["mtime"], "page": page, "text": text,
-                        "match": "both" if c in fts and c in vec else ("keyword" if c in fts else "meaning"),
-                        "similarity": round(sim.get(c, 0), 3)})
-            if len(out) >= k:
-                break
-        return out
-    finally:
-        fc.close()
 
 
 def decision_endpoint(cfg, attempt, deep):
@@ -2502,175 +2132,13 @@ def _learned_rules(kind: str) -> str:
     return "".join(f"- {r}\n" for r in rules[:12])
 
 
-_upscaled: dict[str, bytes] = {}
-_upscale_lock = threading.Lock()
-
-
-def do_upscale(raw: bytes, scale: int, mode: str) -> dict:
-    import upscale as up  # loads onnxruntime-qnn only when first used
-    try:
-        source = Image.open(io.BytesIO(raw))
-    except OSError as exc:
-        raise ValueError("Choose a readable image to upscale.") from exc
-    with source, _upscale_lock:
-        out, info = up.upscale(source, scale=scale, mode=mode)
-    buf = io.BytesIO()
-    out.save(buf, "PNG", optimize=False, compress_level=3)
-    rid = secrets.token_hex(8)
-    while len(_upscaled) >= 6:
-        _upscaled.pop(next(iter(_upscaled)))
-    _upscaled[rid] = buf.getvalue()
-    return {"id": rid, **info, "bytes": len(_upscaled[rid])}
-
-
-# --------------------------------------------------------------------------- photo editor sessions
-
-
-class EditSession:
-    MAX_SIDE = 4096
-
-    def __init__(self, img: Image.Image, name: str):
-        if img.getexif().get(274) in range(2, 9):
-            img = ImageOps.exif_transpose(img)
-        transparent = "A" in img.getbands() or "transparency" in img.info
-        img = img.convert("RGBA" if transparent else "RGB")
-        if max(img.size) > self.MAX_SIDE:
-            img.thumbnail((self.MAX_SIDE, self.MAX_SIDE), Image.LANCZOS)
-        self.original = img
-        self.history = [img]
-        self.history_labels = ["Original"]
-        self.version = 1
-        self.upscale_progress = None
-        self.lock = threading.Lock()
-        self.name = name
-        self.touched = time.time()
-
-    @property
-    def current(self) -> Image.Image:
-        return self.history[-1]
-
-    def push(self, img: Image.Image, label="Edit"):
-        self.history = (self.history + [img])[-12:]
-        self.history_labels = (self.history_labels + [label])[-12:]
-        self.version += 1
-
-    def state(self):
-        return {"version": self.version, "can_undo": len(self.history) > 1,
-                "w": self.current.width, "h": self.current.height, "history": list(self.history_labels)}
-
-
-EDITS: dict[str, EditSession] = {}
-_edit_sessions_lock = threading.Lock()
-_edit_lock = threading.Lock()
-
-
-def _png(img: Image.Image) -> bytes:
-    buf = io.BytesIO()
-    img.save(buf, "PNG", compress_level=3)
-    return buf.getvalue()
+# --------------------------------------------------------------------------- photo editor (editsessions.py)
 
 
 def edit_action(sid: str, action: str, body: bytes, qs: dict) -> dict:
-    import base64
-    import photoedit as pe
-    s = EDITS.get(sid)
-    if not s:
-        raise ValueError("This edit session expired - load the image again.")
-    s.touched = time.time()
-    t0 = time.time()
-
-    def check_version():
-        if EDITS.get(sid) is not s:
-            raise ValueError("This edit session expired - load the image again.")
-        if "version" in qs and qs["version"] != [str(s.version)]:
-            raise ValueError("The photo has changed since this edit was requested.")
-
-    if action == "restyle":  # long GPU job: keep the same snapshot for description and generation
-        with s.lock:
-            check_version()
-            cur = s.current
-        import imagegen
-        p = json.loads(body or b"{}")
-        desc = ""
-        try:
-            desc = describe_image(cfg_global(), cur, "In one sentence, describe the main subjects and setting of "
-                                  "this image for an artist (no style words).", 60)
-        except Exception as e:
-            log.warning("restyle description failed: %s", e)
-        job = imagegen.start_restyle(cur, str(p.get("style", "watercolor")), float(p.get("strength", 0.6)),
-                                     desc, bool(p.get("quick")))
-        return {"job": job["id"], "description": desc}
-    # History changes use this session's lock alone, even while another photo is running inference.
-    from contextlib import nullcontext
-    model_lock = nullcontext() if action in ("undo", "reset", "restore") else _edit_lock
-    with s.lock, model_lock:
-        check_version()
-        cur = s.current
-        if action == "select":
-            p = json.loads(body or b"{}")
-            mask, score = pe.select_object(cur.convert("RGB"), [(float(p["x"]), float(p["y"]))])
-            return {"mask": "data:image/png;base64," + base64.b64encode(_png(mask)).decode(), "score": round(score, 2),
-                    "seconds": round(time.time() - t0, 2)}
-        if action == "upscale":
-            import upscale
-            if "version" not in qs:
-                raise ValueError("Choose the current photo before upscaling.")
-            scale = int(qs.get("scale", ["4"])[0])
-            mode = qs.get("mode", ["quality"])[0]
-
-            def progress(fraction):
-                s.upscale_progress = (s.version, fraction)
-
-            with _upscale_lock:
-                progress(0)
-                try:
-                    out, info = upscale.upscale(cur, scale=scale, mode=mode, progress=progress)
-                    s.push(out, "Upscale")
-                finally:
-                    s.upscale_progress = None
-        elif action == "adopt":
-            import imagegen
-            name = os.path.basename(json.loads(body or b"{}").get("name", ""))
-            path = imagegen.OUT_DIR / name
-            if not path.is_file():
-                raise ValueError("result not found")
-            with Image.open(path) as im:
-                s.push(im.convert("RGB").resize(cur.size, Image.LANCZOS), "Restyle")
-        elif action == "erase":
-            mask = Image.open(io.BytesIO(body)).convert("L")
-            out = pe.erase(cur.convert("RGB"), mask)
-            if cur.mode == "RGBA":
-                out.putalpha(cur.getchannel("A"))
-            s.push(out, "Erase selection")
-        elif action == "removebg":
-            out = pe.remove_background(cur.convert("RGB"))
-            if cur.mode == "RGBA":
-                out.putalpha(ImageChops.multiply(out.getchannel("A"), cur.getchannel("A")))
-            s.push(out, "Remove background")
-        elif action == "blur":
-            amount = float(qs.get("amount", ["0.6"])[0])
-            out = pe.blur_background(cur.convert("RGB"), max(0.0, min(1.0, amount)))
-            if cur.mode == "RGBA":
-                out.putalpha(cur.getchannel("A"))
-            s.push(out, "Blur background")
-        elif action == "undo":
-            if len(s.history) > 1:
-                s.history.pop()
-                s.history_labels.pop()
-                s.version += 1
-        elif action == "restore":
-            index = json.loads(body or b"{}").get("index")
-            if type(index) is not int or not 0 <= index < len(s.history):
-                raise ValueError("Choose an available edit.")
-            s.push(s.history[index], "Restore " + s.history_labels[index][:48])
-        elif action == "reset":
-            s.history = [s.original]
-            s.history_labels = ["Original"]
-            s.version += 1
-        else:
-            raise ValueError("unknown action")
-        return {"ok": True, **s.state(), "transparent": s.current.mode == "RGBA",
-                "seconds": round(time.time() - t0, 2), **({"device": info["device"]} if action == "upscale" else {})}
+    """A photo editor action (editsessions.py); a restyle describes the photo with the local vision model."""
+    return editsessions.edit_action(sid, action, body, qs,
+                                    lambda img, prompt, tokens: describe_image(cfg_global(), img, prompt, tokens))
 
 
 # --------------------------------------------------------------------------- hub: helpers, triggers, chat
@@ -2819,7 +2287,7 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "clicktodo": (bool, None, None), "livecaptions": (bool, None, None), "fileindex": (bool, None, None), "files_index_code": (bool, None, None),
     "files_roots": (list, None, None), "captions_translate_to": (str, None, None), "captions_source": (str, None, None),
     "meetings_detect": (str, None, None), "meetings_detect_ignore": (list, None, None), "meetings_autostop": (bool, None, None),
-    "power_save": (bool, None, None), "power_pause_history_on_saver": (bool, None, None), "power_low_percent": (int, 5, 60),
+    "power_save": (bool, None, None), "power_pause_history_on_saver": (bool, None, None), "power_low_percent": (int, 5, 60), "low_power": (str, None, None),
     "exclude_private": (bool, None, None), "exclude_sites": (list, None, None), "redact_secrets": (bool, None, None),
     "lock_with_hello": (bool, None, None), "lock_minutes": (int, 0, 240),
     "meetings_detect_browsers": (bool, None, None), "dnd": (bool, None, None), "theme": (str, None, None), "hub_style": (str, None, None),
@@ -2835,7 +2303,7 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "clipboard_auto_paste": (bool, None, None),
     "wake_word": (bool, None, None), "voice_name": (str, None, None), "deep_draft": (bool, None, None),
 }
-PREF_CHOICES = {"meetings_detect": ("ask", "auto", "off"), "captions_source": ("system", "mic"), "theme": ("auto", "dark", "light"),
+PREF_CHOICES = {"low_power": ("auto", "on", "off"), "meetings_detect": ("ask", "auto", "off"), "captions_source": ("system", "mic"), "theme": ("auto", "dark", "light"),
                 "hub_style": ("overlay", "active", "window"), "web_units": ("us", "metric"), "sim_proposer": ("hybrid", "gemma", "inkling"),
                 "sim_mode": ("auto", "suggest")}
 if not (IS_WINDOWS or sys.platform == "darwin"):  # the companion is pythonw.exe on Windows, the menu-bar app on a Mac
@@ -2935,7 +2403,7 @@ def _apply_prefs(cfg, body):
         if "llm_smart" in changed:
             reload_chat_model()
         for name in ("clicktodo", "livecaptions", "fileindex"):
-            if name in changed or (name == "fileindex" and {"files_roots", "files_index_code", "power_save", "power_low_percent"} & changed.keys()) or \
+            if name in changed or (name == "fileindex" and {"files_roots", "files_index_code", "power_save", "power_low_percent", "low_power"} & changed.keys()) or \
                     (name == "livecaptions" and {"captions_translate_to", "captions_source"} & changed.keys()):
                 start_helper(name, cfg)  # starts, restarts or (when turned off) stops it
     return changed
@@ -4285,7 +3753,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     return self._send(404, b"not found", "text/plain")
                 m = re.fullmatch(r"/api/edit/([0-9a-f]{16})/state", u.path)
                 if m:
-                    session = EDITS.get(m.group(1))
+                    session = editsessions.EDITS.get(m.group(1))
                     if not session:
                         return self._json({"error": "Photo session expired."}, 404)
                     with session.lock:
@@ -4293,12 +3761,12 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     return self._json(edit_state)
                 m = re.fullmatch(r"/api/edit/([0-9a-f]{16})/upscale-progress", u.path)
                 if m:
-                    session = EDITS.get(m.group(1))
+                    session = editsessions.EDITS.get(m.group(1))
                     status = session.upscale_progress if session else None
                     return self._json({"version": status[0], "fraction": status[1]} if status else {})
                 m = re.fullmatch(r"/api/edit/([0-9a-f]{16})/(image|original)\.png", u.path)
                 if m:
-                    s = EDITS.get(m.group(1))
+                    s = editsessions.EDITS.get(m.group(1))
                     if not s:
                         return self._send(404, b"expired", "text/plain")
                     if m.group(2) == "original":
@@ -4311,7 +3779,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     return self._send(200, _png(image), "image/png")
                 m = re.fullmatch(r"/api/upscale/([0-9a-f]{16})\.png", u.path)
                 if m:
-                    b = _upscaled.get(m.group(1))
+                    b = editsessions._upscaled.get(m.group(1))
                     return self._send(200, b, "image/png") if b else self._send(404, b"expired", "text/plain")
                 m = re.fullmatch(r"/api/files/raw/(\d+)", u.path)
                 if m:  # original bytes of an indexed image (for the upscaler)
@@ -4516,18 +3984,18 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                         except OSError as exc:
                             raise ValueError("This image is unreadable or incomplete. Choose another copy.") from exc
                         sid = secrets.token_hex(8)
-                        with _edit_sessions_lock:
-                            if len(EDITS) >= 5:
-                                for key, old in sorted(EDITS.items(), key=lambda item: item[1].touched):
+                        with editsessions._edit_sessions_lock:
+                            if len(editsessions.EDITS) >= 5:
+                                for key, old in sorted(editsessions.EDITS.items(), key=lambda item: item[1].touched):
                                     if old.lock.acquire(blocking=False):
                                         try:
-                                            del EDITS[key]
+                                            del editsessions.EDITS[key]
                                         finally:
                                             old.lock.release()
                                         break
                                 else:
                                     raise ValueError("All photo editors are busy. Try again when an edit finishes.")
-                            EDITS[sid] = sess
+                            editsessions.EDITS[sid] = sess
                         result = {"id": sid, **sess.state()}
                         import imagegen
                         import photoedit
@@ -4959,7 +4427,8 @@ def main():
         import hubwin
         threading.Thread(target=hubwin.show_hub, args=(cfg,), daemon=True).start()
     if CAPTURE_OS:  # "Hey Capy": the Windows speech recognizer, or Apple's on-device one (wake_mac.py)
-        threading.Thread(target=WAKE.run, args=(cfg, stop, on_wake), name="wakeword", daemon=True).start()
+        grant = utility_context(cfg, None, stop)["grant_id"]
+        threading.Thread(target=WAKE.run, args=(cfg, stop, on_wake, grant), name="wakeword", daemon=True).start()
     import websearch
     import scorefeed
     threading.Thread(target=scorefeed.run, args=(stop,), name="sports-plugin", daemon=True).start()

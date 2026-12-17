@@ -527,6 +527,8 @@ function renderMorePrefs(p, shortcuts) {
       ${tog("power_save", "Save battery", "On battery: file indexing and image descriptions wait for the charger, screen history checks half as often, and the search index catches up in small batches")}
       ${tog("power_pause_history_on_saver", "Pause screen history in energy saver", "Pause snapshots in Energy Saver or when the battery is low.")}
       <div class="pref"><label for="pref-power_low_percent"><b>Treat the battery as low at</b></label><span class="pref-measure"><input type="number" id="pref-power_low_percent" data-pk="power_low_percent" min="5" max="60" value="${p.power_low_percent ?? 20}" class="hkrec" style="width:80px"> %</span></div>
+      ${mac ? `<div class="pref"><label for="pref-low_power"><b>Low-power mode<br><span class="muted" style="font-weight:400">Pauses screen history, indexing and photo descriptions, and answers with the smaller model if it's installed. Automatic turns it on with macOS Low Power Mode or a low battery.</span></b></label>
+        <select id="pref-low_power" data-pk="low_power" class="hkrec" style="width:200px">${[["auto", "Automatic"], ["on", "On"], ["off", "Off"]].map(([v, l]) => `<option value="${v}" ${(p.low_power || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>` : ""}
     </div>
     ${windows ? `<details class="pref-sub" id="prefs-power"><summary>Windows power modes</summary>
     <div class="prefs" id="pwrbox"><div class="pref"><span class="spinner"></span></div></div>
