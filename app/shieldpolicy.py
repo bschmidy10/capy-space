@@ -509,10 +509,18 @@ def _audit(event, args):
                 return
     else:
         addr = args[-1] if event in ("socket.connect", "socket.sendto", "socket.sendmsg") else args[0]
+        if event == "socket.connect" and _unix_socket(args[0], addr):
+            return  # a file-system socket on this computer, like the Mac app's overlay.sock: never the network
         host = addr[0] if isinstance(addr, tuple) and addr else addr
         if _loopback(host):
             return
     raise PermissionError(_BLOCKED)
+
+
+def _unix_socket(sock, addr):
+    unix = getattr(socket, "AF_UNIX", None)
+    return (unix is not None and isinstance(sock, socket.socket) and sock.family == unix
+            and isinstance(addr, (str, bytes)) and bool(addr))
 
 
 

@@ -34,10 +34,7 @@ def setUpModule():
     import myrecall as mr
     import branding
     import briefing
-    if sys.platform == "win32":
-        import hubwin
-    else:
-        hubwin = None
+    import hubwin  # hubmac on a Mac
     import launch
     import screenctx
     import shieldredaction

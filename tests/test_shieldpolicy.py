@@ -7,6 +7,7 @@ from pathlib import Path
 import socket
 import ssl
 import subprocess
+import shutil
 import sys
 import tempfile
 import unittest
@@ -95,6 +96,24 @@ class PolicyTests(unittest.TestCase):
             conn.send(b"body")
         self.assertEqual(sock.sendall.call_count, 1)
         self.assertTrue(p.enabled())
+
+    @unittest.skipUnless(hasattr(socket, "AF_UNIX") and os.name != "nt", "Unix-domain sockets")
+    def test_unix_domain_sockets_stay_local(self):
+        # The Mac server tells the menu-bar app what to show over data/overlay.sock, with Shield on.
+        self.assertTrue(self.policy.enabled())
+        folder = tempfile.mkdtemp(dir="/tmp")
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, "overlay.sock")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+            server.bind(path)
+            server.listen(1)
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                client.connect(path)
+        fake = Mock(family=socket.AF_UNIX)
+        with self.assertRaises(PermissionError):
+            sys.audit("socket.connect", fake, path)  # only a real Unix-domain socket counts
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as inet, self.assertRaises(PermissionError):
+            sys.audit("socket.connect", inet, path)
 
     def test_unknown_peers_fail_closed(self):
         conn = http.client.HTTPConnection("127.0.0.1", 18200)
