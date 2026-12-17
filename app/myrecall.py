@@ -188,6 +188,7 @@ DEFAULT_CONFIG = {
     "files_roots": None,                  # None = Documents, Desktop, Downloads, Pictures, OneDrive
     "files_max_mb": 200,
     "files_rescan_minutes": 10,
+    "files_index_code": False,            # also index source files inside code projects (they churn all day)
     "files_hotkey": "ctrl+alt+f",
     "clipboard_hotkey": "ctrl+shift+c",
     "clipboard_auto_paste": False,
@@ -2789,7 +2790,7 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "interval_seconds": (int, 1, 60), "idle_pause_seconds": (int, 30, 7200), "input_free_recheck_seconds": (int, 0, 600), "llm_unload_on_battery_minutes": (int, 0, 240), "llm_unload_idle_minutes": (int, 0, 1440), "retention_days": (int, 1, 3650),
     "llm_context_tokens": (int, 4096, 32768), "llm_threads": (int, 0, 128),
     "exclude_processes": (list, None, None), "exclude_title_keywords": (list, None, None), "app_history_rules": (list, None, None),
-    "clicktodo": (bool, None, None), "livecaptions": (bool, None, None), "fileindex": (bool, None, None),
+    "clicktodo": (bool, None, None), "livecaptions": (bool, None, None), "fileindex": (bool, None, None), "files_index_code": (bool, None, None),
     "files_roots": (list, None, None), "captions_translate_to": (str, None, None), "captions_source": (str, None, None),
     "meetings_detect": (str, None, None), "meetings_detect_ignore": (list, None, None), "meetings_autostop": (bool, None, None),
     "power_save": (bool, None, None), "power_pause_history_on_saver": (bool, None, None), "power_low_percent": (int, 5, 60),
@@ -2902,7 +2903,7 @@ def _apply_prefs(cfg, body):
         if "hub_style" in changed and not entering_active:
             COMPANION.close()
         for name in ("clicktodo", "livecaptions", "fileindex"):
-            if name in changed or (name == "fileindex" and {"files_roots", "power_save", "power_low_percent"} & changed.keys()) or \
+            if name in changed or (name == "fileindex" and {"files_roots", "files_index_code", "power_save", "power_low_percent"} & changed.keys()) or \
                     (name == "livecaptions" and {"captions_translate_to", "captions_source"} & changed.keys()):
                 start_helper(name, cfg)  # starts, restarts or (when turned off) stops it
     return changed

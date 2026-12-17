@@ -81,6 +81,39 @@ class FileIndexSafety(unittest.TestCase):
         paths = [Path(row[0]).name for row in fileindex.scan([str(self.root)], 10)]
         self.assertEqual(paths, ["note.txt"])
 
+    def _tree(self, files):
+        for rel in files:
+            path = self.root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+
+    def _scanned(self, **kw):
+        return sorted(str(Path(row[0]).relative_to(self.root)).replace(os.sep, "/")
+                      for row in fileindex.scan([str(self.root)], 10, **kw))
+
+    def test_scan_skips_app_bundles_and_library_packages(self):
+        self._tree(["note.md", "Old Capy.app/Contents/Resources/icon.png", "Old Capy.app/Contents/Info.plist",
+                    "Photos Library.photoslibrary/originals/a.jpg", "Kit.framework/Headers/kit.h"])
+        self.assertEqual(self._scanned(), ["note.md"])
+
+    def test_scan_keeps_only_documents_inside_code_projects(self):
+        self._tree(["notes.txt", "proj/.git/HEAD", "proj/README.md", "proj/src/app.ts", "proj/docs/spec.pdf",
+                    "proj/dist/README.md", "proj/dist/bundle.js", "web/package.json", "web/index.js",
+                    "photos/beach.jpg"])
+        self.assertEqual(self._scanned(), ["notes.txt", "photos/beach.jpg", "proj/README.md", "proj/docs/spec.pdf"])
+
+    def test_scan_can_include_code_but_never_build_output(self):
+        self._tree(["proj/Cargo.toml", "proj/src/main.rs", "proj/target/debug/out.txt"])
+        self.assertEqual(self._scanned(index_code=True), ["proj/Cargo.toml", "proj/src/main.rs"])
+
+    def test_a_root_that_looks_like_a_project_is_still_indexed(self):
+        self._tree(["package.json", "letter.txt", "photo.png", "sibling/a.ts"])
+        self.assertEqual(self._scanned(), ["letter.txt", "package.json", "photo.png", "sibling/a.ts"])
+
+    def test_leaving_a_project_restores_full_indexing(self):
+        self._tree(["a/proj/.git/HEAD", "a/proj/x.ts", "a/zz/y.ts", "b/z.ts"])
+        self.assertEqual(self._scanned(), ["a/zz/y.ts", "b/z.ts"])
+
     def test_photo_rebuild_skips_denied_path_and_continues(self):
         allowed = self.root / "allowed.png"
         denied = self.root / "denied.png"
