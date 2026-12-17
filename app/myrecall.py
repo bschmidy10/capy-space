@@ -179,6 +179,7 @@ DEFAULT_CONFIG = {
     "power_save": True,                   # battery-aware: on battery, pause indexing and check the screen less often
     "power_pause_history_on_saver": True, # energy saver on (or battery low): pause screen history, like Windows Recall
     "power_low_percent": 20,              # battery % treated like energy saver
+    "low_power": "auto",                  # low-power mode: "auto" (energy saver / Low Power Mode / low battery), "on", "off"
     "captions_language": None,            # None = auto-detect, or e.g. "es"
     "captions_translate_to": "English",   # or "Off", "Spanish", ...
     "captions_show_original": True,
@@ -2003,10 +2004,44 @@ def llm_idle_unload(cfg, now: float | None = None) -> bool:
         _llm_start_lock.release()
 
 
+def llm_model_switch(cfg, now: float | None = None) -> bool:
+    """Low-power mode turned on or off and that changes which chat model llama.cpp should run (the smaller one on a
+    Mac): stop the server Capy started once it has been idle 45 s, and the next question starts the right model."""
+    global _llm_proc
+    proc = _llm_proc
+    if proc is None or proc.poll() is not None or _llm_engine[0] != "llamacpp":
+        return False
+    args = list(getattr(proc, "args", None) or [])
+    if "-m" not in args:
+        return False
+    import llmbackend
+    want = llmbackend.gguf_paths(cfg)[0]
+    if want is None or str(want) == args[args.index("-m") + 1]:
+        return False
+    if (time.time() if now is None else now) - _llm_last[0] < 45:  # never cut an answer off
+        return False
+    if not _llm_start_lock.acquire(blocking=False):
+        return False
+    try:
+        if _llm_proc is not proc:
+            return False
+        log.info("low-power mode changed: switching the chat model to %s on the next question", Path(want).name)
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        _llm_proc = None
+        _llm_power[0] = _llm_engine[0] = None
+        return True
+    finally:
+        _llm_start_lock.release()
+
+
 def llm_idle_loop(cfg, stop: threading.Event):
     while not stop.wait(60):
         try:
-            llm_idle_unload(cfg)
+            llm_idle_unload(cfg) or llm_model_switch(cfg)
         except Exception:
             log.exception("chat model idle unload")
 
@@ -2796,7 +2831,7 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "clicktodo": (bool, None, None), "livecaptions": (bool, None, None), "fileindex": (bool, None, None), "files_index_code": (bool, None, None),
     "files_roots": (list, None, None), "captions_translate_to": (str, None, None), "captions_source": (str, None, None),
     "meetings_detect": (str, None, None), "meetings_detect_ignore": (list, None, None), "meetings_autostop": (bool, None, None),
-    "power_save": (bool, None, None), "power_pause_history_on_saver": (bool, None, None), "power_low_percent": (int, 5, 60),
+    "power_save": (bool, None, None), "power_pause_history_on_saver": (bool, None, None), "power_low_percent": (int, 5, 60), "low_power": (str, None, None),
     "exclude_private": (bool, None, None), "exclude_sites": (list, None, None), "redact_secrets": (bool, None, None),
     "lock_with_hello": (bool, None, None), "lock_minutes": (int, 0, 240),
     "meetings_detect_browsers": (bool, None, None), "dnd": (bool, None, None), "theme": (str, None, None), "hub_style": (str, None, None),
@@ -2812,7 +2847,7 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "clipboard_auto_paste": (bool, None, None),
     "wake_word": (bool, None, None), "voice_name": (str, None, None), "deep_draft": (bool, None, None),
 }
-PREF_CHOICES = {"meetings_detect": ("ask", "auto", "off"), "captions_source": ("system", "mic"), "theme": ("auto", "dark", "light"),
+PREF_CHOICES = {"low_power": ("auto", "on", "off"), "meetings_detect": ("ask", "auto", "off"), "captions_source": ("system", "mic"), "theme": ("auto", "dark", "light"),
                 "hub_style": ("overlay", "active", "window"), "web_units": ("us", "metric"), "sim_proposer": ("hybrid", "gemma", "inkling"),
                 "sim_mode": ("auto", "suggest")}
 if not (IS_WINDOWS or sys.platform == "darwin"):  # the companion is pythonw.exe on Windows, the menu-bar app on a Mac
@@ -2906,7 +2941,7 @@ def _apply_prefs(cfg, body):
         if "hub_style" in changed and not entering_active:
             COMPANION.close()
         for name in ("clicktodo", "livecaptions", "fileindex"):
-            if name in changed or (name == "fileindex" and {"files_roots", "files_index_code", "power_save", "power_low_percent"} & changed.keys()) or \
+            if name in changed or (name == "fileindex" and {"files_roots", "files_index_code", "power_save", "power_low_percent", "low_power"} & changed.keys()) or \
                     (name == "livecaptions" and {"captions_translate_to", "captions_source"} & changed.keys()):
                 start_helper(name, cfg)  # starts, restarts or (when turned off) stops it
     return changed
