@@ -188,6 +188,8 @@ DEFAULT_CONFIG = {
     "files_roots": None,                  # None = Documents, Desktop, Downloads, Pictures, OneDrive
     "files_max_mb": 200,
     "files_rescan_minutes": 10,
+    "files_captions_idle_seconds": 600,   # describe photos only after this long without input (0 = any time on AC)
+    "files_captions_per_day": 1000,       # at most this many photo descriptions a day (0 = no limit)
     "files_hotkey": "ctrl+alt+f",
     "clipboard_hotkey": "ctrl+shift+c",
     "clipboard_auto_paste": False,

@@ -42,6 +42,7 @@ from PIL import Image, ImageOps  # noqa: E402
 log = logging.getLogger("fileindex")
 FILES_DB = mr.DATA / "files.db"
 STATUS = mr.DATA / "fileindex_status.json"
+CAPTION_BUDGET = mr.DATA / "caption_budget.json"
 
 TEXT_EXT = {".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".xml", ".html", ".htm", ".log", ".py", ".js",
             ".ts", ".tsx", ".jsx", ".ps1", ".psm1", ".psd1", ".java", ".c", ".h", ".cpp", ".cs", ".go", ".rs",
@@ -430,19 +431,79 @@ CAPTION_PROMPT = ("Describe this image in one or two sentences for a search inde
                   "objects, setting, style (photo, screenshot, diagram, drawing) and any important visible text.")
 
 
+def _user_away(cfg) -> bool:
+    """Captioning runs the chat model flat out on the GPU (measured +25-35 W on an M3 Pro): only while nobody is using
+    the computer, so it never competes with them or heats the laptop on their lap."""
+    need = cfg.get("files_captions_idle_seconds", 600)
+    if not need:
+        return True
+    try:
+        return mr.idle_seconds() >= need
+    except Exception:
+        return False
+
+
+def _caption_budget_left(cfg, today: str | None = None) -> int:
+    per_day = cfg.get("files_captions_per_day", 1000)
+    if not per_day:
+        return 1 << 30
+    today = today or time.strftime("%Y-%m-%d")
+    try:
+        st = json.loads(CAPTION_BUDGET.read_text())
+    except (OSError, ValueError):
+        st = {}
+    return max(0, per_day - (st.get("n", 0) if st.get("day") == today else 0))
+
+
+def _spend_caption_budget(n: int, today: str | None = None):
+    if not n:
+        return
+    today = today or time.strftime("%Y-%m-%d")
+    try:
+        st = json.loads(CAPTION_BUDGET.read_text())
+    except (OSError, ValueError):
+        st = {}
+    used = st.get("n", 0) if st.get("day") == today else 0
+    try:
+        CAPTION_BUDGET.write_text(json.dumps({"day": today, "n": used + n}))
+    except OSError:
+        pass
+
+
 def caption_images(c, cfg, stop, limit: int = 500) -> int:
     """Background: describe each indexed image with the local vision model (Gemma 4 + projector on the NPU) and
-    index the description as text, so photos are findable by what they show. idx=-2 marks 'captioned'."""
+    index the description as text, so photos are findable by what they show. idx=-2 marks 'captioned'.
+    Only while the user is away, and at most files_captions_per_day a day: the rest waits for the next pass."""
     import base64
     import io as _io
+    limit = min(limit, _caption_budget_left(cfg))
+    if not limit or not _user_away(cfg):
+        return 0
     rows = c.execute("SELECT f.id, f.path, f.name FROM files f WHERE f.kind='image' AND NOT EXISTS "
                      "(SELECT 1 FROM chunks ch WHERE ch.file_id=f.id AND ch.idx=-2) ORDER BY f.mtime DESC LIMIT ?",
                      (limit,)).fetchall()
-    if not rows or mr.ensure_llm(cfg):
+    if not rows:
         return 0
+    last_use = mr._llm_last[0]
+    if mr.ensure_llm(cfg):
+        return 0
+    ours = mr._llm_last[0]
+    try:
+        return _caption_rows(c, cfg, stop, rows, base64, _io)
+    finally:
+        # Background work isn't "using" the chat model: once the pass ends, its idle timer counts from the last
+        # real question, so a model loaded only for captions unloads on schedule.
+        if mr._llm_last[0] == ours:  # nobody asked a question meanwhile
+            mr._llm_last[0] = last_use
+
+
+def _caption_rows(c, cfg, stop, rows, base64, _io) -> int:
     done = 0
     for n, r in enumerate(rows, 1):
         if not wait_for_power(cfg, stop, done=n - 1, total=len(rows), current="", roots=configured_roots(cfg)):
+            return done
+        if not _user_away(cfg):  # they're back: stop and give the GPU back; the next pass resumes
+            write_status(state="idle", done=n - 1, total=len(rows), current="", roots=configured_roots(cfg))
             return done
         write_status(state="describing images", done=n - 1, total=len(rows), current=r["name"],
                      roots=configured_roots(cfg))
@@ -473,6 +534,7 @@ def caption_images(c, cfg, stop, limit: int = 500) -> int:
         else:  # remember the attempt so a broken image isn't retried forever
             c.execute("INSERT INTO chunks(file_id, idx, space, text, emb) VALUES (?,?,?,?,NULL)", (r["id"], -2, "none", ""))
         c.commit()
+        _spend_caption_budget(1)
     write_status(state="idle", done=len(rows), total=len(rows), current="", roots=configured_roots(cfg))
     return done
 
