@@ -117,7 +117,7 @@ DEFAULT_CONFIG = {
     "min_text_change": 0.08,           # fraction of words that must differ from the last frame
     "idle_pause_seconds": 300,         # stop capturing after this long without keyboard/mouse input
     "input_free_recheck_seconds": 60,  # with no input since the last check, skip screenshots for up to this long
-    "llm_unload_on_battery_minutes": 15,  # on battery, free the chat model after this long unused (0 = keep it loaded)
+    "llm_unload_on_battery_minutes": 5,   # on battery, free the chat model after this long unused (0 = keep it loaded)
     "llm_unload_idle_minutes": 60,     # plugged in, free the chat model after this long unused (0 = keep it loaded)
     "memory_limit_mb": 0,              # restart the Capy service above this footprint (0 = automatic, see memguard.py)
     "retention_days": 30,
@@ -1966,14 +1966,14 @@ def deep_idle_loop(stop: threading.Event):
 
 
 def llm_idle_unload(cfg, now: float | None = None) -> bool:
-    """On battery, stop the chat model server (llama.cpp) after llm_unload_on_battery_minutes without a question, to
+    """On battery, stop the chat model server (llama.cpp) after llm_unload_on_battery_minutes (5) without a question, to
     free its memory and GPU (several GB on a Mac). It starts again on the next question, which then waits a few
     seconds for the model to load. GenieX manages this itself (--keepalive). Only a server Capy started is stopped."""
     global _llm_proc
     plugged_in = power.mode(cfg) == "full"
     # Plugged in, the model still goes after llm_unload_idle_minutes (an hour by default): an idle chat model holds
     # 5-11 GB of unified memory that the rest of the Mac could use.
-    minutes = cfg.get("llm_unload_idle_minutes", 0) if plugged_in else cfg.get("llm_unload_on_battery_minutes", 15)
+    minutes = cfg.get("llm_unload_idle_minutes", 0) if plugged_in else cfg.get("llm_unload_on_battery_minutes", 5)
     now = time.time() if now is None else now
     if not minutes or _llm_engine[0] != "llamacpp" or now - _llm_last[0] < minutes * 60:
         return False
