@@ -38,7 +38,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Capy Space listens only while you hold the talk button, record meeting notes, or have "Hey Capy" turned on. Audio stays on this Mac.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>With Shield on, Capy Space turns your speech into text with the Mac's on-device recognizer. Audio never leaves this Mac.</string>
+	<string>While you hold ⌘ to talk, or with Shield on, Capy Space turns your speech into text with the Mac's on-device recognizer. Audio never leaves this Mac.</string>
 	<key>NSSupportsAutomaticTermination</key>
 	<false/>
 	<key>NSServices</key>
