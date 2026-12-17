@@ -182,7 +182,7 @@ async function conversation(page) {
   await page.evaluate(() => commit());
   await textIs(page,".sres","Applied");
   await card.getByRole("button", {name:"Open Settings page"}).press("Enter");
-  await textIs(page, ".card.setting", "Couldn’t open Windows Settings");
+  await textIs(page, ".card.setting", "Couldn’t open Settings");
   await page.evaluate(async () => { await showPrefs(); await showHome(); });
   const undo = card.getByRole("button",{name:"Undo"});
   await undo.press("Space"); await textIs(page, ".card.setting", "Couldn’t undo");

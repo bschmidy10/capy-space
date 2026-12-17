@@ -3,6 +3,8 @@
 const hub = { mode: "auto", chat: [], branches: [], temporary: false, prefs: null };
 const HOTKEY_LABEL = (k) => !k ? "" : k === "copilot" ? "Copilot key" : k.split("+").map((p) => p.length === 1 ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1)).join("+");
 
+// Windows and Mac can search, change and open device settings; Linux can't yet.
+const settingsHere = () => !window.capyRuntimePlatform || ["windows", "macos"].includes(window.capyRuntimePlatform);
 const MODES = [["auto", "Auto"], ["chat", "Chat"], ["files", "Files"], ["recall", "History"], ["create", "Create image"], ["settings", "Settings"]];
 const PLACEHOLDER = {
   files: "Find a file or ask about its contents…",
@@ -157,8 +159,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   clearLocalComposer?.();
   setNav(hub.navFrom || "home");
   hub.navFrom = null;
-  const modes = MODES.filter(([id]) => id !== "settings" ||
-    !window.capyRuntimePlatform || window.capyRuntimePlatform === "windows");
+  const modes = MODES.filter(([id]) => id !== "settings" || settingsHere());
   if (!modes.some(([id]) => id === hub.mode)) hub.mode = "auto";
   const revision = navRevision;
   const preferences = localItem ? null : api("/api/hub/prefs").catch(() => null);
@@ -1614,7 +1615,7 @@ function route(q, priorWeb) {
   if (meet) return meet;
   // a question about documents ("…according to the release notes?") beats a setting word like "uninstall"
   if (isQuestion(s) && DOC_NOUNS.test(s) && !/^(where|which)\b.*\b(is|are)\b/.test(s)) return "askfiles";
-  if ((!window.capyRuntimePlatform || window.capyRuntimePlatform === "windows") && /\b(turn (on|off)|switch (on|off)|brightness|volume|mute|unmute|dark mode|light mode|bluetooth|wi-?fi|night light|wallpaper|notifications?|settings?|screen (is )?too|too (bright|dim|loud|quiet)|battery|power (mode|saving|saver)|performance mode|max(imum)? performance|save power|uninstall|startup apps|default (app|browser)|text (is )?too small|blur my background|background blur|eye contact|background noise|webcam|camera effects?)\b/.test(s)) return "settings";
+  if (settingsHere() && /\b(turn (on|off)|switch (on|off)|brightness|volume|mute|unmute|dark mode|light mode|bluetooth|wi-?fi|night (light|shift)|do not disturb|wallpaper|notifications?|settings?|screen (is )?too|too (bright|dim|loud|quiet)|battery|power (mode|saving|saver)|performance mode|max(imum)? performance|save power|uninstall|startup apps|default (app|browser)|text (is )?too small|blur my background|background blur|eye contact|background noise|webcam|camera effects?)\b/.test(s)) return "settings";
   if (/^(draw|paint|sketch|imagine|illustrate)\b/.test(s) || /\b(create|make|generate|design)\b.*\b(image|picture|photo|drawing|painting|illustration|art|logo|wallpaper|poster|icon)\b/.test(s)) return "create";
   if (/\b(find|open|where('?s| is| are)|locate|look for|search for|show me)\b.*\b(file|files|document|pdf|doc|docx|photo|photos|picture|pictures|image|images|screenshot|spreadsheet|presentation|slides|folder|download|installer|zip)\b/.test(s)) return "files";
   // Match the server's historical_weather_route before sports and generic Recall.
@@ -1670,7 +1671,7 @@ async function handle(q, mode, voice = false, image = null, windowSource = null)
     request: kind === "chat" ? new AbortController() : null,
     generation: kind === "chat" ? {question:q, image:null, deep:!!hub.deep, web:!!hub.web} : null };
   appendChatTurn({role:"user", content:q, question:q}, msg);
-  const label = { chat: "", recall: "Saved history", files: "File search", create: "Image Creator", settings: "Windows Settings",
+  const label = { chat: "", recall: "Saved history", files: "File search", create: "Image Creator", settings: window.capyRuntimePlatform === "macos" ? "System Settings" : "Windows Settings",
     meetstart: "Meeting notes", meetstop: "Meeting notes", meetask: "Meeting notes", askfiles: "Indexed files" }[kind];
   msg.via = label || "";
   await finishAnswer(msg, () => {
@@ -1818,7 +1819,7 @@ function settingCard(r, key) {
   if (r.action === "theme") ctl = `<span class="seg">${["dark", "light"].map((t) => `<button type="button" data-val="${t}" class="${v === t ? "on" : ""}">${t === "dark" ? "Dark" : "Light"}</button>`).join("")}</span>`;
   else if (r.action === "power_mode") ctl = `<span class="seg">${Object.entries(PWR_LABEL).map(([m, l]) => `<button type="button" data-val="${m}" class="${v === m ? "on" : ""}">${l}</button>`).join("")}</span>`;
   else if (r.action === "brightness" || r.action === "volume") ctl = `<input type="range" min="0" max="100" value="${v ?? 50}" aria-label="${esc(r.title)}" class="sv"><b class="svn">${v ?? 50}%</b>`;
-  else if (["mute", "bluetooth", "wifi"].includes(r.action)) {
+  else if (["mute", "bluetooth", "wifi", "dnd"].includes(r.action)) {
     const on = r.action === "mute" ? ["Muted", "Sound on"] : ["On", "Off"];
     const vals = r.action === "mute" ? [true, false] : [true, false];
     ctl = `<span class="seg">${vals.map((x, i) => `<button type="button" data-val="${x}" class="${v === x ? "on" : ""}">${on[i]}</button>`).join("")}</span>`;
@@ -1852,7 +1853,7 @@ function wireSettingCards(root) {
     open.onclick = async () => {
       open.disabled = true;
       try { await api("/api/settings/open", {uri: c.dataset.uri}); notice.textContent = ""; }
-      catch { notice.textContent = "Couldn’t open Windows Settings. Try again."; }
+      catch { notice.textContent = "Couldn’t open Settings. Try again."; }
       finally { open.disabled = false; }
     };
     apply?.addEventListener("click", async () => {
