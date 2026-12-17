@@ -187,6 +187,8 @@ DEFAULT_CONFIG = {
     "fileindex": True,
     "files_roots": None,                  # None = Documents, Desktop, Downloads, Pictures, OneDrive
     "files_max_mb": 200,
+    "files_captions_idle_seconds": 600,   # describe photos only after this long without input (0 = any time on AC)
+    "files_captions_per_day": 1000,       # at most this many photo descriptions a day (0 = no limit)
     "files_rescan_minutes": 10,
     "files_index_code": False,            # also index source files inside code projects (they churn all day)
     "files_hotkey": "ctrl+alt+f",
