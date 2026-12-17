@@ -1,0 +1,38 @@
+name: mac probe
+on:
+  push:
+    branches: [claude/project-thread-imzc4b]
+jobs:
+  probe:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: full suite
+        continue-on-error: true
+        run: |
+          python3.13 -m venv /tmp/venv
+          /tmp/venv/bin/pip install -q -r requirements.txt -r requirements-macos.txt pytest
+          npm install --prefix "$RUNNER_TEMP/capy-ui" --ignore-scripts --no-audit --no-fund playwright@1.58.2 axe-core@4.10.3
+          export NODE_PATH="$RUNNER_TEMP/capy-ui/node_modules"
+          "$RUNNER_TEMP/capy-ui/node_modules/.bin/playwright" install chromium
+          export CAPY_TEST_BROWSER="$(find "$HOME/Library/Caches/ms-playwright" -type f -name chrome-headless-shell -print -quit)"
+          export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)"
+          for f in tests/test_*.py; do
+            m=$(basename "$f" .py)
+            start=$(date +%s)
+            timeout 600 /tmp/venv/bin/python -m unittest discover -s tests -p "$m.py" > "/tmp/probe-$m.log" 2>&1
+            rc=$?
+            echo "$m rc=$rc secs=$(( $(date +%s) - start )) $(tail -1 /tmp/probe-$m.log)" | tee -a /tmp/probe-summary.txt
+          done
+          mkdir -p /tmp/probe-out && cp /tmp/probe-*.log /tmp/probe-summary.txt /tmp/probe-out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: probe
+          path: /tmp/probe-out
