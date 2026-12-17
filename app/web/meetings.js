@@ -26,10 +26,10 @@ async function showMeetings(q = "") {
     <p class="muted">Capy transcribes your microphone (<b class="who You">You</b>) and system audio (<b class="who Others">Others</b>) on this device, then writes a summary,
       decisions and action items. Capy encrypts transcripts and discards the audio. Let people know you are transcribing the meeting.</p>
     <div class="mrec" id="mrec"></div>
-    <div class="row" style="display:flex;gap:10px;align-items:center;margin-top:18px">
-      <h2 style="margin:0;flex:1">Past meetings</h2>
-      <label for="msearch">Search meetings</label>
-      <input id="msearch" class="hkrec" type="search" style="width:min(16em,100%);min-width:0" value="${esc(q)}"></div>
+    <div class="mlist-head">
+      <h2>Past meetings</h2>
+      <label class="msearch"><span class="sr-only">Search meetings</span>
+        <input id="msearch" type="search" placeholder="Search meetings" value="${esc(q)}"></label></div>
     <div class="mlist" id="mlist"><div class="empty"><span class="spinner"></span></div></div></div>`;
   const search = $("#msearch"), recorder = $("#mrec");
   search.addEventListener("input", debounce(() => {
@@ -55,12 +55,12 @@ async function renderRecorder() {
   MT.recording = st.recording;
   box.classList.toggle("on", st.recording);
   if (!st.recording) {
-    box.innerHTML = `<div class="row"><input type="text" id="mtitle" placeholder="Meeting name (optional) - e.g. Weekly sync with design">
-        <span class="seg" id="msrc">${SOURCES.map(([v, l, d]) => `<button type="button" data-v="${v}" title="${d}" class="${MT.sources === v ? "on" : ""}">${l}</button>`).join("")}</span>
-        <button class="btn recgo" id="mstart">● Start taking notes</button></div>
-      <div class="row"><label id="mmicLabel">Microphone <select class="btn" id="mmic"><option value="">System default</option></select></label></div>
+    box.innerHTML = `<div class="row mrec-main"><input type="text" id="mtitle" aria-label="Meeting name" placeholder="Meeting name (optional), e.g. Weekly sync with design">
+        <button class="btn recgo" id="mstart"><span class="rec-dot" aria-hidden="true"></span>Start taking notes</button></div>
+      <div class="row mrec-options"><span class="seg" id="msrc">${SOURCES.map(([v, l, d]) => `<button type="button" data-v="${v}" title="${d}" class="${MT.sources === v ? "on" : ""}">${l}</button>`).join("")}</span>
+        <label id="mmicLabel">Microphone <select class="btn" id="mmic"><option value="">System default</option></select></label></div>
       <p class="muted" role="status"></p>
-      <div class="muted" style="margin-top:8px;font-size:12.5px">You can also say “start meeting notes”. Headphones give the cleanest separation between your microphone and system audio.</div>`;
+      <p class="muted mrec-hint">You can also say “start meeting notes”. Headphones give the cleanest separation between your microphone and system audio.</p>`;
     const start = $("#mstart"), note = box.querySelector("[role=status]");
     const mic = $("#mmic");
     let inputs = [];
