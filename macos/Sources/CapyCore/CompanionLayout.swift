@@ -31,6 +31,10 @@ public struct CompanionFollow: Sendable {
 
     public static func gap(for size: CGFloat) -> CGFloat { max(8, (size * 0.44).rounded()) }
 
+    /// When the current hold ends, if one is still running at `now`: the Capy is placed again then, so it doesn't
+    /// wait for the next pointer move (the Mac follows events, not a timer).
+    public func holdEnds(after now: TimeInterval) -> TimeInterval? { holdUntil > now ? holdUntil : nil }
+
     /// The Capy's origin for this pointer sample, and whether it is holding still for the pointer to reach it.
     public mutating func place(point: CGPoint, area: CGRect, size: CGFloat, now: TimeInterval) -> (CGPoint, Bool) {
         if area == bounds, let position {
