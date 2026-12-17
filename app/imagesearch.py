@@ -36,6 +36,9 @@ NAME = "embeddinggemma-2"  # what data/image_model.txt records for vectors made 
 QUERY = "task: search result | query: "
 URL = f"http://127.0.0.1:{shieldlocal.VISION}"
 MARK = ROOT / "data" / "image_model.txt"
+# A loaded photo model idles at about 1% CPU with a few wakeups a second and holds ~1 GB: stop the server Capy
+# started once nothing has used it for this long. The next photo or "looks like" search starts it again.
+IDLE_UNLOAD_SECONDS = 600
 
 
 def available() -> bool:
@@ -63,6 +66,53 @@ class GemmaVision:
         self.proc = None
         self._marker = None
         self._lock = threading.Lock()
+        self._last = time.monotonic()
+        self._busy = 0
+        self._watching = False
+
+    def _use(self):
+        vision = self
+
+        class Use:
+            def __enter__(self):
+                with vision._lock:
+                    vision._busy += 1
+                    vision._last = time.monotonic()
+
+            def __exit__(self, *exc):
+                with vision._lock:
+                    vision._busy -= 1
+                    vision._last = time.monotonic()
+        return Use()
+
+    def unload_if_idle(self, idle: float = IDLE_UNLOAD_SECONDS, now: float | None = None) -> bool:
+        """Stop the server this process started after `idle` seconds unused. Never one in use, or one it didn't start."""
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            proc = self.proc
+            if proc is None or proc.poll() is not None or self._busy or now - self._last < idle:
+                return False
+            log.info("photo model idle for %d min: unloading it", idle // 60)
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+            self.proc = None
+            self._marker = None
+            return True
+
+    def _watch(self):
+        while True:
+            time.sleep(60)
+            with self._lock:
+                if self.proc is None or self.proc.poll() is not None:
+                    self._watching = False
+                    return
+            try:
+                self.unload_if_idle()
+            except Exception:
+                log.exception("photo model idle unload")
 
     def start(self, wait: float = 90) -> None:
         with self._lock:
@@ -76,6 +126,10 @@ class GemmaVision:
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                     creationflags=0x08000000 | 0x00004000)  # no window, below-normal priority
                 self._marker = None
+                self._last = time.monotonic()
+                if not self._watching:
+                    self._watching = True
+                    threading.Thread(target=self._watch, name="photo-model-idle", daemon=True).start()
             end = time.time() + wait
             while time.time() < end:
                 try:
@@ -105,8 +159,9 @@ class GemmaVision:
 
     def embed(self, images) -> np.ndarray:
         """PIL images -> unit vectors (same call shape as fileindex.VisionEmbedder)."""
-        if not _open(shieldlocal.VISION):
-            self.start()
+        with self._use():
+            if not _open(shieldlocal.VISION):
+                self.start()
         jpegs = []
         for im in images:
             im = im.convert("RGB")
@@ -114,18 +169,20 @@ class GemmaVision:
             buf = io.BytesIO()
             im.save(buf, "JPEG", quality=90)
             jpegs.append(base64.b64encode(buf.getvalue()).decode("ascii"))
-        for attempt in (0, 1):
-            try:
-                m = self.marker(refresh=attempt > 0)
-                return self._post([{"prompt_string": m, "multimodal_data": [j]} for j in jpegs])
-            except ValueError:  # HTTP 500 "failed to tokenize": the server restarted with a new marker
-                if attempt:
-                    raise
+        with self._use():
+            for attempt in (0, 1):
+                try:
+                    m = self.marker(refresh=attempt > 0)
+                    return self._post([{"prompt_string": m, "multimodal_data": [j]} for j in jpegs])
+                except ValueError:  # HTTP 500 "failed to tokenize": the server restarted with a new marker
+                    if attempt:
+                        raise
 
     def queries(self, texts: list[str]) -> np.ndarray:
-        if not _open(shieldlocal.VISION):
-            self.start()
-        return self._post([QUERY + t for t in texts])
+        with self._use():
+            if not _open(shieldlocal.VISION):
+                self.start()
+            return self._post([QUERY + t for t in texts])
 
 
 _vision: GemmaVision | None = None

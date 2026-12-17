@@ -142,20 +142,56 @@ class ChatModelIdleUnload(unittest.TestCase):
         with patch.object(self.mr.power, "mode", return_value=mode), patch.object(self.mr.time, "time", return_value=10_000):
             return self.mr.llm_idle_unload(cfg or {}, now=10_000)
 
-    def test_unloads_after_15_idle_minutes_on_battery(self):
-        self.assertTrue(self.unload("battery", 16))
+    def test_unloads_after_5_idle_minutes_on_battery(self):
+        self.assertTrue(self.unload("battery", 6))
         self.assertTrue(self.proc.terminated)
         self.assertIsNone(self.mr._llm_proc)
 
     def test_keeps_it_when_plugged_in_recent_or_turned_off(self):
         self.assertFalse(self.unload("full", 60))
-        self.assertFalse(self.unload("battery", 5))
+        self.assertFalse(self.unload("battery", 3))
         self.assertFalse(self.unload("battery", 60, {"llm_unload_on_battery_minutes": 0}))
         self.assertFalse(self.proc.terminated)
 
     def test_leaves_geniex_alone(self):
         self.mr._llm_engine[0] = "geniex"
         self.assertFalse(self.unload("battery", 60))
+
+
+class PhotoModelIdle(unittest.TestCase):
+    def setUp(self):
+        import imagesearch
+        self.v = imagesearch.GemmaVision()
+
+        class Proc:
+            terminated = False
+
+            def poll(self):
+                return 0 if self.terminated else None
+
+            def terminate(self):
+                self.terminated = True
+
+            def wait(self, timeout=None):
+                return 0
+        self.proc = self.v.proc = Proc()
+        self.v._last = 1000.0
+
+    def test_unloads_after_ten_idle_minutes(self):
+        self.assertFalse(self.v.unload_if_idle(now=1000.0 + 599))
+        self.assertTrue(self.v.unload_if_idle(now=1000.0 + 601))
+        self.assertTrue(self.proc.terminated)
+        self.assertIsNone(self.v.proc)
+
+    def test_never_while_a_request_is_running(self):
+        with self.v._use():
+            self.v._last = 0.0
+            self.assertFalse(self.v.unload_if_idle(now=10_000.0))
+        self.assertFalse(self.proc.terminated)
+
+    def test_leaves_a_server_it_did_not_start(self):
+        self.v.proc = None
+        self.assertFalse(self.v.unload_if_idle(now=10_000.0))
 
 
 if __name__ == "__main__":
