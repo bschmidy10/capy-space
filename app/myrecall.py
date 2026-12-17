@@ -2016,7 +2016,7 @@ def llm_model_switch(cfg, now: float | None = None) -> bool:
         return False
     import llmbackend
     want = llmbackend.gguf_paths(cfg)[0]
-    if want is None or str(want) == args[args.index("-m") + 1]:
+    if want is None or Path(want) == Path(args[args.index("-m") + 1]):
         return False
     if (time.time() if now is None else now) - _llm_last[0] < 45:  # never cut an answer off
         return False
