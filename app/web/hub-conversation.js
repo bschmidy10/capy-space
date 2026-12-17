@@ -1,0 +1,594 @@
+"use strict";
+// Capy Space hub, part 3 of 5: the conversation: window context, chat details, rendering turns and answers.
+// Loaded after hub-voice.js.
+
+// ---------------------------------------------------------------- conversation + routing
+function openWindowContext() {
+  if (!$("#hubq")?.openWindowContext) {
+    hub.mode = "auto";
+    hub.navFrom = null;
+    showHome(null, true);
+  }
+  $("#hubq")?.openWindowContext?.();
+}
+
+function mountWindowContext(composer) {
+  const chip = $("#windowContextChip"), label = $("#windowContextLabel"), actions = $("#windowContextActions");
+  const review = $("#windowContextReview"), status = $("#windowContextStatus");
+  const retry = $("#chooseWindowContext"), confirm = $("#confirmWindowContext"), cancel = $("#clearWindowContext");
+  const permission = $("#windowContextPermission"), consent = $("#windowContextConsent");
+  const pick = $("#hubscr"), pickLabel = pick.querySelector("span");
+  const events = new AbortController(), signal = events.signal;
+  const bridge = window.chrome?.webview;
+  let candidate = null, selected = null, generation = 0, checking = false;
+
+  function showSelection() {
+    chip.hidden = actions.hidden = !selected;
+    label.textContent = selected ? `${selected.app} · ${selected.title}` : "";
+    pickLabel.textContent = selected ? "Change window" : "Add current window";
+    actions.querySelector('[data-context-kind="pdf"]').hidden = !selected || !/preview|acrobat|\.pdf\b/i.test(label.textContent);
+    actions.querySelector('[data-context-kind="message"]').hidden = !selected || !/mail|message|slack|teams|outlook/i.test(label.textContent);
+    updateDraftSourcePolicy();
+  }
+  function closeReview() {
+    generation++;
+    checking = false;
+    candidate = null;
+    status.textContent = "";
+    if (review.open) review.close();
+  }
+  function clear() {
+    closeReview();
+    selected = null;
+    showSelection();
+  }
+  async function choose() {
+    if (checking || document.hidden || signal.aborted) return;
+    candidate = null;
+    confirm.hidden = consent.hidden = retry.hidden = permission.hidden = true;
+    if (hub.temporary || hub.image) {
+      status.textContent = hub.temporary ? "End Temporary chat to use a window." : "Remove your image attachment to use a window.";
+      if (!review.open) showShellDialog(review);
+      return;
+    }
+    const request = ++generation;
+    checking = true;
+    status.textContent = "Checking the current window…";
+    if (!review.open) showShellDialog(review);
+    const current = () => request === generation && !signal.aborted && review.open;
+    try {
+      let result = await api("/api/context/window");
+      if (!current()) return;
+      if (result.locked && await requireUnlock() && current()) result = await api("/api/context/window");
+      if (!current()) return;
+      candidate = result.source ? result : null;
+      status.textContent = candidate ? `${candidate.app} · ${candidate.title}` : result.reason || "Capy couldn’t identify a window.";
+      permission.hidden = !(result.permission === "screen" && bridge?.platform === "macos");
+    } catch {
+      if (current()) status.textContent = "Window context is unavailable. Try again.";
+    } finally {
+      if (current()) {
+        checking = false;
+        confirm.hidden = consent.hidden = !candidate;
+        retry.hidden = !!candidate;
+        if (review.contains(document.activeElement)) (candidate ? confirm : retry).focus({preventScroll:true});
+      }
+    }
+  }
+  const handoff = event => { if (event.data?.type === "hide") clear(); };
+  const observer = new MutationObserver(() => {
+    if (composer.isConnected) return;
+    clear();
+    events.abort();
+    observer.disconnect();
+    bridge?.removeEventListener?.("message", handoff);
+  });
+  observer.observe(main, {childList:true});
+  retry.onclick = choose;
+  confirm.onclick = () => {
+    if (!candidate) return;
+    selected = candidate;
+    closeReview();
+    showSelection();
+    composer.focus({preventScroll:true});
+  };
+  const cancelReview = () => { closeReview(); pick.focus({preventScroll:true}); };
+  cancel.onclick = cancelReview;
+  review.addEventListener("cancel", event => { event.preventDefault(); cancelReview(); });
+  permission.onclick = () => bridge?.postMessage("open-privacy");
+  chip.querySelector("button").onclick = () => { clear(); composer.focus({preventScroll:true}); };
+  actions.onclick = event => {
+    const action = event.target.closest("[data-context-question]");
+    if (!action || !selected) return;
+    if (composer.value.trim()) {
+      $("#attachmentStatus").textContent = "Send or clear your draft before starting another question.";
+      return;
+    }
+    hub.draft = composer.value = action.dataset.contextQuestion;
+    composer.focus({preventScroll:true});
+  };
+  document.addEventListener("visibilitychange", () => { if (document.hidden) clear(); }, {signal});
+  window.addEventListener("capy-shield-protection", clear, {signal});
+  window.addEventListener("capy-window-context-revoked", clear, {signal});
+  bridge?.addEventListener("message", handoff);
+  return {choose, clear, active: () => review.open || !!selected,
+    awaitingConfirmation: () => review.open, selected: () => selected?.source || null};
+}
+
+const chatDetailsState = new WeakMap();
+function inspectedAnswer(picker) {
+  const answer = picker.value === "latest" ? hub.chat.at(-1) : hub.chat[Number(picker.value)];
+  return answer?.role === "assistant" ? answer : null;
+}
+
+function mountChatDetails() {
+  const panel = $("#chatDetails"), toggle = $("#chatDetailsToggle"), dock = $("#chatDetailsDock");
+  const picker = $("#chatDetailsTurn"), status = $("#chatDetailsSourceStatus");
+  const home = panel.closest(".home-hub");
+  const preference = "capy.chatDetails.pinned";
+  const state = {turnCount: -1, answer: null, webSources: null, localSources: null};
+  chatDetailsState.set(panel, state);
+  let pinned = localStorage.getItem(preference) === "1";
+  let docked = false;
+  const reflect = () => {
+    toggle.setAttribute("aria-expanded", String(panel.open));
+    dock.setAttribute("aria-pressed", String(pinned));
+  };
+  const open = () => {
+    if (!panel.open) {
+      showShellDialog(panel);
+      $("#chatDetailsTitle").focus({preventScroll:true});
+    }
+    reflect();
+  };
+  const setPinned = value => {
+    pinned = value;
+    if (value) localStorage.setItem(preference, "1");
+    else localStorage.removeItem(preference);
+  };
+  const layout = () => {
+    const focused = panel.contains(document.activeElement) ? document.activeElement : null;
+    if (!hub.chat.length && panel.open) {
+      panel.close();
+      docked = false;
+      if (focused) $("#hubq").focus({preventScroll:true});
+      reflect();
+      return;
+    }
+    // Leave a full reading column and equal side gutters so docking doesn't move the draft.
+    const rootFont = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const style = getComputedStyle(home);
+    const rem = name => Number.parseFloat(style.getPropertyValue(name));
+    const dockWidth = rootFont * (rem("--reading-width") + 2 * (rem("--inspector-width") + rem("--inspector-gap")));
+    const shouldDock = hub.chat.length > 0 && pinned && home.clientWidth >= dockWidth;
+    if (shouldDock === docked) return;
+    if (panel.open) panel.close();
+    docked = shouldDock;
+    if (docked) panel.open = true;
+    else if (focused && hub.chat.length) open();
+    if (panel.open) focused?.focus({preventScroll:true});
+    else if (focused) $("#hubq").focus({preventScroll:true});
+    reflect();
+  };
+  const close = () => {
+    if (docked) setPinned(false);
+    panel.close();
+    docked = false;
+    reflect();
+    toggle.focus({preventScroll:true});
+  };
+  toggle.addEventListener("click", () => panel.open ? close() : open());
+  panel.addEventListener("close", reflect);
+  panel.addEventListener("cancel", event => { event.preventDefault(); close(); });
+  $("#chatDetailsClose").addEventListener("click", close);
+  dock.addEventListener("click", () => {
+    setPinned(!pinned);
+    layout();
+    reflect();
+  });
+  dock.title = "Keep answer details beside the conversation on wide displays";
+  picker.addEventListener("change", updateChatDetails);
+  $("#chatDetailsSearch").addEventListener("input", () => {
+    state.turnCount = -1;
+    updateChatDetails();
+  });
+  $("#chatDetailSources").addEventListener("click", async event => {
+    const button = event.target.closest("[data-chat-evidence]");
+    if (!button) return;
+    const source = inspectedAnswer(picker)?.evidence?.[Number(button.dataset.chatEvidence)];
+    if (!source) return;
+    const lock = await api("/api/lock/status").catch(() => null);
+    if (lock?.locked !== false || !panel.isConnected || !panel.open ||
+        !inspectedAnswer(picker)?.evidence?.includes(source)) return;
+    if (panel.matches(":modal")) close();
+    try { await openLifeSource(source); }
+    catch { status.textContent = "Couldn’t open this source."; }
+  });
+  $("#chatDetailsJump").addEventListener("click", () => {
+    const bubble = conversationRows.get(inspectedAnswer(picker))?.row.querySelector(".msg.ai");
+    if (!bubble) return;
+    if (panel.matches(":modal")) close();
+    const transcript = $("#chatTranscript");
+    transcript.scrollTop += bubble.getBoundingClientRect().top - transcript.getBoundingClientRect().top - 8;
+    bubble.focus({preventScroll:true});
+  });
+  $("#conv").addEventListener("click", async event => {
+    const button = event.target.closest("[data-answer-action]");
+    if (!button) return;
+    const row = button.closest(".airow");
+    const answer = hub.chat[Number(row.dataset.turn)];
+    if (!answer || conversationRows.get(answer)?.row !== row) return;
+    const action = button.dataset.answerAction;
+    const menu = button.closest("[popover]");
+    menu?.hidePopover();
+    const announcement = $("#chatAnnouncement");
+    const feedback = row.querySelector("output");
+    const report = message => {
+      feedback.textContent = message;
+      clearTimeout(feedback.clearMessage);
+      feedback.clearMessage = setTimeout(() => { feedback.textContent = ""; }, 3500);
+    };
+    if (action === "sources") {
+      picker.value = String(hub.chat.indexOf(answer));
+      updateChatDetails();
+      open();
+      $("#chatDetailsTitle").focus({preventScroll:true});
+    } else if (action === "copy" && answer.content?.trim()) {
+      let message = "Answer text copied.";
+      try { await navigator.clipboard.writeText(answer.content.trim()); }
+      catch { message = "Couldn’t copy the answer text."; }
+      if (row.isConnected) report(message);
+    } else if (action === "regenerate" && answer.generation && !answer.generation.windowSource && !answer.pending && answer === hub.chat.at(-1)) {
+      $("#hubq").focus({preventScroll:true});
+      restartChatAnswer(answer);
+    } else if (action === "branch" && answer.content && !hub.temporary && !hub.chat.some(message => message.pending)) {
+      if (hub.branches.length >= 6) {
+        report("Save or start a new conversation before making another branch.");
+        return;
+      }
+      hub.branches.push(hub.chat);
+      hub.chat = hub.chat.slice(0, hub.chat.indexOf(answer) + 1).map(message => ({...message, liveTimer:null}));
+      picker.value = "latest";
+      renderConv();
+      $("#hubq").focus({preventScroll:true});
+      announcement.textContent = "Branch started. Use the conversation selector to return to the original.";
+    } else if (action === "export" && answer.content && !answer.pending && !hub.temporary) {
+      exportChatAnswer(answer);
+      report("Markdown export requested.");
+    } else if (action === "pin") {
+      answer.pinned = !answer.pinned;
+      state.turnCount = -1;
+      if (answer.pinned) picker.value = String(hub.chat.indexOf(answer));
+      updateChatDetails();
+      syncAnswerActions(answer, row);
+      report(answer.pinned ? "Answer pinned." : "Answer unpinned.");
+    }
+  });
+  const observer = new ResizeObserver(layout);
+  observer.observe(home);
+  state.layout = layout;
+  return {dispose: () => observer.disconnect()};
+}
+
+function exportChatAnswer(answer) {
+  const prior = hub.chat[hub.chat.indexOf(answer) - 1];
+  const web = (answer.web?.sources || []).filter(source => /^https?:\/\/[^\s<>]+$/i.test(source.url));
+  const local = (answer.evidence || []).map(source => `${source.label || source.type}${source.page ? ` · page ${source.page}` : ""}`);
+  const refs = web.map(source => `${source.title || source.site || "Web source"} <${source.url}>`).concat(local);
+  const markdown = [`## You\n\n${prior?.content || ""}`, `## Capy\n\n${answer.content}`,
+    ...(refs.length ? ["### Sources\n\n" + refs.map(ref => "- " + ref.replace(/[\r\n]/g, " ")).join("\n")] : [])].join("\n\n");
+  const url = URL.createObjectURL(new Blob([markdown], {type:"text/markdown"}));
+  const link = document.createElement("a");
+  link.href = url; link.download = "capy-conversation.md";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+function mountRecentImageJobs(recent) {
+  const queue = $("#chatImageQueue");
+  let queueRequest = false;
+  const poll = async () => {
+    if (!recent.open || !recent.offsetParent || queueRequest || document.hidden || document.body.classList.contains("overlay-hidden")) return;
+    queueRequest = true;
+    try {
+      const jobs = await api("/api/create/queue");
+      if (!queue.isConnected || !Array.isArray(jobs)) return;
+      const list = queue.querySelector("ul");
+      const byId = new Map([...list.children].map(row => [row.dataset.id, row]));
+      for (const job of jobs) {
+        if (!/^[a-f0-9]{12}$/.test(job.id)) continue;
+        let row = byId.get(job.id);
+        byId.delete(job.id);
+        if (!row) {
+          row = document.createElement("li"); row.dataset.id = job.id;
+          row.innerHTML = '<span></span> <button class="btn sm" type="button">Cancel</button>';
+          bindImageCancel(row.querySelector("button"), job.id);
+          list.append(row);
+        }
+        const label = `${job.phase || job.status} · ${Math.round((job.progress || 0) * 100)}%`;
+        if (row.firstChild.textContent !== label) row.firstChild.textContent = label;
+      }
+      for (const row of byId.values()) {
+        if (row.contains(document.activeElement)) recent.querySelector("summary").focus({preventScroll:true});
+        row.remove();
+      }
+      queue.hidden = !list.childElementCount;
+    } catch { /* Keep the last observed queue if a poll failed. */ }
+    finally { queueRequest = false; }
+  };
+  const timer = setInterval(poll, 5000);
+  recent.ontoggle = () => { if (recent.open) { renderRecent(); poll(); } };
+  return () => clearInterval(timer);
+}
+
+function updateChatDetails() {
+  const panel = $("#chatDetails");
+  const state = chatDetailsState.get(panel);
+  if (!state) return;
+  const picker = $("#chatDetailsTurn");
+  if (state.turnCount !== hub.chat.length) {
+    const selected = picker.value;
+    const search = $("#chatDetailsSearch").value.trim().toLowerCase();
+    const pinned = [], options = [];
+    for (let i = hub.chat.length - 1; i >= 0; i--) {
+      if (hub.chat[i].role !== "assistant") continue;
+      const question = hub.chat[i - 1]?.content?.trim().replace(/\s+/g, " ") || "Image question";
+      if (search && !question.toLowerCase().includes(search) && String(i) !== selected) continue;
+      const label = question.length > 64 ? question.slice(0, 64) + "…" : question;
+      const choice = `<option value="${i}">${Math.ceil(i / 2)}. ${esc(label)}</option>`;
+      (hub.chat[i].pinned ? pinned : options).push(choice);
+    }
+    picker.innerHTML = '<option value="latest">Latest answer</option>' +
+      (pinned.length ? `<optgroup label="Pinned answers">${pinned.join("")}</optgroup>` : "") + options.join("");
+    picker.value = hub.chat[Number(selected)]?.role === "assistant" ? selected : "latest";
+    state.turnCount = hub.chat.length;
+  }
+  const answer = inspectedAnswer(picker);
+  if (state.answer !== answer) {
+    $("#chatDetailsSourceStatus").textContent = "";
+    state.answer = answer;
+  }
+  const provider = $("#chatDetailsAnswer");
+  const via = [answer?.via, answer?.workLabel].filter(Boolean).join(" · ") || (answer?.pending ? "Answer in progress…" : "");
+  if (provider.textContent !== via) provider.textContent = via;
+  $("#chatDetailsJump").disabled = !answer;
+  const screen = $("#chatDetailsWindow");
+  const windowLabel = [answer?.screen?.app, answer?.screen?.title].filter(Boolean).join(" · ");
+  if (screen.textContent !== windowLabel) screen.textContent = windowLabel;
+  screen.hidden = !windowLabel;
+  const list = $("#chatDetailSources");
+  const empty = $("#chatDetailsNoSources");
+  empty.hidden = !list.hidden || !!windowLabel;
+  const sources = answer?.web?.sources || null, local = answer?.evidence || null;
+  if (state.webSources === sources && state.localSources === local) return;
+  state.webSources = sources;
+  state.localSources = local;
+  const links = (sources || []).filter(s => /^https?:\/\//i.test(s.url || "")).slice(0, 8);
+  list.hidden = !(links.length || local?.length);
+  empty.hidden = !list.hidden || !!windowLabel;
+  list.innerHTML = links.map(s => `<li><a ${sourceLink(s.url)}>${esc(s.title || s.site || "Source")}</a></li>`).join("") +
+    (local || []).map((s,i) => `<li><button class="btn sm" type="button" data-chat-evidence="${i}">${esc(s.label)}${s.page ? ` · page ${esc(s.page)}` : ""}</button></li>`).join("");
+}
+
+function watchConversationScroll(disposeDetails) {
+  const transcript = $("#chatTranscript"), conversation = $("#conv"), latest = $("#chatLatest");
+  let following = true, lastTop = 0;
+  const nearEnd = () => transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight <= 32;
+  const updateLatest = () => { latest.hidden = nearEnd() && document.activeElement !== latest; };
+  const scrollToEnd = () => {
+    transcript.scrollTop = transcript.scrollHeight;
+    lastTop = transcript.scrollTop;
+  };
+  const follow = () => {
+    following = true;
+    scrollToEnd();
+    updateLatest();
+  };
+  transcript.addEventListener("scroll", () => {
+    const top = transcript.scrollTop;
+    // A queued event from our own scroll may arrive after more text has streamed in.
+    if (nearEnd()) following = true;
+    else if (top < lastTop) following = false;
+    lastTop = top;
+    updateLatest();
+  }, {passive: true});
+  latest.addEventListener("blur", () => { latest.hidden = nearEnd(); });
+  latest.addEventListener("click", () => {
+    transcript.focus({preventScroll: true});
+    follow();
+  });
+  const observer = new ResizeObserver(() => {
+    if (!transcript.isConnected) {
+      disposeDetails();
+      observer.disconnect();
+      return;
+    }
+    // Replies stream and images load after a row is added. Follow their height
+    // changes only while the reader is at the end of the conversation.
+    if (following && !conversation.contains(document.activeElement)) {
+      scrollToEnd();
+    }
+    updateLatest();
+  });
+  observer.observe(transcript);
+  observer.observe(conversation);
+  return follow;
+}
+
+// A turn owns its row. Keep focus, staged setting choices and Undo handlers across paints.
+const conversationRows = new WeakMap();
+function syncAnswerActions(message, row) {
+  const action = name => row.querySelector(`[data-answer-action="${name}"]`);
+  const sourceCount = (message.web?.sources || []).filter(source => /^https?:\/\//i.test(source.url || "")).length +
+    (message.evidence?.length || 0);
+  const sourceButton = row.querySelector(".answer-sources");
+  const label = sourceCount === 1 ? "1 source" : `${sourceCount} sources`;
+  sourceButton.hidden = !sourceCount;
+  if (sourceButton.textContent !== label) sourceButton.textContent = label;
+  action("copy").disabled = !message.content?.trim();
+  action("export").disabled = !message.content || message.pending || hub.temporary;
+  action("regenerate").hidden = !message.generation || !!message.generation.windowSource ||
+    message.pending || message !== hub.chat.at(-1);
+  const pin = action("pin");
+  const pinLabel = message.pinned ? "Unpin answer" : "Pin answer";
+  if (pin.textContent !== pinLabel) pin.textContent = pinLabel;
+}
+
+function renderReply(message, entry) {
+  const content = aiBody(message);
+  syncAnswerActions(message, entry.row);
+  if (content === entry.content) return;
+  const bubble = entry.row.querySelector(".msg.ai");
+  bubble.innerHTML = content;
+  entry.content = content;
+  if (message.settingCards) wireSettingCards(bubble);
+}
+
+function appendChatTurn(question, answer) {
+  hub.chat.push(question, answer);
+  renderConv(null, question);
+}
+
+function renderConv(changed = null, newQuestion = null) {
+  const c = $("#conv"); if (!c) return;
+  if (newQuestion) c.querySelector(".new-question")?.classList.remove("new-question");
+  const home = c.closest(".home-hub");
+  const inChat = hub.chat.length > 0;
+  if (home.classList.contains("in-chat") !== inChat) {
+    home.classList.toggle("in-chat", inChat);
+    chatDetailsState.get($("#chatDetails"))?.layout();
+  }
+  const stop = $("#chatStop");
+  if (stop) stop.hidden = !hub.chat.some(message => message.request && !message.request.signal.aborted);
+  const branches = $("#chatBranches");
+  if (branches) {
+    branches.hidden = hub.temporary || !hub.branches.length;
+    branches.disabled = hub.chat.some(message => message.pending);
+    if (branches.options.length !== hub.branches.length + 1) {
+      branches.replaceChildren(new Option("Current conversation", ""), ...hub.branches.map((_, i) => new Option(`Branch ${i + 1}`, i)));
+    }
+    branches.value = "";
+  }
+  if ($("#chatArchiveOpen")) $("#chatArchiveOpen").disabled = hub.temporary;
+  if (changed) {
+    const entry = conversationRows.get(changed);
+    if (entry?.row.parentElement === c) renderReply(changed, entry);
+    updateChatDetails();
+    return;
+  }
+  const visible = new Set();
+  hub.chat.forEach((m, i) => {
+    let entry = conversationRows.get(m);
+    if (!entry) {
+      const row = document.createElement("div");
+      row.className = m.role === "user" ? "msg me" : "airow";
+      row.innerHTML = m.role === "user"
+        ? (m.image ? `<img class="msgimg" src="${esc(m.image)}" alt="Attached image">` : "") + esc(m.content)
+        : `<div class="msg ai" id="m${i}" role="group" aria-label="Answer ${Math.ceil(i / 2)} from Capy" tabindex="-1"></div>
+          <div class="answer-tools">
+            <button type="button" class="btn sm answer-sources" data-answer-action="sources" hidden></button>
+            <output id="answerActionStatus${i}"></output>
+            <button type="button" class="btn sm" popovertarget="answerActions${i}" aria-label="Actions for answer ${Math.ceil(i / 2)}" title="Answer actions">•••</button>
+            <div class="answer-options answer-action-menu" id="answerActions${i}" popover="auto" role="group" aria-label="Answer actions">
+              <button type="button" data-answer-action="copy">Copy text</button>
+              <button type="button" data-answer-action="sources">Inspect answer</button>
+              <button type="button" data-answer-action="branch">Branch here</button>
+              <button type="button" data-answer-action="export">Export Markdown</button>
+              <button type="button" data-answer-action="regenerate" hidden>Regenerate</button>
+              <button type="button" data-answer-action="pin">Pin answer</button>
+            </div>
+          </div>`;
+      if (m === newQuestion && matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+        row.classList.add("new-question");
+        row.addEventListener("animationend", () => row.classList.remove("new-question"), {once:true});
+      }
+      entry = {row};
+      conversationRows.set(m, entry);
+      const menu = row.querySelector(".answer-action-menu");
+      menu?.addEventListener("beforetoggle", event => {
+        if (event.newState !== "open") return;
+        menu.querySelector('[data-answer-action="branch"]').disabled =
+          !m.content || hub.temporary || hub.chat.some(item => item.pending);
+      });
+    }
+    entry.row.dataset.turn = i;
+    visible.add(entry.row);
+    if (entry.row.parentElement !== c) c.appendChild(entry.row);
+    if (m.role === "assistant") renderReply(m, entry);
+  });
+  for (const row of Array.from(c.children || [])) if (!visible.has(row)) row.remove();
+  updateChatDetails();
+}
+
+function aiBody(m) {
+  const text = m.html || (m.web ? citeLinks(mdLite(m.content || ""), m.web.sources) : mdLite(m.content || ""));
+  const fb = m.trace && !m.html ? `<span class="fb">${m.fb
+    ? `<span role="status">Feedback saved</span><button type="button" data-fb="remove" data-tr="${esc(m.trace)}" title="Remove this feedback from Capy’s learning history">Remove feedback</button>`
+    : `<button type="button" data-fb="good" data-tr="${esc(m.trace)}">Helpful</button><button type="button" data-fb="bad" data-tr="${esc(m.trace)}">Not helpful</button>`}${m.fbError ? `<span role="status">${esc(m.fbError)}</span>` : ""}</span>` : "";
+  const mem = (m.mem || []).map((x) => `<div class="memchip ${x.undone ? "undone" : ""}">${x.undone ? "Forgotten" : x.learned ? "Saved to memory" : "Remembered"}: ${esc(x.text)}
+    ${x.undone ? "" : `<button type="button" data-memundo="${esc(x.id)}">Undo</button>`}</div>`).join("");
+  if (m.briefing) return briefingCard(m.briefing, text) + mem + (m.via || fb ? `<div class="via">${esc(m.via || "")}${fb}</div>` : "");
+  const see = m.screen ? `<div class="seechip">${m.screen.thumb ? `<img src="${m.screen.thumb}" alt="">` : ""}<span>Window source
+    <b>${esc((m.screen.title || "").slice(0, 70))}</b><i>${esc((m.screen.app || "").replace(/\.exe$/i, ""))}</i></span></div>` : "";
+  const scoresSetup = m.web?.kind === "scoreboard" && m.web.outcome === "source_disabled" ?
+    '<div class="row"><button type="button" class="btn" data-scoreboard-settings>Choose leagues</button></div>' : "";
+  const scoreboard = m.web?.kind === "scoreboard" ? liveScoreHeader(m) : "";
+  return see + scoreboard + (m.web ? webCards(m.web.cards) : "") + text + scoresSetup + (m.web ? webSources(m.web.sources) : "") + mem +
+    (m.via || fb ? `<div class="via">${esc(m.via || "")}${fb}</div>` : "");
+}
+
+function briefingCard(b, intro) {  // ☀️ the morning briefing: Capy's opener, then your day at a glance
+  const y = b.yesterday;
+  return `<div class="brief"><div class="briefhead">${capy(38, "still")}<div><b>${esc(b.hello)}</b><span>${esc(b.date)}</span></div></div>
+    <div class="briefintro">${intro}</div>
+    ${webCards(b.cards)}
+    ${y && y.apps && y.apps.length ? `<div class="wcard"><div class="wh">${esc(y.label)}</div>
+      <div class="briefrow">${y.apps.map(([a, m]) => `<span class="pill2">${esc(a)} · ${m >= 60 ? (m / 60).toFixed(1) + " h" : m + " min"}</span>`).join("")}</div>
+      ${y.last ? `<div class="muted" style="margin-top:6px">Last thing open: ${esc(y.last)}</div>` : ""}
+      ${y.meetings && y.meetings.length ? `<div class="muted">Meetings: ${y.meetings.map(esc).join(", ")}</div>` : ""}</div>` : ""}
+    ${b.reminders && b.reminders.length ? `<div class="wcard"><div class="wh">Reminders</div>${b.reminders.map((r) => `<div class="remrow ${r.done ? "done" : ""}">
+      <span>${esc(r.text.replace(/^Reminder:\s*/, ""))}</span>${r.done ? "" : `<button type="button" class="btn" data-remdone="${esc(r.id)}">Done</button>`}</div>`).join("")}</div>` : ""}
+    ${b.locked ? `<div class="muted">Unlock Capy Space to add what you worked on yesterday and your reminders.</div>` : ""}
+    ${b.setup && b.setup.length ? `<div class="muted">Set your ${b.setup.map(esc).join(", ")} in Settings → Web answers.</div>` : ""}</div>`;
+}
+
+document.addEventListener("click", async (e) => {  // a reminder in the briefing: done -> forgotten
+  const b = e.target.closest("[data-remdone]");
+  if (!b) return;
+  await api("/api/memory/delete", { id: b.dataset.remdone });
+  hub.chat.forEach((m) => (m.briefing?.reminders || []).forEach((r) => { if (r.id === b.dataset.remdone) r.done = true; }));
+  renderConv();
+});
+
+document.addEventListener("click", async (e) => {  // undo a memory right from the chat
+  const b = e.target.closest("[data-memundo]");
+  if (!b) return;
+  await api("/api/memory/delete", { id: b.dataset.memundo });
+  hub.chat.forEach((m) => (m.mem || []).forEach((x) => { if (x.id === b.dataset.memundo) x.undone = true; }));
+  renderConv();
+});
+
+document.addEventListener("click", async (e) => {  // 👍 / 👎 on an answer -> SIM's evidence
+  const b = e.target.closest("[data-fb]");
+  if (!b) return;
+  const m = hub.chat.find((x) => x.trace === b.dataset.tr);
+  if (!m) return;
+  const remove = b.dataset.fb === "remove";
+  if (remove && !confirm("Remove this answer and its feedback from Capy’s learning data?")) return;
+  const good = b.dataset.fb === "good";
+  const note = remove || good ? "" : prompt("What was wrong with this answer? (optional)");
+  if (note === null) return;
+  b.disabled = true;
+  try {
+    const r = remove ? await api("/api/sim/feedback/remove", {trace: m.trace})
+                     : await api("/api/sim/feedback", {trace: m.trace, good, note});
+    if (!r.ok) throw Error(r.error || "The feedback change could not be saved.");
+    m.fbError = "";
+    if (remove) { m.trace = null; m.fb = null; }
+    else m.fb = good ? "good" : "bad";
+  } catch (e) {
+    m.fbError = e.message || String(e);
+  } finally { b.disabled = false; }
+  const el = document.getElementById(`m${hub.chat.indexOf(m)}`);
+  if (el) el.innerHTML = aiBody(m);
+});
