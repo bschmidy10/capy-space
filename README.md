@@ -41,7 +41,8 @@ secrets, and it won't type into password fields.
 **Mac**
 
 - A Mac with Apple Silicon (M1 or later) running macOS 14 Sonoma or later
-- 16 GB of memory recommended. Macs with 8 GB get the smaller Gemma 4 E2B chat model.
+- 16 GB of memory recommended. Macs with 8 GB get the smaller Gemma 4 E2B chat model; Macs with 32 GB or more
+  can add the smarter Gemma 4 12B from **Media setup…**
 - About 8 GB of free disk space for the app and the core models; Image Creator needs 4.6 to 6.5 GB more
 - Nothing else for the disk image: Python, llama.cpp (with Metal) and Capy's code come inside the app. A source
   install needs Python 3.11 to 3.14 (`brew install python@3.13`) and Git.
