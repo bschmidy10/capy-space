@@ -44,8 +44,16 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
     private var aware = false
     private var lastCommand: Int?
     private var follow = CompanionFollow()
-    private var followTimer: Timer?
+    /// Pointer monitors while following: the Capy moves on mouse events, so nothing runs while the pointer is still.
+    private var monitors: [Any] = []
+    /// Re-places the Capy when a hold-for-click ends, and looks up the window once the pointer rests.
+    private var holdTimer: Timer?
+    private var restTimer: Timer?
+    private var rest = CompanionRest()
+    /// The displays are asleep or another user's session is in front: no following and no polling.
+    private var suspended = false
     private var statusTimer: Timer?
+    private var statusEvery: TimeInterval = 0
     private var statusInFlight = false
     private var target: (x: Int, y: Int, window: Int, pid: Int, app: String)?
     private var candidate: (x: Int, y: Int, window: Int, pid: Int, app: String)?
@@ -139,6 +147,35 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
             entry.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28),
         ])
         panel.contentView = glass
+
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.suspend(true) }
+            }
+        }
+        for name in [NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.suspend(false) }
+            }
+        }
+    }
+
+    /// Asleep: hide the Capy and stop listening and polling. Awake: pick up where it was, and read the status.
+    private func suspend(_ asleep: Bool) {
+        guard asleep != suspended else { return }
+        suspended = asleep
+        if asleep {
+            stopFollowing()
+            sprite.orderOut(nil)
+            statusTimer?.invalidate()
+            statusTimer = nil
+            statusEvery = 0
+        } else if isEnabled {
+            if mode == .follow { startFollowing() }
+            schedulePolling()
+            refresh()
+        }
     }
 
     // MARK: State from the server
@@ -186,14 +223,11 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
             mode = .follow
             follow = CompanionFollow()
             startFollowing()
-            let timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.refresh() }
-            }
-            timer.tolerance = 0.3
-            statusTimer = timer
+            schedulePolling()
         } else {
             statusTimer?.invalidate()
             statusTimer = nil
+            statusEvery = 0
             stopFollowing()
             if let run = runID { stopRun(run) }
             runID = nil
@@ -209,21 +243,77 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
         }
     }
 
+    /// The safety-net status poll: often while the panel is open, rarely while following (see CompanionPolling).
+    private func schedulePolling() {
+        guard isEnabled, !suspended else { return }
+        let (every, tolerance) = CompanionPolling.interval(panelOpen: mode == .panel)
+        guard every != statusEvery || statusTimer == nil else { return }
+        statusTimer?.invalidate()
+        statusEvery = every
+        let timer = Timer.scheduledTimer(withTimeInterval: every, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
+        timer.tolerance = tolerance
+        statusTimer = timer
+    }
+
     // MARK: Following the pointer
 
     private func startFollowing() {
-        followTimer?.invalidate()
-        let timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.track() }
-        }
-        timer.tolerance = 0.01
-        followTimer = timer
-        track()
+        stopFollowing()
+        guard !suspended else { return }
+        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]
+        // Mouse events need no permission to watch (only key events would). The local monitor covers the pointer
+        // over Capy's own windows, which the global one doesn't see.
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] _ in
+            MainActor.assumeIsolated { self?.pointerMoved() }
+        }) { monitors.append(global) }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.pointerMoved() }
+            return event
+        }) { monitors.append(local) }
+        pointerMoved()
     }
 
     private func stopFollowing() {
-        followTimer?.invalidate()
-        followTimer = nil
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
+        holdTimer?.invalidate()
+        holdTimer = nil
+        restTimer?.invalidate()
+        restTimer = nil
+        rest.reset()
+    }
+
+    private func pointerMoved() {
+        track()
+        guard mode == .follow, rest.moved(at: ProcessInfo.processInfo.systemUptime) else { return }
+        scheduleRest(after: CompanionRest.restSeconds)
+    }
+
+    private func scheduleRest(after seconds: TimeInterval) {
+        restTimer?.invalidate()
+        let timer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.restFired() }
+        }
+        timer.tolerance = 0.03
+        restTimer = timer
+    }
+
+    /// The pointer has rested: note the window under it (unless it's on the Capy or heading for it).
+    private func restFired() {
+        restTimer = nil
+        guard mode == .follow else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        switch rest.fire(at: now) {
+        case .idle: break
+        case .wait(let left): scheduleRest(after: left)
+        case .lookUp:
+            let mouse = NSEvent.mouseLocation
+            if follow.holdEnds(after: now) == nil && !sprite.frame.contains(mouse) {
+                candidate = windowAt(mouse)
+            }
+        }
     }
 
     private func track() {
@@ -233,14 +323,24 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
             sprite.orderOut(nil)
             return
         }
-        let (origin, holding) = follow.place(point: mouse, area: screen.visibleFrame, size: Self.spriteSize,
-                                             now: ProcessInfo.processInfo.systemUptime)
-        if !holding && !sprite.frame.contains(mouse) {
-            candidate = windowAt(mouse)
-        }
+        let now = ProcessInfo.processInfo.systemUptime
+        let (origin, _) = follow.place(point: mouse, area: screen.visibleFrame, size: Self.spriteSize, now: now)
         if sprite.frame.origin != origin || !sprite.isVisible {
             sprite.setFrameOrigin(origin)
             sprite.orderFrontRegardless()
+        }
+        // Holding still for a click: place it again when the hold ends, even if the pointer doesn't move.
+        holdTimer?.invalidate()
+        holdTimer = nil
+        if let ends = follow.holdEnds(after: now) {
+            let timer = Timer.scheduledTimer(withTimeInterval: ends - now + 0.01, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.holdTimer = nil
+                    self?.track()
+                }
+            }
+            timer.tolerance = 0.05
+            holdTimer = timer
         }
     }
 
@@ -298,6 +398,8 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
         }
         stopFollowing()
         mode = .panel
+        schedulePolling()
+        refresh()  // locking and Settings, fresh for this panel
         generation += 1
         busy = false
         target = locked || !aware ? nil : candidate
@@ -321,7 +423,10 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
         panel.orderOut(nil)
         mode = isEnabled ? .follow : .hidden
         follow = CompanionFollow()
-        if isEnabled { startFollowing() }
+        if isEnabled {
+            startFollowing()
+            schedulePolling()
+        }
     }
 
     func windowDidResignKey(_ notification: Notification) {
