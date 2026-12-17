@@ -25,12 +25,11 @@ jobs:
           export CAPY_TEST_BROWSER="$(find "$HOME/Library/Caches/ms-playwright" -type f -name chrome-headless-shell -print -quit)"
           export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)"
           set +e
-          for f in tests/test_*.py; do
-            m=$(basename "$f" .py)
+          for m in test_active_agent test_active_overlay_routes test_activecontext test_activeoverlay test_agent_outcomes test_agent_poll_ui test_audio_endpoint_fixture test_bootstrap_auth test_capy_branding test_capyfind test_clipboard_integration test_clipboard_manager_routes test_clippicker test_copilot_gesture test_foreground test_minibar_recovery test_shieldlocal test_shieldpolicy test_sim_replay test_utility_glass_ui test_utility_routes test_visible_episodes; do
             start=$(date +%s)
             perl -e 'alarm 600; exec @ARGV' /tmp/venv/bin/python -m unittest discover -s tests -p "$m.py" > "/tmp/probe-$m.log" 2>&1
             rc=$?
-            echo "$m rc=$rc secs=$(( $(date +%s) - start )) $(tail -1 /tmp/probe-$m.log)" | tee -a /tmp/probe-summary.txt
+            echo "$m rc=$rc secs=$(( $(date +%s) - start )) $(tail -1 /tmp/probe-$m.log)" | tee -a /tmp/probe-summary.txt; cat "/tmp/probe-$m.log"
           done
           mkdir -p /tmp/probe-out && cp /tmp/probe-*.log /tmp/probe-summary.txt /tmp/probe-out/
       - uses: actions/upload-artifact@v4

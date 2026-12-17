@@ -1,34 +1,58 @@
 # Capy Space
 
-A private AI assistant for Windows and Mac that runs on your computer. Capy remembers what you've seen on screen, answers
-questions about your files, meetings and clipboard, looks up live information when you ask for it, and can carry
-out tasks in your apps one approved step at a time. The models run locally; your history, files and screen never
-leave the machine.
+A private AI assistant for Mac and Windows that runs on your computer. Capy remembers what you've seen on screen,
+answers questions about your files, meetings and clipboard, looks up live information when you ask for it, and can
+carry out tasks in your apps one approved step at a time. The models run locally; your history, files and screen
+never leave the machine.
 
-> **Status: developer preview.** Built and tested on one Windows 11 laptop with a Snapdragon X Elite. For Intel and
-> AMD PCs, x64 builds of every component are published and their tests pass under x64 emulation, but Capy Space has
-> not run on real Intel or AMD hardware yet - reports welcome. Expect rough edges.
+Capy Space is young software made by one developer. It is tested on an Apple Silicon Mac and on a Windows 11 laptop
+with a Snapdragon X Elite. Reports from other machines are welcome.
 
 ## What it does
 
 - **Screen history** ("what was that article about…?"): searchable snapshots of what you've seen (images encrypted), with
   apps, websites and private windows you choose excluded, and secrets (passwords, card numbers) blanked out
-- **Chat with Capy**: on the NPU (Snapdragon) or CPU, with web lookups only for live questions (scores, news,
-  weather), sending just the question
+- **Chat with Capy**: a local model on the GPU (Metal on a Mac), the NPU (Snapdragon) or the CPU, with web lookups
+  only for live questions (scores, news, weather), sending just the question
 - **Files**: find documents and photos by meaning ("the lease PDF", "beach sunset photo") and ask what's inside them
-- **Meetings and captions**: local transcription and notes
-- **"Do it for me"**: an agent that works your apps through Windows UI Automation and asks before every change
-- **Power modes**: battery-aware CPU limits and a battery power budget
+- **Meetings and captions**: local transcription and notes, with a "Take meeting notes?" prompt when a call starts
+- **"Do it for me"**: an agent that works your apps and asks before every change (details below)
+- **Power-aware**: background work slows down on battery and in Low Power Mode
 - **Capy Shield**: block general web requests and microphone or system-audio recording
 
+### "Do it for me" on each platform
+
+Capy plans each step, shows it to you, and only acts after you approve it. It never types passwords or other
+secrets, and it won't type into password fields.
+
+- **Mac**: Capy reads and works app windows through the macOS Accessibility API. It can list and bring windows to the
+  front, press buttons and menu items, fill in fields, type, press key combinations (with ⌘ shortcuts) and open
+  apps. It needs the **Accessibility** permission for Capy Space (System Settings › Privacy & Security ›
+  Accessibility). With the Active Overlay (Settings › Window mode), **Do it** works
+  on the control under the pointer: press, select, expand or collapse, or fill in a field, again only after you
+  approve.
+- **Windows**: the same agent works through Windows UI Automation and keyboard input.
+
 ## Requirements
+
+**Mac**
+
+- A Mac with Apple Silicon (M1 or later) running macOS 14 Sonoma or later
+- 16 GB of memory recommended. Macs with 8 GB get the smaller Gemma 4 E2B chat model.
+- About 8 GB of free disk space for the app and the core models; Image Creator needs 4.6 to 6.5 GB more
+- Nothing else for the disk image: Python, llama.cpp (with Metal) and Capy's code come inside the app. A source
+  install needs Python 3.11 to 3.14 (`brew install python@3.13`) and Git.
+
+**Windows**
 
 - Windows 11 (ARM64 or x64), 16 GB RAM or more, about 8 GB of free disk space for the core models
 - [Python 3.11](https://www.python.org/downloads/) for your PC's architecture
 - [.NET 9 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/9.0) (for the full-screen overlay)
-- [Git](https://git-scm.com/download/win)
+- [Git](https://git-scm.com/download/win) for a source install
 - **Snapdragon X PCs**: [GenieX CLI](https://geniex.aihub.qualcomm.com) to run the chat model on the NPU
   (optional: without it, Capy uses llama.cpp on the CPU)
+- Intel and AMD PCs: x64 builds of every component are published and their tests pass under x64 emulation, but
+  Capy Space has not run on real Intel or AMD hardware yet
 - Prebuilt native components for ARM64 and x64 come with each release (the installer downloads and verifies them).
   To build them yourself: the [Rust toolchain](https://rustup.rs); for an x64 build on an ARM64 PC also
   `rustup target add x86_64-pc-windows-gnullvm` and `rustup component add rust-mingw --target x86_64-pc-windows-gnullvm`,
@@ -37,7 +61,34 @@ leave the machine.
 
 ## Install
 
-**Windows:** download `CapySpace-Setup.exe` from the [latest release](https://github.com/bschmidy10/capy-space/releases/latest)
+### Mac
+
+Download `Capy-Space-macOS.dmg` from the [latest release](https://github.com/bschmidy10/capy-space/releases/latest),
+open it and drag Capy Space to Applications. The app is signed and notarized by Apple, so it opens on first launch
+without a warning. Open Capy Space from Applications, then use the menu-bar icon or **⌥Space** to open it. The app
+lists the local chat, vision and search models with their sizes and offers to download them. Later updates arrive
+through **Check for Updates…** in the menu bar.
+
+macOS asks for each permission the first time a feature needs it: **Screen Recording** for screen history and
+meeting audio, **Accessibility** for "Do it for me" and reading window text, **Microphone** and **Speech
+Recognition** for voice and captions. Voice, live captions and meeting notes use Apple's on-device speech
+recognizer, so they need no extra download. **Media setup…** in the menu installs Image Creator, photo search and
+photo editing when you want them. See [macos/README.md](macos/README.md) for how the app works and
+[PORTING.md](PORTING.md) for the platform feature list.
+
+Or install from source, which runs the code in the clone:
+
+```bash
+git clone https://github.com/bschmidy10/capy-space ~/Library/Application\ Support/MyRecall
+cd ~/Library/Application\ Support/MyRecall
+./install-mac.sh --check   # what's installed and what's missing; changes nothing
+./install-mac.sh           # Python packages, llama.cpp (Metal) and the models, asking before each download
+./myrecall.sh open         # opens the web UI; ./myrecall.sh stop|start|status
+```
+
+### Windows
+
+Download `CapySpace-Setup.exe` from the [latest release](https://github.com/bschmidy10/capy-space/releases/latest)
 and run it. It installs for your account only (no administrator rights), lists every download and the model terms
 before fetching anything, and later updates itself from new releases. It needs Python 3.11 and the .NET 9 Desktop
 Runtime (`winget install Python.Python.3.11 Microsoft.DotNet.DesktopRuntime.9`).
@@ -51,38 +102,31 @@ cd "$env:LOCALAPPDATA\MyRecall"
 .\install.ps1          # sets up Python packages, asks before each download, starts Capy
 ```
 
-Capy installs into `%LOCALAPPDATA%\MyRecall` (its original working name). The installer asks before every download
-and shows its source and size:
+Some Windows extras (voice, image creation and editing, the larger "deep think" model and live captions) use further
+optional models; see [THIRD-PARTY.md](THIRD-PARTY.md).
+
+### Models
+
+Capy installs into `~/Library/Application Support/MyRecall` on a Mac and `%LOCALAPPDATA%\MyRecall` on Windows (its
+original working name). It asks before every download and shows its source and size:
 
 | Model | Used for | Size | License |
 |---|---|---|---|
 | [Gemma 4 E4B](https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF) (Q4_0 + vision projector) | chat, reading screenshots | ~4.9 GB | Apache-2.0 |
+| Gemma 4 E2B (on Macs with 8 GB of memory) | chat, reading screenshots | ~3.4 GB | Apache-2.0 |
 | [EmbeddingGemma 300M](https://huggingface.co/ggml-org/embeddinggemma-300M-GGUF) | search by meaning | 318 MB | [Gemma Terms of Use](https://ai.google.dev/gemma/terms) |
 | [EmbeddingGemma 2](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF) + projector (optional) | photo search by look | 825 MB | Apache-2.0 |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) server | runs the models | ~15-40 MB | MIT |
 
-### macOS (developer preview)
-
-On Apple Silicon with macOS 14 or later, install the DMG from [GitHub Releases](https://github.com/bschmidy10/capy-space/releases/latest).
-Open Capy Space from Applications, then use the menu bar or **⌥Space** to open the overlay. The app offers to
-download the local chat, vision and search models. Screen history, Touch ID unlock, text clipboard history,
-voice and live captions are available on macOS. See [macos/README.md](macos/README.md) for setup and
-[PORTING.md](PORTING.md) for the platform feature list.
-
-A source installation is also available:
-
-```bash
-git clone https://github.com/bschmidy10/capy-space ~/Library/Application\ Support/MyRecall
-cd ~/Library/Application\ Support/MyRecall
-./install-mac.sh --check   # what's installed and what's missing; changes nothing
-./install-mac.sh           # Python packages, llama.cpp (Metal) and the same models, asking before each download
-./myrecall.sh open         # opens the web UI; ./myrecall.sh stop|start|status
-```
-
-Voice, image creation and editing, the larger "deep think" model and live captions use further optional models that
-are not set up by the installer yet; see [THIRD-PARTY.md](THIRD-PARTY.md).
-
 ## Use
+
+**Mac**
+
+- **⌥Space** opens Capy over your screen, **⌃⌥Q** Click to Do, **⌃⌥V** the clipboard and **⌃⌥L** live captions; or
+  use the menu-bar icon. The mini bar can get its own shortcut in Settings › Shortcuts.
+- Tap **⌘** twice to ask about the window you're in
+- **Ask Capy about this** in the Services menu sends selected text or files to Capy
+- Private data (history, files, meetings) is locked behind **Touch ID** or your Mac password
 
 **Windows**
 
@@ -90,18 +134,11 @@ are not set up by the installer yet; see [THIRD-PARTY.md](THIRD-PARTY.md).
 - `.\myrecall.ps1 start | stop | status`
 - Private data (history, files, meetings) is locked behind **Windows Hello**
 
-**Mac**
-
-- **⌥Space** opens Capy over your screen (the mini bar can get its own shortcut in Settings), **⌃⌥Q** Click to Do, **⌃⌥V** the clipboard and
-  **⌃⌥L** live captions; or use the menu-bar icon
-- Updates arrive through **Check for Updates…** in the menu bar
-- Private data (history, files, meetings) is locked behind **Touch ID** or your Mac password
-
 ## Privacy
 
-Everything Capy records stays in `%LOCALAPPDATA%\MyRecall\data` on your PC (on a Mac,
-`~/Library/Application Support/MyRecall/data`): snapshot images and notes are encrypted for your Windows account
-(DPAPI; on a Mac, with a key in your login Keychain). On macOS, screen text, window titles, clipboard search and file
+Everything Capy records stays on your computer, in `~/Library/Application Support/MyRecall/data` on a Mac and
+`%LOCALAPPDATA%\MyRecall\data` on Windows. Snapshot images and notes are encrypted with a key in your login Keychain
+on a Mac, and for your Windows account (DPAPI) on Windows. On macOS, screen text, window titles, clipboard search and file
 search indexes also use Keychain-backed encryption. Capy migrates existing indexes on first launch. Old backups and
 filesystem snapshots can still contain copies made before migration. On Windows, the search indexes rely on account
 file permissions and BitLocker when enabled. Capy requires the configured device unlock for protected searches.
@@ -115,9 +152,13 @@ subscriptions also use fixed league and date requests for the scoreboard view.
 
 ## Development
 
-- Python app: `app/`; web UI: `app/web/`; native components (Rust): `native/` (`native\build.ps1`, then
+- Python app: `app/`; web UI: `app/web/`; Windows native components (Rust): `native/` (`native\build.ps1`, then
   `native\stage.ps1 -Component <name>`)
-- Tests: `venv\Scripts\python.exe -m unittest discover -s tests` and `cargo test` in `native/`
+- Mac app (Swift): `macos/` (`swift test`, then `./build-app.sh`; see [macos/README.md](macos/README.md))
+- Python tests: `venv/bin/python -m unittest discover -s tests` on a Mac,
+  `venv\Scripts\python.exe -m unittest discover -s tests` on Windows. CI runs the whole suite on both. Tests that
+  need the other platform skip themselves.
+- Native component tests: `cargo test` in `native/`
 - Porting notes for other platforms: [PORTING.md](PORTING.md)
 
 ## License
