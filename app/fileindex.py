@@ -15,6 +15,7 @@ import shieldlocal
 import shieldpolicy
 
 import ctypes
+import hashlib
 import html
 import io
 from itertools import islice
@@ -107,11 +108,13 @@ def files_db() -> sqlite3.Connection:
 def init_files_db():
     with files_db() as c:
         c.executescript(SCHEMA)
+        if "sha" not in {row[1] for row in c.execute("PRAGMA table_info(files)")}:
+            c.execute("ALTER TABLE files ADD COLUMN sha TEXT")  # the bytes last indexed: a touched file isn't re-read
         v = c.execute("PRAGMA user_version").fetchone()[0]
         if v < INDEX_VERSION:
             # re-read on the next scan only what the new version reads differently (images keep their vectors)
             kinds = "('pdf','word','slides','sheet','text')" if v < 2 else "('pdf')"
-            c.execute(f"UPDATE files SET mtime=0 WHERE kind IN {kinds}")
+            c.execute(f"UPDATE files SET mtime=0, sha=NULL WHERE kind IN {kinds}")
             c.execute(f"PRAGMA user_version={INDEX_VERSION}")
 
 
@@ -365,11 +368,25 @@ def scan(roots: list[str], max_mb: int, index_code: bool = False):
                 yield p, st.st_size, st.st_mtime
 
 
+def digest(path: str) -> str | None:
+    """A fingerprint of the file's bytes. Copies, checkouts, syncs and "touch" change a file's time without changing
+    it; re-reading and re-embedding it then costs GPU time for nothing."""
+    h = hashlib.blake2b(digest_size=16)
+    try:
+        with open(path, "rb") as f:
+            for block in iter(lambda: f.read(1 << 20), b""):
+                h.update(block)
+    except OSError:
+        return None
+    return h.hexdigest()
+
+
 def index_file(c, cfg, vision, path: str, size: int, mtime: float):
     shieldpolicy.require_local_path(path)
     p = Path(path)
     ext = p.suffix.lower()
     kind = kind_of(ext)
+    sha = digest(path)
     c.execute("INSERT INTO files(path, name, ext, kind, size, mtime, status) VALUES (?,?,?,?,?,?, 'pending') "
               "ON CONFLICT(path) DO UPDATE SET size=excluded.size, mtime=excluded.mtime, kind=excluded.kind",
               (path, p.name, ext, kind, size, mtime))
@@ -407,7 +424,8 @@ def index_file(c, cfg, vision, path: str, size: int, mtime: float):
             cur = c.execute("INSERT INTO chunks(file_id, idx, space, text, emb) VALUES (?,?,?,?,?)",
                             (fid, i + j, "text", t, v.tobytes()))
             c.execute("INSERT INTO chunks_fts(rowid, text, name) VALUES (?,?,?)", (cur.lastrowid, t, p.name))
-    c.execute("UPDATE files SET indexed_at=?, status=? WHERE id=?", (time.time(), status, fid))
+    c.execute("UPDATE files SET indexed_at=?, status=?, sha=? WHERE id=?",
+              (time.time(), status, sha if status == "ok" else None, fid))
     c.commit()
 
 
@@ -600,7 +618,8 @@ def wait_for_power(cfg, stop, **progress):
 
 def run_once(c, cfg, vision, stop):
     roots = configured_roots(cfg)
-    known = {r["path"]: (r["id"], r["size"], r["mtime"]) for r in c.execute("SELECT id, path, size, mtime FROM files")}
+    known = {r["path"]: (r["id"], r["size"], r["mtime"], r["sha"])
+             for r in c.execute("SELECT id, path, size, mtime, sha FROM files")}
     seen, todo = set(), []
     for path, size, mtime in scan(roots, cfg.get("files_max_mb", 200), cfg.get("files_index_code", False)):
         if stop.is_set() or not cfg.get("fileindex", True):
@@ -618,10 +637,17 @@ def run_once(c, cfg, vision, stop):
     c.commit()
     total = len(seen)
     model_failures = 0
+    unchanged = 0
     for n, (path, size, mtime) in enumerate(todo, 1):
         if not wait_for_power(cfg, stop, done=total - len(todo) + n - 1, total=total, current="", roots=roots):
             return n - 1, len(gone)
         write_status(state="indexing", done=total - len(todo) + n - 1, total=total, current=Path(path).name, roots=roots)
+        k = known.get(path)
+        if k and k[3] and k[1] == size and digest(path) == k[3]:
+            with c:  # only its time changed: keep its text, vectors and photo description
+                c.execute("UPDATE files SET mtime=? WHERE id=?", (mtime, k[0]))
+            unchanged += 1
+            continue
         try:
             with c, macpool.pool():  # Vision OCR of a photo autoreleases its image: free it per file
                 index_file(c, cfg, vision, path, size, mtime)
@@ -637,7 +663,9 @@ def run_once(c, cfg, vision, stop):
         except Exception:
             log.exception("index %s", path)
     write_status(state="idle", done=total, total=total, current="", roots=roots, last_scan=time.time())
-    return len(todo), len(gone)
+    if unchanged:
+        log.info("%d files had a new time but the same contents: kept as indexed", unchanged)
+    return len(todo) - unchanged, len(gone)
 
 
 def main():
