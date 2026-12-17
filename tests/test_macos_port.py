@@ -441,13 +441,15 @@ class MacSettings(unittest.TestCase):
         self.assertEqual(77, capture.call_args[1]["helper_pid"])
         self.assertTrue(capture.call_args[1]["want_image"])
 
-    def test_mini_bar_settings_route_is_windows_only(self):
+    def test_mini_bar_settings_route_on_windows_and_mac(self):
         import myrecall
-        question = "turn on dark mode"
-        with patch.object(myrecall, "IS_WINDOWS", True):
-            self.assertEqual("settings", myrecall.quick_route(question, allow_web=False))
-        with patch.object(myrecall, "IS_WINDOWS", False):
-            self.assertNotEqual("settings", myrecall.quick_route(question, allow_web=False))
+        for question in ("turn on dark mode", "turn on do not disturb"):
+            with patch.object(myrecall, "IS_WINDOWS", True):
+                self.assertEqual("settings", myrecall.quick_route(question, allow_web=False))
+            with patch.object(myrecall, "IS_WINDOWS", False), patch.object(myrecall.sys, "platform", "darwin"):
+                self.assertEqual("settings", myrecall.quick_route(question, allow_web=False))
+            with patch.object(myrecall, "IS_WINDOWS", False), patch.object(myrecall.sys, "platform", "linux"):
+                self.assertNotEqual("settings", myrecall.quick_route(question, allow_web=False))
 
 class PortableBackup(unittest.TestCase):
     def test_same_record_format_as_windows(self):
