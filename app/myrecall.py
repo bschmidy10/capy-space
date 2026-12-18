@@ -2759,6 +2759,11 @@ def toolbox_report(cfg: dict) -> dict:
 WINDOW_OPTIONS = {"mac_window_drag_snap": True, "window_layouts_autorestore": True}
 
 
+def window_options(cfg: dict) -> dict:
+    """The snapping switches Settings shows, read with the rest of /api/hub/prefs (no extra request on open)."""
+    return {k: cfg.get(k, d) is not False for k, d in WINDOW_OPTIONS.items()}
+
+
 def window_layouts_autorestore(cfg: dict) -> bool:
     tool = "snap" if sys.platform == "darwin" else "window-layouts"
     return toolbox.is_on(cfg, tool) and cfg.get("window_layouts_autorestore", True) is not False
@@ -2768,7 +2773,7 @@ def window_layouts_report(cfg: dict, message: str | None = None) -> dict:
     import windowlayouts
     layouts = windowlayouts.instance()
     report = layouts.report(message) if layouts and IS_WINDOWS else {"platform": sys.platform, "layouts": []}
-    report.update({k: cfg.get(k, d) is not False for k, d in WINDOW_OPTIONS.items()})
+    report.update(window_options(cfg))
     report["on"] = toolbox.is_on(cfg, "snap" if sys.platform == "darwin" else "window-layouts")
     if message and "message" not in report:
         report["message"] = message

@@ -44,6 +44,12 @@ async function exercise(page) {
           // The app registers the saved shortcuts again and says which ones another app holds.
           if (message === "reload-shortcuts") setTimeout(() => bridge.dispatchEvent(
             Object.assign(new Event("message"), {data:{type:"shortcuts-applied", failed:window.takenShortcuts || []}})));
+          // Window snapping lives in the app (WindowSnapper.swift): it answers layout requests over the bridge.
+          if (message.startsWith("window-layouts")) setTimeout(() => bridge.dispatchEvent(Object.assign(new Event("message"),
+            {data:{type:"window-layouts", accessibility:true, displays:["Built-in Retina Display"],
+              layouts:[{id:"desk", name:"Built-in Retina Display + Studio Display", summary:"5 windows in 3 apps, 2 displays",
+                saved:"2026-12-18T10:00:00Z", current:false}],
+              message:message.startsWith("window-layouts:restore:") ? "Moved 5 windows to Built-in Retina Display + Studio Display." : undefined}})));
         },
         addEventListener: (...args) => bridge.addEventListener(...args),
         removeEventListener: (...args) => bridge.removeEventListener(...args)};
@@ -57,6 +63,10 @@ async function exercise(page) {
       mac_minibar_hotkey:"ctrl+option+a", mac_captions_hotkey:"ctrl+option+l", mac_clicktodo_hotkey:"ctrl+option+q"};
     window.macShortcuts = {platform:"macos", ...macDefaults, defaults:macDefaults, failed:[]};
     window.api = async (path, body) => {
+      if (mac && path === "/api/windows/layouts" && body !== undefined) {
+        writes.push(body);
+        return {platform:"darwin", layouts:[], mac_window_drag_snap:body.mac_window_drag_snap ?? true, window_layouts_autorestore:true};
+      }
       if (mac && path === "/api/hub/prefs") {
         if (body === undefined) { reads.push(path); return structuredClone(macShortcuts); }
         writes.push(body);
@@ -154,6 +164,20 @@ async function exercise(page) {
     await page.evaluate(() => { window.takenShortcuts = []; });
     await save.press("Enter");
     await status.getByText("Shortcuts saved.").waitFor();
+    // Window snapping: its switches come with /api/hub/prefs, and the saved layouts load only when opened.
+    const snapMessages = () => page.evaluate(() => hostMessages.filter(m => m.startsWith("window-layouts")));
+    const drag = page.getByRole("checkbox", {name:"Snap by dragging to a screen edge"});
+    assert.ok(await drag.isChecked());
+    assert.deepEqual(await snapMessages(), []);
+    await page.locator("#snapLayoutsBox > summary").press("Enter");
+    await page.getByRole("button", {name:"Restore Built-in Retina Display + Studio Display"}).press("Enter");
+    await get("snapStatus").getByText("Moved 5 windows to Built-in Retina Display + Studio Display.").waitFor();
+    assert.deepEqual(await snapMessages(), ["window-layouts", "window-layouts:restore:desk"]);
+    await drag.uncheck();
+    await get("snapStatus").getByText("Saved.").waitFor();
+    assert.deepEqual(await page.evaluate(() => writes.at(-1)), {action:"options", mac_window_drag_snap:false});
+    assert.equal(await page.evaluate(() => hostMessages.at(-1)), "reload-shortcuts");
+    assert.equal(await drag.isChecked(), false);
     for (const id of ["prefs-power", "pref-voice_name", "pref-sim_proposer", "psave"])
       assert.equal(await get(id).count(), 0, id);
     assert.doesNotMatch(await get("preferences").textContent(), /Copilot key|Windows Hello|Kokoro|Gemma|Inkling/);

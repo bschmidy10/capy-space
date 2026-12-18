@@ -51,7 +51,7 @@ async function showPrefs() {
     if (revision !== navRevision) return;
     const check = `<div class="prefs"><div class="pref"><span>Check your global shortcut and double-tap Command.</span>
       <button type="button" class="btn" id="prefShortcutKey">Check shortcuts…</button></div></div>`;
-    const shortcuts = !nativeMac ? "" : mac?.platform === "macos" ? macShortcutEditor(mac) + check + windowSnapSection(true)
+    const shortcuts = !nativeMac ? "" : mac?.platform === "macos" ? macShortcutEditor(mac) + check + windowSnapSection(true, mac)
       : `<h3>Keyboard shortcuts</h3>${check}`;
     renderMorePrefs(settings, shortcuts);
     $("#prefShortcutKey")?.addEventListener("click", () => window.chrome.webview.postMessage("check-shortcuts"));
@@ -69,7 +69,7 @@ async function showPrefs() {
       <input class="hkrec" ${copilot ? 'id="prefShortcutKey"' : ""} data-key="${k}" readonly aria-label="${esc(label)} shortcut" aria-describedby="shortcutHelp"
         value="${esc(p[k] === "copilot" ? "" : HOTKEY_LABEL(p[k]))}" placeholder="Press keys…"></div>`).join("")}</div>
     <div class="row"><button class="btn go" id="psave">Save shortcuts</button><span id="pmsg" class="muted" role="status"></span></div>
-    ${windowSnapSection(false)}`;
+    ${windowSnapSection(false, p)}`;
   renderMorePrefs(settings, shortcuts);
   wireWindowSnap(false, revision);
   const shortcutInputs = [...main.querySelectorAll(".hkrec[data-key]")];
@@ -252,10 +252,11 @@ function wireMacShortcuts(prefs, revision) {
 // The Mac app snaps windows and keeps layouts itself (WindowSnapper.swift), so on the Mac the list comes over the
 // bridge ("window-layouts…" messages). On Windows, Snap is built in and the server keeps layouts (windowlayouts.py).
 // Both store their switches through /api/windows/layouts; the snap shortcuts live in Settings › Toolbox.
-function windowSnapSection(mac) {
+function windowSnapSection(mac, prefs) {
   const opt = (key, label, desc) => `<label class="pref pref-switch"><span class="pref-copy"><b id="label-${key}">${label}</b>
     <span id="help-${key}" class="muted">${desc}</span></span>
-    <input type="checkbox" data-snap-opt="${key}" aria-labelledby="label-${key}" aria-describedby="help-${key}" disabled></label>`;
+    <input type="checkbox" data-snap-opt="${key}" aria-labelledby="label-${key}" aria-describedby="help-${key}"
+      ${prefs?.[key] === false ? "" : "checked"}></label>`;
   return `<h3 id="winSnapTitle">${mac ? "Window snapping" : "Window layouts"}</h3>
     <p class="muted" id="winSnapHelp">${mac
       ? "Press ⌃⌥ with an arrow to snap the front window to half the screen. ⌃⌥U, I, J and K snap corners, ⌃⌥D, F and G snap thirds, ⌃⌥Return fills the screen, and ⌃⌥Delete puts it back. Change the keys in Toolbox."
@@ -263,10 +264,12 @@ function windowSnapSection(mac) {
     <div class="prefs" role="group" aria-labelledby="winSnapTitle" aria-describedby="winSnapHelp">
       ${mac ? opt("mac_window_drag_snap", "Snap by dragging to a screen edge", "Drag a window by its title bar to an edge for a half, a corner for a quarter, the top to fill the screen.") : ""}
       ${opt("window_layouts_autorestore", "Put windows back when displays change", "When you plug in a set of displays with a saved layout, its windows go back where they were.")}
-      <div class="pref"><span class="pref-copy"><b>Saved layouts</b><span class="muted" id="snapDisplays">One per set of displays.</span></span>
-        <button type="button" class="btn" id="snapSaveLayout">Save layout for these displays</button></div>
     </div>
-    <ul class="prefs snap-layouts" id="snapLayouts" aria-label="Saved window layouts"></ul>
+    <details class="pref-sub" id="snapLayoutsBox"><summary>Saved window layouts</summary>
+      <div class="prefs"><div class="pref"><span class="pref-copy"><b>This set of displays</b><span class="muted" id="snapDisplays">One layout per set of displays.</span></span>
+        <button type="button" class="btn" id="snapSaveLayout">Save layout for these displays</button></div></div>
+      <ul class="prefs snap-layouts" id="snapLayouts" aria-label="Saved window layouts"><li class="muted">Loading…</li></ul>
+    </details>
     <p id="snapStatus" class="muted" role="status"></p>`;
 }
 function wireWindowSnap(mac, revision) {
@@ -276,7 +279,7 @@ function wireWindowSnap(mac, revision) {
   const render = r => {
     if (revision !== navRevision || !r) return;
     for (const input of main.querySelectorAll("[data-snap-opt]")) {
-      if (typeof r[input.dataset.snapOpt] === "boolean") { input.checked = r[input.dataset.snapOpt]; input.disabled = false; }
+      if (typeof r[input.dataset.snapOpt] === "boolean") input.checked = r[input.dataset.snapOpt];
     }
     if (Array.isArray(r.displays) && r.displays.length) $("#snapDisplays").textContent = `Connected now: ${r.displays.join(", ")}.`;
     const layouts = Array.isArray(r.layouts) ? r.layouts : [];
@@ -290,7 +293,7 @@ function wireWindowSnap(mac, revision) {
     else if (r.error) status.textContent = r.error;
   };
   // Mac: ask the app, and keep listening (a layout saved from the menu bar updates the list).
-  let ask;
+  let ask, load;
   if (mac && bridge?.addEventListener) {
     let merged = {};
     const listen = e => {
@@ -299,8 +302,7 @@ function wireWindowSnap(mac, revision) {
     };
     bridge.addEventListener("message", listen);
     ask = (command, busy) => { status.textContent = busy || ""; bridge.postMessage(command); };
-    api("/api/windows/layouts").then(r => { merged = {...r, ...merged, layouts: merged.layouts || []}; render(merged); }).catch(() => {});
-    ask("window-layouts");
+    load = () => ask("window-layouts");
   } else {
     const send = async (body, busy) => {
       status.textContent = busy || "";
@@ -311,8 +313,11 @@ function wireWindowSnap(mac, revision) {
       const [, action, id] = command.split(":");
       send({action, id}, busy);
     };
-    api("/api/windows/layouts").then(render).catch(() => { status.textContent = "Window layouts couldn’t be loaded."; });
+    load = () => api("/api/windows/layouts").then(render).catch(() => { status.textContent = "Window layouts couldn’t be loaded."; });
   }
+  // The list loads when it's opened, so Settings itself opens without asking the app or the server for it.
+  const box = $("#snapLayoutsBox");
+  box.addEventListener("toggle", () => { if (box.open && !box.dataset.loaded) { box.dataset.loaded = "1"; load(); } });
   saveBtn.addEventListener("click", () => ask("window-layouts:save", "Saving where your windows are…"));
   list.addEventListener("click", e => {
     const restore = e.target.closest("[data-layout-restore]"), remove = e.target.closest("[data-layout-delete]");
