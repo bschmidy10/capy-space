@@ -256,7 +256,7 @@ function wirePreferenceNavigation(box) {
   const groups = [...box.querySelectorAll(".pref-group")];
   const entries = [];
   const aliases = {
-    interval_seconds:"screen capture frequency", retention_days:"history retention duration",
+    interval_seconds:"screen capture frequency", retention_days:"history retention duration", history_max_gb:"storage disk space size limit cap", history_compact_days:"compact compress storage disk space",
     exclude_processes:"excluded apps applications", exclude_sites:"excluded websites domains",
     exclude_title_keywords:"excluded windows titles", theme:"light mode dark mode color scheme",
     dnd:"mute pause notifications", web_units:"celsius fahrenheit", files_roots:"indexed folders directories"
@@ -409,6 +409,8 @@ function renderMorePrefs(p, shortcuts) {
     </div>
     <h3>Screen history</h3><div class="prefs">
       <div class="pref"><label for="pref-retention_days"><b>Keep screen history for</b></label><span class="pref-measure"><input type="number" id="pref-retention_days" data-pk="retention_days" min="1" max="3650" value="${p.retention_days}" class="hkrec" style="width:80px"> days</span></div>
+      <div class="pref"><label for="pref-history_max_gb"><span class="pref-copy"><b>Limit screen history to</b><span class="muted">The oldest snapshots are removed first. 0 means no limit.</span></span></label><span class="pref-measure"><input type="number" id="pref-history_max_gb" data-pk="history_max_gb" min="0" max="10000" value="${p.history_max_gb ?? 20}" class="hkrec" style="width:80px"> GB</span></div>
+      <div class="pref"><label for="pref-history_compact_days"><span class="pref-copy"><b>Shrink snapshots older than</b><span class="muted">Saves them smaller while plugged in. Text and search stay the same. 0 turns this off.</span></span></label><span class="pref-measure"><input type="number" id="pref-history_compact_days" data-pk="history_compact_days" min="0" max="3650" value="${p.history_compact_days ?? 7}" class="hkrec" style="width:80px"> days</span></div>
       ${tog("exclude_private", "Skip private browsing", mac ? "Skip private windows and browser windows whose privacy mode Capy can’t verify." : "Skip InPrivate, Incognito, and private browsing windows.")}
       ${tog("redact_secrets", "Blank out secrets", "Cover card numbers, IBANs, ID numbers, API keys and passwords in snapshots before they're saved")}
     </div>
