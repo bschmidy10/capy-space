@@ -35,6 +35,9 @@
 	<!-- Shown by macOS when Capy asks a browser which site is open, to honour "never record these websites". -->
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Capy Space checks which website your browser is showing so it can skip sites and private windows you excluded from your history.</string>
+	<!-- Asked the first time you put the Capy Space widget on the desktop: it lists your next meetings. -->
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>The Capy Space desktop widget shows your upcoming meetings. Your calendar stays on this Mac.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Capy Space listens only while you hold the talk button, record meeting notes, or have "Hey Capy" turned on. Audio stays on this Mac.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

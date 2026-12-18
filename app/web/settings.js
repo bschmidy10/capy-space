@@ -498,7 +498,8 @@ function renderMorePrefs(p, shortcuts) {
     <h3>Voice</h3><div class="prefs">
       ${p.voice_pack_available !== false ? `<div class="pref"><div class="pref-copy"><label for="pref-voice_name"><b>Spoken answers voice</b></label><span class="muted" style="flex:1">On-device voice for spoken answers</span></div>
         <select id="pref-voice_name" data-pk="voice_name" class="hkrec" style="width:220px">${[["af_heart", "Heart (US, warm)"], ["af_bella", "Bella (US)"], ["af_nicole", "Nicole (US, soft)"], ["am_michael", "Michael (US)"], ["am_fenrir", "Fenrir (US, deep)"], ["bf_emma", "Emma (UK)"], ["bm_george", "George (UK)"]].map(([v, l]) => `<option value="${v}" ${(p.voice_name || "af_heart") === v ? "selected" : ""}>${l}</option>`).join("")}</select>
-        <button class="btn" type="button" id="vtest">Test voice</button><span role="status" id="vtestStatus"></span></div>` : ""}
+        <button class="btn" type="button" id="vtest">Test voice</button><span role="status" id="vtestStatus"></span></div>`
+        : mac ? `<p class="muted">Spoken answers use the Mac’s system voice. For a natural on-device voice, download it from Media setup in the Capy Space menu (about 354 MB).</p>` : ""}
       ${tog("wake_word", "“Hey Capy” wake word", mac ? "Uses the Mac’s on-device speech recognizer while listening."
         : "Say “Hey Capy” (or “Hey Recall”) to start a voice conversation using the offline recognizer. Off in energy saver.")}
     </div>
@@ -560,6 +561,7 @@ function renderMorePrefs(p, shortcuts) {
     <details class="pref-sub"><summary>Local model tuning</summary><div class="prefs">
       ${p.smart_model_installed ? tog("llm_smart", "Use the smarter chat model", "Gemma 4 12B gives better answers than the standard model but writes them about half as fast and uses about 9 GB of memory while loaded. It switches on the next question.")
         : p.smart_model_supported ? `<p class="muted">This Mac has enough memory for a smarter chat model, Gemma 4 12B (about 6.9 GB). Download it from Media setup in the Capy Space menu.</p>` : ""}
+      ${p.deep_model_supported && !p.review_model_available ? `<p class="muted">This Mac has enough memory for deep think, Inkling 2 Mini (about 18.7 GB), which reasons through hard questions when you say “think hard”. Download it from Media setup in the Capy Space menu.</p>` : ""}
       <div class="pref"><label for="pref-llm_context_tokens"><b>Conversation context</b></label>
         <span class="pref-measure"><input id="pref-llm_context_tokens" data-pk="llm_context_tokens" type="number" min="4096" max="32768" value="${p.llm_context_tokens ?? 8192}" class="hkrec"> tokens</span></div>
       <div class="pref"><label for="pref-llm_threads"><b>CPU threads</b></label>

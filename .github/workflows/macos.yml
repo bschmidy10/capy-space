@@ -109,7 +109,7 @@ jobs:
         run: |
           python3.13 -m venv /tmp/venv
           /tmp/venv/bin/pip install -q -r requirements.txt -r requirements-macos.txt
-          /tmp/venv/bin/python -c "import sys; sys.path.insert(0, 'app'); import platform_macos, speech_mac, clipboard_mac, hubmac, audio_mac, wake_mac, captions_mac, agent_mac, agent; import Speech, ScreenCaptureKit, Vision, ApplicationServices, LocalAuthentication, Security, AVFoundation, CoreMedia, Quartz, AppKit; audio_mac._make_output_class(); agent_mac.parse_combo('cmd+s')"
+          /tmp/venv/bin/python -c "import sys; sys.path.insert(0, 'app'); import platform_macos, speech_mac, clipboard_mac, hubmac, audio_mac, wake_mac, captions_mac, agent_mac, agent; import Speech, ScreenCaptureKit, Vision, ApplicationServices, LocalAuthentication, Security, AVFoundation, CoreMedia, Quartz, AppKit; audio_mac._make_output_class(); agent_mac.parse_combo('cmd+s'); import kokoro_onnx, espeakng_loader; print(espeakng_loader.get_library_path())"
           bash -n install-mac.sh myrecall.sh
       - name: Exercise encrypted search-index copies with the current FTS schemas
         # A step here, not its own job: a second macOS job often waited 15 minutes for a runner and was cancelled.

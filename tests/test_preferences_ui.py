@@ -102,6 +102,7 @@ async function exercise(page) {
       return new Response(null, {status:423});
     };
   }, {failRead:cfg.failRead, mac:["mac", "privacy"].includes(cfg.case), rules:cfg.case === "rules"});
+  await page.addScriptTag({path:cfg.i18nScript});
   await page.addScriptTag({path:cfg.deviceScript});
   await page.evaluate(() => {
     window.mounts = 0;
@@ -401,7 +402,7 @@ class PreferencesBrowserTests(unittest.TestCase):
 
     def exercise(self, fragment="", fail_read=False, case="", shot=""):
         hub = ("hub.js", "hub-voice.js", "hub-conversation.js", "hub-web.js", "hub-routing.js")
-        config = dict(self.runtime.config, scripts=[str(plugins_ui.WEB / name) for name in hub], settingsScript=str(plugins_ui.WEB / "settings.js"),
+        config = dict(self.runtime.config, scripts=[str(plugins_ui.WEB / name) for name in hub], settingsScript=str(plugins_ui.WEB / "settings.js"), i18nScript=str(plugins_ui.WEB / "i18n.js"),
                       fragment=fragment, failRead=fail_read, case=case, shot=shot,
                       deviceScript=str(plugins_ui.WEB / "devicechecks.js"),
                       css=self.runtime.config["css"] + "\n" + (plugins_ui.WEB / "liquid.css").read_text(encoding="utf-8")

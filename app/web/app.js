@@ -49,9 +49,64 @@ function card(f, extra = "") {
 }
 
 // ---------------------------------------------------------------- timeline
-let historyFilter = {app:"", days:0};
+const NO_HISTORY_FILTER = Object.freeze({app:"", site:"", days:0, from:"", to:""});
+let historyFilter = {...NO_HISTORY_FILTER};
+const historyFiltered = (f = historyFilter) => Boolean(f.app || f.site || f.days || f.from || f.to);
+// A local calendar day ("2026-12-05") as epoch seconds at its start; `end` gives the start of the next day.
+const dayStart = (day, end = false) => {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(y, m - 1, d + (end ? 1 : 0)).getTime() / 1000;
+};
+function historyFilterQuery(f = historyFilter) {
+  const params = new URLSearchParams();
+  if (f.app) params.set("app", f.app);
+  if (f.site) params.set("site", f.site);
+  if (f.from || f.to) {
+    if (f.from) params.set("since", dayStart(f.from));
+    if (f.to) params.set("until", dayStart(f.to, true));
+  } else if (f.days) params.set("days", f.days);
+  const query = params.toString();
+  return query ? `&${query}` : "";
+}
+function historyFilterSummary(f = historyFilter) {
+  const fmt = day => new Date(dayStart(day) * 1000).toLocaleDateString([], {month:"short", day:"numeric", year:"numeric"});
+  const when = f.from && f.to ? (f.from === f.to ? fmt(f.from) : `${fmt(f.from)} to ${fmt(f.to)}`)
+    : f.from ? `since ${fmt(f.from)}` : f.to ? `through ${fmt(f.to)}`
+    : ({1:"last day", 7:"last week", 30:"last month"})[f.days] || "";
+  return [f.app && appName(f.app), f.site, when].filter(Boolean).join(" · ");
+}
+// The app, website and date fields shared by the History page and search results.
+function historyFilterFields(f = historyFilter) {
+  const custom = Boolean(f.from || f.to);
+  return `<label>App <input name="app" class="hkrec" maxlength="120" list="historyApps" placeholder="Any app" value="${esc(f.app)}"></label>
+      <label>Website <input name="site" class="hkrec" maxlength="253" list="historySites" placeholder="Any website" value="${esc(f.site)}"
+        autocapitalize="off" spellcheck="false"></label>
+      <label>Period <select name="days" class="hkrec">${[[0,"Any time"],[1,"Last day"],[7,"Last week"],[30,"Last month"],["custom","Choose dates"]].map(([value,label]) =>
+        `<option value="${value}" ${(custom ? value === "custom" : f.days === value) ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+      <span class="history-dates" ${custom ? "" : "hidden"}><label>From <input name="from" type="date" class="hkrec" value="${esc(f.from)}"></label>
+      <label>To <input name="to" type="date" class="hkrec" value="${esc(f.to)}"></label></span>
+      <datalist id="historyApps"></datalist><datalist id="historySites"></datalist>`;
+}
+function wireHistoryFilterForm(form) {
+  const dates = form.querySelector(".history-dates"), period = form.elements.days;
+  period.addEventListener("change", () => { dates.hidden = period.value !== "custom"; if (!dates.hidden) form.elements.from.focus(); });
+  // Suggestions from what History has seen; typing any other name still works.
+  for (const [list, route] of [["#historyApps", "/api/history/apps"], ["#historySites", "/api/history/sites"]]) {
+    api(route).then(names => {
+      const target = form.querySelector(list);
+      if (target?.isConnected) target.replaceChildren(...names.map(name => new Option(appName(name), name)));
+    }).catch(() => {});
+  }
+  return () => {
+    const custom = period.value === "custom";
+    let from = custom ? form.elements.from.value : "", to = custom ? form.elements.to.value : "";
+    if (from && to && to < from) [from, to] = [to, from];
+    return {app:form.elements.app.value.trim(), site:form.elements.site.value.trim().toLowerCase(),
+      days:custom ? 0 : Number(period.value), from, to};
+  };
+}
 window.clearCapyWorkspaceFilters = () => {
-  historyFilter = {app:"", days:0};
+  historyFilter = {...NO_HISTORY_FILTER};
   main.querySelectorAll("details:has([data-saved-options])").forEach(panel => panel.dispatchEvent(new Event("capy-clear-filters")));
 };
 function mountWorkspaceFilters(details, kind, read, apply) {
@@ -92,7 +147,10 @@ function mountWorkspaceFilters(details, kind, read, apply) {
     bookmarks?.replaceChildren();
     if (bookmarkQuery) bookmarkQuery.value = "";
     const historyForm = details.querySelector("#historyFilterForm");
-    if (historyForm) { historyForm.elements.app.value = ""; historyForm.elements.days.value = "0"; }
+    if (historyForm) {
+      for (const name of ["app", "site", "from", "to"]) historyForm.elements[name].value = "";
+      historyForm.elements.days.value = "0"; historyForm.querySelector(".history-dates").hidden = true;
+    }
     details.open = false;
   });
   details.addEventListener("toggle", () => { if (details.open) run(""); });
@@ -129,19 +187,19 @@ async function timeline(append = false, selectedId = null) {
   if (!append) {
     setNav("timeline");
     main.innerHTML = `<section class="history-page" aria-labelledby="historyTitle"><h1 id="historyTitle">Screen history</h1><details id="historyFilters"><summary>Filters and bookmarks</summary>
-      <form id="historyFilterForm" class="row"><label>App name <input name="app" class="hkrec" maxlength="120" value="${esc(historyFilter.app)}"></label>
-      <label>Period <select name="days" class="hkrec">${[[0,"Any time"],[1,"Last day"],[7,"Last week"],[30,"Last month"]].map(([value,label]) => `<option value="${value}" ${historyFilter.days === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>
-      <button class="btn">Apply filter</button></form>
+      <form id="historyFilterForm" class="row">${historyFilterFields()}
+      <button class="btn">Apply filter</button>${historyFiltered() ? '<button type="button" class="btn" data-filter-clear>Clear filter</button>' : ""}</form>
       <div class="row"><select class="hkrec" data-saved-options aria-label="Saved History filters"></select><button class="btn" data-filter-save>Save filter</button><button class="btn" data-filter-remove>Remove saved filter</button></div>
       <label>Find a bookmark <input type="search" class="hkrec" maxlength="80" data-bookmark-query></label>
       <ul data-bookmarks class="chat-detail-sources" aria-label="Snapshot bookmarks"></ul><p role="status" data-filter-status></p></details><div class="history-list"></div>
       <section class="rewind-dock" aria-label="Rewind history" hidden></section></section>`;
     const form = $("#historyFilterForm");
-    const read = () => ({app:form.elements.app.value.trim(), days:Number(form.elements.days.value)});
-    const apply = filter => { historyFilter = filter; timeline(); };
+    const read = wireHistoryFilterForm(form);
+    const apply = filter => { historyFilter = {...NO_HISTORY_FILTER, ...filter}; timeline(); };
     form.onsubmit = event => { event.preventDefault(); apply(read()); };
+    form.querySelector("[data-filter-clear]")?.addEventListener("click", () => apply(NO_HISTORY_FILTER));
     mountWorkspaceFilters($("#historyFilters"), "history", read, apply);
-    if (historyFilter.app || historyFilter.days) $("#historyFilters").open = true;
+    if (historyFiltered()) $("#historyFilters").open = true;
   }
   const list = main.querySelector(".history-list");
   if (!list || list.dataset.loading) return;
@@ -150,7 +208,7 @@ async function timeline(append = false, selectedId = null) {
   list.dataset.loading = "1";
   try {
     const before = append && list.dataset.oldest;
-    const filter = (historyFilter.app || historyFilter.days) ? `&app=${encodeURIComponent(historyFilter.app)}&days=${historyFilter.days}` : "";
+    const filter = historyFilterQuery();
     const rows = await api(`/api/timeline?limit=96${before ? `&before=${before}` : ""}${filter}`);
     if (!list.isConnected) return;
     more?.remove();
@@ -349,12 +407,20 @@ async function doSearch(q) {
   main.innerHTML = `<div class="empty"><span class="spinner"></span>Searching…</div>`;
   const pending = main.firstElementChild;
   let rows;
-  try { rows = await api(`/api/search?q=${encodeURIComponent(q)}`); }
-  catch { if (pending.isConnected) pending.textContent = "Couldn’t search History. Try again."; return; }
+  try { rows = await api(`/api/search?q=${encodeURIComponent(q)}${historyFilterQuery()}`); }
+  catch { if (pending.isConnected) pending.textContent = "Couldn’t search History. Check the filter and try again."; return; }
   if (!pending.isConnected) return;
-  if (!rows.length) { main.innerHTML = `<div class="empty">Nothing found for “${esc(q)}”.</div>`; return; }
+  const summary = historyFilterSummary();
+  const filters = `<details class="search-filters" ${summary ? "open" : ""}><summary>${summary ? `Filtered: ${esc(summary)}` : "Filter by app, website or date"}</summary>
+    <form class="row" data-search-filter>${historyFilterFields()}<button class="btn">Apply</button>${summary ? '<button type="button" class="btn" data-filter-clear>Clear</button>' : ""}</form></details>`;
   const badge = (m) => `<span class="badge ${m}">${m === "both" ? "keyword + meaning" : m}</span>`;
-  main.innerHTML = `<h2>${rows.length} results for “${esc(q)}”</h2><div class="grid">${rows.map((f) => card(f, badge(f.match))).join("")}</div>`;
+  const within = summary ? " with this filter" : "";
+  main.innerHTML = filters + (rows.length
+    ? `<h2>${rows.length} results for “${esc(q)}”${within}</h2><div class="grid">${rows.map((f) => card(f, badge(f.match))).join("")}</div>`
+    : `<div class="empty">Nothing found for “${esc(q)}”${within}.</div>`);
+  const form = main.querySelector("[data-search-filter]"), read = wireHistoryFilterForm(form);
+  form.onsubmit = event => { event.preventDefault(); historyFilter = read(); doSearch(q); };
+  form.querySelector("[data-filter-clear]")?.addEventListener("click", () => { historyFilter = {...NO_HISTORY_FILTER}; doSearch(q); });
 }
 
 async function doAsk(q) {

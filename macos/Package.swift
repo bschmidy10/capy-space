@@ -25,6 +25,14 @@ let package = Package(
                 buildsUpdater ? [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])] : []
             )
         ),
+        // The desktop widget (WidgetKit extension). build-app.sh wraps it as PlugIns/CapyWidget.appex.
+        .executableTarget(
+            name: "CapyWidget",
+            dependencies: ["CapyCore"],
+            swiftSettings: [.unsafeFlags(["-application-extension"])],
+            linkerSettings: [.linkedFramework("WidgetKit"), .linkedFramework("SwiftUI"),
+                             .unsafeFlags(["-Xlinker", "-application_extension"])]
+        ),
         .testTarget(name: "CapyCoreTests", dependencies: ["CapyCore"]),
     ] + (buildsUpdater ? [sparkle] : [])
 )
