@@ -20,13 +20,13 @@ def persist(cfg, changes):
 class ToolboxTest(unittest.TestCase):
     def setUp(self):
         toolbox.load()
-        self.addCleanup(toolbox.unregister, "demo")
-        self.addCleanup(toolbox.unregister, "snap")
+        self.addCleanup(toolbox.unregister, "test-demo")
+        self.addCleanup(toolbox.unregister, "test-snap")
         toolbox.register(toolbox.Tool(
-            id="demo", name="Demo", summary="A test tool", mac_hotkey="ctrl+option+d", win_hotkey="ctrl+alt+d",
-            commands=(toolbox.Command("demo.open", "Open demo", ("test",)),)))
+            id="test-demo", name="Demo", summary="A test tool", mac_hotkey="ctrl+option+d", win_hotkey="ctrl+alt+d",
+            commands=(toolbox.Command("test-demo.open", "Open demo", ("test",)),)))
         toolbox.register(toolbox.Tool(
-            id="snap", name="Window snapping", platforms=(MAC,), enabled=False,
+            id="test-snap", name="Window snapping", platforms=(MAC,), enabled=False,
             shortcuts=(toolbox.Shortcut("left", "Left half", mac="ctrl+option+left"),
                        toolbox.Shortcut("right", "Right half", mac="ctrl+option+right"))))
 
@@ -65,54 +65,54 @@ class ToolboxTest(unittest.TestCase):
 
     def test_switched_off_tool_has_no_shortcuts_and_no_commands(self):
         cfg = {}
-        self.assertEqual(toolbox.shortcuts(cfg, "snap", MAC), {"left": "off", "right": "off"})
-        self.assertNotIn("snap", [t.id for t in toolbox.enabled(cfg)])
-        self.assertIn(("demo", "demo.open"), [(t.id, c.id) for t, c in toolbox.commands(cfg)])
-        self.assertNotIn("snap", [t.id for t in toolbox.tools(WIN)])
+        self.assertEqual(toolbox.shortcuts(cfg, "test-snap", MAC), {"left": "off", "right": "off"})
+        self.assertNotIn("test-snap", [t.id for t in toolbox.enabled(cfg)])
+        self.assertIn(("test-demo", "test-demo.open"), [(t.id, c.id) for t, c in toolbox.commands(cfg)])
+        self.assertNotIn("test-snap", [t.id for t in toolbox.tools(WIN)])
 
     def test_save_switches_and_shortcuts(self):
         cfg = {}
-        result = toolbox.save(cfg, {"tools": {"snap": {"on": True, "shortcuts": {"left": "ctrl+option+shift+left"}},
-                                              "demo": {"hotkey": "ctrl+option+shift+d"}}}, MAC, persist)
+        result = toolbox.save(cfg, {"tools": {"test-snap": {"on": True, "shortcuts": {"left": "ctrl+option+shift+left"}},
+                                              "test-demo": {"hotkey": "ctrl+option+shift+d"}}}, MAC, persist)
         self.assertNotIn("error", result)
-        self.assertTrue(toolbox.is_on(cfg, "snap"))
-        self.assertEqual(toolbox.shortcuts(cfg, "snap", MAC)["left"], "ctrl+option+shift+left")
-        self.assertEqual(toolbox.hotkey(cfg, "demo", MAC), "ctrl+option+shift+d")
-        self.assertEqual(toolbox.hotkey(cfg, "demo", WIN), "ctrl+alt+d")  # the other platform is untouched
-        demo = next(r for r in result["tools"] if r["id"] == "demo")
+        self.assertTrue(toolbox.is_on(cfg, "test-snap"))
+        self.assertEqual(toolbox.shortcuts(cfg, "test-snap", MAC)["left"], "ctrl+option+shift+left")
+        self.assertEqual(toolbox.hotkey(cfg, "test-demo", MAC), "ctrl+option+shift+d")
+        self.assertEqual(toolbox.hotkey(cfg, "test-demo", WIN), "ctrl+alt+d")  # the other platform is untouched
+        demo = next(r for r in result["tools"] if r["id"] == "test-demo")
         self.assertEqual(demo["label"], "⌃⌥⇧D")
 
     def test_save_refuses_clashes_and_saves_nothing(self):
         cfg = {}
-        for change, needle in (({"demo": {"hotkey": "ctrl+option+v"}}, "Clipboard"),
-                               ({"demo": {"hotkey": "option+space"}}, "Open Capy Space"),
-                               ({"demo": {"hotkey": "cmd+space"}}, "Spotlight"),
-                               ({"demo": {"hotkey": "ctrl+option+q"}}, "Click to Do"),
-                               ({"demo": {"hotkey": "nope+q"}}, "can’t be used")):
+        for change, needle in (({"test-demo": {"hotkey": "ctrl+option+v"}}, "Clipboard"),
+                               ({"test-demo": {"hotkey": "option+space"}}, "Open Capy Space"),
+                               ({"test-demo": {"hotkey": "cmd+space"}}, "Spotlight"),
+                               ({"test-demo": {"hotkey": "ctrl+option+q"}}, "Click to Do"),
+                               ({"test-demo": {"hotkey": "nope+q"}}, "can’t be used")):
             with self.subTest(change=change):
                 result = toolbox.save(cfg, {"tools": change}, MAC, persist)
                 self.assertIn(needle, result["error"])
                 self.assertEqual(cfg, {})
         # Two tools swapping into each other's keys in one save is checked as a whole.
-        result = toolbox.save(cfg, {"tools": {"snap": {"on": True, "shortcuts": {"left": "ctrl+option+d"}}}}, MAC, persist)
+        result = toolbox.save(cfg, {"tools": {"test-snap": {"on": True, "shortcuts": {"left": "ctrl+option+d"}}}}, MAC, persist)
         self.assertIn("Demo", result["error"])
 
     def test_turning_a_tool_off_frees_its_keys(self):
         cfg = {}
-        self.assertNotIn("error", toolbox.save(cfg, {"tools": {"demo": {"on": False}}}, MAC, persist))
-        result = toolbox.save(cfg, {"tools": {"snap": {"on": True, "shortcuts": {"left": "ctrl+option+d"}}}}, MAC, persist)
+        self.assertNotIn("error", toolbox.save(cfg, {"tools": {"test-demo": {"on": False}}}, MAC, persist))
+        result = toolbox.save(cfg, {"tools": {"test-snap": {"on": True, "shortcuts": {"left": "ctrl+option+d"}}}}, MAC, persist)
         self.assertNotIn("error", result)
 
     def test_existing_clash_is_reported_but_doesnt_block_other_saves(self):
         cfg = {"mac_captions_hotkey": "ctrl+option+d"}  # set before Demo existed
         self.assertEqual(toolbox.clashes(cfg, MAC)[0]["with"], "Live Captions")
-        self.assertNotIn("error", toolbox.save(cfg, {"tools": {"snap": {"on": True}}}, MAC, persist))
+        self.assertNotIn("error", toolbox.save(cfg, {"tools": {"test-snap": {"on": True}}}, MAC, persist))
 
     def test_bindings_and_publish(self):
-        cfg = {"toolbox": {"snap": {"on": True}}}
+        cfg = {"toolbox": {"test-snap": {"on": True}}}
         rows = toolbox.bindings(cfg, MAC)
-        self.assertIn({"tool": "demo", "shortcut": "", "keys": "ctrl+option+d", "page": ""}, rows)
-        self.assertIn({"tool": "snap", "shortcut": "left", "keys": "ctrl+option+left", "page": ""}, rows)
+        self.assertIn({"tool": "test-demo", "shortcut": "", "keys": "ctrl+option+d", "page": ""}, rows)
+        self.assertIn({"tool": "test-snap", "shortcut": "left", "keys": "ctrl+option+left", "page": ""}, rows)
         # The clipboard registers its own opening shortcut; only its paste-stack shortcut is registered here.
         self.assertEqual([r for r in rows if r["tool"] == "clipboard"],
                          [{"tool": "clipboard", "shortcut": "next", "keys": "ctrl+option+shift+v", "page": "clipboard"}])
@@ -129,11 +129,11 @@ class ToolboxTest(unittest.TestCase):
 
     def test_open_tool(self):
         calls = []
-        toolbox.register(toolbox.Tool(id="demo", name="Demo", opener=lambda cfg, action: calls.append(action)))
-        self.assertEqual(toolbox.open_tool({}, "demo", "stack"), {"ok": True})
+        toolbox.register(toolbox.Tool(id="test-demo", name="Demo", opener=lambda cfg, action: calls.append(action)))
+        self.assertEqual(toolbox.open_tool({}, "test-demo", "stack"), {"ok": True})
         self.assertEqual(calls, ["stack"])
         self.assertEqual(toolbox.open_tool({}, "clipboard"), {"ok": True, "page": "clipboard"})
-        self.assertFalse(toolbox.open_tool({}, "snap")["ok"])  # off
+        self.assertFalse(toolbox.open_tool({}, "test-snap")["ok"])  # off
         self.assertEqual(toolbox.open_tool({}, "missing")["error"], "Unknown tool.")
 
     def test_state_lists_core_shortcuts(self):
