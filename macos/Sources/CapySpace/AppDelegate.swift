@@ -52,6 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var minibar: MiniBarPanel?
     private var companion: ActiveCompanion?
     private var menuBarIcon: MenuBarIcon?
+    private var widgetFeed: WidgetFeed?
     private var serviceWasUp = false
     private var models: ModelSetup?
     private var modelsItem: NSMenuItem?
@@ -168,6 +169,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             client.call("/api/hub/inject", body: ["text": question]) { _ in self?.overlay?.show(view: "home") }
         }
         companion.openHub = { [weak self] view in self?.overlay?.show(view: view) }
+        // The desktop widget reads a snapshot this app keeps current (only while a widget is on the desktop).
+        if let feed = WidgetFeed(client: client) {
+            feed.log = { [weak overlay] message in overlay?.log(message) }
+            feed.start()
+            widgetFeed = feed
+        }
         self.models = models
         buildStatusItem()
         supervisor.start()
@@ -297,6 +304,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     private func handle(_ url: URL) {
+        if let view = WidgetLink.view(from: url.absoluteString) {  // a desktop widget opening one of Capy's pages
+            overlay?.show(view: view)
+            return
+        }
         guard let overlay, let question = CapyLink.question(from: url.absoluteString) else { return }
         guard !question.isEmpty, let client else { overlay.show(view: "home"); return }
         client.inject(question: question) { _ in overlay.show(view: "home") }
@@ -621,6 +632,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         menuBarIcon?.serviceChanged(up: up)
         // Once per start of the service: badge the icon if history is paused or notes are already being taken.
         defer { serviceWasUp = up }
+        if up && !serviceWasUp { widgetFeed?.refresh() }
         if up && !serviceWasUp {
             client?.call("/api/native/status") { [weak self] reply in
                 guard let self, let status = CapyStatus(reply) else { return }

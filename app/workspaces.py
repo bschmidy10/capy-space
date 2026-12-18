@@ -1,9 +1,12 @@
 """Encrypted bookmarks and user-saved search filters."""
+from datetime import date
 import json
 import math
 import os
 import tempfile
 import threading
+
+import history
 
 
 _lock = threading.Lock()
@@ -24,13 +27,27 @@ def _read(path, decrypt):
     return json.loads(payload)
 
 
+def _day(value):
+    """'' or a calendar day written YYYY-MM-DD."""
+    if value == "":
+        return True
+    try:
+        return isinstance(value, str) and len(value) == 10 and date.fromisoformat(value).isoformat() == value
+    except ValueError:
+        return False
+
+
 def _filter(kind, value):
     if not isinstance(value, dict):
         raise ValueError("Choose a valid search filter.")
     if kind == "history":
         app, days = value.get("app", ""), value.get("days", 0)
-        if isinstance(app, str) and len(app) <= 120 and type(days) is int and days in (0, 1, 7, 30):
-            return {"app": app.strip(), "days": days}
+        site, start, end = value.get("site", ""), value.get("from", ""), value.get("to", "")
+        if (isinstance(app, str) and len(app) <= 120 and type(days) is int and days in (0, 1, 7, 30)
+                and isinstance(site, str) and (not site.strip() or history.site_key(site))
+                and all(_day(d) for d in (start, end)) and not (start and end and end < start)):
+            extra = {"site": history.site_key(site) or "", "from": start, "to": end}
+            return {"app": app.strip(), "days": 0 if start or end else days, **{k: v for k, v in extra.items() if v}}
     else:
         query, mode, sort, order = (value.get(key) for key in ("query", "mode", "sort", "order"))
         if (isinstance(query, str) and len(query) <= 200 and mode in ("name", "path", "semantic")

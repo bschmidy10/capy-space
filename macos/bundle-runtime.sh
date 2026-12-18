@@ -122,7 +122,10 @@ while IFS= read -r -d '' f; do
     codesign --force --sign "${CODESIGN_IDENTITY:--}" "${nested_options[@]}" ${entitlements[@]+"${entitlements[@]}"} "$f"
   fi
 done < <(find "$RES/python" "$RES/capy/bin" -type f -print0)
-codesign --force "$timestamp" --options runtime --entitlements Resources/CapySpace.entitlements \
+# build-app.sh's entitlements carry the widget's app group; the extension itself is already signed.
+app_entitlements=build/CapySpace.entitlements
+[[ -f "$app_entitlements" ]] || app_entitlements=Resources/CapySpace.entitlements
+codesign --force "$timestamp" --options runtime --entitlements "$app_entitlements" \
   --sign "${CODESIGN_IDENTITY:--}" "$APP"
 codesign --verify --deep --strict "$APP"
 du -sh "$APP"

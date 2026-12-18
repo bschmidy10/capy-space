@@ -9,8 +9,10 @@
 	<!-- The server asks browsers which site is open (AppleScript), to honour excluded sites and private windows. -->
 	<key>com.apple.security.automation.apple-events</key>
 	<true/>
-	<!-- Click to Do's "Add to calendar" saves the confirmed event with EventKit (write-only access). -->
+	<!-- Calendar: the desktop widget lists upcoming meetings, and Click to Do's "Add to calendar" saves the confirmed
+	     event with EventKit. -->
 	<key>com.apple.security.personal-information.calendars</key>
 	<true/>
+	<!-- build-app.sh adds com.apple.security.application-groups here: the container the widget reads. -->
 </dict>
 </plist>

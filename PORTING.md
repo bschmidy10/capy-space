@@ -59,6 +59,25 @@ so questions that pull in a lot of screen history wait longer for the first word
 download rather than the default. Still to measure: battery draw over equal intervals, and memory pressure beside a
 busy desktop.
 
+#### Deep think on 36 GB Macs
+
+**Media setup… › Download deep think** (or `install-mac.sh --deep-model-only`) installs Inkling 2 Mini as Unsloth's
+UD-Q4_K_XL GGUF (17.6 GB), its F16 vision projector and its DSpark draft model (about 18.8 GB in all, Apache-2.0,
+pinned to one revision and checked by SHA-256) into `models/inkling2-mini/`, on Apple silicon with 36 GB or more. It
+loads only when asked ("think hard", Deep Think in the agent, the SIM reviewer) and unloads after 15 idle minutes, as
+on Windows. On a Mac every layer of the model and its drafter runs on the GPU through Metal (`-ngl 99`,
+`--n-gpu-layers-draft 99`); Windows keeps the CPU. Macs with less than 48 GB get a 16K context instead of 32K so the
+weights, the cache and the chat model stay inside the memory Metal may use. `llmbackend.DEEP` names the files, so a
+different deep think model means changing that and the `DEEP_*` pins in `install-mac.sh`.
+
+#### Natural voice on Mac
+
+**Media setup… › Download natural voice** (or `install-mac.sh --voice-only`; a source install also offers it)
+downloads Kokoro-82M (`kokoro-v1.0.onnx` and `voices-v1.0.bin`, 354 MB, Apache-2.0) from kokoro-onnx's GitHub release,
+checked by SHA-256. `kokoro-onnx` and its eSpeak NG loader are in `requirements-macos.txt`. On an M3 Pro it speaks
+5.9x faster than real time on the CPU with onnxruntime's default threads (5.4x with 8 threads; CoreML takes under half
+the graph and was no faster). Without it, spoken answers use the Mac's system voice.
+
 Use the same embedding model until a migration has been qualified. Changing the chat model does not require changing
 the search index. Keep the vision projector matched to the selected GGUF. Sports scores continue to use provider data.
 

@@ -67,3 +67,20 @@ fn bounded_batches_and_callback_cancellation() {
     assert!(serde_json::from_str::<Request>(r#"{"op":"execute","args":["DELETE FROM frames"]}"#).is_err());
 }
 
+
+#[test]
+fn filters_by_app_website_and_date_range() {
+    let db = database();
+    db.execute_batch("ALTER TABLE frames ADD COLUMN site TEXT;
+        UPDATE frames SET site='docs.github.com' WHERE id=8; UPDATE frames SET site='github.community' WHERE id=9;").unwrap();
+    let canoe = |args: Value| query(&db, Operation::MatchesFiltered, args);
+    assert_eq!(canoe(json!(["\"canoe\"",null,null,null,"github.com"])), [json!([8,"déjà blue [[canoe]]"])]);
+    assert_eq!(canoe(json!(["\"canoe\"",null,null,"fixture",null])), [json!([9,"[[canoe]] only"])]);
+    assert!(canoe(json!(["\"canoe\"",null,4.125,null,null])).is_empty());
+    assert_eq!(canoe(json!(["\"canoe\"",4.0,4.2,null,null])).len(), 2);
+    assert_eq!(query(&db, Operation::Filtered, json!([100.0,null,"FIXTURE",null,10])),
+               [json!([10,8.25,"Fixture","blue"]), json!([9,4.125,"Fixture","two"])]);
+    assert_eq!(query(&db, Operation::Filtered, json!([8.25,4.0,null,null,10])).len(), 2);
+    assert_eq!(query(&db, Operation::Filtered, json!([100.0,null,null,"github.com",10])), [json!([8,4.125,"Sketch","one"])]);
+    assert_eq!(query(&db, Operation::FilterMeta, json!(["[9]"])), [json!([9,4.125,"Fixture","github.community"])]);
+}
