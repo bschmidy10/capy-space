@@ -160,3 +160,40 @@
   #preferences #prefSections button[aria-current="page"] { border-color: Highlight; }
 }
 
+
+/* Privacy dashboard (Settings › Privacy & recording) */
+#preferences .privacy-dashboard { display: grid; gap: 8px; min-width: 0; }
+#preferences .privacy-dashboard h3 { margin: 10px 0 2px; }
+#preferences .privacy-dashboard h3:first-child { margin-top: 0; }
+#preferences .privacy-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+#preferences .privacy-list > li {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+#preferences .privacy-list > li:last-child { border-bottom: 0; }
+#preferences .privacy-list .pref-copy { display: grid; gap: 3px; min-width: 0; flex: 1; }
+#preferences .privacy-state {
+  flex: none; padding: 2px 9px; border-radius: 999px; font-size: .8rem; font-weight: 600;
+  background: var(--hover); color: var(--muted);
+}
+#preferences .privacy-state.on { color: var(--accent); background: var(--workspace-accent-bg); }
+#preferences .privacy-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+#preferences .privacy-chip {
+  padding: 2px 8px; border-radius: 7px; background: var(--hover); font-size: .82rem; overflow-wrap: anywhere;
+}
+#preferences .privacy-path { overflow-wrap: anywhere; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .82rem; }
+#preferences .privacy-disk > li { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(60px, 1fr) auto; }
+#preferences .privacy-bar { height: 6px; border-radius: 3px; background: var(--hover); overflow: hidden; }
+#preferences .privacy-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+#preferences .privacy-disk-size { font-variant-numeric: tabular-nums; color: var(--text2); }
+#preferences .privacy-requests { width: 100%; border-collapse: collapse; font-size: .86rem; }
+#preferences .privacy-requests th { text-align: left; font-weight: 600; color: var(--text2); padding: 4px 6px 4px 0; }
+#preferences .privacy-requests td {
+  padding: 5px 6px 5px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere;
+}
+#preferences .privacy-requests td:nth-child(3) { font-variant-numeric: tabular-nums; }
+#preferences .privacy-empty { margin: 0; }
+@container (max-width: 520px) {
+  #preferences .privacy-disk > li { grid-template-columns: minmax(0, 1fr) auto; }
+  #preferences .privacy-bar { display: none; }
+}

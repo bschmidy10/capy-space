@@ -72,12 +72,17 @@ jobs:
             echo "::error::Set MACOS_SPARKLE_PUBLIC_KEY to the Capy Space updater public key."
             exit 1
           fi
-          version="${GITHUB_REF_NAME#v}"
-          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo "::error::Publish stable releases using a vMAJOR.MINOR.PATCH tag."
+          # vMAJOR.MINOR.PATCH is a regular release; vMAJOR.MINOR.PATCH-beta.N is a beta (macos-publish-beta.yml).
+          # Both carry the plain version in the app; the build number orders them for Sparkle.
+          if [[ "${GITHUB_REF_NAME#v}" =~ ^((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))(-beta\.[1-9][0-9]*)?$ ]]; then
+            version="${BASH_REMATCH[1]}"
+            channel="$([[ -n "${BASH_REMATCH[5]}" ]] && echo beta || echo stable)"
+          else
+            echo "::error::Tag releases vMAJOR.MINOR.PATCH, or vMAJOR.MINOR.PATCH-beta.N for a beta."
             exit 1
           fi
           {
+            echo "CAPY_RELEASE_CHANNEL=$channel"
             echo "CAPY_NOTARIZE=1"
             echo "CAPY_SPARKLE_PUBLIC_KEY=$SPARKLE_PUBLIC_KEY"
             echo "CAPY_RELEASE_REPOSITORY=$GITHUB_REPOSITORY"
@@ -364,7 +369,8 @@ jobs:
               shasum -a 256 qa-appcast.xml >> SHA256SUMS
             fi
             jq -n --arg tag "$GITHUB_REF_NAME" --arg commit "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" \
-              '{tag:$tag, commit:$commit, run:$run}' > candidate.json
+              --arg channel "$CAPY_RELEASE_CHANNEL" \
+              '{tag:$tag, commit:$commit, run:$run, channel:$channel}' > candidate.json
           )
           echo "verified=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4

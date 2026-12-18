@@ -386,9 +386,15 @@ function renderMorePrefs(p, shortcuts) {
   const box = $("#prefGroups");
   const mac = p.platform === "macos" || p.auth_method === "Touch ID";
   const windows = p.platform ? p.platform === "windows" : !mac;
+  const nativeMac = window.chrome?.webview?.platform === "macos";
   box.innerHTML = `
     <section class="pref-group" id="prefs-privacy" data-icon="lock" aria-labelledby="prefs-privacy-title" hidden><h2 id="prefs-privacy-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("lock")}</span>Privacy &amp; recording</h2>
     <div class="pref-body">
+    <details class="pref-sub" id="prefs-dashboard"><summary>Privacy dashboard</summary>
+    <div class="prefs" id="privacyDash"><span class="muted" role="status">Loading…</span></div>
+    </details>
+    ${nativeMac ? `<div class="prefs"><div class="pref"><div class="pref-copy"><b>Permissions checkup</b><span class="muted">See which Mac permissions Capy has, what each one is for, and open the right System Settings pane.</span></div>
+      <button type="button" class="btn" id="prefPermissions">Check permissions…</button></div></div>` : ""}
     <h3>Device lock</h3><div class="prefs">
       ${tog("lock_with_hello", mac ? "Lock with Touch ID or Mac password" : "Lock with Windows Hello",
         mac ? "Authenticate once to view protected history and files. Capy pauses access while your Mac is locked."
@@ -540,6 +546,13 @@ function renderMorePrefs(p, shortcuts) {
     </div></section>
     <section class="pref-group" id="prefs-advanced" data-icon="settings" aria-labelledby="prefs-advanced-title" hidden><h2 id="prefs-advanced-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("settings")}</span>Advanced &amp; diagnostics</h2>
     <div class="pref-body">
+    ${nativeMac ? `<details class="pref-sub" id="prefs-support"><summary>Help &amp; removal</summary><div class="prefs">
+      <div class="pref"><div class="pref-copy"><b>Report a problem</b><span class="muted">Saves Capy’s logs and basic Mac details in one zip on your Desktop, with keys, tokens, passwords and email addresses removed. Nothing is sent; you choose where it goes.</span></div>
+        <button type="button" class="btn" id="prefReportProblem">Report a problem…</button></div>
+      <div class="pref"><div class="pref-copy"><b>Beta updates</b><span class="muted">Get test builds before everyone else. Choose it from the Capy Space menu under Advanced › Setup.</span></div></div>
+      <div class="pref"><div class="pref-copy"><b>Remove Capy Space from this Mac</b><span class="muted">Deletes your history, notes, models and settings, the data key in Keychain and the login item, then lists the permissions to turn off.</span></div>
+        <button type="button" class="btn danger" id="prefRemoveCapy">Remove Capy Space…</button></div>
+    </div></details>` : ""}
     <details class="pref-sub" id="prefs-devicechecks"><summary>Device checks</summary>
       <div id="deviceChecks"><p class="muted">Device checks are unavailable.</p></div></details>
     <details class="pref-sub" id="prefs-health"><summary>Health</summary>
@@ -599,8 +612,12 @@ function renderMorePrefs(p, shortcuts) {
   const loaders = [
     ["prefs-backup", "bkbox", renderBackup], ["prefs-memory", "membox", renderMemory],
     ["prefs-power", "pwrbox", renderPower], ["prefs-health", "prefsHealth", renderPrefsHealth],
-    ["prefs-selfcheck", "scbox", renderSelfcheck], ["prefs-sim", "simbox", renderSim]
+    ["prefs-selfcheck", "scbox", renderSelfcheck], ["prefs-sim", "simbox", renderSim],
+    ["prefs-dashboard", "privacyDash", renderPrivacyDashboard]
   ];
+  box.querySelector("#prefPermissions")?.addEventListener("click", () => window.chrome.webview.postMessage("permissions-checkup"));
+  box.querySelector("#prefReportProblem")?.addEventListener("click", () => window.chrome.webview.postMessage("report-problem"));
+  box.querySelector("#prefRemoveCapy")?.addEventListener("click", () => window.chrome.webview.postMessage("remove-capy"));
   for (const [id, contentId, render] of loaders) {
     const panel = box.querySelector("#" + id);
     if (!panel) continue; // Some sections, such as Windows power modes, are platform-specific.
@@ -753,6 +770,74 @@ function renderMorePrefs(p, shortcuts) {
     const r = await api("/api/history/delete_all", { confirm: "DELETE" });
     alert(`Deleted ${r.deleted} snapshots.`);
   });
+}
+
+// ---------------------------------------------------------------- privacy dashboard
+function formatBytes(n) {
+  if (!(n > 0)) return "0 KB";
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = n / 1024, unit = 0;
+  while (value >= 1000 && unit < units.length - 1) { value /= 1024; unit++; }
+  return `${value >= 100 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
+}
+
+function privacyTime(seconds) {
+  const when = new Date(seconds * 1000);
+  const today = new Date().toDateString() === when.toDateString();
+  return today ? when.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"})
+    : when.toLocaleString([], {month:"short", day:"numeric", hour:"numeric", minute:"2-digit"});
+}
+
+async function renderPrivacyDashboard() {
+  const el = $("#privacyDash");
+  if (!el) return;
+  const d = await api("/api/privacy/summary");
+  if (!el.isConnected) return;
+  const chips = (items, empty) => items.length
+    ? `<div class="privacy-chips">${items.map(item => `<span class="privacy-chip">${esc(item)}</span>`).join("")}</div>`
+    : `<span class="muted">${empty}</span>`;
+  const onOff = on => `<span class="privacy-state ${on ? "on" : "off"}">${on ? "On" : "Off"}</span>`;
+  const ex = d.excluded, net = d.network;
+  const parts = d.storage.parts.filter(part => part.bytes > 0).sort((a, b) => b.bytes - a.bytes);
+  const largest = parts.length ? parts[0].bytes : 1;
+  const requests = net.requests || [];
+  el.innerHTML = `<div class="privacy-dashboard">
+    <h3>What Capy records now</h3>
+    <ul class="privacy-list">${d.recording.map(row => `<li><span class="pref-copy"><b>${esc(row.label)}</b><span class="muted">${esc(row.detail)}</span></span>${onOff(row.on)}</li>`).join("")}</ul>
+    <h3>Never recorded</h3>
+    <ul class="privacy-list">
+      <li><span class="pref-copy"><b>Private browsing windows</b><span class="muted">Skipped before anything is saved.</span></span>${onOff(ex.private_windows)}</li>
+      <li><span class="pref-copy"><b>Secrets in snapshots</b><span class="muted">Card numbers, IBANs, ID numbers, keys and passwords are covered before saving.</span></span>${onOff(ex.redact_secrets)}</li>
+      <li><span class="pref-copy"><b>Apps</b>${chips(ex.apps, "No apps excluded.")}</span></li>
+      <li><span class="pref-copy"><b>Window titles containing</b>${chips(ex.titles, "No title words excluded.")}</span></li>
+      <li><span class="pref-copy"><b>Websites</b>${chips(ex.sites, "No websites excluded.")}</span></li>
+    </ul>
+    <div class="row"><button type="button" class="btn sm" id="privacyEditExclusions">Edit exclusions</button></div>
+    <h3>Disk use</h3>
+    <p class="muted">${formatBytes(d.storage.total)} in all, in <span class="privacy-path">${esc(d.storage.folder)}</span>.</p>
+    <ul class="privacy-list privacy-disk">${parts.map(part => `<li><span class="privacy-disk-label">${esc(part.label)}</span>
+      <span class="privacy-bar" aria-hidden="true"><span style="width:${Math.max(2, Math.round(part.bytes / largest * 100))}%"></span></span>
+      <span class="privacy-disk-size">${formatBytes(part.bytes)}</span></li>`).join("") || `<li class="muted">Nothing saved yet.</li>`}</ul>
+    <h3>Web requests Shield allowed</h3>
+    <p class="muted">${net.shield ? "Capy Shield is on: only the fixed requests listed below can leave this computer." : "Capy Shield is off: web answers and other features may go online."}
+      Since ${esc(privacyTime(net.since))}, these are every connection beyond this computer made by Capy’s service. Host names only; what was sent isn’t kept.
+      Model downloads you start from Media setup aren’t included.</p>
+    ${requests.length ? `<table class="privacy-requests"><thead><tr><th scope="col">Host</th><th scope="col">Why it was allowed</th><th scope="col">Times</th><th scope="col">Last</th></tr></thead>
+      <tbody>${requests.map(r => `<tr><td>${esc(r.host)}${r.port && r.port !== 443 ? `:${r.port}` : ""}</td><td>${esc(r.reason)}</td><td>${r.count}</td><td>${esc(privacyTime(r.last))}</td></tr>`).join("")}</tbody></table>
+      ${requests.length >= net.limit ? `<p class="muted">Showing the latest ${net.limit}.</p>` : ""}`
+      : `<p class="privacy-empty">No web requests since ${esc(privacyTime(net.since))}.</p>`}
+    <div class="row"><button type="button" class="btn sm" id="privacyRefresh">Refresh</button></div>
+  </div>`;
+  $("#privacyRefresh").onclick = () => renderPrivacyDashboard().catch(() => {
+    if (el.isConnected) el.textContent = "Couldn’t load the privacy dashboard. Close and reopen it to retry.";
+  });
+  $("#privacyEditExclusions").onclick = () => {
+    const panel = $("#prefs-exclusions");
+    if (!panel) return;
+    panel.open = true;
+    panel.scrollIntoView({block:"start", behavior:"smooth"});
+    panel.querySelector("textarea")?.focus({preventScroll:true});
+  };
 }
 
 async function renderPrefsHealth() {

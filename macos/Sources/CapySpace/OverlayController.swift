@@ -112,6 +112,9 @@ final class OverlayController: NSObject {
     var onPrivacySetup: (() -> Void)?
     var onCheckForUpdates: (() -> Void)?
     var onCheckShortcuts: (() -> Void)?
+    var onPermissionsCheckup: (() -> Void)?
+    var onReportProblem: (() -> Void)?
+    var onRemoveCapy: (() -> Void)?
     /// Settings saved new shortcuts to config.json: register them again and say which ones another app holds.
     var onReloadShortcuts: (() -> [String])?
     var onToggleCaptions: (() -> Void)?
@@ -638,6 +641,9 @@ final class OverlayController: NSObject {
         case "open-privacy": onPrivacySetup?()
         case "check-for-updates": onCheckForUpdates?()
         case "check-shortcuts": onCheckShortcuts?()
+        case "permissions-checkup": hide(restoreFocus: false); onPermissionsCheckup?()
+        case "report-problem": hide(restoreFocus: false); onReportProblem?()
+        case "remove-capy": hide(restoreFocus: false); onRemoveCapy?()
         case "reload-shortcuts": post(["type": "shortcuts-applied", "failed": onReloadShortcuts?() ?? []])
         case "toggle-captions": onToggleCaptions?()
         case "toggle-workspace": toggleWorkspace()
