@@ -66,3 +66,42 @@ class ReplyRecovery(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Launcher(unittest.TestCase):
+    """The launcher list in the Windows bar: Enter and Ctrl+1-9 run rows, and nothing runs for stale text."""
+
+    def setUp(self):
+        self.bar = minibar.MiniBar(Mock())
+        self.bar.w = Mock()
+        self.bar.out = Mock(winfo_ismapped=Mock(return_value=False))
+        self.bar.entry = Mock(get=Mock(return_value="2*21"))
+        self.bar.hide = Mock()
+        self.bar.send = Mock()
+        self.bar.items_for = "2*21"
+        self.bar.items = [{"id": "calc:2*21", "kind": "calc", "title": "42", "action": {"type": "copy", "text": "42"}},
+                          {"id": "ask", "kind": "ask", "title": "Ask", "action": {"type": "ask", "q": "2*21"}}]
+
+    def test_enter_runs_the_selected_row(self):
+        with patch.object(minibar, "_post_quietly"):
+            self.bar._enter()
+        self.bar.root.clipboard_append.assert_called_once_with("42")
+        self.bar.hide.assert_called_once()
+
+    def test_ask_row_sends_the_typed_question(self):
+        with patch.object(minibar, "_post_quietly"):
+            self.bar._run(1)
+        self.bar.send.assert_called_once_with(None)
+
+    def test_enter_waits_for_the_list_of_the_final_text(self):
+        self.bar.items_for = "2*2"
+        with patch.object(self.bar, "_search_now") as search:
+            self.bar._enter()
+        self.assertTrue(self.bar.enter_pending)
+        search.assert_called_once()
+        self.bar.root.clipboard_append.assert_not_called()
+
+    def test_nothing_runs_while_an_answer_is_shown(self):
+        self.bar.out.winfo_ismapped.return_value = True
+        self.bar._run(0)
+        self.bar.root.clipboard_append.assert_not_called()

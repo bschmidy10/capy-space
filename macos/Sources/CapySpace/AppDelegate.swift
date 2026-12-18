@@ -181,6 +181,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             guard let client else { return }
             client.call("/api/hub/inject", body: ["text": question]) { _ in self?.overlay?.show(view: "home") }
         }
+        // The launcher's rows: hub pages, and Toolbox commands run the same way as their shortcuts.
+        minibar.openView = { [weak self] view in self?.overlay?.show(view: view) }
+        minibar.runTool = { tool, shortcut in ToolboxHub.shared.open(tool, shortcut: shortcut) }
         companion.openHub = { [weak self] view in self?.overlay?.show(view: view) }
         // The desktop widget reads a snapshot this app keeps current (only while a widget is on the desktop).
         if let feed = WidgetFeed(client: client) {

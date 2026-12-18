@@ -59,7 +59,7 @@ async function showPrefs() {
     return;
   }
   const rows = [["hub_hotkey", "Open Capy Space (this window)", true], ["clicktodo_hotkey", "Click to Do", false],
-    ["captions_hotkey", "Live captions", false], ["files_hotkey", "Files", false], ["clipboard_hotkey", "Clipboard picker", false], ["minibar_hotkey", "Mini ask bar (over any app)", false]];
+    ["captions_hotkey", "Live captions", false], ["files_hotkey", "Files", false], ["clipboard_hotkey", "Clipboard picker", false], ["minibar_hotkey", "Launcher and Ask Capy (mini bar)", false]];
   const shortcuts = `<h3>Keyboard shortcuts</h3>
     <p class="muted" id="shortcutHelp">Focus a box, press your shortcut, then save. Delete turns off the Clipboard shortcut.</p>
     ${(p.failed || []).length ? `<p class="pref-warning" role="status">Unavailable shortcuts: ${esc(p.failed.map(HOTKEY_LABEL).join(", "))}</p>` : ""}
@@ -138,7 +138,7 @@ async function showPrefs() {
 // ---------------------------------------------------------------- Mac shortcut editor
 // The Mac app registers its own global shortcuts from config.json. Settings records new keys, the server saves them,
 // and the app registers them again at once and reports any that another app already holds.
-const MAC_SHORTCUTS = [["mac_hotkey", "Open Capy Space"], ["mac_minibar_hotkey", "Ask Capy (mini bar)"],
+const MAC_SHORTCUTS = [["mac_hotkey", "Open Capy Space"], ["mac_minibar_hotkey", "Launcher and Ask Capy (mini bar)"],
   ["mac_clipboard_hotkey", "Clipboard picker"], ["mac_captions_hotkey", "Live captions"], ["mac_clicktodo_hotkey", "Click to Do"]];
 const MAC_KEY_GLYPH = {ctrl:"⌃", option:"⌥", shift:"⇧", cmd:"⌘"};
 function macShortcutLabel(combo) {

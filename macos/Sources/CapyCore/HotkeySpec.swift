@@ -59,13 +59,15 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
         return fromConfig(data: data, key: "mac_clicktodo_hotkey", fallback: defaultClickToDoSpec)
     }
 
-    /// The mini bar shortcut: `mac_minibar_hotkey` in config.json. It is off unless set in Settings, because ⌥Space
-    /// and the overlay are the one main way to ask on the Mac.
-    public static let defaultMinibarSpec = "off"
+    /// The launcher (mini bar) shortcut: `mac_minibar_hotkey` in config.json. ⌃⌥Space by default, next to ⌥Space
+    /// for the full overlay: the launcher opens apps, files and tools as well as asking.
+    public static let defaultMinibarSpec = "ctrl+option+space"
 
-    /// Reads `mac_minibar_hotkey`; missing, "off", "" or invalid leaves the mini bar without a shortcut.
+    /// Reads `mac_minibar_hotkey`; "off" or "" leaves the launcher without a shortcut, and a missing or invalid value
+    /// falls back to the default.
     public static func minibarFromConfig(data: Data?) -> HotkeySpec? {
-        fromConfig(data: data, key: "mac_minibar_hotkey", fallback: defaultMinibarSpec)
+        if ToolboxBindings.isSwitchedOff("launcher", config: data) { return nil }  // Settings › Toolbox
+        return fromConfig(data: data, key: "mac_minibar_hotkey", fallback: defaultMinibarSpec)
     }
 
     /// Reads `mac_hotkey` from config.json; a missing, unreadable or invalid value falls back to the default.
