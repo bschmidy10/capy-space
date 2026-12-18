@@ -38,7 +38,7 @@ final class RemoveCapy {
         guard confirm(plan) else { return }
         log?("removing Capy Space from this Mac")
         closeWindows?()
-        let finish = { [weak self] in
+        let finish: () -> Void = { [weak self] in
             Task { @MainActor in self?.remove(plan) }
         }
         if let stopService { stopService(finish) } else { finish() }
