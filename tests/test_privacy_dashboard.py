@@ -2,7 +2,6 @@
 import http.client
 import os
 from pathlib import Path
-import socket
 import sys
 import tempfile
 import unittest

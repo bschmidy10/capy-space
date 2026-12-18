@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import threading
 import time
+from typing import Any
 
 import shieldpolicy
 
@@ -26,7 +27,7 @@ _PARTS = (
 )
 _LOG_SUFFIXES = (".log", ".log.1", ".log.2", ".log.3")
 _CACHE_SECONDS = 60
-_cache = {"at": 0.0, "key": None, "value": None}
+_cache: dict[str, Any] = {"at": 0.0, "key": None, "value": None}
 _cache_lock = threading.Lock()
 
 
@@ -82,7 +83,7 @@ def storage(root: Path) -> dict:
             logs += _size(child)
         else:
             other += _size(child)
-    parts = [{"id": key, "label": label, "bytes": sizes[key]} for key, label, _ in _PARTS]
+    parts: list[dict[str, Any]] = [{"id": key, "label": label, "bytes": sizes[key]} for key, label, _ in _PARTS]
     parts.append({"id": "logs", "label": "Logs", "bytes": logs})
     parts.append({"id": "other", "label": "Other app data (settings, state, temporary files)", "bytes": other})
     models = _size(root / "models")
