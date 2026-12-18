@@ -20,6 +20,11 @@ def persist(cfg, changes):
 class ToolboxTest(unittest.TestCase):
     def setUp(self):
         toolbox.load()
+        # These tests use their own tools' keys: set aside every real tool but the clipboard while they run.
+        for tool in toolbox.tools():
+            if tool.id != "clipboard":
+                toolbox.unregister(tool.id)
+                self.addCleanup(toolbox.register, tool)
         self.addCleanup(toolbox.unregister, "test-demo")
         self.addCleanup(toolbox.unregister, "test-snap")
         toolbox.register(toolbox.Tool(
