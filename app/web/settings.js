@@ -518,8 +518,7 @@ function renderMorePrefs(p, shortcuts) {
       ${tog("clipboard_history", "Clipboard history", "Save copied text on this device. Capy skips excluded apps, private windows, and recognized secrets.")}
       ${tog("clipboard_auto_paste", "Paste when selecting in the Clipboard picker", "Paste into the app you opened the picker from. When off, Enter copies and Alt+Enter pastes.")}
       ${windows || mac ? tog("clipboard_images", "Save copied images", "Save copied images in Clipboard history. Images may contain private details.") : ""}
-      ${windows ? tog("clipboard_media", "Save formatting and file lists", "Keep supported text formatting and the paths of copied files in Clipboard history.")
-        : mac ? tog("clipboard_media", "Save text formatting", "Keep supported formatting for copied text in Clipboard history.") : ""}
+      ${windows || mac ? tog("clipboard_media", "Save formatting and file lists", "Keep supported text formatting and the paths of copied files in Clipboard history.") : ""}
       <div class="pref" style="align-items:flex-start"><label for="pref-files_roots"><b>Folders to index<br><span class="muted" style="font-weight:400">${mac ? "One full folder path per line. An empty list indexes no folders." : "One per line. Leave empty to use the default folders."}</span></b></label>
         <textarea id="pref-files_roots" data-pk="files_roots" data-list="1" rows="4" class="hkrec" style="width:340px" placeholder="${esc((p.files_roots_effective || []).join("\n"))}">${lines(p.files_roots)}</textarea></div>
     </div>

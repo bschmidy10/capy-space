@@ -132,7 +132,9 @@ original working name). It asks before every download and shows its source and s
   use the menu-bar icon. The mini bar can get its own shortcut in Settings › Shortcuts.
 - Tap **⌘** twice to ask about the window you're in
 - **Dock as Side Panel** in the menu keeps Capy as a narrow column beside your apps
-- **Ask Capy about this** in the Services menu sends selected text or files to Capy
+- **Ask Capy about this** in the Services menu sends selected text or files to Capy, and Finder's Quick Actions
+  summarize a file, ask about it or find similar files
+- Shortcuts and Siri can ask Capy, search your history or files, and summarize the clipboard
 - Private data (history, files, meetings) is locked behind **Touch ID** or your Mac password
 
 **Windows**

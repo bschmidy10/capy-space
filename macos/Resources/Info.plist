@@ -39,6 +39,8 @@
 	<string>Capy Space listens only while you hold the talk button, record meeting notes, or have "Hey Capy" turned on. Audio stays on this Mac.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>While you hold ⌘ to talk, or with Shield on, Capy Space turns your speech into text with the Mac's on-device recognizer. Audio never leaves this Mac.</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>When you choose Add to calendar in Click to Do and confirm the event, Capy Space saves it to your default calendar. It never reads your calendars.</string>
 	<key>NSSupportsAutomaticTermination</key>
 	<false/>
 	<key>NSServices</key>
@@ -52,6 +54,53 @@
 			<string>Capy Space</string>
 			<key>NSSendTypes</key>
 			<array><string>public.utf8-plain-text</string><string>public.file-url</string><string>NSFilenamesPboardType</string></array>
+			<!-- Always present, even empty: without it macOS registers a service but doesn't show it. -->
+			<key>NSRequiredContext</key>
+			<dict/>
+		</dict>
+		<!-- Finder's right-click Quick Actions / Services, the Mac counterparts of the Windows Explorer
+		     "Capy Space > Summarize / Ask about this file / Find similar files" menu (myrecall.ps1 file-menu-on). -->
+		<dict>
+			<key>NSMenuItem</key>
+			<dict><key>default</key><string>Summarize with Capy</string></dict>
+			<key>NSMessage</key>
+			<string>summarizeFileWithCapy</string>
+			<key>NSPortName</key>
+			<string>Capy Space</string>
+			<key>NSServiceDescription</key>
+			<string>Summarize the selected file with Capy Space, on this Mac.</string>
+			<key>NSSendFileTypes</key>
+			<array><string>public.content</string></array>
+			<key>NSRequiredContext</key>
+			<dict/>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict><key>default</key><string>Ask Capy about this file</string></dict>
+			<key>NSMessage</key>
+			<string>askCapyAboutFile</string>
+			<key>NSPortName</key>
+			<string>Capy Space</string>
+			<key>NSServiceDescription</key>
+			<string>Ask Capy Space a question about the selected file.</string>
+			<key>NSSendFileTypes</key>
+			<array><string>public.content</string></array>
+			<key>NSRequiredContext</key>
+			<dict/>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict><key>default</key><string>Find similar files with Capy</string></dict>
+			<key>NSMessage</key>
+			<string>findSimilarFilesWithCapy</string>
+			<key>NSPortName</key>
+			<string>Capy Space</string>
+			<key>NSServiceDescription</key>
+			<string>Find files in your Capy Space index that are like the selected file.</string>
+			<key>NSSendFileTypes</key>
+			<array><string>public.content</string></array>
+			<key>NSRequiredContext</key>
+			<dict/>
 		</dict>
 	</array>
 	<!-- The hub is plain HTTP on 127.0.0.1 only; every other load is blocked by the app's content rules. -->

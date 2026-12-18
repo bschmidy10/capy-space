@@ -125,6 +125,22 @@ class ActionEndpoint(unittest.TestCase):
         self.assertIn("SUMMARY:Dentist", path.read_text(encoding="utf-8"))
         path.unlink()
 
+    def test_calendar_direct_returns_the_event_without_opening_anything(self):
+        handler = FakeHandler()
+        reply = '{"title": "Dentist", "start": "2026-12-18T09:30", "end": null, "location": "Main St", "notes": null}'
+        with patch.object(self.mr, "stream_chat", lambda cfg, messages, write, **kw: write(reply)), \
+             patch.object(self.mr.shieldpolicy, "enabled", return_value=False), \
+             patch.object(self.mr.shieldpolicy, "require_unprotected", return_value=None), \
+             patch.object(self.mr.capyplatform, "open_path", side_effect=AssertionError):
+            self.mr.clicktodo_action(handler, {}, {"action": "Calendar", "text": "Dentist Friday 9:30", "direct": True})
+        self.assertEqual(handler.status, 200)
+        self.assertEqual(handler.reply, {"title": "Dentist", "start": "2026-12-18T09:30", "end": "2026-12-18T10:30",
+                                         "location": "Main St", "notes": ""})
+
+    def test_event_fields_fix_a_backwards_end(self):
+        fields = clickactions.event_fields({"title": " ", "start": "2026-12-18T15:00", "end": "2026-12-18T14:00"})
+        self.assertEqual((fields["title"], fields["end"]), ("Event", "2026-12-18T16:00"))
+
     def test_calendar_respects_capy_shield(self):
         handler = FakeHandler()
         with patch.object(self.mr, "stream_chat", side_effect=AssertionError), \

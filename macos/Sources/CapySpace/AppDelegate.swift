@@ -348,7 +348,106 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
     }
 
+    // MARK: Finder Quick Actions (Services on a selected file)
+
+    /// The one local file a Finder service was given, or nil with the reason in `error`.
+    private func serviceFile(_ pasteboard: NSPasteboard, _ error: AutoreleasingUnsafeMutablePointer<NSString?>?) -> String? {
+        let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        let paths = urls.compactMap { $0.isFileURL && ($0.host == nil || $0.host == "" || $0.host == "localhost") ? $0.path : nil }
+        guard paths.count == 1, urls.count == 1 else {
+            error?.pointee = paths.isEmpty ? "Select a file in Finder first." : "Select one file at a time."
+            return nil
+        }
+        return paths[0]
+    }
+
+    /// "Summarize with Capy": the mini bar opens with the file attached and summarizes it straight away, as the
+    /// Windows Explorer menu does (app/minibar.py's PROMPTS["summarize"]).
+    @objc(summarizeFileWithCapy:userData:error:)
+    func summarizeFileWithCapy(_ pasteboard: NSPasteboard, userData: String?,
+                               error: AutoreleasingUnsafeMutablePointer<NSString?>?) {
+        guard let path = serviceFile(pasteboard, error) else { return }
+        minibar?.show(file: path, ask: MiniBarPanel.summarizePrompt)
+    }
+
+    /// "Ask Capy about this file": the mini bar opens with the file attached, ready for your question.
+    @objc(askCapyAboutFile:userData:error:)
+    func askCapyAboutFile(_ pasteboard: NSPasteboard, userData: String?,
+                          error: AutoreleasingUnsafeMutablePointer<NSString?>?) {
+        guard let path = serviceFile(pasteboard, error) else { return }
+        minibar?.show(file: path, ask: nil)
+    }
+
+    /// "Find similar files with Capy": Ask Capy opens on files like this one from the file index.
+    @objc(findSimilarFilesWithCapy:userData:error:)
+    func findSimilarFilesWithCapy(_ pasteboard: NSPasteboard, userData: String?,
+                                  error: AutoreleasingUnsafeMutablePointer<NSString?>?) {
+        guard let path = serviceFile(pasteboard, error) else { return }
+        Task {
+            guard let client = try? await readyClient(), !terminating else { return }
+            client.call("/api/hub/inject", body: ["nav": "similar", "path": path]) { [weak self] _ in
+                self?.overlay?.show(view: "home")
+            }
+        }
+    }
+
     func showCapy() { overlay?.show(view: "home") }
+
+    // MARK: Shortcuts, Siri and Spotlight actions (CapyIntents.swift)
+
+    /// Ask Capy Space one question and hand back the whole answer (as the mini bar would show it).
+    func answer(_ question: String) async throws -> String {
+        let client = try await readyClient()
+        let (response, bytes) = try await client.stream("/api/quick", body: ["q": String(question.prefix(QuickAnswer.maxQuestion)),
+                                                                            "events": true])
+        if response.statusCode == 423 {
+            throw CapyIntentError.action("Capy Space is locked. Open it and unlock with Touch ID to ask about your history, files or meetings.")
+        }
+        guard (200..<300).contains(response.statusCode) else {
+            throw CapyIntentError.action("Capy Space couldn’t answer (\(response.statusCode)).")
+        }
+        var text = ""
+        for try await line in bytes.lines {
+            if case .text(let piece)? = QuickAnswer.parse(line: line) { text += piece }
+        }
+        let answer = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !answer.isEmpty else { throw CapyIntentError.action("Capy returned no answer.") }
+        return answer
+    }
+
+    /// Search screen history or files: the same wording the Windows Command Palette extension uses, so the hub
+    /// routes it the same way. Ask Capy opens to show the results.
+    func search(_ question: String) async throws {
+        let client = try await readyClient()
+        guard await client.request("/api/hub/inject", body: ["text": String(question.prefix(1000))]) != nil else {
+            throw CapyIntentError.action("Couldn’t reach Capy Space.")
+        }
+        overlay?.show(view: "home")
+    }
+
+    /// Summarize whatever text is on the clipboard with Click to Do's Summarize prompt, on this Mac.
+    func summarizeClipboard() async throws -> String {
+        let board = NSPasteboard.general
+        let types = Set((board.types ?? []).map(\.rawValue))
+        guard types.isDisjoint(with: ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"]) else {
+            throw CapyIntentError.action("The clipboard holds something marked private, so Capy left it alone.")
+        }
+        guard let text = board.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
+            throw CapyIntentError.action("There’s no text on the clipboard to summarize.")
+        }
+        guard text.unicodeScalars.count <= 16_000 else {
+            throw CapyIntentError.action("The clipboard text is too long. Copy at most 16,000 characters.")
+        }
+        let client = try await readyClient()
+        var summary = ""
+        if let error = await client.stream("/api/clicktodo/action", body: ["action": "Summarize", "text": text],
+                                           onText: { summary += $0 }) {
+            throw CapyIntentError.action(error)
+        }
+        let result = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !result.isEmpty else { throw CapyIntentError.action("Capy returned no summary.") }
+        return result
+    }
 
     private func readyClient() async throws -> HubClient {
         guard let client else { throw CapyIntentError.unavailable }
