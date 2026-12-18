@@ -520,7 +520,7 @@ class DeepThink(unittest.TestCase):
             self.assertFalse(self.llm.deep_supported_mac())
 
     def test_installer_pins_every_file_the_app_uses(self):
-        script = (APP.parent / "install-mac.sh").read_text()
+        script = (APP.parent / "install-mac.sh").read_text(encoding="utf-8")
         self.assertIn("--deep-model-only) DEEP_ONLY=1", script)
         for name in ("DEEP_SHA", "DEEP_PROJ_SHA", "DEEP_DRAFT_SHA", "KOKORO_SHA", "KOKORO_VOICES_SHA"):
             self.assertRegex(script, rf'\b{name}="[0-9a-f]{{64}}"')
@@ -529,7 +529,7 @@ class DeepThink(unittest.TestCase):
         for name in ("model", "mmproj", "draft"):
             self.assertIn(self.llm.DEEP[name], script)
         self.assertIn("DEEP_MIN_GB=%d" % (self.llm.DEEP_MIN_RAM_MAC // 2**30), script)
-        swift = (APP.parent / "macos/Sources/CapySpace/ModelSetup.swift").read_text()
+        swift = (APP.parent / "macos/Sources/CapySpace/ModelSetup.swift").read_text(encoding="utf-8")
         self.assertIn("physicalMemory >= %d << 30" % (self.llm.DEEP_MIN_RAM_MAC // 2**30), swift)
         self.assertNotIn("@", "".join(line for line in script.splitlines() if "DEEP" in line or "KOKORO" in line))
 
@@ -537,13 +537,13 @@ class DeepThink(unittest.TestCase):
 class NaturalVoice(unittest.TestCase):
     def test_installer_and_app_use_the_same_files(self):
         import tts
-        script = (APP.parent / "install-mac.sh").read_text()
+        script = (APP.parent / "install-mac.sh").read_text(encoding="utf-8")
         self.assertIn("--voice-only) VOICE_ONLY=1", script)
         self.assertIn(tts.MODEL.name, script)
         self.assertIn(tts.VOICES.name, script)
         self.assertIn('VOICE_DIR="$MODELS/kokoro"', script)
         self.assertEqual("kokoro", tts.MODEL.parent.name)
-        swift = (APP.parent / "macos/Sources/CapySpace/ModelSetup.swift").read_text()
+        swift = (APP.parent / "macos/Sources/CapySpace/ModelSetup.swift").read_text(encoding="utf-8")
         self.assertIn(f"kokoro/{tts.MODEL.name}", swift)
         self.assertIn(f"kokoro/{tts.VOICES.name}", swift)
 
@@ -561,7 +561,7 @@ class NaturalVoice(unittest.TestCase):
                     self.assertTrue(tts.available())
 
     def test_mac_requirements_carry_kokoro(self):
-        req = (APP.parent / "requirements-macos.txt").read_text()
+        req = (APP.parent / "requirements-macos.txt").read_text(encoding="utf-8")
         for package in ("kokoro-onnx==", "espeakng-loader==", "phonemizer=="):
             self.assertIn(package, req)
 
