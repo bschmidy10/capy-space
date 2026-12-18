@@ -1,6 +1,5 @@
 """Fresh, invented fixtures. The portrait is generated locally with installed SD 1.5."""
 from io import BytesIO
-from pathlib import Path
 import re
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, PngImagePlugin
 

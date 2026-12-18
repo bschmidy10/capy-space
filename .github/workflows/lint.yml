@@ -1,0 +1,33 @@
+name: Lint
+
+# Fast checks that need no Mac or Windows runner: Python lint (ruff.toml), Python type checks (mypy.ini) and a syntax
+# check of the web UI's scripts. Swift is compiled with warnings as errors in the macOS app workflow.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lint-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  python-and-js:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install the checkers
+        run: python -m pip install --quiet ruff==0.16.9 mypy==2.3.1
+      - name: Ruff (pyflakes rules, see ruff.toml)
+        run: ruff check --output-format=github .
+      - name: Mypy (app/, see mypy.ini)
+        run: mypy -p app
+      - name: Web UI scripts parse
+        run: for f in app/web/*.js; do node --check "$f" || exit 1; done

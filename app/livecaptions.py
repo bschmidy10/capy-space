@@ -11,7 +11,6 @@ from __future__ import annotations
 import shieldlocal
 import shieldpolicy
 
-import ctypes
 import json
 import logging
 import os

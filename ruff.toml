@@ -1,0 +1,12 @@
+# Python lint for CI (.github/workflows/lint.yml). Correctness rules only: syntax errors, undefined names, unused
+# imports and variables, and other pyflakes findings. Style is not checked.
+line-length = 120
+target-version = "py311"
+extend-exclude = ["installer", "native"]
+
+[lint]
+select = ["F", "E9"]
+
+[lint.per-file-ignores]
+# The isolated worker imports the standard library it may need before its guards block new imports.
+"tests/agent_pilot_fixtures/worker.py" = ["F401"]

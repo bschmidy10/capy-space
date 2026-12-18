@@ -97,7 +97,6 @@ class ScoreAnswers(unittest.TestCase):
 
     def test_college_and_mls_names_select_only_the_requested_live_feeds(self):
         import scorefeed
-        today = date.today()
         stubs = {
             "FBS scores today": ["ncaaf"],
             "NCAA women's basketball scores today": ["ncaaw"],

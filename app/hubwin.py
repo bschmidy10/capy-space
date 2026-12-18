@@ -17,7 +17,7 @@ import threading
 import time
 from pathlib import Path
 
-from branding import APP_NAME as TITLE, HUB_TITLES as TITLES
+from branding import HUB_TITLES as TITLES
 import nativeplatform
 
 user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32

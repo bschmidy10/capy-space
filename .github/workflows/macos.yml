@@ -84,9 +84,9 @@ jobs:
             echo "CAPY_RELEASE_VERSION=$version"
             echo "CAPY_RELEASE_BUILD=$((100000 + GITHUB_RUN_NUMBER))"
           } >> "$GITHUB_ENV"
-      - name: Unit tests
+      - name: Unit tests (Swift warnings are errors)
         working-directory: macos
-        run: swift test
+        run: swift test -Xswiftc -warnings-as-errors
       - name: Build Capy Space.app
         working-directory: macos
         run: ./build-app.sh
