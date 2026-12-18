@@ -82,6 +82,20 @@ final class HubClient {
         }
     }
 
+    /// GET one API path whose reply may be a JSON array (call/request only hand back objects). nil on any failure.
+    /// `patient` allows a slow reply (the briefing gathers weather and news and may ask the model for a summary).
+    func fetchJSON(_ path: String, patient: Bool = false) async -> Any? {
+        guard path.hasPrefix("/api/"), let token = token(),
+              let url = URL(string: "http://127.0.0.1:\(origin.port)\(path)") else { return nil }
+        var request = URLRequest(url: url)
+        request.setValue(token, forHTTPHeaderField: "X-MyRecall-Token")
+        request.setValue("1", forHTTPHeaderField: "X-MyRecall")
+        if patient { request.timeoutInterval = 60 }
+        guard let (data, response) = try? await (patient ? streamSession : session).data(for: request),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
+        return try? JSONSerialization.jsonObject(with: data)
+    }
+
     /// POST a body and hand over a plain-text reply as it streams in (Click to Do's AI actions). `onText` runs on the
     /// main actor with each new piece; the result is nil when the reply finished, else the error to show. A JSON
     /// error reply ({"error": ...}) comes back as that message.
