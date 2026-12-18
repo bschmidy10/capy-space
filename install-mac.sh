@@ -114,6 +114,9 @@ if [ "$MODELS_ONLY" = 0 ] && [ "$IMAGE_MODELS_ONLY" = 0 ] && [ "$PHOTO_ONLY" = 0
   echo "Clone (or move) the repository there first:  git clone <repo> \"$ROOT\""
   exit 1
 fi
+# Voice labels in meeting notes: CAM++ speaker embeddings (3D-Speaker, Apache-2.0), ONNX export by sherpa-onnx.
+VOICE_URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"
+VOICE_SHA="98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5"
 ARCH="$(uname -m)"
 [ "$ARCH" = "arm64" ] || echo "Note: this is an Intel Mac. Capy runs, but llama.cpp uses the CPU (no Metal offload)."
 
@@ -317,6 +320,7 @@ for cand in python3.13 python3.12 python3.14 python3.11 python3; do
   if [ -n "$c" ] && "$c" -c 'import sys; sys.exit(not ((3, 11) <= sys.version_info[:2] <= (3, 14)))' 2>/dev/null; then SYS_PY="$c"; PY_OK=1; break; fi
 done
 EMBED="$MODELS/embeddinggemma-300M-Q8_0.gguf"
+VOICE="$MODELS/speaker-campplus/campplus_sv_en_voxceleb_16k.onnx"
 CHAT="$CHAT_DIR/capy-chat-Q4_0.gguf"
 CHAT_PROJ="$CHAT_DIR/capy-chat-mmproj-Q8_0.gguf"
 PHOTO="$MODELS/embeddinggemma-2-Q8_0.gguf"; PHOTO_PROJ="$MODELS/mmproj-embeddinggemma-2-Q8_0.gguf"
@@ -365,6 +369,10 @@ models_section() {
     fi
   fi
   chat_models || true
+  if [ ! -f "$VOICE" ]; then
+    mkdir -p "$(dirname "$VOICE")"
+    get_file "$VOICE_URL" "$VOICE" "meeting voice labels CAM++ (Apache-2.0, 28 MB)" "$VOICE_SHA" || true
+  fi
   if [ "$MODELS_ONLY" = 0 ]; then  # optional: not in the app's first run
     [ -f "$PHOTO" ] || get_file "$PHOTO_URL" "$PHOTO" "optional photo search model EmbeddingGemma 2 (Apache-2.0)" "$PHOTO_SHA" || true
     if [ -f "$PHOTO" ] && [ ! -f "$PHOTO_PROJ" ]; then
@@ -389,6 +397,7 @@ status "llama.cpp (Metal)" "$([ -x "$BIN/llama-server" ] && echo ok || echo miss
 status "search model" "$([ -f "$EMBED" ] && echo ok || echo missing)"
 status "chat model" "$([ -f "$CHAT" ] && echo "ok ($(basename "$CHAT"))" || { [ "$RAM_GB" -gt 0 ] && [ "$RAM_GB" -le 8 ] && echo 'missing (Gemma 4 E2B, about 3.4 GB with its vision part)' || echo 'missing (Gemma 4 E4B, about 5.2 GB with its vision part)'; })"
 status "chat vision projector" "$([ -f "$CHAT_PROJ" ] && echo ok || echo missing)"
+status "meeting voice labels" "$([ -f "$VOICE" ] && echo ok || echo 'missing (28 MB)')"
 status "photo search (optional)" "$([ -f "$PHOTO" ] && [ -f "$PHOTO_PROJ" ] && echo ok || echo 'not installed (825 MB, optional)')"
 status "natural voice (optional)" "$([ -s "$VOICE" ] && [ -s "$VOICE_PACK" ] && echo ok || echo 'not installed (354 MB, optional)')"
 [ "$CHECK" = 1 ] && exit 0

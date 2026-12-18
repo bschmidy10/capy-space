@@ -3,8 +3,12 @@
 const MT = { since: 0, segs: [], timer: null, sources: localStorage.mrMeetSrc || "both" };
 const mmss = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60;
   return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
-const segLine = (s, cls = "", index = null) => `<div class="seg-line ${cls}" ${index === null ? "" : `id="meet-line-${index}" tabindex="-1"`}>
-  <span class="ts">${mmss(s.t)}</span><span class="who ${esc(s.who)}">${esc(s.who)}</span><span>${esc(s.text)}${index === null ? "" :
+// A voice's shown name: the one the user or the notes gave it ("Speaker 2" -> "Dana"), otherwise its label.
+const speakerName = (m, who) => m?.speakers?.[who]?.name || who;
+const whoTag = (who, name = who) => `<span class="who ${esc(who.split(" ")[0])}" ${/^Speaker \d+$/.test(who) ? `data-voice="${(Number(who.split(" ")[1]) - 1) % 6 + 1}"` : ""}
+  ${name !== who ? `title="${esc(who)}"` : ""}>${esc(name)}</span>`;
+const segLine = (s, cls = "", index = null, m = null) => `<div class="seg-line ${cls}" ${index === null ? "" : `id="meet-line-${index}" tabindex="-1"`}>
+  <span class="ts">${mmss(s.t)}</span>${whoTag(s.who, speakerName(m, s.who))}<span>${esc(s.text)}${index === null ? "" :
   ` <button type="button" class="btn sm" data-segment-edit="${index}" aria-label="Edit transcript at ${mmss(s.t)}">Edit</button>`}</span></div>`;
 const fmtMeet = (ts) => new Date(ts * 1000).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const SOURCES = [["both", "Call", "Microphone and system audio"], ["mic", "In person", "Microphone only"], ["system", "System audio only", "For example, a webinar"]];
@@ -37,6 +41,13 @@ async function showMeetings(q = "") {
   }, 300));
   await Promise.all([renderRecorder(), renderMeetingList(q)]);
   pollMeetingView(recorder, meetingTick, 1000);
+}
+
+// Where Export menus can send things in one step besides the clipboard and a file (Apple Notes on a Mac).
+let exportTargetsRequest = null;
+function exportTargets() {
+  exportTargetsRequest ??= api("/api/export/targets").catch(() => { exportTargetsRequest = null; return {}; });
+  return exportTargetsRequest;
 }
 
 function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
@@ -136,7 +147,7 @@ async function meetingTick() {
   if (!lv.recording || !live) return;
   MT.segs.push(...lv.segments); MT.since += lv.segments.length;
   $("#mclock").textContent = mmss(lv.elapsed);
-  $("#mmeters").innerHTML = lv.tracks.map((t) => `<span class="meter"><b class="who ${esc(t.who)}">${esc(t.who)}</b><i aria-hidden="true"><b style="--level:${Math.min(1, Math.max(0, Number(t.level) || 0))}"></b></i>${t.error ? `<span style="color:var(--rec)">${esc(t.error)}</span>` : ""}</span>`).join("");
+  $("#mmeters").innerHTML = lv.tracks.map((t) => `<span class="meter"><b class="who ${esc(t.who)}">${esc(t.who === "Others" ? "System audio" : t.who === "Speaker" ? "Microphone" : t.who)}</b><i aria-hidden="true"><b style="--level:${Math.min(1, Math.max(0, Number(t.level) || 0))}"></b></i>${t.error ? `<span style="color:var(--rec)">${esc(t.error)}</span>` : ""}</span>`).join("");
   const atEnd = live.scrollHeight - live.scrollTop - live.clientHeight < 40;
   const partials = lv.tracks.filter((t) => t.partial).map((t) => segLine({ t: lv.elapsed, who: t.who, text: t.partial }, "partial"));
   live.innerHTML = (MT.segs.length || partials.length) ? MT.segs.slice(-200).map((s) => segLine(s)).join("") + partials.join("")
@@ -165,7 +176,7 @@ async function renderMeetingList(q) {
       : (r.phase || r.status === "processing") ? `<span class="chip busy"><span class="spinner" style="width:9px;height:9px"></span>${esc(r.phase || "writing notes")}</span>`
       : r.status === "error" ? `<span class="chip err">notes failed</span>` : r.actions ? `<span class="chip">${r.actions} action item${r.actions > 1 ? "s" : ""}</span>` : "";
     return `<button type="button" class="mitem" style="text-align:left" data-mid="${r.id}"><span class="row" style="display:flex;justify-content:space-between;gap:10px"><b>${esc(r.title)}</b>${chip}</span>
-      <div class="t"><span>${esc(fmtMeet(r.started))} · ${Math.max(1, Math.round(r.duration / 60))} min · ${r.words} words</span></div>
+      <div class="t"><span>${esc(fmtMeet(r.started))} · ${Math.max(1, Math.round(r.duration / 60))} min · ${r.words} words${r.people?.length ? ` · with ${esc(r.people.join(", "))}` : ""}</span></div>
       ${r.snippet ? `<span class="s">“${esc(r.snippet)}”</span>` : r.summary ? `<span class="s">${esc(r.summary)}</span>` : ""}</button>`;
   }).join("");
   list.querySelectorAll("[data-mid]").forEach((el) => el.addEventListener("click", () => showMeeting(el.dataset.mid)));
@@ -186,6 +197,7 @@ async function showMeeting(id, focusAt = null) {
   const list = (arr) => arr?.length ? `<ul>${arr.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<span class="muted">None</span>`;
   const busy = !!(m.status === "processing" || m.phase);
   MT.detailBusy = busy;
+  const voices = [...new Set(m.segments.map((segment) => segment.who))];
   const notes = busy ? `<div class="mrec"><span class="spinner"></span>Preparing meeting notes… ${esc(m.phase || "")}</div>`
     : m.status === "error" ? `<div class="mrec" style="border-color:var(--rec)">Couldn't write notes: ${esc(m.error || "")} <button class="btn" id="mredo2">Try again</button></div>`
     : `<div class="mnotes">
@@ -197,8 +209,14 @@ async function showMeeting(id, focusAt = null) {
       <section class="wide"><h3>Key points</h3>${list(n.key_points)}</section></div>`;
   main.innerHTML = `<div class="hub" id="mdetail">
     <div class="row" style="display:flex;gap:8px;align-items:center;margin-top:10px"><button class="btn" id="mback">← All meetings</button><span style="flex:1"></span>
-      <a class="btn" href="/api/meetings/${id}.md" download>Export .md</a>
-      <button class="btn" id="mcopy">Copy notes</button>
+      <button type="button" class="btn" id="mexport" popovertarget="mexportMenu" aria-haspopup="true">Export ▾</button>
+      <div class="answer-options answer-action-menu" id="mexportMenu" popover="auto" role="group" aria-label="Export this meeting">
+        <button type="button" data-export="copy">Copy notes</button>
+        <button type="button" data-export="copy-all">Copy notes and transcript</button>
+        <a href="/api/meetings/${id}.md" download data-export="download">Download Markdown (.md)</a>
+        <button type="button" data-export="notes" hidden>Send to Apple Notes</button>
+      </div>
+      <span id="mexportStatus" class="muted" role="status"></span>
       <button class="btn" id="mredo" ${busy ? "disabled" : ""}>Rewrite notes</button>
       <button class="btn" data-note-field="summary" ${busy ? "disabled" : ""}>Rewrite summary</button>
       <button class="btn" data-note-field="action_items" ${busy ? "disabled" : ""}>Rewrite action items</button>
@@ -206,27 +224,47 @@ async function showMeeting(id, focusAt = null) {
     <h1 id="mttl" title="Click to rename">${esc(m.title || n.title || "Untitled meeting")}</h1>
     <div class="muted">${esc(fmtMeet(m.started))} · ${Math.max(1, Math.round(m.duration / 60))} min · ${m.segments.length} lines ·
       ${m.sources === "both" ? "microphone + system audio" : m.sources === "mic" ? "microphone only" : "system audio only"}</div>
+    ${m.calendar?.attendees?.length ? `<div class="mpeople muted"><span aria-hidden="true">📅</span> From ${esc(m.calendar.source || "your calendar")}${m.calendar.title && m.calendar.title !== m.title ? ` (“${esc(m.calendar.title)}”)` : ""} ·
+      Invited: ${m.calendar.attendees.map((a) => `<span title="${esc(a.email || "")}">${esc(a.me ? "you" : a.name)}${a.name === m.calendar.organizer ? " (organizer)" : ""}</span>`).join(", ")}</div>` : ""}
+    ${voices.length ? `<div class="mspeakers" role="group" aria-label="Speakers"><span class="muted">Speakers</span>
+      ${voices.map((who) => `<button type="button" class="btn sm" data-speaker="${esc(who)}" ${busy ? "disabled" : ""}
+        aria-label="Name ${esc(speakerName(m, who))}">${whoTag(who, speakerName(m, who))}${speakerName(m, who) !== who ? `<small class="muted">${esc(who)}</small>` : ""}<span aria-hidden="true"> ✎</span></button>`).join("")}
+      <span class="muted mspeakers-hint">Click a speaker to name them everywhere they speak.</span></div>` : ""}
     ${notes}
     <form class="mask" id="mask"><input id="maskq" placeholder="Ask about this meeting… e.g. what did we agree about the budget? who owns the timeline?" ${busy ? "disabled" : ""}>
       <button class="btn primary">Ask</button></form><div id="mans"></div>
     <details class="mtrans" ${n.summary && focusAt === null ? "" : "open"}><summary>Transcript (${m.segments.length} lines)</summary>
       <input id="mfilter" class="hkrec" style="width:260px;margin-top:10px" placeholder="Find in transcript…">
       <p id="mtransStatus" class="muted" role="status"></p>
-      <div class="lines" id="mlines">${m.segments.map((s, i) => segLine(s, "", busy ? null : i)).join("") || `<span class="muted">No speech was heard.</span>`}</div></details></div>`;
+      <div class="lines" id="mlines">${m.segments.map((s, i) => segLine(s, "", busy ? null : i, m)).join("") || `<span class="muted">No speech was heard.</span>`}</div></details></div>`;
   $("#mback").addEventListener("click", () => showMeetings());
   $("#mttl").addEventListener("click", async () => {
     const title = $("#mttl"), t = prompt("Rename meeting", title.textContent); if (!t) return;
     const r = await api(`/api/meetings/${id}/rename`, {title:t}); title.textContent = r.title;
   });
-  $("#mcopy").addEventListener("click", async () => {
-    const button = $("#mcopy");
+  exportTargets().then((targets) => { const b = main.querySelector('[data-export="notes"]'); if (b) b.hidden = !targets.apple_notes; });
+  $("#mexportMenu").addEventListener("click", async (event) => {
+    const item = event.target.closest("[data-export]");
+    if (!item) return;
+    const status = $("#mexportStatus"), kind = item.dataset.export;
+    $("#mexportMenu").hidePopover();
+    if (kind === "download") { status.textContent = "Markdown file downloaded."; return; }
+    status.textContent = kind === "notes" ? "Sending to Apple Notes…" : "Copying…";
     try {
-      const response = await fetch(`/api/meetings/${id}.md`);
+      if (kind === "notes") {
+        await api(`/api/meetings/${id}/export`, {to: "notes"});
+        if (status.isConnected) status.textContent = "Added to Apple Notes, in the Capy Space folder.";
+        return;
+      }
+      const response = await fetch(`/api/meetings/${id}.md${kind === "copy" ? "?transcript=0" : ""}`);
       if (!response.ok) throw new Error();
-      const md = await response.text();
-      if (!button.isConnected) return;
-      await navigator.clipboard.writeText(md.split("\n## Transcript")[0]); button.textContent = "Copied ✓";
-    } catch { button.textContent = "Retry copying notes"; }
+      await navigator.clipboard.writeText(await response.text());
+      if (status.isConnected) status.textContent = kind === "copy" ? "Notes copied as Markdown." : "Notes and transcript copied.";
+    } catch (error) {
+      let message;
+      try { message = JSON.parse(error.message).error; } catch {}
+      if (status.isConnected) status.textContent = message || (kind === "notes" ? "Couldn’t reach Apple Notes. Try again." : "Couldn’t copy. Try again.");
+    }
   });
   const redo = async event => {
     const button = event.currentTarget, field = button.dataset.noteField;
@@ -244,10 +282,18 @@ async function showMeeting(id, focusAt = null) {
     await api(`/api/meetings/${id}/action`, { i: +cb.dataset.ai, done: cb.checked });
     cb.closest(".act").classList.toggle("done", cb.checked);
   }));
+  main.querySelectorAll("[data-speaker]").forEach((button) => button.addEventListener("click", async () => {
+    const label = button.dataset.speaker;
+    const name = prompt(`Who is ${label}? Leave empty to go back to “${label}”.`, speakerName(m, label) === label ? "" : speakerName(m, label));
+    if (name === null) return;
+    button.disabled = true;
+    try { await api(`/api/meetings/${id}/speaker`, {label, name}); if (revision === navRevision) showMeeting(id); }
+    catch { if (button.isConnected) { button.disabled = false; $("#mtransStatus").textContent = "Couldn’t rename that speaker. Try again."; } }
+  }));
   $("#mfilter").addEventListener("input", () => {
     const f = $("#mfilter").value.trim().toLowerCase();
-    $("#mlines").innerHTML = m.segments.map((s, i) => (!f || s.text.toLowerCase().includes(f) || s.who.toLowerCase() === f)
-      ? segLine(s, "", busy ? null : i) : "").join("") || `<span class="muted">No lines match.</span>`;
+    $("#mlines").innerHTML = m.segments.map((s, i) => (!f || s.text.toLowerCase().includes(f) || s.who.toLowerCase() === f
+      || speakerName(m, s.who).toLowerCase() === f) ? segLine(s, "", busy ? null : i, m) : "").join("") || `<span class="muted">No lines match.</span>`;
   });
   $("#mlines").onclick = async event => {
     const button = event.target.closest("[data-segment-edit]");

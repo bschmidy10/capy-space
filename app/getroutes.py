@@ -289,6 +289,9 @@ def get(h, c, u, qs, env, app):
         if u.path == "/api/hub/prefs":
             return h._json({**app.hotkey_report(env.cfg), "briefing_auto": env.cfg.get("briefing_auto", True),
                                "helpers": {n: bool(p.poll() is None) for n, p in app.HELPERS.items()}})
+        if u.path == "/api/export/targets":  # where the hub's Export menus can send things in one step
+            import exportnotes
+            return h._json(exportnotes.targets())
         if u.path.startswith("/api/meetings"):
             R = meetings.REC
             if u.path == "/api/meetings":
@@ -304,6 +307,7 @@ def get(h, c, u, qs, env, app):
             if u.path == "/api/meetings/live":
                 return h._json(R.live(int(qs.get("since", [0])[0])))
             m = re.fullmatch(r"/api/meetings/([0-9a-f]{12})(\.md)?", u.path)
+            notes_only = qs.get("transcript", ["1"])[0] == "0"
             if m:
                 try:
                     mt = meetings.load(m.group(1))
@@ -311,7 +315,7 @@ def get(h, c, u, qs, env, app):
                     return h._json({"error": "meeting not found"}, 404)
                 if m.group(2):
                     name = re.sub(r"[^\w\- ]+", "", mt.get("title") or "meeting").strip()[:60] or "meeting"
-                    return h._send(200, meetings.to_markdown(mt).encode("utf-8"), "text/markdown; charset=utf-8",
+                    return h._send(200, meetings.to_markdown(mt, transcript=not notes_only).encode("utf-8"), "text/markdown; charset=utf-8",
                                       {"Content-Disposition": f'attachment; filename="{name}.md"'})
                 return h._json({**mt, "phase": R.processing.get(mt["id"])})
         if u.path.startswith("/api/create"):
@@ -383,8 +387,9 @@ def get(h, c, u, qs, env, app):
             return h._send(200, b, "image/webp") if b else h._send(404, b"", "text/plain")
         if u.path in ("/liquid.css", "/tools-workspace.css", "/plugins-workspace.css", "/settings-workspace.css", "/clipboard-workspace.css", "/workspace.css", "/navigation.css", "/theme.css"):
             return h._send(200, (app.WEB_DIR / u.path[1:]).read_bytes(), "text/css; charset=utf-8")
-        if u.path in ("/app.js", "/settings.js", "/hub.js", "/hub-voice.js", "/hub-conversation.js", "/hub-web.js",
-                     "/hub-routing.js", "/meetings.js", "/i18n.js", "/translations.js", "/ui.js", "/features.js", "/toolsview.js", "/devicechecks.js") or u.path in capyutilities.ASSETS:
+        if u.path in ("/app.js", "/app-images.js", "/app-status.js", "/settings.js", "/hub.js", "/hub-voice.js",
+                     "/hub-conversation.js", "/hub-web.js", "/hub-routing.js", "/meetings.js", "/i18n.js", "/translations.js",
+                     "/ui.js", "/features.js", "/toolsview.js", "/devicechecks.js") or u.path in capyutilities.ASSETS:
             return h._send(200, (app.WEB_DIR / u.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
         if u.path in ("/icon-192.png", "/favicon-32.png", "/favicon.ico"):
             p = app.WEB_DIR / ("favicon-32.png" if u.path == "/favicon.ico" else u.path[1:])

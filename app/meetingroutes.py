@@ -5,10 +5,24 @@ myrecall's module globals when used, so tests that patch myrecall still reach th
 """
 import re
 
+import exportnotes
+
 NOT_HANDLED = object()
 
 
+def _to_notes(h, title, markdown):
+    try:
+        return h._json({"ok": True, "id": exportnotes.to_apple_notes(title, markdown)})
+    except RuntimeError as exc:
+        return h._json({"error": str(exc)}, 409 if exportnotes.available() else 404)
+
+
 def post(h, c, u, body, env, app):
+    if u.path == "/api/export/notes":  # a chat answer (or any Markdown the hub made) into Apple Notes
+        markdown = body.get("markdown")
+        if not isinstance(markdown, str) or not markdown.strip():
+            return h._json({"error": "Nothing to export."}, 400)
+        return _to_notes(h, str(body.get("title") or "Capy Space"), markdown)
     if u.path.startswith("/api/meetings"):
         R = app.meetings.REC
         if u.path == "/api/meetings/start":
@@ -34,7 +48,7 @@ def post(h, c, u, body, env, app):
                 ign = list(env.cfg.get("meetings_detect_ignore") or [])
                 app.set_prefs(env.cfg, {"meetings_detect_ignore": ign + [app] if app not in ign else ign})
             return h._json(r)
-        m = re.fullmatch(r"/api/meetings/([0-9a-f]{12})/(delete|rename|renotes|action|segment|ask)", u.path)
+        m = re.fullmatch(r"/api/meetings/([0-9a-f]{12})/(delete|rename|renotes|action|segment|speaker|export|ask)", u.path)
         if not m:
             return h._send(404, b"not found", "text/plain")
         mid, act = m.groups()
@@ -48,6 +62,13 @@ def post(h, c, u, body, env, app):
             if not R.queue_notes(mid, field):
                 return h._json({"error": "busy"}, 409)
             return h._json({"ok": True})
+        if act == "export":  # one step to Apple Notes, built from the saved meeting
+            if body.get("to") != "notes":
+                return h._json({"error": "Choose where to export."}, 400)
+            with R.lock:
+                mt = app.meetings.load(mid)
+            md = app.meetings.to_markdown(mt, transcript=bool(body.get("transcript")))
+            return _to_notes(h, mt.get("title") or "Meeting notes", md)
         with R.lock:  # small edits: read-modify-write under the recorder lock
             mt = app.meetings.load(mid)
             if act != "ask" and (mid in R.processing or (R.current and R.current["id"] == mid)):
@@ -66,8 +87,24 @@ def post(h, c, u, body, env, app):
                 mt["transcript_revision"] = revision + 1
                 app.meetings.save(mt)
                 return h._json({"ok": True})
+            if act == "speaker":  # name a voice everywhere it speaks ("Speaker 2" -> "Dana"); "" goes back to the label
+                label, name = body.get("label"), body.get("name")
+                if not isinstance(label, str) or label not in {s["who"] for s in mt["segments"]}:
+                    return h._json({"error": "That speaker isn't in this transcript."}, 400)
+                if not isinstance(name, str) or len(name.strip()) > 60:
+                    return h._json({"error": "Enter a name of up to 60 characters."}, 400)
+                names = dict(mt.get("speakers") or {})
+                name = " ".join(name.split())
+                if name and name != label:
+                    names[label] = {"name": name, "by": "user"}
+                else:
+                    names.pop(label, None)
+                mt["speakers"] = names
+                app.meetings.save(mt)
+                return h._json({"ok": True, "speakers": names})
             if act == "rename":
                 mt["title"] = str(body.get("title", "")).strip()[:120] or mt.get("title")
+                mt.pop("title_auto", None)
                 app.meetings.save(mt)
                 return h._json({"ok": True, "title": mt["title"]})
             if act == "action":
@@ -89,7 +126,8 @@ def post(h, c, u, body, env, app):
             h.wfile.write(t.encode("utf-8"))
             h.wfile.flush()
         system = ("You answer questions about one meeting using only its notes and transcript below. "
-                  "'You' is the person who recorded it; 'Others' are people heard through the computer. "
+                  "'You' is the person who recorded it; 'Others' are people heard through the computer; "
+                  "'Speaker 1', 'Speaker 2'… are different voices when no name is known. "
                   "Quote timestamps like [12:30] when useful. If the answer isn't there, say so.\n\n"
                   + app.meetings.ask_context(mt, q))
         try:
