@@ -43,6 +43,13 @@ async function showMeetings(q = "") {
   pollMeetingView(recorder, meetingTick, 1000);
 }
 
+// Where Export menus can send things in one step besides the clipboard and a file (Apple Notes on a Mac).
+let exportTargetsRequest = null;
+function exportTargets() {
+  exportTargetsRequest ??= api("/api/export/targets").catch(() => { exportTargetsRequest = null; return {}; });
+  return exportTargetsRequest;
+}
+
 function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 
 async function renderRecorder() {
@@ -202,8 +209,14 @@ async function showMeeting(id, focusAt = null) {
       <section class="wide"><h3>Key points</h3>${list(n.key_points)}</section></div>`;
   main.innerHTML = `<div class="hub" id="mdetail">
     <div class="row" style="display:flex;gap:8px;align-items:center;margin-top:10px"><button class="btn" id="mback">← All meetings</button><span style="flex:1"></span>
-      <a class="btn" href="/api/meetings/${id}.md" download>Export .md</a>
-      <button class="btn" id="mcopy">Copy notes</button>
+      <button type="button" class="btn" id="mexport" popovertarget="mexportMenu" aria-haspopup="true">Export ▾</button>
+      <div class="answer-options answer-action-menu" id="mexportMenu" popover="auto" role="group" aria-label="Export this meeting">
+        <button type="button" data-export="copy">Copy notes</button>
+        <button type="button" data-export="copy-all">Copy notes and transcript</button>
+        <a href="/api/meetings/${id}.md" download data-export="download">Download Markdown (.md)</a>
+        <button type="button" data-export="notes" hidden>Send to Apple Notes</button>
+      </div>
+      <span id="mexportStatus" class="muted" role="status"></span>
       <button class="btn" id="mredo" ${busy ? "disabled" : ""}>Rewrite notes</button>
       <button class="btn" data-note-field="summary" ${busy ? "disabled" : ""}>Rewrite summary</button>
       <button class="btn" data-note-field="action_items" ${busy ? "disabled" : ""}>Rewrite action items</button>
@@ -229,15 +242,29 @@ async function showMeeting(id, focusAt = null) {
     const title = $("#mttl"), t = prompt("Rename meeting", title.textContent); if (!t) return;
     const r = await api(`/api/meetings/${id}/rename`, {title:t}); title.textContent = r.title;
   });
-  $("#mcopy").addEventListener("click", async () => {
-    const button = $("#mcopy");
+  exportTargets().then((targets) => { const b = main.querySelector('[data-export="notes"]'); if (b) b.hidden = !targets.apple_notes; });
+  $("#mexportMenu").addEventListener("click", async (event) => {
+    const item = event.target.closest("[data-export]");
+    if (!item) return;
+    const status = $("#mexportStatus"), kind = item.dataset.export;
+    $("#mexportMenu").hidePopover();
+    if (kind === "download") { status.textContent = "Markdown file downloaded."; return; }
+    status.textContent = kind === "notes" ? "Sending to Apple Notes…" : "Copying…";
     try {
-      const response = await fetch(`/api/meetings/${id}.md`);
+      if (kind === "notes") {
+        await api(`/api/meetings/${id}/export`, {to: "notes"});
+        if (status.isConnected) status.textContent = "Added to Apple Notes, in the Capy Space folder.";
+        return;
+      }
+      const response = await fetch(`/api/meetings/${id}.md${kind === "copy" ? "?transcript=0" : ""}`);
       if (!response.ok) throw new Error();
-      const md = await response.text();
-      if (!button.isConnected) return;
-      await navigator.clipboard.writeText(md.split("\n## Transcript")[0]); button.textContent = "Copied ✓";
-    } catch { button.textContent = "Retry copying notes"; }
+      await navigator.clipboard.writeText(await response.text());
+      if (status.isConnected) status.textContent = kind === "copy" ? "Notes copied as Markdown." : "Notes and transcript copied.";
+    } catch (error) {
+      let message;
+      try { message = JSON.parse(error.message).error; } catch {}
+      if (status.isConnected) status.textContent = message || (kind === "notes" ? "Couldn’t reach Apple Notes. Try again." : "Couldn’t copy. Try again.");
+    }
   });
   const redo = async event => {
     const button = event.currentTarget, field = button.dataset.noteField;

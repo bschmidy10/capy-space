@@ -696,9 +696,10 @@
   }
   .answer-options { inset:auto; position-area:bottom span-left; position-try-fallbacks:flip-block; margin:6px 0;
     min-width:184px; padding:5px; background:var(--panel); color:var(--text); border:1px solid var(--gline); border-radius:12px; box-shadow:var(--shadow); }
-  .answer-options button { display:flex; align-items:center; gap:10px; width:100%; background:transparent; border:0;
-    color:var(--text); padding:8px; text-align:left; border-radius:7px; }
-  .answer-options button:hover { background:var(--hover); }
+  .answer-options button, .answer-options a { display:flex; align-items:center; gap:10px; width:100%; background:transparent; border:0;
+    color:var(--text); padding:8px; text-align:left; border-radius:7px; text-decoration:none; box-sizing:border-box; font:inherit; }
+  .answer-options button:hover, .answer-options a:hover { background:var(--hover); }
+  .answer-options [hidden] { display:none; }
   .answer-options button[aria-pressed="true"]::after { content:"✓"; margin-left:auto; color:var(--accent); }
   .askbar:has(.answer-options [aria-pressed="true"]) [popovertarget="answerOptions"] { color:var(--accent); background:var(--glass2); }
   .side [hidden], .hub [hidden] { display:none!important; }

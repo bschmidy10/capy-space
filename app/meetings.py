@@ -154,7 +154,7 @@ def search(q: str, limit=20) -> list[dict]:
     return rows[:limit]
 
 
-def to_markdown(m: dict) -> str:
+def to_markdown(m: dict, transcript: bool = True) -> str:
     n = m.get("notes") or {}
     when = datetime.fromtimestamp(m["started"])
     md = [f"# {m.get('title') or n.get('title') or 'Meeting'}",
@@ -172,8 +172,9 @@ def to_markdown(m: dict) -> str:
             extra = " ".join(x for x in (f"({a['owner']})" if a.get("owner") else "", f"due {a['due']}" if a.get("due") else "") if x)
             md.append(f"- [ ] {a.get('task', '')} {extra}".rstrip())
         md.append("")
-    md += ["## Transcript", "", transcript_text(m)]
-    return "\n".join(md)
+    if transcript:
+        md += ["## Transcript", "", transcript_text(m)]
+    return "\n".join(md).rstrip() + "\n"
 
 
 # --------------------------------------------------------------------------- live transcription of one audio source
