@@ -216,6 +216,57 @@ jobs:
           if find "build/Capy Space.app" -newer "$root/stamp" | grep -q .; then
             echo "The server wrote into the app bundle:"; find "build/Capy Space.app" -newer "$root/stamp" | head; exit 1
           fi
+      - name: Launch the built app and open its panel
+        # The app as people start it: the menu-bar app starts the bundled server, the server comes up, and a "show"
+        # on the app's control socket (what the server sends for the wake word or a shortcut) opens the panel.
+        timeout-minutes: 10
+        working-directory: macos
+        run: |
+          root="$(cd "$(mktemp -d)" && pwd -P)"
+          # Empty stand-ins for the core models, so the first-run download offer (a modal alert) doesn't open.
+          chat="$HOME/.cache/geniex/models/local/capy-chat-vl"
+          mkdir -p "$root/models" "$chat"
+          touch "$root/models/embeddinggemma-300M-Q8_0.gguf" "$chat/capy-chat-Q4_0.gguf" "$chat/capy-chat-mmproj-Q8_0.gguf"
+          touch "$root/stamp"
+          CAPY_ROOT="$root" "build/Capy Space.app/Contents/MacOS/CapySpace" > "$RUNNER_TEMP/app-launch.log" 2>&1 &
+          app=$!
+          fail() {
+            echo "::error::$1"
+            tail -40 "$RUNNER_TEMP/app-launch.log"; tail -40 "$root/data/overlay-mac.log" 2>/dev/null || true
+            tail -60 "$root/data/myrecall.log" 2>/dev/null || true
+            kill $app 2>/dev/null || true; exit 1
+          }
+          started=$SECONDS
+          for i in $(seq 120); do nc -z 127.0.0.1 18200 && break; kill -0 $app 2>/dev/null || fail "The app exited"; sleep 1; done
+          nc -z 127.0.0.1 18200 || fail "The app's server didn't answer within 2 minutes"
+          echo "Server answered $((SECONDS - started)) s after launch"
+          for i in $(seq 30); do [ -S "$root/data/overlay.sock" ] && break; sleep 1; done
+          show() {
+            /tmp/venv/bin/python - "$root/data/overlay.sock" <<'PY'
+          import socket, sys
+          with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+              s.settimeout(5)
+              s.connect(sys.argv[1])
+              s.sendall(b"show home\n")
+              sys.exit(0 if s.recv(16).startswith(b"ok") else 1)
+          PY
+          }
+          show || fail "The control socket refused 'show home'"
+          # The panel logs "show (<why>) visible_ms=<n>" once it is on screen with the page loaded.
+          for i in $(seq 60); do grep -q "show (" "$root/data/overlay-mac.log" 2>/dev/null && break; sleep 1; done
+          grep "show (" "$root/data/overlay-mac.log" || fail "The panel didn't open within a minute"
+          echo "Panel opened $((SECONDS - started)) s after launch"
+          # Quit as macOS does at logout: the app stops its server.
+          kill $app
+          for i in $(seq 30); do kill -0 $app 2>/dev/null || break; sleep 1; done
+          kill -0 $app 2>/dev/null && fail "The app didn't quit within 30 s of SIGTERM"
+          for i in $(seq 20); do nc -z 127.0.0.1 18200 || break; sleep 1; done
+          nc -z 127.0.0.1 18200 && fail "The server kept running after the app quit"
+          rm -f "$chat"/capy-chat-*.gguf
+          codesign --verify --deep --strict "build/Capy Space.app"
+          if find "build/Capy Space.app" -newer "$root/stamp" | grep -q .; then
+            echo "The app wrote into its own bundle:"; find "build/Capy Space.app" -newer "$root/stamp" | head; exit 1
+          fi
       - uses: actions/cache/save@v4
         if: github.event_name == 'push' && steps.renderer-cache.outputs.cache-hit != 'true'
         with:
