@@ -247,6 +247,11 @@ def get(h, c, u, qs, env, app):
             return h._json(msgs)
         if u.path == "/api/prefs/all":
             return h._json(app.get_prefs(env.cfg))
+        if u.path == "/api/privacy/summary":
+            import privacyreport
+            return h._json(privacyreport.summary(
+                env.cfg, root=app.ROOT, paused=bool(env.state.get("paused")),
+                capture_available=bool(app.CAPTURE_OS) and app.capture_available(), mac=sys.platform == "darwin"))
         if u.path == "/api/hub/prefs" and sys.platform == "darwin":
             return h._json({**app.mac_hotkey_report(env.cfg), "briefing_auto": env.cfg.get("briefing_auto", True)})
         if u.path == "/api/hub/prefs":

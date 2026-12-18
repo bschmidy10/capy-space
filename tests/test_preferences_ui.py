@@ -1,5 +1,6 @@
 """Settings disclosure and keyboard behavior in a fresh, offline browser profile."""
 import json
+import os
 import subprocess
 import unittest
 
@@ -82,6 +83,15 @@ async function exercise(page) {
           presets:Object.fromEntries(["performance","balanced","efficiency","saver"]
             .map(mode => [mode, {label:mode}]))};
         case "/api/history/apps": return rules ? ["Safari", "Notes", 7] : [];
+        case "/api/privacy/summary": return {
+          recording:[{id:"screen_history", label:"Screen history", on:true, detail:"Pictures and text of the screen every 5 seconds, kept for 14 days."},
+            {id:"clipboard", label:"Clipboard history", on:false, detail:"Text you copy."}],
+          excluded:{apps:["com.1password.1password"], titles:[], sites:["<b>mybank.com</b>"], private_windows:true, redact_secrets:false, locked:true},
+          storage:{folder:"/Users/fixture/Library/Application Support/MyRecall", total:5 * 1024 ** 3, parts:[
+            {id:"snapshots", label:"Screen snapshots", bytes:3 * 1024 ** 3}, {id:"models", label:"AI models", bytes:2 * 1024 ** 3},
+            {id:"meetings", label:"Meeting notes", bytes:0}]},
+          network:{shield:false, healthy:true, web_answers:true, model_update_checks:true, since:1766000000, limit:300,
+            requests:[{host:"api.weather.gov", port:443, reason:"Shield was off", first:1766000100, last:1766000200, count:3}]}};
         default: throw Error("Unexpected read: " + path);
       }
     };
@@ -91,7 +101,7 @@ async function exercise(page) {
       reads.push(path);
       return new Response(null, {status:423});
     };
-  }, {failRead:cfg.failRead, mac:cfg.case === "mac", rules:cfg.case === "rules"});
+  }, {failRead:cfg.failRead, mac:["mac", "privacy"].includes(cfg.case), rules:cfg.case === "rules"});
   await page.addScriptTag({path:cfg.deviceScript});
   await page.evaluate(() => {
     window.mounts = 0;
@@ -259,6 +269,33 @@ async function exercise(page) {
     await get("prefs-privacy").waitFor();
     assert.ok(await get("prefs-privacy").isVisible());
     assert.deepEqual(await reads(), ["/api/prefs/all","/api/prefs/all","/api/hub/prefs"]);
+  } else if (cfg.case === "privacy") {
+    // The dashboard loads only when opened, shows settings and sizes (never content), and escapes what it shows.
+    assert.equal((await reads()).includes("/api/privacy/summary"), false);
+    await toggle("dashboard");
+    const dash = get("privacyDash");
+    await dash.getByText("api.weather.gov").waitFor();
+    assert.ok(await dash.getByText("Pictures and text of the screen every 5 seconds, kept for 14 days.").isVisible());
+    assert.ok(await dash.getByText("<b>mybank.com</b>", {exact:true}).isVisible());
+    assert.ok(await dash.getByText("3.0 GB", {exact:true}).isVisible());
+    assert.equal(await dash.getByText("Meeting notes").count(), 0);  // empty parts are left out
+    assert.match(await dash.textContent(), /Capy Shield is off/);
+    if (cfg.shot) {
+      await page.setViewportSize({width:1100, height:1400});
+      await get("prefs-dashboard").screenshot({path:cfg.shot + "-light.png"});
+      await page.emulateMedia({colorScheme:"dark"});
+      await page.evaluate(() => document.documentElement.style.colorScheme = "dark");
+      await get("prefs-dashboard").screenshot({path:cfg.shot + "-dark.png"});
+    }
+    await get("privacyEditExclusions").press("Enter");
+    assert.ok(await get("prefs-exclusions").evaluate(el => el.open));
+    await get("prefPermissions").press("Enter");
+    await select("advanced");
+    await toggle("support");
+    await get("prefReportProblem").press("Enter");
+    await get("prefRemoveCapy").press("Enter");
+    assert.deepEqual(await page.evaluate(() => hostMessages), ["permissions-checkup", "report-problem", "remove-capy"]);
+    assert.deepEqual((await reads()).filter(path => path === "/api/privacy/summary"), ["/api/privacy/summary"]);
   } else if (cfg.fragment) {
     await get("prefsHealth").getByText("fixture", {exact:true}).waitFor();
     assert.deepEqual(await reads(), ["/api/prefs/all","/api/hub/prefs","/api/health"]);
@@ -362,10 +399,10 @@ class PreferencesBrowserTests(unittest.TestCase):
         cls.runtime = plugins_ui.PluginsBrowserTests
         cls.runtime.setUpClass()
 
-    def exercise(self, fragment="", fail_read=False, case=""):
+    def exercise(self, fragment="", fail_read=False, case="", shot=""):
         hub = ("hub.js", "hub-voice.js", "hub-conversation.js", "hub-web.js", "hub-routing.js")
         config = dict(self.runtime.config, scripts=[str(plugins_ui.WEB / name) for name in hub], settingsScript=str(plugins_ui.WEB / "settings.js"),
-                      fragment=fragment, failRead=fail_read, case=case,
+                      fragment=fragment, failRead=fail_read, case=case, shot=shot,
                       deviceScript=str(plugins_ui.WEB / "devicechecks.js"),
                       css=self.runtime.config["css"] + "\n" + (plugins_ui.WEB / "liquid.css").read_text(encoding="utf-8")
                       + "\n" + (plugins_ui.WEB / "settings-workspace.css").read_text(encoding="utf-8"))
@@ -399,3 +436,6 @@ class PreferencesBrowserTests(unittest.TestCase):
 
     def test_macos_settings_expose_updates_and_device_shortcuts(self):
         self.exercise(case="mac")
+
+    def test_privacy_dashboard_and_mac_support_actions(self):
+        self.exercise(case="privacy", shot=os.environ.get("CAPY_PRIVACY_SHOT", ""))

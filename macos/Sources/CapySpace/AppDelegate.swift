@@ -1,7 +1,10 @@
 import AppKit
+import ApplicationServices
+import AVFoundation
 import CoreGraphics
 import ServiceManagement
 import CapyCore
+import Speech
 import UserNotifications
 #if canImport(Sparkle)
 import Sparkle
@@ -24,6 +27,12 @@ enum CapySpaceMain {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
     private let paths = CapyPaths.current()
+    private var permissions: PermissionsCheckup?
+    private var problemReport: ProblemReport?
+    private var removal: RemoveCapy?
+    private var betaItem: NSMenuItem?
+    private var permissionsItem: NSMenuItem?
+    private static let checkupShownPreference = "PermissionsCheckupShown"
     private var overlay: OverlayController?
     private var client: HubClient?
     private var hotKey: GlobalHotKey?
@@ -68,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var actualSizeItem: NSMenuItem?
     #if canImport(Sparkle)
     private var updater: SPUStandardUpdaterController?
+    private let updateFeed = UpdateFeedDelegate()
     #endif
     private var terminating = false
     private var hotkeySpec = HotkeySpec(HotkeySpec.defaultSpec)!
@@ -102,7 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         if runningOutsideApplications && !askToContinueOutsideApplications() { NSApp.terminate(nil); return }
         #if canImport(Sparkle)
         if !runningOutsideApplications, Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil {
-            updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+            updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: updateFeed, userDriverDelegate: nil)
         }
         #endif
         UNUserNotificationCenter.current().delegate = self
@@ -155,6 +165,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         overlay.onPrivacySetup = { [weak self] in self?.openPrivacySettings() }
         overlay.onCheckForUpdates = { [weak self] in self?.checkForUpdates(nil) }
         overlay.onCheckShortcuts = { [weak self] in self?.checkShortcuts() }
+        overlay.onPermissionsCheckup = { [weak self] in self?.openPermissionsCheckup() }
+        overlay.onReportProblem = { [weak self] in self?.reportProblem() }
+        overlay.onRemoveCapy = { [weak self] in self?.removeCapy() }
         overlay.onReloadShortcuts = { [weak self] in
             guard let self else { return [] }
             let failed = self.registerShortcuts()
@@ -210,6 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         clickToDo.log = { [weak overlay] message in overlay?.log(message) }
 
         overlay.boot()
+        offerPermissionsCheckupOnce()
         let links = queuedLinks
         queuedLinks = []
         links.forEach(handle)
@@ -439,11 +453,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         modelsItem = download
         imageModelsItem = add(setup, "Media setup…", #selector(downloadImageModels))
         refreshModelsItem()
-        add(setup, "Screen Recording & Accessibility settings…", #selector(openPrivacySettings))
+        permissionsItem = add(setup, "Permissions checkup…", #selector(openPermissionsCheckup))
         loginItem = add(setup, "Open at login", #selector(toggleLogin))
+        betaItem = add(setup, "Get beta updates", #selector(toggleBetaUpdates))
         let support = addSubmenu(advanced, "Troubleshooting")
         serviceItem = add(support, "Restart the Capy Space service", #selector(restartService))
         add(support, "Show logs in Finder", #selector(showLogs))
+        add(support, "Report a Problem…", #selector(reportProblem))
+        advanced.addItem(.separator())
+        add(advanced, "Remove Capy Space from This Mac…", #selector(removeCapy))
         menu.addItem(.separator())
         add(menu, "Quit Capy Space", #selector(quit), key: "q")
 
@@ -580,8 +598,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         zoomOutItem?.isEnabled = overlay?.canZoomOut ?? false
         actualSizeItem?.isEnabled = (overlay?.zoomPercent ?? 100) != 100
         loginItem?.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        betaItem?.state = UpdateChannel.current() == .beta ? .on : .off
         #if canImport(Sparkle)
         updatesItem?.isEnabled = updater?.updater.canCheckForUpdates ?? true
+        betaItem?.isEnabled = updater != nil && UpdateFeedDelegate.betaFeed != nil
+        #else
+        betaItem?.isEnabled = false
         #endif
         pauseItem?.isEnabled = false
         client?.call("/api/native/status") { [weak self] reply in
@@ -908,6 +930,117 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    // MARK: Permissions, problem reports, removal and beta updates
+
+    @objc private func openPermissionsCheckup() {
+        overlay?.hide(restoreFocus: false)
+        statusPopover?.close()
+        if permissions == nil {
+            let checkup = PermissionsCheckup()
+            checkup.restartService = { [weak self] in self?.supervisor?.restart() }
+            permissions = checkup
+        }
+        UserDefaults.standard.set(true, forKey: Self.checkupShownPreference)
+        permissions?.show()
+    }
+
+    /// First launch: show the checkup once, after the model download offer has had its turn. Later launches only
+    /// mention it when Screen Recording, which screen history needs, has been turned off.
+    private func offerPermissionsCheckupOnce() {
+        guard !UserDefaults.standard.bool(forKey: Self.checkupShownPreference) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self, !self.terminating, !UserDefaults.standard.bool(forKey: Self.checkupShownPreference) else { return }
+            self.openPermissionsCheckup()
+        }
+    }
+
+    @objc private func reportProblem() {
+        overlay?.hide(restoreFocus: false)
+        statusPopover?.close()
+        if problemReport == nil {
+            let report = ProblemReport(paths: paths)
+            report.log = { [weak self] text in self?.overlay?.log(text) }
+            report.details = { [weak self] in
+                guard let self else { return [] }
+                var lines = ["Service: \(self.supervisor.map { String(describing: $0.status) } ?? "not started")",
+                             "Update channel: \(UpdateChannel.current().rawValue)",
+                             "Open at login: \(SMAppService.mainApp.status == .enabled ? "on" : "off")",
+                             "Screen history: \(self.paused ? "paused" : "on")",
+                             "Main shortcut: \(self.hotkeySpec)\(self.hotkeyTaken ? " (taken by another app)" : "")"]
+                let permissions = MacPermission.allCases.filter { $0 != .automation && $0 != .notifications }
+                lines += permissions.map { "Permission \($0.title): \(Self.quickPermissionState($0))" }
+                return lines
+            }
+            problemReport = report
+        }
+        problemReport?.run()
+    }
+
+    /// Synchronous permission states for the report (Automation and Notifications need async checks and are left out).
+    private static func quickPermissionState(_ permission: MacPermission) -> String {
+        switch permission {
+        case .screenRecording: return CGPreflightScreenCaptureAccess() ? "allowed" : "off"
+        case .accessibility: return AXIsProcessTrusted() ? "allowed" : "off"
+        case .inputMonitoring: return CGPreflightListenEventAccess() ? "allowed" : "off"
+        case .microphone: return AVCaptureDevice.authorizationStatus(for: .audio) == .authorized ? "allowed" : "off"
+        case .speechRecognition: return SFSpeechRecognizer.authorizationStatus() == .authorized ? "allowed" : "off"
+        case .automation, .notifications: return "not checked"
+        }
+    }
+
+    @objc private func removeCapy() {
+        overlay?.hide(restoreFocus: false)
+        statusPopover?.close()
+        if removal == nil {
+            let removal = RemoveCapy(paths: paths)
+            removal.log = { [weak self] text in self?.overlay?.log(text) }
+            removal.closeWindows = { [weak self] in
+                guard let self else { return }
+                self.terminating = true  // nothing restarts the service or reopens a panel from here on
+                self.commandTapShortcut = nil
+                self.voiceMode?.cancel()
+                self.captions?.hide()
+                self.callPrompt?.close()
+                self.clickToDo?.close()
+                self.minibar?.hide()
+                self.companion?.dismiss()
+                self.models?.cancel()
+                self.control?.stop()
+            }
+            removal.stopService = { [weak self] done in
+                guard let supervisor = self?.supervisor else { done(); return }
+                supervisor.stop { done() }
+            }
+            self.removal = removal
+        }
+        removal?.run()
+    }
+
+    @objc private func toggleBetaUpdates() {
+        let joining = UpdateChannel.current() != .beta
+        let alert = NSAlert()
+        if joining {
+            alert.messageText = "Get beta updates?"
+            alert.informativeText = "Capy Space will offer test builds before they’re released to everyone. Betas can have "
+                + "bugs: use Report a Problem if something breaks. You’ll still get every regular release."
+            alert.addButton(withTitle: "Get Beta Updates")
+        } else {
+            alert.messageText = "Stop getting beta updates?"
+            alert.informativeText = "You’ll keep this build until the next regular release is newer, then get regular "
+                + "releases only."
+            alert.addButton(withTitle: "Stop Beta Updates")
+        }
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        UpdateChannel.set(joining ? .beta : .stable)
+        betaItem?.state = joining ? .on : .off
+        #if canImport(Sparkle)
+        updater?.updater.resetUpdateCycleAfterShortDelay()
+        if joining { checkForUpdates(nil) }
+        #endif
     }
 
     @objc private func showLogs() {

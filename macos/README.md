@@ -57,6 +57,23 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   on-device recognizer only (Microphone and Speech Recognition permissions, asked on first use); the microphone is on
   only while you hold. It shares the double-tap listener and can be turned off in the menu
   (Advanced › Keyboard shortcuts).
+- **Permissions checkup**: Advanced › Setup › **Permissions checkup…** (or Settings › Privacy & recording) lists
+  Screen Recording, Accessibility, Input Monitoring, Microphone, Speech Recognition, Automation and Notifications,
+  what each is for, whether it's allowed, and a button that asks macOS or opens the right System Settings pane
+  (`PermissionsCheckup.swift`). It opens once by itself on first launch and rechecks every two seconds while open.
+- **Privacy dashboard**: Settings › Privacy & recording › Privacy dashboard shows what Capy records right now, what it
+  never records, disk use per part of the data folder, and every connection beyond the Mac that Capy Shield let
+  through since the service started (host names only; `app/privacyreport.py`, `shieldpolicy.allowed_requests`).
+- **Report a Problem…** (Advanced › Troubleshooting, or Settings › Advanced) saves a zip on the Desktop with the last
+  2 MB of each log and basic Mac details. Keys, tokens, passwords, sign-in codes, email addresses and the account name
+  are removed first (`CapyCore/LogScrubber.swift`). Nothing is uploaded; the alert offers a prefilled GitHub issue.
+- **Remove Capy Space from This Mac…** (Advanced) stops the service, turns off Open at Login, deletes the Keychain data
+  key, the data folder, Capy's chat models in `~/.cache/geniex` and the app's caches and preferences, asks macOS to
+  forget its permissions (`tccutil`), moves the app to the Trash and lists the privacy panes to check
+  (`RemoveCapy.swift`, `CapyCore/RemovalPlan.swift`). It shows what goes and how much before anything is deleted.
+- **Beta updates**: Advanced › Setup › **Get beta updates** switches Sparkle to a second feed,
+  `beta-appcast.xml` on the `beta-channel` release, which lists the newest beta and the newest regular release
+  (`UpdateFeed.swift`). Turning it off keeps the installed build until a newer regular release.
 - **Full-screen panel** uses the safe area on the display with the pointer, leaving room for the camera housing,
   menu bar and Dock. It hides on Esc, the ✕ button, or a click into another app,
   and gives focus back to the app you were in. The page stays loaded between uses.
@@ -142,6 +159,11 @@ before publishing. Because the app carries its own ticket, the copy in Applicati
 **Open Anyway**, even offline. The bundled Python gets the hardened-runtime exceptions in
 `Resources/CapyPython.entitlements` (ctypes/PyObjC callbacks, microphone, Apple events), and the release smoke test
 checks them. If Apple rejects a submission, `notarize.sh` prints Apple's log, which names each file that failed.
+**Betas** follow the same path with a `vMAJOR.MINOR.PATCH-beta.N` tag: the build workflow signs and notarizes it,
+and after testing the disk image run **Publish macOS beta** (`macos-publish-beta.yml`) with the tag, the build run and
+the tested image's SHA-256. It publishes a pre-release (never "latest") and rebuilds the signed beta feed with
+`merge-appcast.py` and `publish-beta-feed.sh`. Publishing a regular release refreshes the beta feed too, so people on
+beta get it. A beta older than the newest regular release drops out of the feed.
 To verify a downloaded disk image, run:
 
 ```bash

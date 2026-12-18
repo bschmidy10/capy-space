@@ -104,6 +104,8 @@ if [[ "${CAPY_NOTARIZE:-0}" == "1" ]]; then
   plutil -replace CFBundleVersion -string "$CAPY_RELEASE_BUILD" "$plist"
   plutil -replace CFBundleShortVersionString -string "$CAPY_RELEASE_VERSION" "$plist"
   plutil -insert SUFeedURL -string "https://github.com/$CAPY_RELEASE_REPOSITORY/releases/latest/download/appcast.xml" "$plist"
+  # Get Beta Updates (Advanced › Setup) switches to this feed: the newest beta and the newest regular release.
+  plutil -insert CapyBetaFeedURL -string "https://github.com/$CAPY_RELEASE_REPOSITORY/releases/download/beta-channel/beta-appcast.xml" "$plist"
   plutil -insert SUPublicEDKey -string "$CAPY_SPARKLE_PUBLIC_KEY" "$plist"
   plutil -insert SURequireSignedFeed -bool YES "$plist"
   plutil -insert SUVerifyUpdateBeforeExtraction -bool YES "$plist"

@@ -150,7 +150,9 @@ search indexes also use Keychain-backed encryption. Capy migrates existing index
 filesystem snapshots can still contain copies made before migration. On Windows, the search indexes rely on account
 file permissions and BitLocker when enabled. Capy requires the configured device unlock for protected searches.
 Web lookups send only the question (or a city for weather) to the sources shown in the
-answer. Nothing is uploaded anywhere else, and there is no telemetry.
+answer. Nothing is uploaded anywhere else, and there is no telemetry. **Settings › Privacy & recording › Privacy
+dashboard** shows what's being recorded, what's excluded, how much disk each part uses, and every web request Capy
+Shield allowed since Capy started.
 
 **Capy Shield is on after a fresh install.** Shield blocks general web answers and microphone or system-audio recording.
 Screen history and local features keep working. Sports-score questions can fetch a fresh ESPN scoreboard with Shield
