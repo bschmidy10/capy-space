@@ -1,7 +1,7 @@
 "use strict";
 
 const quickAccessKey = "capy.tools.quick-access.v1";
-const defaultQuickAccess = new Map([["files", "Find files"], ["create", "Create image"], ["meetings", "Meetings"]]);
+const defaultQuickAccess = new Map([["files", T("Find files")], ["create", T("Create image")], ["meetings", T("Meetings")]]);
 let unsavedQuickAccess;
 
 function showTools() {
@@ -20,28 +20,28 @@ function showTools() {
   }).filter(group => group.items.length);
 
   main.innerHTML = `<section class="tools-workspace" aria-labelledby="toolsTitle">
-    <div class="tools-heading"><h1 tabindex="-1" id="toolsTitle">Tools</h1>
-      <button type="button" class="tools-customize" aria-haspopup="dialog" aria-controls="quickAccessDialog">${icon("settings")}Customize quick access</button>
+    <div class="tools-heading"><h1 tabindex="-1" id="toolsTitle">${TH("Tools")}</h1>
+      <button type="button" class="tools-customize" aria-haspopup="dialog" aria-controls="quickAccessDialog">${icon("settings")}${TH("Customize quick access")}</button>
     </div>
-    <div class="tools-filters" role="search" aria-label="Tool catalog">
-      <label class="tools-search">${icon("search")}<input type="search" id="toolsSearch" aria-label="Search tools" placeholder="Search tools" autocomplete="off"></label>
-      <select aria-label="Tool category"><option value="">All categories</option></select>
+    <div class="tools-filters" role="search" aria-label="${TH("Tool catalog")}">
+      <label class="tools-search">${icon("search")}<input type="search" id="toolsSearch" aria-label="${TH("Search tools")}" placeholder="${TH("Search tools")}" autocomplete="off"></label>
+      <select aria-label="${TH("Tool category")}"><option value="">${TH("All categories")}</option></select>
     </div>
     <p class="tools-count" role="status"></p>
-    <div class="tools-feedback"><span role="status"></span><button type="button" hidden>Try again</button></div>
+    <div class="tools-feedback"><span role="status"></span><button type="button" hidden>${TH("Try again")}</button></div>
     <section class="tools-quick-access" aria-labelledby="toolsQuickAccessTitle">
-      <h2 id="toolsQuickAccessTitle">Quick access</h2>
+      <h2 id="toolsQuickAccessTitle">${TH("Quick access")}</h2>
       <div class="tools-featured"></div>
     </section>
     <dialog id="quickAccessDialog" aria-labelledby="quickAccessTitle">
-      <form><h2 id="quickAccessTitle">Customize quick access</h2>
+      <form><h2 id="quickAccessTitle">${TH("Customize quick access")}</h2>
         <div class="tools-slots"></div>
-        <div class="tools-dialog-actions"><button type="button" class="tools-reset">Reset to defaults</button>
-          <button type="button" class="btn tools-cancel">Cancel</button><button type="submit" class="btn primary">Save</button></div>
+        <div class="tools-dialog-actions"><button type="button" class="tools-reset">${TH("Reset to defaults")}</button>
+          <button type="button" class="btn tools-cancel">${TH("Cancel")}</button><button type="submit" class="btn primary">${TH("Save")}</button></div>
       </form>
     </dialog>
     <div class="tools-catalog"></div>
-    <div class="tools-empty" hidden><h2>No matching tools</h2><button class="btn" type="button">Clear filters</button></div>
+    <div class="tools-empty" hidden><h2>${TH("No matching tools")}</h2><button class="btn" type="button">${TH("Clear filters")}</button></div>
   </section>`;
   const root = main.querySelector(".tools-workspace");
   const find = selector => root.querySelector(selector);
@@ -98,9 +98,9 @@ function showTools() {
   customize.disabled = !byId.size;
   const slots = Array.from({length:3}, (_,i) => {
     const label = document.createElement("label");
-    label.textContent = "Shortcut " + (i + 1);
+    label.textContent = T("Shortcut {number}", {number: i + 1});
     const select = document.createElement("select");
-    select.add(new Option("None", ""));
+    select.add(new Option(T("None"), ""));
     for (const section of sections) {
       const group = document.createElement("optgroup");
       group.label = section.title;
@@ -132,21 +132,21 @@ function showTools() {
     if (!alive()) return;
     quickAccess = [...new Set(slots.map(slot => slot.value).filter(id => byId.has(id) && available(byId.get(id))))];
     const saved = JSON.stringify(quickAccess);
-    let message = "Quick access saved.";
+    let message = T("Quick access saved.");
     try {
       if (saved === JSON.stringify(defaults)) localStorage.removeItem(quickAccessKey);
       else localStorage.setItem(quickAccessKey,saved);
       unsavedQuickAccess = undefined;
     } catch {
       unsavedQuickAccess = saved;
-      message = "Quick access updated for this visit. Browser storage is unavailable.";
+      message = T("Quick access updated for this visit. Browser storage is unavailable.");
     }
     renderQuickAccess(); filter(); dialog.close();
     feedback.textContent = message;
   };
   if (!entries.length) {
     find(".tools-filters").hidden = quickAccessSection.hidden = true;
-    feedback.textContent = "The tool catalog is unavailable.";
+    feedback.textContent = T("The tool catalog is unavailable.");
     retry.hidden = false;
     retry.onclick = () => { showTools(); document.querySelector("#toolsTitle")?.focus(); };
     return;
@@ -168,7 +168,7 @@ function showTools() {
     }
     quickAccessSection.hidden = filtering || !featured.childElementCount;
     find(".tools-empty").hidden = count !== 0;
-    find(".tools-count").textContent = !filtering ? "" : count ? count + (count === 1 ? " tool" : " tools") : "No results";
+    find(".tools-count").textContent = !filtering ? "" : count ? Tn(count, "{count} tool", "{count} tools") : T("No results");
     feedback.textContent = "";
     retry.hidden = true;
   }
@@ -217,7 +217,7 @@ function showTools() {
       }
     } catch {
       if (!alive() || current !== attempt) return;
-      feedback.textContent = "Couldn’t open " + title + ".";
+      feedback.textContent = T("Couldn’t open {title}.", {title});
       retry.hidden = false;
       retry.onclick = () => { button.focus(); launch(button); };
     } finally {
