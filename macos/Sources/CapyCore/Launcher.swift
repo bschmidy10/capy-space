@@ -29,12 +29,25 @@ public enum Launcher {
         public let title: String
         public let subtitle: String
         public let action: Action
+
+        public init(id: String, kind: String, title: String, subtitle: String, action: Action) {
+            self.id = id
+            self.kind = kind
+            self.title = title
+            self.subtitle = subtitle
+            self.action = action
+        }
     }
 
     public struct Reply: Equatable, Sendable {
         public let items: [Item]
         /// The server is still fetching something (exchange rates): ask again in a moment.
         public let pending: Bool
+
+        public init(items: [Item], pending: Bool) {
+            self.items = items
+            self.pending = pending
+        }
     }
 
     /// ⌘1 to ⌘9 reach every row.
