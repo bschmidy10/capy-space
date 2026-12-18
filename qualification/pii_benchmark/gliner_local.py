@@ -1,7 +1,6 @@
 """Token-level GLiNER ONNX adapter for the pinned Small PII export only."""
 import json
 import os
-from pathlib import Path
 import re
 import numpy as np
 import onnxruntime as ort

@@ -5,7 +5,6 @@ import io
 import json
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-import sqlite3
 import sys
 import tempfile
 import threading

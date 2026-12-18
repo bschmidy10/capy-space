@@ -14,7 +14,6 @@ import base64
 import io
 import json
 import logging
-import os
 import socket
 import subprocess
 import threading

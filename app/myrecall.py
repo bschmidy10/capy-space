@@ -39,17 +39,17 @@ from pathlib import Path
 import osenv  # noqa: F401  (sets LOCALAPPDATA on macOS/Linux before the modules below read it)
 from osenv import EXE, IS_WINDOWS, bin_dir, profile_root
 import numpy as np
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, UnidentifiedImageError  # noqa: F401 - postroutes reads app.UnidentifiedImageError
 
 from branding import DISPLAY_NAMES, HUB_TITLES
 import attachments
-import capyutilities
+import capyutilities  # noqa: F401 - controlroutes reads app.capyutilities
 import editsessions
 import clipprivacy
 import clipstore
 from activemode import COMPANION
-from activeoverlay import windows_appearance
-import moment
+from activeoverlay import windows_appearance  # noqa: F401 - getroutes reads app.windows_appearance
+import moment  # noqa: F401 - routes and qualification read app.moment
 import history as historydb
 import foreground
 import meetings

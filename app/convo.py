@@ -160,7 +160,7 @@ class Conversation:
             try:
                 self.state = "thinking"
                 self._respond(text, observed)
-            except Exception as e:
+            except Exception:
                 log.exception("conversation answer")
                 self._say("Sorry, something went wrong there.")
             if self.state == "thinking":
@@ -169,7 +169,7 @@ class Conversation:
     @foreground.request()
     def _respond(self, text: str, observed=None):
         c = self.ctx
-        cfg = c["cfg"]
+        cfg = c["cfg"]  # noqa: F841 - a context without settings fails here, before any reply starts
         previous, self.previous_turn = getattr(self, "previous_turn", None), None
         if not observed and END_WORDS.match(text.strip()):
             self._say("Okay, talk soon.")
@@ -328,7 +328,7 @@ class Conversation:
         """Stream the answer and speak each finished sentence right away."""
         import tts
         self._last_ai = time.time()
-        buf, said = [""], []
+        buf = [""]
         sentq: queue.Queue = queue.Queue()
         gen = tts.speaker()._gen
         self.turns.append({"who": "ai", "text": "", "t": time.time()})
