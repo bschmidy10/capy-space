@@ -473,6 +473,99 @@ class SmartChatModel(unittest.TestCase):
         self.assertIn('[ "$RAM_GB" -ge 32 ]', script)
 
 
+class DeepThink(unittest.TestCase):
+    """Inkling 2 Mini: on the CPU on Windows (48 GB), on the GPU through Metal on a Mac with 36 GB or more."""
+
+    def setUp(self):
+        import llmbackend
+        self.llm = llmbackend
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.dir = Path(self.folder.name)
+        for name in ("model", "mmproj", "draft"):
+            (self.dir / llmbackend.DEEP[name]).write_bytes(b"GGUF")
+
+    def arg(self, cmd, flag):
+        return cmd[cmd.index(flag) + 1] if flag in cmd else None
+
+    def test_mac_offloads_model_and_drafter_to_metal(self):
+        with patch.object(self.llm, "metal", return_value=True), patch.object(self.llm, "IS_MAC", True):
+            cmd = self.llm.deep_command(self.dir, 18192, {}, 36 * 2**30)
+            self.assertEqual("99", self.arg(cmd, "-ngl"))
+            self.assertEqual("99", self.arg(cmd, "--n-gpu-layers-draft"))
+            self.assertEqual(str(self.llm.deep_context(36 * 2**30)), self.arg(cmd, "-c"))
+            self.assertEqual("32768", self.arg(self.llm.deep_command(self.dir, 18192, {}, 64 * 2**30), "-c"))
+            self.assertEqual("draft-dspark", self.arg(cmd, "--spec-type"))
+            self.assertEqual(str(self.dir / self.llm.DEEP["mmproj"]), self.arg(cmd, "--mmproj"))
+            self.assertEqual(self.llm.DEEP["alias"], self.arg(cmd, "--alias"))
+            self.assertNotIn("-t", cmd)
+
+    def test_windows_keeps_the_cpu_command(self):
+        with patch.object(self.llm, "metal", return_value=False), patch.object(self.llm, "IS_MAC", False):
+            cmd = self.llm.deep_command(self.dir, 18192, {"deep_draft": False}, 64 * 2**30)
+            self.assertEqual("10", self.arg(cmd, "-t"))
+            self.assertEqual("32768", self.arg(cmd, "-c"))
+            self.assertNotIn("-ngl", cmd)
+            self.assertNotIn("--model-draft", cmd)
+            self.assertEqual(["--temp", "1.0", "--top-p", "1.0", "--top-k", "0", "--min-p", "0.0"],
+                             cmd[cmd.index("--temp"):cmd.index("--temp") + 8])
+
+    def test_offered_on_apple_silicon_with_36_gb(self):
+        with patch.object(self.llm, "metal", return_value=True):
+            with patch.object(self.llm, "total_ram", return_value=36 * 2**30):
+                self.assertTrue(self.llm.deep_supported_mac())
+            with patch.object(self.llm, "total_ram", return_value=32 * 2**30):
+                self.assertFalse(self.llm.deep_supported_mac())
+        with patch.object(self.llm, "metal", return_value=False), patch.object(self.llm, "total_ram", return_value=64 * 2**30):
+            self.assertFalse(self.llm.deep_supported_mac())
+
+    def test_installer_pins_every_file_the_app_uses(self):
+        script = (APP.parent / "install-mac.sh").read_text()
+        self.assertIn("--deep-model-only) DEEP_ONLY=1", script)
+        for name in ("DEEP_SHA", "DEEP_PROJ_SHA", "DEEP_DRAFT_SHA", "KOKORO_SHA", "KOKORO_VOICES_SHA"):
+            self.assertRegex(script, rf'\b{name}="[0-9a-f]{{64}}"')
+        self.assertRegex(script, r'DEEP_REV="[0-9a-f]{40}"')
+        self.assertIn(f'deep_dir="$MODELS/{self.llm.DEEP["folder"]}"', script)
+        for name in ("model", "mmproj", "draft"):
+            self.assertIn(self.llm.DEEP[name], script)
+        self.assertIn("DEEP_MIN_GB=%d" % (self.llm.DEEP_MIN_RAM_MAC // 2**30), script)
+        swift = (APP.parent / "macos/Sources/CapySpace/ModelSetup.swift").read_text()
+        self.assertIn("physicalMemory >= %d << 30" % (self.llm.DEEP_MIN_RAM_MAC // 2**30), swift)
+        self.assertNotIn("@", "".join(line for line in script.splitlines() if "DEEP" in line or "KOKORO" in line))
+
+
+class NaturalVoice(unittest.TestCase):
+    def test_installer_and_app_use_the_same_files(self):
+        import tts
+        script = (APP.parent / "install-mac.sh").read_text()
+        self.assertIn("--voice-only) VOICE_ONLY=1", script)
+        self.assertIn(tts.MODEL.name, script)
+        self.assertIn(tts.VOICES.name, script)
+        self.assertIn('VOICE_DIR="$MODELS/kokoro"', script)
+        self.assertEqual("kokoro", tts.MODEL.parent.name)
+        swift = (APP.parent / "macos/Sources/CapySpace/ModelSetup.swift").read_text()
+        self.assertIn(f"kokoro/{tts.MODEL.name}", swift)
+        self.assertIn(f"kokoro/{tts.VOICES.name}", swift)
+
+    def test_needs_the_package_as_well_as_the_files(self):
+        import tts
+        with tempfile.TemporaryDirectory() as folder:
+            model, voices = Path(folder) / "m.onnx", Path(folder) / "v.bin"
+            with patch.object(tts, "MODEL", model), patch.object(tts, "VOICES", voices):
+                self.assertFalse(tts.available())
+                model.write_bytes(b"x")
+                voices.write_bytes(b"x")
+                with patch("importlib.util.find_spec", return_value=None):
+                    self.assertFalse(tts.available())
+                with patch("importlib.util.find_spec", return_value=object()):
+                    self.assertTrue(tts.available())
+
+    def test_mac_requirements_carry_kokoro(self):
+        req = (APP.parent / "requirements-macos.txt").read_text()
+        for package in ("kokoro-onnx==", "espeakng-loader==", "phonemizer=="):
+            self.assertIn(package, req)
+
+
 class MacSettings(unittest.TestCase):
     def test_deep_think_needs_memory(self):
         import myrecall
@@ -480,6 +573,10 @@ class MacSettings(unittest.TestCase):
             self.assertFalse(myrecall.deep_ram_ok())
         with patch.object(myrecall, "total_ram", return_value=64 * 2**30):
             self.assertTrue(myrecall.deep_ram_ok())
+        with patch.object(myrecall, "total_ram", return_value=36 * 2**30), patch.object(myrecall.sys, "platform", "darwin"):
+            self.assertTrue(myrecall.deep_ram_ok())
+        with patch.object(myrecall, "total_ram", return_value=36 * 2**30), patch.object(myrecall.sys, "platform", "win32"):
+            self.assertFalse(myrecall.deep_ram_ok())
 
     def test_no_active_overlay_on_linux(self):
         import myrecall

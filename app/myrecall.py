@@ -1625,14 +1625,16 @@ def cached_life_sources(c, q, grant):
     return result
 
 
-# --------------------------------------------------------------------------- deep think (Inkling 2 Mini on the CPU)
+# --------------------------------------------------------------------------- deep think (Inkling 2 Mini: CPU on Windows, Metal on a Mac)
 
-DEEP_DIR = ROOT / "models" / "inkling2-mini"
+import llmbackend as _llmbackend
+DEEP_DIR = ROOT / "models" / _llmbackend.DEEP["folder"]
 DEEP_PORT = 18192
 _deep = {"proc": None, "last": 0.0, "lock": threading.Lock()}
 
 
-DEEP_MIN_RAM = 48 * 2**30  # the 18 GB model plus a 32K context, beside chat, embeddings and speech
+DEEP_MIN_RAM = 48 * 2**30  # Windows (CPU): the 18 GB model plus a 32K context, beside chat, embeddings and speech
+DEEP_MIN_RAM_MAC = _llmbackend.DEEP_MIN_RAM_MAC  # a Mac (Metal): 36 GB, with a smaller context below 48 GB
 
 
 def total_ram() -> int:
@@ -1658,16 +1660,20 @@ def total_ram() -> int:
         return 0
 
 
+def deep_min_ram() -> int:
+    return DEEP_MIN_RAM_MAC if sys.platform == "darwin" else DEEP_MIN_RAM
+
+
 def deep_ram_ok() -> bool:
     ram = total_ram()
-    return ram == 0 or ram >= DEEP_MIN_RAM  # unknown: don't block (Windows PCs that shipped with it already work)
+    return ram == 0 or ram >= deep_min_ram()  # unknown: don't block (Windows PCs that shipped with it already work)
 
 
 def deep_available() -> bool:
-    p = DEEP_DIR / "Inkling-2-Mini-UD-Q4_K_XL.gguf"
+    p = DEEP_DIR / _llmbackend.DEEP["model"]
     shieldlocal.model_file(p)
     shieldpolicy.require_local_path(DEEP_DIR / "downloading")
-    return (deep_ram_ok() and p.exists() and p.stat().st_size > 17_000_000_000
+    return (deep_ram_ok() and p.exists() and p.stat().st_size > _llmbackend.DEEP["min_bytes"]
             and not (DEEP_DIR / "downloading").exists())
 
 
@@ -1679,26 +1685,19 @@ def review_model_available() -> bool:
 
 
 def ensure_deep() -> str | None:
-    """Start the deep-think llama-server on first use (about 18 GB of RAM); it is stopped after 15 idle minutes."""
+    """Start the deep-think llama-server on first use (about 18 GB of memory); it is stopped after 15 idle minutes."""
     with _deep["lock"]:
         _deep["last"] = time.time()
         if _port_open(DEEP_PORT):
             return None
         if not deep_ram_ok():
-            return f"Deep think needs {DEEP_MIN_RAM // 2**30} GB of memory; this computer has {total_ram() // 2**30} GB."
+            return f"Deep think needs {deep_min_ram() // 2**30} GB of memory; this computer has {total_ram() // 2**30} GB."
         if not deep_available():
             return "Deep think isn't installed yet."
-        cmd = [str(bin_dir(ROOT) / f"llama-server{EXE}"), "-m", str(DEEP_DIR / "Inkling-2-Mini-UD-Q4_K_XL.gguf"),
-               "--host", "127.0.0.1", "--port", str(DEEP_PORT), "-c", "32768", "-t", "10", "--jinja", "--no-webui",
-               "--temp", "1.0", "--top-p", "1.0", "--top-k", "0", "--min-p", "0.0", "--alias", "inkling-2-mini"]
+        for key in ("mmproj", "draft"):
+            shieldlocal.model_file(DEEP_DIR / _llmbackend.DEEP[key])
+        cmd = _llmbackend.deep_command(DEEP_DIR, DEEP_PORT, _CFG, total_ram())
         shieldlocal.engine(cmd[0], DEEP_PORT)
-        for name in ("mmproj-F16.gguf", "dspark-Inkling-2-Mini-Q8_0.gguf"):
-            shieldlocal.model_file(DEEP_DIR / name)
-        if (DEEP_DIR / "mmproj-F16.gguf").exists():
-            cmd += ["--mmproj", str(DEEP_DIR / "mmproj-F16.gguf")]
-        if (DEEP_DIR / "dspark-Inkling-2-Mini-Q8_0.gguf").exists() and _CFG.get("deep_draft", True):
-            cmd += ["--model-draft", str(DEEP_DIR / "dspark-Inkling-2-Mini-Q8_0.gguf"), "--spec-type", "draft-dspark",
-                    "--spec-draft-n-max", "2"]
         logf = open(DATA / "deepthink.log", "ab")
         import llmbackend
         files = llmbackend.launch_files(cmd)
@@ -1928,7 +1927,7 @@ def decision_endpoint(cfg, attempt, deep):
         if ensure_deep():
             return None
         proc = _deep["proc"]
-        url, model = f"http://127.0.0.1:{DEEP_PORT}/v1", "inkling-2-mini"
+        url, model = f"http://127.0.0.1:{DEEP_PORT}/v1", _llmbackend.DEEP["alias"]
     else:
         url, model = cfg["llm_url"], cfg["llm_model"]
         try:
@@ -2327,6 +2326,7 @@ def get_prefs(cfg: dict) -> dict:
     out["smart_model_supported"] = llmbackend.smart_supported()
     out["smart_model_installed"] = out["smart_model_supported"] and llmbackend.smart_installed()
     out["llm_smart"] = cfg.get("llm_smart") is not False
+    out["deep_model_supported"] = llmbackend.deep_supported_mac()
     return out
 
 
@@ -2892,7 +2892,7 @@ def stream_deep(messages: list, write, system: str | None, limit: int, effort: s
         write(err)
         return
     msgs = ([{"role": "system", "content": system}] if system else []) + shieldlocal.messages(messages[-12:], limit)
-    body = json.dumps({"model": "inkling-2-mini", "messages": msgs, "max_tokens": 4096, "stream": True,
+    body = json.dumps({"model": _llmbackend.DEEP["alias"], "messages": msgs, "max_tokens": 4096, "stream": True,
                        "chat_template_kwargs": {"reasoning_effort": effort}}).encode()
     req = urllib.request.Request(f"http://127.0.0.1:{DEEP_PORT}/v1/chat/completions", body, {"Content-Type": "application/json"})
     import llmbackend
