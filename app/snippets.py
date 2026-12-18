@@ -101,7 +101,7 @@ class Store:
     def __init__(self, data: Path):
         self.path = Path(data) / FILE
         self._cache: dict | None = None
-        self._mtime = None
+        self._mtime: int | None = None
 
     def load(self) -> dict:
         with _lock:
@@ -266,7 +266,7 @@ def parse(body: str) -> list:
             name = name.strip()
             if not _FIELD_NAME.fullmatch(name):
                 raise SnippetError(f"Give {m.group(0)} a short name, like {{field:Name}}.")
-            options = [o.strip() for o in default.split("|") if o.strip()] if kind == "choice" else None
+            options = [o.strip() for o in default.split("|") if o.strip()]
             if kind == "choice" and len(options) < 2:
                 raise SnippetError(f"List two or more choices, like {{choice:{name}=yes|no}}.")
             parts.append((kind, (name, default if kind == "field" else options)))
@@ -351,7 +351,10 @@ def caret_steps(text: str) -> int:
 
 
 def shift(when: dt.datetime, offset: str) -> dt.datetime:
-    sign, amount, unit = _OFFSET.fullmatch(offset).groups()
+    match = _OFFSET.fullmatch(offset)
+    if match is None:
+        raise SnippetError(f"Write a date offset like +3d, not {offset}.")
+    sign, amount, unit = match.groups()
     n = int(amount) * (-1 if sign == "-" else 1)
     if unit == "d":
         return when + dt.timedelta(days=n)

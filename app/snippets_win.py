@@ -128,7 +128,7 @@ class Hub:
 
 
 class Watcher:  # pragma: no cover - needs a Windows desktop
-    def __init__(self, root: Path, hub: Hub):
+    def __init__(self, root, hub):  # unannotated: Win32-only ctypes names don't exist for type checks elsewhere
         self.user32 = ct.WinDLL("user32", use_last_error=True)
         self.kernel32 = ct.WinDLL("kernel32", use_last_error=True)
         self._types()
@@ -381,6 +381,7 @@ def ask_fields(name: str, asks: list[dict]) -> dict | None:  # pragma: no cover 
     widgets, result = {}, {"values": None}
     for row, ask in enumerate(asks[:12]):
         ttk.Label(frame, text=ask["name"]).grid(row=row, column=0, sticky="w", padx=(0, 10), pady=3)
+        widget: ttk.Entry
         if "options" in ask:
             widget = ttk.Combobox(frame, values=ask["options"], state="readonly", width=34)
             widget.current(0)
