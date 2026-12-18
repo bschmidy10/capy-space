@@ -48,6 +48,7 @@ def public(e: dict | None) -> dict | None:
 
 def event_at(t: float, app: str = "") -> dict | None:
     """The calendar event a recording started at t belongs to, or None (no match, no access, unsupported)."""
+    events: list[dict] = []
     try:
         if sys.platform == "darwin":
             events = _mac_events(t - 12 * 3600, t + 12 * 3600)
@@ -144,7 +145,8 @@ def _outlook_events(t0: float, t1: float) -> list[dict]:
         fmt = lambda t: time.strftime("%m/%d/%Y %I:%M %p", time.localtime(t))
         found = items.Restrict(f"[Start] <= '{fmt(t1)}' AND [End] >= '{fmt(t0)}'")
         me = str(outlook.Session.CurrentUser.Name or "")
-        out, item = [], found.GetFirst()
+        out: list[dict] = []
+        item = found.GetFirst()
         while item is not None and len(out) < 50:
             people = []
             for i in range(1, min(item.Recipients.Count, MAX_ATTENDEES) + 1):

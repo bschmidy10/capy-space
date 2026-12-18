@@ -47,7 +47,9 @@ def _inline(text: str) -> str:
 
 def markdown_to_html(md: str) -> str:
     """The small part of Markdown that notes and answers use, as the HTML Apple Notes understands."""
-    out, items, kind = [], [], None
+    out: list[str] = []
+    items: list[str] = []
+    kind: str | None = None
 
     def flush():
         nonlocal items, kind
@@ -75,7 +77,9 @@ def markdown_to_html(md: str) -> str:
             if kind != want:
                 flush()
                 kind = want
-            items.append(_inline((bullet or number).group(1)))
+            match = bullet or number
+            assert match is not None
+            items.append(_inline(match.group(1)))
         elif not stripped:
             flush()
             out.append("<div><br></div>")
