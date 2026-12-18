@@ -1,6 +1,5 @@
 """Every workspace page, in light and dark: no WCAG 2.2 AA findings from axe, and a keyboard-only pass in which each
 Tab stop is on screen, has a name, and shows where focus is. Offline Chromium with a synthetic app transport."""
-import os
 from pathlib import Path
 import subprocess
 import unittest
