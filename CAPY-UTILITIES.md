@@ -41,3 +41,21 @@ The inspector’s **Public plugin library** offers 14 general questions for case
 The provider picker names the credential environment variable. With protection off, for LM Studio or a local OpenAI-compatible server, map `capyshield-public` to a text model or `capyshield-vision` to a vision model. Either server could forward a request, so both use the same explicit review and confirmation flow.
 
 For an independent local text client, open **Connect a local chat client**, create a key, and use base URL `http://127.0.0.1:18200/shield/v1` with model `capy-private`. The key works until revoked or Capy restarts. This endpoint accepts plain-text chat for Capy’s verified local engine. It operates while Capy is unlocked. A client that also uses its own cloud services, tools, telemetry or fallbacks controls those connections separately.
+
+## Quick file fixes
+
+Open **Tools → Quick file fixes**, or type “shrink”, “convert” or “rename” in the launcher. You can also select files in Finder or Explorer and right-click. On a Mac, choose **Quick Actions** or **Services**, then **Quick fix with Capy**, **Shrink with Capy** or **Add to Capy drop shelf**. On Windows, choose **Capy Space → Quick fix** or **Shrink**. Windows 11 shows these under **Show more options**.
+
+- **Shrink** saves a smaller copy beside each picture, PDF or video. Choose **Light**, **Balanced** or **Smallest**. If a file is already as small as Capy can make it, no copy is saved.
+- **Resize** sets the longest side of a picture in pixels, or scales it by a percentage.
+- **Convert** turns pictures into JPG, PNG, WebP, PDF or HEIC. HEIC needs a Mac. It turns videos into MP4, MOV, GIF or M4A audio.
+- **Make a PDF** puts pictures into one PDF, one page each. **Combine PDFs** joins PDFs in the order shown.
+- **Rename** previews new names from a pattern. The pattern can use `{name}`, `{n}`, `{n:02}`, `{date}` and `{parent}`, along with find and replace and a naming style. **Suggest names with AI** asks Capy's local model for descriptive names based on each file's name, dates and a short text snippet. You can edit any name before you rename. **Undo last rename** puts the old names back.
+
+Originals are never changed or overwritten. Everything runs on this computer. Videos need ffmpeg (`winget install Gyan.FFmpeg` or `brew install ffmpeg`). Without ffmpeg, a Mac can still shrink and convert videos to MP4 or MOV with its built-in `avconvert`. AI names need Capy to be unlocked. Patterns work while it's locked.
+
+## Drop shelf
+
+Start dragging files, then shake the pointer quickly from side to side. A small shelf appears under the pointer. Drop the files on it, go to wherever they need to be, then drag them out again. Drag the pile at the top to take them all, or drag single files from the list. On Windows you can select several files in the list first. Files you drag out leave the shelf. **Quick fix** opens the files in Quick file fixes. **Share** (Mac) or **Copy** (Windows) passes them on. **✕** clears the shelf.
+
+Turn the shelf off, or give it a shortcut, in **Settings → Toolbox**. While the mouse button is up, watching for the shake costs almost nothing. The pointer is only sampled while you hold the button.

@@ -14,6 +14,8 @@ const ICON_PATHS = {
   capysend: '<path d="m3 10 17-7-6 18-3.5-7.5L3 10z"/><path d="m10.5 13.5 5.8-6"/>',
   capyfind: '<path d="M12 6H9L7.4 4H3v14h6"/><circle cx="15.7" cy="12.3" r="4.2"/><path d="m18.7 15.5 3.2 3.5"/>',
   capyshield: '<path d="m12 3 8 3v5.5c0 4.7-3.6 7.9-8 10-4.4-2.1-8-5.3-8-10V6z"/><path d="m8.8 12 2.1 2.1 4.5-4.5"/>',
+  filefix: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4"/><path d="M14 3v5h5M19 8l-5-5"/><path d="m14.5 21 6-6m-6 0 2-2 4 4-2 2"/>',
+  dropshelf: '<path d="M3 15h18l-2 5H5z"/><path d="M12 3v9m-3.5-3.5L12 12l3.5-3.5"/>',
   home: '<path d="M3.5 10.2 12 3.5l8.5 6.7V19a1.5 1.5 0 0 1-1.5 1.5h-4.2v-5.6H9.2v5.6H5A1.5 1.5 0 0 1 3.5 19z"/>',
   chat: '<path d="M12 3.2l1.7 4.4 4.4 1.7-4.4 1.7L12 15.4 10.3 11 5.9 9.3l4.4-1.7z"/><path d="M18.6 14.6l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/><path d="M5.6 15.6l.6 1.5 1.5.6-1.5.6-.6 1.5-.6-1.5-1.5-.6 1.5-.6z"/>',
   timeline: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.4"/><path d="M3.5 3.8v4.6h4.6"/><path d="M12 7.5V12l3.2 2"/>',
@@ -136,6 +138,7 @@ const icon = (k, cls = "") => `<svg class="ico ${cls}" viewBox="0 0 24 24" fill=
 // gradient chip colours for the home tiles
 const TILE_COLORS = {
   capyplugins: ["#586cb2","#62468d"], capysend: ["#247b78","#236c9b"], capyfind: ["#795431","#ab6845"], capyshield: ["#665399","#3b6789"],
+  filefix: ["#b45d2a","#8a3f6b"], dropshelf: ["#2f6f9f","#3b8f6a"],
   chat: ["#6366f1", "#8b5cf6"], timeline: ["#0ea5e9", "#6366f1"], recall: ["#8b5cf6", "#d946ef"],
   askfiles: ["#10b981", "#0ea5e9"], files: ["#14b8a6", "#22c55e"], meetings: ["#f43f5e", "#f97316"],
   create: ["#ec4899", "#8b5cf6"], edit: ["#a855f7", "#6366f1"], upscale: ["#06b6d4", "#3b82f6"],
@@ -213,7 +216,7 @@ const workspaceNames = {
   home:T("Ask Capy"), timeline:T("Screen history"), files:T("Files"), clipboard:T("Clipboard"), tools:T("All tools"),
   capyplugins:T("Plugins"), prefs:T("Settings"), capyshield:T("Capy Shield"), create:T("Image Creator"),
   meetings:T("Meeting notes"), agent:T("Do it for me"), captions:T("Live Captions"), talk:T("Voice"),
-  scoreboard:T("Live scores"), capysend:T("Capy Send"), camera:T("Camera"), edit:T("Image Editor"), upscale:T("Upscale"),
+  scoreboard:T("Live scores"), capysend:T("Capy Send"), filefix:T("Quick file fixes"), camera:T("Camera"), edit:T("Image Editor"), upscale:T("Upscale"),
   recall:T("Ask about history"), settings:T("Device settings"), whatsnew:T("What's new"),
 };
 const workspaceBack = document.getElementById("workspaceBack");
@@ -703,7 +706,7 @@ if (OVERLAY) {
     }
     const on = document.querySelector(".nav [data-nav].on")?.dataset.nav;
     fetch("/api/hub/popout", { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" },
-      body: JSON.stringify({ view: ["tools", "prefs", "meetings", "files", "capysend", "capyfind", "capyshield", "capyplugins"].includes(on) ? on : "home" }) });
+      body: JSON.stringify({ view: ["tools", "prefs", "meetings", "files", "capysend", "capyfind", "capyshield", "capyplugins", "filefix"].includes(on) ? on : "home" }) });
   });
   window.addEventListener("keydown", (e) => {  // capture phase: runs before pages close their own pop-ups
     if (e.key !== "Escape" || e.defaultPrevented) return;

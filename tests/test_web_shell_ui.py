@@ -675,7 +675,7 @@ async function checkHistoryStatus(page, proof) {
       await page.keyboard.press("Escape");
       await el("#toolPicker").waitFor({state:"hidden"});
       await shot("tools-workspace-desktop");
-      await search.fill("file name");
+      await search.fill("filename");  // "file name" also finds Quick file fixes (rename)
       assert.equal(await catalog.getByRole("button").count(),1);
       assert.equal(await catalog.getByRole("button",{name:"Files",exact:true}).count(),1);
       await search.press("ArrowDown"); assert.equal(await catalog.getByRole("button").evaluate(b=>b===document.activeElement),true);

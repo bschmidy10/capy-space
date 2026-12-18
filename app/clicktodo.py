@@ -598,6 +598,14 @@ class App:
             threading.Thread(target=hotkey_thread, args=(self.cfg["minibar_hotkey"], self.q, "minibar"), daemon=True).start()
         import minibar
         self.minibar = minibar.MiniBar(self.root)
+        self.shelf = None
+        try:  # the drop shelf (Toolbox "dropshelf"): shake while dragging files
+            import dropshelf
+            shelf_on = dropshelf.switch(mr.load_config)
+            self.shelf = dropshelf.Shelf(self.root, self.open_file_fixes, shelf_on)
+            dropshelf.ShakeWatcher(self.shelf.shaken, shelf_on).start()
+        except Exception:
+            log.exception("drop shelf unavailable")
         hub = (self.cfg.get("hub_hotkey") or "copilot").lower()
         if hub == "copilot":
             threading.Thread(target=hubwin.copilot_key_thread, args=(self.q, "hub"),
@@ -628,6 +636,8 @@ class App:
                         self.minibar.hide()  # same shortcut again closes it
                     else:
                         self.minibar.show()
+                elif kind == "dropshelf" and self.shelf is not None:
+                    self.shelf.toggle()
                 elif kind == "files":
                     threading.Thread(target=hubwin.toggle_hub, args=(self.cfg, "files"), daemon=True).start()
                 elif kind == "callprompt":
@@ -642,6 +652,14 @@ class App:
         self.root.after(80, self.poll)
 
     # ---- local hub commands and transient feedback
+    def open_file_fixes(self, paths):
+        """The drop shelf's Quick fix: hand the files to Quick file fixes and bring it up."""
+        try:
+            self._api("/api/filefix/stage", {"paths": paths})
+            self._api("/api/filefix/show", {})
+        except Exception as exc:
+            log.warning("quick file fixes: %s", exc)
+
     def _api(self, path, body=None):
         tok = (mr.DATA / "token.txt").read_text().strip()
         port = int(self.cfg["web_port"])
@@ -790,6 +808,8 @@ def main():
                 app.q.put(("remote-clicktodo", None))
             elif cmd == "hub":
                 app.q.put(("hub", None))
+            elif cmd == "dropshelf":  # the launcher's "Show drop shelf", or its Toolbox shortcut
+                app.q.put(("dropshelf", None))
             elif cmd.startswith("callprompt "):  # Capy Space saw a call app take the mic
                 name = re.sub(r"[^\w .+-]", "", cmd[11:])[:40]
                 if name:

@@ -25,7 +25,7 @@ SOCKET = ROOT / "data" / "overlay.sock"
 BUNDLE_ID = "io.github.bschmidy10.capyspace"
 EDGE = None  # no Edge app window on a Mac: "open as a window" uses the default browser
 VIEWS = {"home", "prefs", "meetings", "files", "clipboard", "tools", "agent", "capyplugins", "capyshield", "capysend",
-         "capyfind"}
+         "capyfind", "filefix"}
 
 
 def _send(cmd: str) -> bool:

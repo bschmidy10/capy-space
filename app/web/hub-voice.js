@@ -77,6 +77,7 @@ async function readInbox() {
     if (m.nav === "meetings") { showMeetings(); continue; }
     if (m.nav === "clipboard") { showClipboard(); continue; }
     if (m.nav === "similar") { showSimilar(m.path); continue; }
+    if (m.nav === "filefix") { openTile("filefix"); continue; }
     if (m.nav === "talk") { showTalk(true); continue; }
     if (!$("#conv")) await showHome();
     if (m.link && linkNeedsEnter(m.text)) {  // a capy: link that would act: you confirm it with Enter
@@ -95,7 +96,7 @@ function showFileQuestions(draft) {
   return showHome(null, true, draft);
 }
 
-const CAPY_UTILITY_VIEWS = {capyplugins: () => showCapyPlugins(), capysend: () => showCapySend(), files: q => showCapyFind(q), askfiles: showFileQuestions, capyshield: (text, image) => showCapyShield(text, image)};
+const CAPY_UTILITY_VIEWS = {capyplugins: () => showCapyPlugins(), capysend: () => showCapySend(), files: q => showCapyFind(q), askfiles: showFileQuestions, capyshield: (text, image) => showCapyShield(text, image), filefix: () => showFileFix()};
 function utilityLockScreen(id, draft = "") {
   if (main.querySelector("[data-utility-locked]")) return;
   if (id === "files") {

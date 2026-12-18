@@ -613,6 +613,7 @@
 .utility-mark .ico { width:.82em; height:.82em; }
 .utility-mark.capysend { background:var(--utility-fill); }
 .utility-mark.capyfind { background:var(--utility-fill); }
+.utility-mark.filefix { background:var(--utility-fill); }
 .utility-mark.capyshield { background:var(--utility-fill); }
 .capytools :where(details.mrec,details.row,details.utility-client) { display:block; }
 .capytools :where(details>summary) { cursor:pointer; }
@@ -900,6 +901,7 @@
   <div id="toolGroups"><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="files"></span>Files and history</summary><div class="nav">
 <button data-description="Search local filenames or ask about matching files." data-keywords="capy find search filename folders meaning semantic" data-nav="files" data-icon="files" title="Files"><span class="lbl">Files</span></button>
 <button data-description="Transfer files to another device." data-keywords="share transfer nearby device" data-nav="capysend" data-icon="capysend" title="Capy Send"><span class="lbl">Capy Send</span></button>
+<button data-description="Shrink, resize, convert or rename files." data-keywords="compress smaller convert resize rename batch heic jpg png webp pdf video gif" data-nav="filefix" data-icon="filefix" title="Quick file fixes"><span class="lbl">Quick file fixes</span></button>
 <button data-utility="capyshield" data-icon="capyshield" data-keywords="capy shield privacy redact mask preview" data-description="Mask private details before sharing.">Redact an image</button>
 <button data-description="Find, pin, and reuse copied items." data-keywords="paste history pins maccy" data-nav="clipboard" data-icon="clipboard"><span class="lbl">Clipboard</span></button>
 <button data-description="Find answers in saved history, files, meetings, and clips." data-keywords="ask my life" data-nav="recall" data-icon="recall"><span class="lbl">Ask about history</span></button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="mic"></span>Voice and meetings</summary><div class="nav">
@@ -971,6 +973,7 @@
 <script src="/shieldimage.js"></script>
 <script src="/capysend.js"></script>
 <script src="/capyfind.js"></script>
+<script src="/filefix.js"></script>
 <script src="/capyshield.js"></script>
 <script src="/capyplugins.js"></script>
 <script src="/scoreboard.js"></script>
