@@ -2314,9 +2314,10 @@ def edit_action(sid: str, action: str, body: bytes, qs: dict) -> dict:
 HELPERS: dict[str, subprocess.Popen] = {}
 FILE_INDEX_THREAD: threading.Thread | None = None
 HELPER_SCRIPTS = {"clicktodo": "clicktodo.py", "livecaptions": "livecaptions.py", "fileindex": "fileindex.py", "clippicker": "clippicker.py",
-                  "toolkeys": "toolkeys.py"}
+                  "toolkeys": "toolkeys.py", "snippets": "snippets_win.py"}
 HELPER_PORTS = {"clicktodo": 18201, "livecaptions": 18202}
-HELPER_LOCKS = {"clicktodo": 18201, "livecaptions": 18202, "fileindex": 18203, "clippicker": 18206}  # single-instance ports
+HELPER_LOCKS = {"clicktodo": 18201, "livecaptions": 18202, "fileindex": 18203, "clippicker": 18206,
+                "snippets": 18217}  # single-instance ports
 
 
 def helper_alive(name: str) -> bool:
@@ -2401,6 +2402,8 @@ def helper_enabled(name: str, cfg: dict) -> bool:
         return toolbox.is_on(cfg, "clipboard") and cfg.get("clipboard_hotkey", "ctrl+shift+c") not in ("off", "", None)
     if name == "toolkeys":
         return bool(toolbox.bindings(cfg, toolbox.WIN))
+    if name == "snippets":  # Snippets' own switch (Tools > Snippets) decides whether its keyboard hook is installed
+        return cfg.get("snippets_helper", True) is not False
     return bool(cfg.get(name))
 
 
@@ -3519,6 +3522,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     return self._archive(qs.get("id", [None])[0], None, qs.get("q", [""])[0])
             if u.path == "/api/workspaces":
                 return self._workspaces()
+            if u.path == "/api/snippets" or u.path.startswith("/api/snippets/"):
+                return self._snippets("GET", u)
             if (LOCKED_PATHS.match(u.path) or LOCKED_EXTRA.match(u.path)) and LOCK.locked(cfg):
                 return self._json({"locked": True, "error": "Capy Space is locked"}, 423)
             with foreground.http_request("GET", u.path):
@@ -3570,6 +3575,15 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 log.exception("saved chat")
                 return self._json({"error": "Capy couldn’t access saved chats."}, 500)
 
+        def _snippets(self, method, u):
+            import snippetroutes
+            # A watcher can still type a snippet while Capy is locked; seeing or changing the list needs unlocking.
+            if u.path not in snippetroutes.UNLOCKED_PATHS and LOCK.locked(cfg):
+                if method == "POST":
+                    return self._deny_post(423, b'{"locked":true,"error":"Capy Space is locked"}', "application/json")
+                return self._json({"locked": True, "error": "Capy Space is locked"}, 423)
+            return snippetroutes.handle(self, method, u, env, app_globals)
+
         def _clipboard(self, method, u, qs):
             return cliproutes.handle(self, method, u, qs, env, app_globals)
 
@@ -3609,6 +3623,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
             if (LOCKED_PATHS.match(u.path) or LOCKED_EXTRA.match(u.path) or u.path in ("/api/attachments/ask", "/api/files/answer", "/api/open-source-link", "/api/clips/skip-next")
                     or u.path.startswith("/api/utilities/") or u.path in ("/api/active-overlay/ask", "/api/active-overlay/act")) and LOCK.locked(cfg):
                 return self._deny_post(423, b'{"locked":true,"error":"Capy Space is locked"}', "application/json")
+            if u.path.startswith("/api/snippets/"):
+                return self._snippets("POST", u)
             with foreground.http_request("POST", u.path):
                 if u.path.startswith("/api/clips/"):
                     return self._clipboard("POST", u, {})
