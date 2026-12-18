@@ -167,6 +167,8 @@ subscriptions also use fixed league and date requests for the scoreboard view.
   need the other platform skip themselves.
 - Native component tests: `cargo test` in `native/`
 - Porting notes for other platforms: [PORTING.md](PORTING.md)
+- UI text and translations: [TRANSLATING.md](TRANSLATING.md)
+- The project website: `site/` (see [site/README.md](site/README.md))
 
 ## License
 

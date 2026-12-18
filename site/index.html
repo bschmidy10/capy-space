@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Capy Space: a private AI assistant that runs on your computer</title>
+<meta name="description" content="Capy Space is a private AI assistant for Mac and Windows. It remembers what you've seen, answers questions about your files and meetings, and runs its models on your computer. Nothing leaves the machine.">
+<meta property="og:title" content="Capy Space">
+<meta property="og:description" content="A private AI assistant for Mac and Windows that runs on your computer.">
+<meta property="og:image" content="images/ask-capy.webp">
+<meta name="theme-color" content="#f5f6fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0c12" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" sizes="32x32" href="images/favicon-32.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#"><img src="images/capy-256.png" alt="" width="32" height="32">Capy Space</a>
+  <nav aria-label="Page">
+    <a href="#features">Features</a>
+    <a href="#privacy">Privacy</a>
+    <a href="#download">Download</a>
+    <a href="https://github.com/bschmidy10/capy-space">GitHub</a>
+  </nav>
+</header>
+
+<main>
+<section class="hero">
+  <img class="hero-icon" src="images/capy-256.png" alt="" width="96" height="96">
+  <h1>A private AI assistant that lives on your computer</h1>
+  <p class="lede">Capy remembers what you've seen on screen, answers questions about your files, meetings and clipboard,
+    and carries out tasks in your apps one approved step at a time. The models run on your Mac or PC, so your
+    history, files and screen never leave it.</p>
+  <div class="cta">
+    <a class="button primary" href="https://github.com/bschmidy10/capy-space/releases/latest/download/Capy-Space-macOS.dmg">Download for Mac</a>
+    <a class="button" href="https://github.com/bschmidy10/capy-space/releases/latest/download/CapySpace-Setup.exe">Download for Windows</a>
+  </div>
+  <p class="fine">Free and open source. Apple Silicon Macs with macOS 14 or later, and Windows 11.
+    <a href="#download">Requirements</a></p>
+  <figure class="shot hero-shot">
+    <img src="images/ask-capy.webp" width="1280" height="800"
+      alt="The Ask Capy window answering a request to summarize a release checklist">
+  </figure>
+</section>
+
+<section id="privacy" class="privacy">
+  <h2>The privacy promise</h2>
+  <p class="section-lede">Capy is built so that the most personal thing on your computer, a record of what you've
+    seen, stays yours.</p>
+  <ul class="promises">
+    <li><strong>It runs on your computer.</strong> The chat, vision, search and transcription models run locally on
+      your GPU, NPU or CPU. No account, no cloud service.</li>
+    <li><strong>Nothing is uploaded, and there's no telemetry.</strong> Your history, files, meetings and clipboard
+      stay on the machine.</li>
+    <li><strong>Encrypted and locked.</strong> Snapshots and notes are encrypted with a key in your Mac's Keychain
+      or your Windows account, and private data opens only with Touch ID, your Mac password or Windows Hello.</li>
+    <li><strong>You choose what's recorded.</strong> Exclude apps and websites, private browsing is skipped
+      automatically, and passwords and card numbers are blanked out of screen history.</li>
+    <li><strong>Web lookups send only the question.</strong> When you ask about live scores, news or the weather,
+      Capy sends just that question to the sources it shows you.</li>
+    <li><strong>Capy Shield is on from the start.</strong> It blocks general web answers and microphone or
+      system-audio recording until you turn them on.</li>
+  </ul>
+  <p class="check">You can check all of this: Capy Space is open source under the Apache 2.0 license, and
+    <a href="https://github.com/bschmidy10/capy-space#privacy">the Read Me</a> spells out where everything is stored.</p>
+</section>
+
+<section id="features" class="features">
+  <h2>What Capy does</h2>
+
+  <article class="feature">
+    <div>
+      <h3>Screen history</h3>
+      <p>"What was that article about…?" Capy keeps searchable snapshots of what you've seen, so you can find a
+        page, a document or a message by what was on it. Snapshot images are encrypted, and you can pause or delete
+        the last hour at any time.</p>
+    </div>
+    <figure class="shot"><img src="images/screen-history.webp" width="1280" height="800" loading="lazy"
+      alt="Screen history showing snapshots of recent windows grouped by hour"></figure>
+  </article>
+
+  <article class="feature flip">
+    <div>
+      <h3>Meeting notes and captions</h3>
+      <p>Capy transcribes your microphone and the call's audio on your computer, then writes a summary with
+        decisions and action items. It encrypts the transcript and discards the audio. Live captions work the
+        same way.</p>
+    </div>
+    <figure class="shot"><img src="images/meeting-notes.webp" width="1280" height="800" loading="lazy"
+      alt="The Meeting notes page with a button to start taking notes"></figure>
+  </article>
+
+  <article class="feature">
+    <div>
+      <h3>Clipboard that remembers</h3>
+      <p>Find, pin and reuse anything you've copied, translate a clip or use it in a question to Capy.
+        Passwords copied from password managers are never saved.</p>
+    </div>
+    <figure class="shot"><img src="images/clipboard-dark.webp" width="1280" height="800" loading="lazy"
+      alt="The Clipboard page in dark mode with pinned and recent clips and a preview"></figure>
+  </article>
+
+  <article class="feature flip">
+    <div>
+      <h3>Beside your work</h3>
+      <p>Open Capy over your screen with a shortcut, or dock it as a narrow side panel next to your apps, in light
+        or dark.</p>
+    </div>
+    <figure class="shot narrow"><img src="images/side-panel.webp" width="860" height="860" loading="lazy"
+      alt="Capy docked as a side panel, in light and dark appearance"></figure>
+  </article>
+
+  <ul class="more">
+    <li><h3>Files by meaning</h3><p>Find "the lease PDF" or "beach sunset photo" and ask what's inside.</p></li>
+    <li><h3>Do it for me</h3><p>An agent that works your apps and settings, showing each step and acting only
+      after you approve it. It never types passwords.</p></li>
+    <li><h3>Live answers</h3><p>Scores, news and weather when you ask, with the sources shown.</p></li>
+    <li><h3>Power aware</h3><p>Background work slows down on battery and follows Low Power Mode on a Mac.</p></li>
+  </ul>
+</section>
+
+<section id="download" class="download">
+  <h2>Download</h2>
+  <div class="platforms">
+    <div class="platform">
+      <h3>Mac</h3>
+      <a class="button primary" href="https://github.com/bschmidy10/capy-space/releases/latest/download/Capy-Space-macOS.dmg">Download Capy-Space-macOS.dmg</a>
+      <ul>
+        <li>Apple Silicon (M1 or later), macOS 14 Sonoma or later</li>
+        <li>16 GB of memory recommended; 8 GB Macs get a smaller model</li>
+        <li>About 8 GB of free disk space for the app and models</li>
+        <li>Signed and notarized by Apple; updates arrive through the menu bar</li>
+      </ul>
+    </div>
+    <div class="platform">
+      <h3>Windows</h3>
+      <a class="button primary" href="https://github.com/bschmidy10/capy-space/releases/latest/download/CapySpace-Setup.exe">Download CapySpace-Setup.exe</a>
+      <ul>
+        <li>Windows 11 on ARM64 (Snapdragon X) or x64</li>
+        <li>16 GB of memory, about 8 GB of free disk space</li>
+        <li>Python 3.11 and the .NET 9 Desktop Runtime</li>
+        <li>Installs for your account only, no administrator rights</li>
+      </ul>
+    </div>
+  </div>
+  <p class="fine">Capy asks before every model download and shows its source and size.
+    Checksums, release notes and older versions are on the
+    <a href="https://github.com/bschmidy10/capy-space/releases">releases page</a>. To install from source, see the
+    <a href="https://github.com/bschmidy10/capy-space#install">Read Me</a>.</p>
+</section>
+</main>
+
+<footer>
+  <p>Capy Space is young software made by one developer and tested on an Apple Silicon Mac and a Snapdragon
+    Windows laptop. Reports from other machines are welcome on
+    <a href="https://github.com/bschmidy10/capy-space/issues">GitHub</a>.</p>
+  <p>Apache License 2.0. Models and third-party components keep their own licenses. This page loads nothing from
+    anyone else: no trackers, fonts or analytics.</p>
+</footer>
+</body>
+</html>
