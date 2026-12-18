@@ -195,7 +195,7 @@ def private_tk():
     assert name.startswith("CapySmoke-") and ns.current_desktop() == name
     work = Path(os.environ["CAPY_PICKER_TEMP"])
     assert Path(os.environ["MYRECALL_ROOT"]).resolve().is_relative_to(work.resolve())
-    win, calls, locked = FakeWindows(), [], threading.Event()
+    win, calls, locked, stack = FakeWindows(), [], threading.Event(), []
     waiting, release = threading.Event(), threading.Event()
     items = [dict(id=n, ts=n, text=f"Synthetic note {n}", kind="text", app="Fixture",
                   pinned=n==2, pin_key="a" if n==2 else None) for n in range(1, 12)]
@@ -208,6 +208,10 @@ def private_tk():
         if locked.is_set():
             raise HTTPError("fixture", 423, "locked", {}, None)
         url = urlsplit(path)
+        if url.path == "/api/clips/stack":
+            if body is not None:
+                stack[:] = body["ids"]
+            return {"ids": list(stack)}
         if url.path == "/api/clips/manager":
             query = parse_qs(url.query)
             term = query.get("q", [""])[0]
@@ -270,9 +274,23 @@ def private_tk():
             assert ("/api/clips/1/delete", {}) in calls
             key(entry, "<Next>")
             until(lambda: picker.rows and picker.rows[0].id==11)
-            key(entry, "<Control-Key-1>")
+            key(entry, "<Control-Key-1>")  # Ctrl+1–9 paste, as in Maccy
             until(lambda: picker.window is None)
-            assert ("/api/clips/11/copy", {"plain":False}) in calls
+            assert ("/api/clips/11/copy", {"plain":False}) in calls and win.pastes == [TARGET.focus]*2
+            entry = open_picker()
+            first, second = picker.rows[0].id, picker.rows[1].id  # clip 1 was deleted above
+            key(entry, "<Alt-s>")
+            until(lambda: stack == [first])
+            key(entry, "<Down>")
+            key(entry, "<Alt-s>")
+            until(lambda: stack == [first, second])
+            until(lambda: "Paste stack: 2" in picker.message.get())
+            assert picker.listbox.get(0).startswith("1   [1] ")
+            key(entry, "<Up>")
+            key(entry, "<Alt-s>")
+            until(lambda: stack == [second])
+            key(entry, "<Escape>")
+            until(lambda: picker.window is None)
             entry = open_picker()
             picker.search.set("note 9")
             until(lambda: picker.rows and picker.rows[0].id==9)
@@ -283,7 +301,7 @@ def private_tk():
             entry = open_picker()
             key(entry, "<Return>")
             until(lambda: picker.window is None)
-            assert win.pastes == [TARGET.focus]*2
+            assert win.pastes == [TARGET.focus]*3
             auto = False
             for alt in (False, True):
                 open_picker()
@@ -291,19 +309,19 @@ def private_tk():
                 event = "<Alt-ButtonRelease-1>" if alt else "<ButtonRelease-1>"
                 picker.listbox.event_generate(event, x=x+1, y=y+1)
                 until(lambda: picker.window is None)
-            assert win.pastes == [TARGET.focus]*3
+            assert win.pastes == [TARGET.focus]*4
             for shortcut, index, plain in (("<Alt-Return>", 2, False), ("<Alt-Key-2>", 3, False),
                                             ("<Alt-Shift-Key-3>", 4, True)):
                 entry = open_picker()
                 key(entry, shortcut)
                 until(lambda: picker.window is None)
                 assert (f"/api/clips/{index}/copy", {"plain":plain}) in calls
-            assert win.pastes == [TARGET.focus]*6
+            assert win.pastes == [TARGET.focus]*7
             win.supported = False
             entry = open_picker()
             key(entry, "<Alt-Return>")
             until(lambda: picker.window is None)
-            assert "Ctrl+V" in win.notices[-1] and win.pastes == [TARGET.focus]*6
+            assert "Ctrl+V" in win.notices[-1] and win.pastes == [TARGET.focus]*7
             win.supported = True
             entry = open_picker()
             picker.search.set("delayed")

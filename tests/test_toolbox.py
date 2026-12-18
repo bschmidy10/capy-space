@@ -119,7 +119,9 @@ class ToolboxTest(unittest.TestCase):
         rows = toolbox.bindings(cfg, MAC)
         self.assertIn({"tool": "test-demo", "shortcut": "", "keys": "ctrl+option+d", "page": ""}, rows)
         self.assertIn({"tool": "test-snap", "shortcut": "left", "keys": "ctrl+option+left", "page": ""}, rows)
-        self.assertFalse([r for r in rows if r["tool"] == "clipboard"])  # registered by its own code
+        # The clipboard registers its own opening shortcut; only its paste-stack shortcut is registered here.
+        self.assertEqual([r for r in rows if r["tool"] == "clipboard"],
+                         [{"tool": "clipboard", "shortcut": "next", "keys": "ctrl+option+shift+v", "page": "clipboard"}])
         with tempfile.TemporaryDirectory() as d:
             toolbox.publish(cfg, d, MAC)
             published = json.loads((Path(d) / "toolbox-mac.json").read_text(encoding="utf-8"))

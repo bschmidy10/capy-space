@@ -4,8 +4,9 @@ import CapyCore
 
 /// The clipboard list at the top of the menu-bar popover: a search field and Capy's clipboard history (text, files
 /// and images, pins first, then newest first), all from the same store as the Clipboard page. Type to search;
-/// ↑↓ choose; Return copies; ⌥Return copies and pastes into the app you were in; ⇧ copies as plain text; ⌘1–⌘9 pick
-/// the first nine; ⌥P pins; ⌥⌫ in an empty search deletes. Right-click a row for the same commands.
+/// ↑↓ choose; Return copies; ⌥Return copies and pastes into the app you were in; ⇧ copies as plain text; ⌘1–⌘9 paste
+/// the first nine; ⌥P pins; ⌥S adds a clip to the paste stack (Paste next pastes them one by one); ⌥⌫ in an empty
+/// search deletes. Right-click a row for the same commands.
 ///
 /// Copying goes through the server (/api/clips/<id>/copy) like the Clipboard page, so locks, the privacy rules and
 /// "copy moves the clip to the top" all stay in one place.
@@ -17,11 +18,16 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
     private let scroll = NSScrollView()
     private let message = NSTextField(wrappingLabelWithString: "")
     private let messageButton = NSButton(title: "", target: nil, action: nil)
-    private let hint = NSTextField(labelWithString: "↩ Copy    ⌥↩ Paste    ⇧ Plain text    ⌥P Pin")
+    private let hint = NSTextField(labelWithString: ClipboardMenuView.defaultHint)
+    private static let defaultHint = "↩ Copy    ⌘1 Paste    ⇧ Plain    ⌥P Pin    ⌥S Stack"
     private let imagesButton = NSButton(title: "Save copied images too…", target: nil, action: nil)
     private var scrollHeight: NSLayoutConstraint!
 
     private var entries: [ClipboardEntry] = []
+    /// Clip ids queued for Paste next, in order (the hub keeps them for this unlock: /api/clips/stack).
+    private var stack: [Int64] = []
+    /// How the Paste next shortcut reads ("⌃⌥⇧V"), or nil when it is off; set by AppDelegate from the Toolbox.
+    var pasteNextLabel: (() -> String?)?
     private var state = State.loading
     private var generation = 0
     private var loading = false
@@ -128,6 +134,11 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         if entries.isEmpty { state = .loading }
         render()
         reload()
+        client.call(ClipboardMenu.stackPath) { [weak self] reply in
+            guard let self, let ids = ClipboardMenu.stackIDs(from: reply) else { return }
+            self.stack = ids
+            self.refreshStack()
+        }
     }
 
     /// The popover closed: forget the clips so nothing private lingers in memory.
@@ -136,6 +147,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         loading = false
         searchWork?.cancel()
         entries = []
+        stack = []
         thumbnails.removeAllObjects()
         thumbnailsLoading.removeAll()
         table.reloadData()
@@ -227,7 +239,8 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         let cell = tableView.makeView(withIdentifier: ClipboardRowView.identifier, owner: self) as? ClipboardRowView
             ?? ClipboardRowView()
         let entry = entries[row]
-        cell.show(entry, shortcut: ClipboardMenu.shortcutLabel(row: row), thumbnail: thumbnail(for: entry))
+        cell.show(entry, shortcut: ClipboardMenu.shortcutLabel(row: row), thumbnail: thumbnail(for: entry),
+                  stacked: stack.firstIndex(of: entry.id).map { $0 + 1 })
         return cell
     }
 
@@ -323,7 +336,11 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if flags.contains(.command), !flags.contains(.control),
            let row = ClipboardMenu.shortcutRow(for: event.charactersIgnoringModifiers, count: entries.count) {
-            pick(row: row, ClipboardMenu.pick(option: flags.contains(.option), shift: flags.contains(.shift)))
+            pick(row: row, ClipboardMenu.numberPick(shift: flags.contains(.shift)))
+            return true
+        }
+        if flags == .option, event.charactersIgnoringModifiers?.lowercased() == "s", let entry = selectedEntry {
+            toggleStack(entry)
             return true
         }
         if flags == .option, event.charactersIgnoringModifiers?.lowercased() == "p", let entry = selectedEntry {
@@ -379,6 +396,33 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         }
     }
 
+    private func toggleStack(_ entry: ClipboardEntry) {
+        let ids = ClipboardMenu.toggled(stack, entry.id)
+        stack = ids  // show it now, so a quick second ⌥S builds on this change rather than on a reply in flight
+        refreshStack()
+        client.call(ClipboardMenu.stackPath, body: ["ids": ids], includeErrors: true) { [weak self] reply in
+            guard let self else { return }
+            guard let saved = ClipboardMenu.stackIDs(from: reply) else {
+                self.show(note: reply?["error"] as? String ?? "Capy Space couldn’t change the paste stack.")
+                return
+            }
+            self.stack = saved
+            self.refreshStack()
+        }
+    }
+
+    /// Redraws the stack numbers on the rows and says how to paste the next clip.
+    private func refreshStack() {
+        if !entries.isEmpty { table.reloadData(forRowIndexes: IndexSet(entries.indices), columnIndexes: [0]) }
+        if stack.isEmpty {
+            hint.stringValue = Self.defaultHint
+        } else if let key = pasteNextLabel?() {
+            hint.stringValue = "Paste stack: \(stack.count)    \(key) pastes the next    ⌥S Remove"
+        } else {
+            hint.stringValue = "Paste stack: \(stack.count). Turn on Paste next in Settings › Toolbox."
+        }
+    }
+
     @objc private func openClipboard() { open?("clipboard") }
 
     // MARK: Context menu
@@ -399,6 +443,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         if entry.kind != .image && entry.kind != .files { add("Paste as Plain Text", #selector(menuPastePlain(_:))) }
         menu.addItem(.separator())
         add(entry.pinned ? "Unpin" : "Pin", #selector(menuPin(_:)))
+        add(stack.contains(entry.id) ? "Remove from Paste Stack" : "Add to Paste Stack", #selector(menuStack(_:)))
         add("Delete", #selector(menuDelete(_:)))
         menu.addItem(.separator())
         add("Open Clipboard in Capy Space", #selector(menuOpen(_:)))
@@ -410,6 +455,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
     @objc private func menuPin(_ item: NSMenuItem) { if entries.indices.contains(item.tag) { pin(entries[item.tag]) } }
     @objc private func menuDelete(_ item: NSMenuItem) { if entries.indices.contains(item.tag) { delete(entries[item.tag]) } }
     @objc private func menuOpen(_ item: NSMenuItem) { openClipboard() }
+    @objc private func menuStack(_ item: NSMenuItem) { if entries.indices.contains(item.tag) { toggleStack(entries[item.tag]) } }
 }
 
 /// Highlights the row under the pointer, so the list reads like a menu.
@@ -487,9 +533,10 @@ private final class ClipboardRowView: NSTableCellView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    func show(_ entry: ClipboardEntry, shortcut label: String?, thumbnail: NSImage?) {
+    func show(_ entry: ClipboardEntry, shortcut label: String?, thumbnail: NSImage?, stacked: Int? = nil) {
         title.stringValue = entry.title.isEmpty ? " " : entry.title
         var parts: [String] = []
+        if let stacked { parts.append("Paste stack \(stacked)") }
         if entry.pinned { parts.append("Pinned") }
         if !entry.app.isEmpty { parts.append(entry.app) }
         parts.append(ClipboardMenu.age(of: entry.date))
@@ -514,6 +561,6 @@ private final class ClipboardRowView: NSTableCellView {
             }
             icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         }
-        setAccessibilityLabel(entry.accessibilityLabel())
+        setAccessibilityLabel((stacked.map { "Paste stack \($0), " } ?? "") + entry.accessibilityLabel())
     }
 }

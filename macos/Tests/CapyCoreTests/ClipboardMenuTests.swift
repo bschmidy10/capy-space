@@ -100,4 +100,23 @@ final class ClipboardMenuTests: XCTestCase {
         XCTAssertEqual(ClipboardMenu.pick(option: true, shift: false), .init(paste: true, plain: false))
         XCTAssertEqual(ClipboardMenu.pick(option: true, shift: true), .init(paste: true, plain: true))
     }
+
+    func testNumberShortcutsPaste() {
+        XCTAssertEqual(ClipboardMenu.numberPick(shift: false), .init(paste: true, plain: false))
+        XCTAssertEqual(ClipboardMenu.numberPick(shift: true), .init(paste: true, plain: true))
+    }
+
+    func testPasteStack() {
+        XCTAssertEqual(ClipboardMenu.toggled([], 4), [4])
+        XCTAssertEqual(ClipboardMenu.toggled([4, 7], 9), [4, 7, 9])
+        XCTAssertEqual(ClipboardMenu.toggled([4, 7, 9], 7), [4, 9])
+        let full = (1...Int64(ClipboardMenu.stackLimit)).map { $0 }
+        XCTAssertEqual(ClipboardMenu.toggled(full, 999), full)
+        XCTAssertEqual(ClipboardMenu.stackIDs(from: ["ids": [3, 1]]), [3, 1])
+        XCTAssertNil(ClipboardMenu.stackIDs(from: ["ids": [3, "x"]]))
+        XCTAssertNil(ClipboardMenu.stackIDs(from: ["locked": true]))
+        XCTAssertEqual(ClipboardMenu.nextID(from: ["id": 12, "remaining": 0]), 12)
+        XCTAssertNil(ClipboardMenu.nextID(from: ["id": NSNull(), "remaining": 0]))
+        XCTAssertNil(ClipboardMenu.nextID(from: nil))
+    }
 }
