@@ -89,7 +89,7 @@ class Cleaner(unittest.TestCase):
         self.assertEqual({str(p): c for p, c in self.leftovers.items()}, found)
         self.assertEqual("App", r["items"][0]["kind"])
         self.assertGreater(r["total_bytes"], 5000 * 7)
-        by_name = next(i for i in r["items"] if i["path"].endswith("Application Support/Example"))
+        by_name = next(i for i in r["items"] if Path(i["path"]).parts[-2:] == ("Application Support", "Example"))
         self.assertEqual("Matched by name", by_name["reason"])
 
     def test_refuses_system_and_capy(self):
