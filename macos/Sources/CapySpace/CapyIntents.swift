@@ -58,8 +58,8 @@ struct AskCapyIntent: AppIntent {
         "Ask Capy Space a question and get the answer back. Capy picks chat, your files, screen history, meetings or live info, all on this Mac.")
     static let openAppWhenRun = false
 
-    @Parameter(title: "Question", requestValueDialog: "What would you like to ask Capy?",
-               inputOptions: String.IntentInputOptions(multiline: true))
+    @Parameter(title: "Question", inputOptions: String.IntentInputOptions(multiline: true),
+               requestValueDialog: "What would you like to ask Capy?")
     var question: String
 
     static var parameterSummary: some ParameterSummary { Summary("Ask Capy \(\.$question)") }
