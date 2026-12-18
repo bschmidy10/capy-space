@@ -1895,7 +1895,7 @@ def deep_idle_loop(stop: threading.Event):
 
 
 def reload_chat_model() -> bool:
-    """The chat model choice changed (Gemma 4 12B on or off): stop the llama.cpp server Capy started so the next
+    """The chat model choice changed (the smarter model on or off): stop the llama.cpp server Capy started so the next
     question loads the other model. Gives up (the service restart then applies it) if a cold start holds the lock."""
     global _llm_proc
     if not _llm_start_lock.acquire(timeout=15):
@@ -2494,6 +2494,10 @@ def get_prefs(cfg: dict) -> dict:
     import llmbackend
     out["smart_model_supported"] = llmbackend.smart_supported()
     out["smart_model_installed"] = out["smart_model_supported"] and llmbackend.smart_installed()
+    tier = llmbackend.smart_tier() if out["smart_model_installed"] else None
+    offer = llmbackend.smart_offer() if out["smart_model_supported"] else None
+    out["smart_model_name"] = (tier or offer or {}).get("label")
+    out["smart_model_upgrade"] = bool(tier and tier.get("legacy") and offer) and offer["label"]
     out["llm_smart"] = cfg.get("llm_smart") is not False
     out["deep_model_supported"] = llmbackend.deep_supported_mac()
     return out

@@ -42,7 +42,7 @@ secrets, and it won't type into password fields.
 
 - A Mac with Apple Silicon (M1 or later) running macOS 14 Sonoma or later
 - 16 GB of memory recommended. Macs with 8 GB get the smaller Gemma 4 E2B chat model; Macs with 32 GB or more
-  can add the smarter Gemma 4 12B from **Media setup…**, and Macs with 36 GB or more can add deep think (Inkling 2
+  can add a smarter chat model from **Media setup…** (Gemma 4 26B A4B, or Qwen4-35B-A3B with 48 GB or more), and Macs with 36 GB or more can add deep think (Inkling 2
   Mini, about 18.8 GB) for hard questions
 - About 8 GB of free disk space for the app and the core models; Image Creator needs 4.6 to 6.5 GB more
 - Nothing else for the disk image: Python, llama.cpp (with Metal) and Capy's code come inside the app. A source
@@ -118,11 +118,12 @@ original working name). It asks before every download and shows its source and s
 
 | Model | Used for | Size | License |
 |---|---|---|---|
-| [Gemma 4 E4B](https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF) (Q4_0 + vision projector) | chat, reading screenshots | ~4.9 GB | Apache-2.0 |
-| Gemma 4 E2B (on Macs with 8 GB of memory) | chat, reading screenshots | ~3.4 GB | Apache-2.0 |
+| [Gemma 4 E4B](https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF) (Q4_0 + vision projector; on a Mac, [Google's QAT Q4_0](https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf)) | chat, reading screenshots | ~4.9 GB (Mac 5.7 GB) | Apache-2.0 |
+| [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf) (QAT Q4_0, on Macs with 8 GB of memory) | chat, reading screenshots | ~3.9 GB | Apache-2.0 |
 | [EmbeddingGemma 300M](https://huggingface.co/ggml-org/embeddinggemma-300M-GGUF) | search by meaning | 318 MB | [Gemma Terms of Use](https://ai.google.dev/gemma/terms) |
 | [EmbeddingGemma 2](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF) + projector (optional) | photo search by look | 825 MB | Apache-2.0 |
-| [Gemma 4 12B](https://huggingface.co/unsloth/gemma-4-12b-it-GGUF) (Q4_0 + vision projector, optional, Macs with 32 GB or more) | smarter chat | ~6.9 GB | Apache-2.0 |
+| [Gemma 4 26B A4B](https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-gguf) (QAT Q4_0 + vision projector, optional, Macs with 32 GB or more) | smarter chat | ~15.6 GB | Apache-2.0 |
+| [Qwen4-35B-A3B](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) (UD-Q4_K_XL + vision projector, optional, Macs with 48 GB or more, instead of the 26B) | smarter chat | ~37 GB | Apache-2.0 |
 | [Kokoro-82M](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) (ONNX + voice pack, optional) | natural voice for spoken replies | 354 MB | Apache-2.0 |
 | [Inkling 2 Mini](https://huggingface.co/unsloth/Inkling-2-Mini-GGUF) (UD-Q4_K_XL + vision projector + DSpark drafter, optional, Macs with 36 GB or more) | deep think | ~18.8 GB | Apache-2.0 |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) server | runs the models | ~15-40 MB | MIT |

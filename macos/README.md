@@ -67,7 +67,9 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
 - **Hold Command to talk:** Hold one Command key on its own for a moment (0.4 s) and speak. The screen dims and
   blurs slightly while a glass card shows your words live; let go and Ask Capy opens with the question and answers or
   acts on it. Any other key, modifier or click cancels, so ⌘ shortcuts are unaffected. Speech is recognized by macOS's
-  on-device recognizer only (Microphone and Speech Recognition permissions, asked on first use); the microphone is on
+  on-device recognizer only (Microphone and Speech Recognition permissions, asked on first use): Apple's
+  SpeechAnalyzer on macOS 26 and later, once macOS has fetched its model for your language after the first hold, and
+  SFSpeechRecognizer before that and on macOS 14-15. The microphone is on
   only while you hold. It shares the double-tap listener and can be turned off in the menu
   (Advanced › Keyboard shortcuts).
 - **Permissions checkup**: Advanced › Setup › **Permissions checkup…** (or Settings › Privacy & recording) lists
@@ -144,9 +146,10 @@ Two ways to install:
   adds background removal and Fast upscaling in one download of about 70 MB. Image Creator offers a 512-pixel Preview
   and can hold jobs for AC power.
   The same renderer handles generation from Ask Capy and photo restyling.
-- **Smarter chat** (Apple silicon with 32 GB or more): **Media setup… › Download smarter chat** installs Gemma 4 12B
-  (about 6.9 GB). Capy uses it once it's installed; it answers better than the standard model but about half as fast.
-  Switch back under **Settings › Advanced › Local model tuning**. See [PORTING.md](../PORTING.md#gemma-4-12b-on-32-gb-macs).
+- **Smarter chat** (Apple silicon with 32 GB or more): **Media setup… › Download smarter chat** installs Gemma 4 26B
+  A4B (about 15.6 GB), or Qwen4-35B-A3B (about 37 GB) on a Mac with 48 GB or more. Capy uses it once it's installed
+  and removes the Gemma 4 12B an earlier version offered. Switch back under **Settings › Advanced › Local model
+  tuning**. See [PORTING.md](../PORTING.md#smarter-chat-on-32-gb-and-48-gb-macs).
 - Choose **Switch between overlay and window** from the Capy Space menu to open the resizable chat. The details
   panel docks when the window is wide enough.
 - **A clone** in that folder: `install-mac.sh` puts `venv/` and `app/` there and builds this app, which then runs the

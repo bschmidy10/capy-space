@@ -17,7 +17,8 @@
 #   --light-image-models-only  download the smaller Z-Image variant
 #   --photo-models-only  download the optional photo search models
 #   --edit-models-only  download background removal and Fast upscaling
-#   --smart-model-only  download the optional smarter chat model, Gemma 4 12B (Apple silicon with 32 GB or more)
+#   --smart-model-only  download the optional smarter chat model (Apple silicon): Gemma 4 26B A4B with 32 GB or more,
+#                       Qwen4-35B-A3B with 48 GB or more
 #   --voice-only   download the optional natural voice for spoken replies, Kokoro-82M
 #   --deep-model-only  download the optional deep think model, Inkling 2 Mini (Apple silicon with 36 GB or more)
 # Nothing is downloaded without asking first, and your data and settings are never touched.
@@ -36,21 +37,36 @@ LLAMA_SHA="0824b467b62c9b65924624924fbd3b18cab04d6dadba7fc862314c5fba8507a2"
 HF="https://huggingface.co/ggml-org"
 EMBED_URL="$HF/embeddinggemma-300M-GGUF/resolve/main/embeddinggemma-300M-Q8_0.gguf"
 EMBED_SHA="b5ce9d77a3fc4b3b39ccb5643c36777911cc4eb46a66962eadfa3f5f60490d63"
-E4B_URL="$HF/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q4_0.gguf"
-E4B_SHA="a555b900214b477d8880e7832e0b8925e139b0159640036b09fe472b6f2097f2"
+# The chat weights are Google's own quantization-aware-trained (QAT) Q4_0 builds, pinned to one revision; the vision
+# projectors stay ggml-org's Q8_0 (the same vision tower; checked with the QAT weights on an M3 Pro). Installs from
+# before the switch keep their post-training Q4_0 weights (the *_PTQ_SHA pins), which still match those projectors.
+E4B_URL="https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/4b4a2c1d584be7264f87aac328a1bc739ce81b6c/gemma-4-E4B_q4_0-it.gguf"
+E4B_SHA="676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee"
+E4B_PTQ_SHA="a555b900214b477d8880e7832e0b8925e139b0159640036b09fe472b6f2097f2"
 E4B_PROJ_URL="$HF/gemma-4-E4B-it-GGUF/resolve/main/mmproj-gemma-4-E4B-it-Q8_0.gguf"
 E4B_PROJ_SHA="9257f21a0f5358204b4a612cff83fad2e56412f4f607f0049331ce60c0cf9d34"
-E2B_URL="$HF/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_0.gguf"
-E2B_SHA="8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52"
+E2B_URL="https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/675cff42a74c774d6cb76f76d8eacb49b48c9b93/gemma-4-E2B_q4_0-it.gguf"
+E2B_SHA="fa401b55b07ee70a54c6dae3903c783a6e65064312529ea57175cb5f8dec6634"
+E2B_PTQ_SHA="8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52"
 E2B_PROJ_URL="$HF/gemma-4-E2B-it-GGUF/resolve/main/mmproj-gemma-4-E2B-it-Q8_0.gguf"
 E2B_PROJ_SHA="042cc2561806cd3b5cb5efb25cab76911e3100c43cc09d854904f921924b1429"
-# Gemma 4 12B (instruction-tuned) for Macs with 32 GB or more. ggml-org publishes only the base model at Q8_0/BF16,
-# so this is Unsloth's GGUF of google/gemma-4-12b-it, pinned to one revision.
-SMART_REV="fc034cfff751157913579611efad8462ac1be606"
-SMART_URL="https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/resolve/$SMART_REV/gemma-4-12b-it-Q4_0.gguf"
-SMART_SHA="7cef807d864aed1cbb9b93623df3724bb5d19a943fca01c56146dda78004233a"
-SMART_PROJ_URL="https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/resolve/$SMART_REV/mmproj-F16.gguf"
-SMART_PROJ_SHA="91f086971e56d7a7d8d39e271873fccdb49541bd259d6e02c401a4f1cb7a219e"
+# The smarter chat model (tiers in app/llmbackend.py SMART_TIERS). 32 GB or more: Gemma 4 26B A4B, Google's own QAT
+# Q4_0 build and its vision projector. 48 GB or more: Qwen4-35B-A3B as Unsloth's UD-Q4_K_XL in two parts (the second
+# is an n-gram embedding table llama.cpp reads from disk on demand) with its F16 vision projector. Both pinned.
+SMART26_REV="d1c082be9cf3c8a514acf63b8761f4b41935842e"
+SMART26_HF="https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-gguf/resolve/$SMART26_REV"
+SMART26_URL="$SMART26_HF/gemma-4-26B_q4_0-it.gguf"
+SMART26_SHA="3eca3b8f6d7baf218a7dd6bba5fb59a56ee25fe2d567b6f5f589b4f697eca51d"
+SMART26_PROJ_URL="$SMART26_HF/gemma-4-26B-it-mmproj.gguf"
+SMART26_PROJ_SHA="a359953a076b877db30c31dbbb4c6d93b4a6e017ee5db5784247e4d4c0dd4f3b"
+SMART35_REV="3260a77d6f04ad2a5b227b1915b6a1d148140fad"
+SMART35_HF="https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/$SMART35_REV"
+SMART35_URL="$SMART35_HF/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"
+SMART35_SHA="df7f699db92f4950ec820c89925eb40d912ea6a4c3f0388610b37ffe8a9421e6"
+SMART35_PART2_URL="$SMART35_HF/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf"
+SMART35_PART2_SHA="419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+SMART35_PROJ_URL="$SMART35_HF/mmproj-F16.gguf"
+SMART35_PROJ_SHA="3805de49141d2695d7d399ec67766b9f9d9b5f7b00050c1f3e78b3793be77ac6"
 PHOTO_URL="$HF/embeddinggemma-2-GGUF/resolve/main/embeddinggemma-2-Q8_0.gguf"
 PHOTO_SHA="2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135"
 PHOTO_PROJ_URL="$HF/embeddinggemma-2-GGUF/resolve/main/mmproj-embeddinggemma-2-Q8_0.gguf"
@@ -222,7 +238,7 @@ if [ "$IMAGE_MODELS_ONLY" = 1 ]; then
 fi
 
 if [ "$SMALL_ONLY" = 1 ]; then
-  # The smaller chat model (Gemma 4 E2B, about 3.4 GB) that low-power mode answers with. Its own folder, so the
+  # The smaller chat model (Gemma 4 E2B, about 3.9 GB) that low-power mode answers with. Its own folder, so the
   # main model's folder keeps one projector.
   small_dir="$HOME/.cache/geniex/models/local/capy-chat-small"
   small="$small_dir/capy-chat-small-Q4_0.gguf"; small_proj="$small_dir/capy-chat-small-mmproj-Q8_0.gguf"
@@ -253,20 +269,46 @@ if [ "$PHOTO_ONLY" = 1 ]; then
 fi
 
 if [ "$SMART_ONLY" = 1 ]; then
-  smart="$MODELS/chat-12b/gemma-4-12b-it-Q4_0.gguf"
-  smart_proj="$MODELS/chat-12b/mmproj-gemma-4-12b-it-F16.gguf"
+  if [ "$RAM_GB" -ge 48 ]; then
+    smart_dir="$MODELS/chat-35b"; smart_label="Qwen4-35B-A3B"
+    smart="$smart_dir/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"
+    smart_part2="$smart_dir/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf"
+    smart_proj="$smart_dir/mmproj-Qwen4-35B-A3B-F16.gguf"
+  else
+    smart_dir="$MODELS/chat-26b"; smart_label="Gemma 4 26B A4B"
+    smart="$smart_dir/gemma-4-26B-A4B-it-qat-Q4_0.gguf"; smart_part2=""
+    smart_proj="$smart_dir/mmproj-gemma-4-26B-A4B-it.gguf"
+  fi
   if [ "$CHECK" = 1 ]; then
-    status "smarter chat model" "$([ -s "$smart" ] && [ -s "$smart_proj" ] && echo installed || echo missing)"
+    status "smarter chat model" "$([ -s "$smart" ] && [ -s "$smart_proj" ] && { [ -z "$smart_part2" ] || [ -s "$smart_part2" ]; } && [ ! -e "$smart_dir/downloading" ] && echo "installed ($smart_label)" || echo "missing ($smart_label)")"
     exit 0
   fi
   [ "$ARCH" = arm64 ] || { echo "The smarter chat model requires Apple silicon."; exit 1; }
   [ "$RAM_GB" -ge 32 ] || { echo "The smarter chat model needs 32 GB of memory; this Mac has $RAM_GB GB."; exit 1; }
-  mkdir -p "$ROOT/data" "$MODELS/chat-12b"
+  mkdir -p "$ROOT/data" "$smart_dir"
+  # Up front, for all the files together, with 5 GB to spare: a disk filled by the model is worse than no model.
+  need_gb=$([ "$RAM_GB" -ge 48 ] && echo 37 || echo 16)
+  free_gb=$(df -Pk "$smart_dir" | awk 'NR==2 {printf "%d", $4 / 1048576}')
+  have_gb=$(du -sk "$smart_dir" 2>/dev/null | awk '{printf "%d", $1 / 1048576}')
+  if [ $(( need_gb - have_gb + 5 )) -gt "${free_gb:-0}" ]; then
+    echo "Not enough disk space for $smart_label: it needs about $(( need_gb - have_gb )) GB more plus 5 GB to spare, and $free_gb GB is free."
+    exit 1
+  fi
   PROGRESS="$ROOT/data/setup-progress.tsv"
-  # The projector first: the app switches to the 12B model only once both files are complete.
-  [ -s "$smart_proj" ] || get_file "$SMART_PROJ_URL" "$smart_proj" "Gemma 4 12B vision projector" "$SMART_PROJ_SHA" || exit 1
-  [ -s "$smart" ] || get_file "$SMART_URL" "$smart" "smarter chat model Gemma 4 12B (Apache-2.0)" "$SMART_SHA" || exit 1
-  echo "Smarter chat model ready."
+  # The app switches to the new model only once every file is verified and "downloading" is gone.
+  touch "$smart_dir/downloading"
+  if [ "$RAM_GB" -ge 48 ]; then
+    [ -s "$smart_proj" ] || get_file "$SMART35_PROJ_URL" "$smart_proj" "Qwen4-35B-A3B vision projector" "$SMART35_PROJ_SHA" || exit 1
+    [ -s "$smart_part2" ] || get_file "$SMART35_PART2_URL" "$smart_part2" "Qwen4-35B-A3B (part 2 of 2)" "$SMART35_PART2_SHA" || exit 1
+    [ -s "$smart" ] || get_file "$SMART35_URL" "$smart" "smarter chat model Qwen4-35B-A3B (Apache-2.0)" "$SMART35_SHA" || exit 1
+  else
+    [ -s "$smart_proj" ] || get_file "$SMART26_PROJ_URL" "$smart_proj" "Gemma 4 26B A4B vision projector" "$SMART26_PROJ_SHA" || exit 1
+    [ -s "$smart" ] || get_file "$SMART26_URL" "$smart" "smarter chat model Gemma 4 26B A4B (Apache-2.0)" "$SMART26_SHA" || exit 1
+  fi
+  rm -f "$smart_dir/downloading"
+  # Gemma 4 12B, which this replaces, is no longer used once a newer model is ready: give its 6.9 GB back.
+  rm -rf "$MODELS/chat-12b"
+  echo "Smarter chat model ready ($smart_label)."
   exit 0
 fi
 
@@ -340,8 +382,8 @@ chat_models() {
   fi
 
   case "$model_sha" in
-    "$E2B_SHA") model_url="$E2B_URL"; proj_url="$E2B_PROJ_URL"; proj_sha="$E2B_PROJ_SHA"; label="Gemma 4 E2B" ;;
-    "$E4B_SHA") model_url="$E4B_URL"; proj_url="$E4B_PROJ_URL"; proj_sha="$E4B_PROJ_SHA"; label="Gemma 4 E4B" ;;
+    "$E2B_SHA"|"$E2B_PTQ_SHA") model_url="$E2B_URL"; proj_url="$E2B_PROJ_URL"; proj_sha="$E2B_PROJ_SHA"; label="Gemma 4 E2B" ;;
+    "$E4B_SHA"|"$E4B_PTQ_SHA") model_url="$E4B_URL"; proj_url="$E4B_PROJ_URL"; proj_sha="$E4B_PROJ_SHA"; label="Gemma 4 E4B" ;;
     *) echo "The installed chat model is custom. Use the vision projector that matches its weights."; return 1 ;;
   esac
 
@@ -395,7 +437,7 @@ status python "$([ $PY_OK = 1 ] && echo "$("$SYS_PY" -V) ($SYS_PY)" || echo 'mis
 status environment "$([ -x "$PY" ] && echo "ok ($VENV)" || echo 'missing (created by the installer)')"
 status "llama.cpp (Metal)" "$([ -x "$BIN/llama-server" ] && echo ok || echo missing)"
 status "search model" "$([ -f "$EMBED" ] && echo ok || echo missing)"
-status "chat model" "$([ -f "$CHAT" ] && echo "ok ($(basename "$CHAT"))" || { [ "$RAM_GB" -gt 0 ] && [ "$RAM_GB" -le 8 ] && echo 'missing (Gemma 4 E2B, about 3.4 GB with its vision part)' || echo 'missing (Gemma 4 E4B, about 5.2 GB with its vision part)'; })"
+status "chat model" "$([ -f "$CHAT" ] && echo "ok ($(basename "$CHAT"))" || { [ "$RAM_GB" -gt 0 ] && [ "$RAM_GB" -le 8 ] && echo 'missing (Gemma 4 E2B, about 3.9 GB with its vision part)' || echo 'missing (Gemma 4 E4B, about 5.7 GB with its vision part)'; })"
 status "chat vision projector" "$([ -f "$CHAT_PROJ" ] && echo ok || echo missing)"
 status "meeting voice labels" "$([ -f "$VOICE" ] && echo ok || echo 'missing (28 MB)')"
 status "photo search (optional)" "$([ -f "$PHOTO" ] && [ -f "$PHOTO_PROJ" ] && echo ok || echo 'not installed (825 MB, optional)')"
