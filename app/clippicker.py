@@ -422,6 +422,10 @@ class Picker:
     def act_row(self, action, row):
         if action == "stack":
             ids = [i for i in self.stack if i != row.id] if row.id in self.stack else [*self.stack, row.id]
+            # Show the change now, so a quick second Alt+S builds on it rather than on a reply still in flight.
+            self.stack = ids
+            self.label_rows()
+            self.hint()
             self.submit("stack", "/api/clips/stack", {"ids": ids}, ("stack", None))
             return
         if action == "pin":

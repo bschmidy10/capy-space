@@ -398,6 +398,8 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
 
     private func toggleStack(_ entry: ClipboardEntry) {
         let ids = ClipboardMenu.toggled(stack, entry.id)
+        stack = ids  // show it now, so a quick second ⌥S builds on this change rather than on a reply in flight
+        refreshStack()
         client.call(ClipboardMenu.stackPath, body: ["ids": ids], includeErrors: true) { [weak self] reply in
             guard let self else { return }
             guard let saved = ClipboardMenu.stackIDs(from: reply) else {
