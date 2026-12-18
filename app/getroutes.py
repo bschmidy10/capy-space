@@ -296,12 +296,16 @@ def get(h, c, u, qs, env, app):
             return h._json(privacyreport.summary(
                 env.cfg, root=app.ROOT, paused=bool(env.state.get("paused")),
                 capture_available=bool(app.CAPTURE_OS) and app.capture_available(), mac=sys.platform == "darwin"))
+        if u.path == "/api/windows/layouts":
+            return h._json(app.window_layouts_report(env.cfg))
         if u.path == "/api/toolbox":
             return h._json(app.toolbox_report(env.cfg))
         if u.path == "/api/hub/prefs" and sys.platform == "darwin":
-            return h._json({**app.mac_hotkey_report(env.cfg), "briefing_auto": env.cfg.get("briefing_auto", True)})
+            return h._json({**app.mac_hotkey_report(env.cfg), **app.window_options(env.cfg),
+                            "briefing_auto": env.cfg.get("briefing_auto", True)})
         if u.path == "/api/hub/prefs":
-            return h._json({**app.hotkey_report(env.cfg), "briefing_auto": env.cfg.get("briefing_auto", True),
+            return h._json({**app.hotkey_report(env.cfg), **app.window_options(env.cfg),
+                            "briefing_auto": env.cfg.get("briefing_auto", True),
                                "helpers": {n: bool(p.poll() is None) for n, p in app.HELPERS.items()}})
         if u.path == "/api/export/targets":  # where the hub's Export menus can send things in one step
             import exportnotes

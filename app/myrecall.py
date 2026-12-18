@@ -2769,6 +2769,56 @@ def toolbox_report(cfg: dict) -> dict:
     return report
 
 
+# --------------------------------------------------------------------------- window snapping and layouts
+# The Mac app snaps windows and keeps layouts itself (WindowSnapper.swift); the server only stores its switches.
+# On Windows, Snap is built in and windowlayouts.py adds saved layouts.
+WINDOW_OPTIONS = {"mac_window_drag_snap": True, "window_layouts_autorestore": True}
+
+
+def window_options(cfg: dict) -> dict:
+    """The snapping switches Settings shows, read with the rest of /api/hub/prefs (no extra request on open)."""
+    return {k: cfg.get(k, d) is not False for k, d in WINDOW_OPTIONS.items()}
+
+
+def window_layouts_autorestore(cfg: dict) -> bool:
+    tool = "snap" if sys.platform == "darwin" else "window-layouts"
+    return toolbox.is_on(cfg, tool) and cfg.get("window_layouts_autorestore", True) is not False
+
+
+def window_layouts_report(cfg: dict, message: str | None = None) -> dict:
+    import windowlayouts
+    layouts = windowlayouts.instance()
+    report = layouts.report(message) if layouts and IS_WINDOWS else {"platform": sys.platform, "layouts": []}
+    report.update(window_options(cfg))
+    report["on"] = toolbox.is_on(cfg, "snap" if sys.platform == "darwin" else "window-layouts")
+    if message and "message" not in report:
+        report["message"] = message
+    return report
+
+
+def window_layouts_action(cfg: dict, body: dict) -> dict:
+    """Settings › Window snapping: {"action": "save" | "restore" | "delete" | "options", "id": ..., <option>: bool}."""
+    import windowlayouts
+    action = str(body.get("action") or "")
+    if action == "options":
+        changes = {k: body[k] for k in WINDOW_OPTIONS if isinstance(body.get(k), bool)}
+        if changes:
+            with _PREF_LOCK:
+                _persist_prefs(cfg, changes)
+        return window_layouts_report(cfg)
+    layouts = windowlayouts.instance()
+    if layouts is None or not IS_WINDOWS:
+        return window_layouts_report(cfg, "The Mac app saves and restores layouts itself.")
+    layout_id = str(body.get("id") or "")[:64] or None
+    if action == "save":
+        return window_layouts_report(cfg, layouts.save())
+    if action == "restore":
+        return window_layouts_report(cfg, layouts.restore(layout_id))
+    if action == "delete" and layout_id:
+        return window_layouts_report(cfg, layouts.remove(layout_id))
+    return {**window_layouts_report(cfg), "error": "Unknown layout action."}
+
+
 def toolbox_save(cfg: dict, body: dict) -> dict:
     platform = toolbox.platform_name()
     before = (toolbox.is_on(cfg, "clipboard"), cfg.get("clipboard_hotkey"))
@@ -3810,6 +3860,10 @@ def main():
     threading.Thread(target=LOCK.check, name="hello-check", daemon=True).start()
     if IS_WINDOWS or sys.platform == "darwin":  # call detection: WASAPI sessions (calls.py) or Core Audio (calls_mac.py)
         threading.Thread(target=meetings.WATCH.run, args=(stop,), name="call-watch", daemon=True).start()
+    import windowlayouts
+    window_layouts = windowlayouts.configure(DATA, lambda: window_layouts_autorestore(cfg), log=log.info)
+    if IS_WINDOWS:  # saved layouts come back when their monitors do (the Mac app watches displays itself)
+        threading.Thread(target=window_layouts.watch, args=(stop,), name="window-layouts", daemon=True).start()
     if CAPTURE_OS:  # clipboard history: WM_CLIPBOARDUPDATE on Windows, NSPasteboard on macOS
         state.clipboard_watcher = make_clip_watcher(cfg, state)
         threading.Thread(target=state.clipboard_watcher.run, args=(stop,), name="clipboard", daemon=True).start()

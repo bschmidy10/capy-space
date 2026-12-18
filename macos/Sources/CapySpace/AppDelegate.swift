@@ -68,6 +68,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var minibar: MiniBarPanel?
     /// Shake while dragging files (Toolbox "dropshelf").
     private var dropShelf: DropShelf?
+    private var windowSnapper: WindowSnapper?
+    private var windowLayoutsItem: NSMenuItem?
     private var companion: ActiveCompanion?
     private var menuBarIcon: MenuBarIcon?
     private var widgetFeed: WidgetFeed?
@@ -161,6 +163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let overlay = OverlayController(paths: paths, hub: hub, client: client)
         overlay.onAvailabilityChange = { [weak self] up in self?.availabilityChanged(up) }
         self.overlay = overlay
+        setUpWindowSnapper(overlay: overlay, client: client)
         setUpMenuBarIcon(overlay: overlay, client: client, clickToDo: clickToDo)
 
         // The server is this app's child: it starts with the app and stops when you quit it.
@@ -646,6 +649,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         screenshotItem = add(menu, "Take Screenshot", #selector(takeScreenshot))
         scrollshotItem = add(menu, "Scrolling Screenshot", #selector(takeScrollingScreenshot))
+        if let snapper = windowSnapper {
+            let layouts = NSMenuItem(title: "Window Layouts", action: nil, keyEquivalent: "")
+            layouts.submenu = snapper.makeMenu()
+            menu.addItem(layouts)
+            windowLayoutsItem = layouts
+        }
         add(menu, "Settings", #selector(openPrefs))
         updatesItem = add(menu, "Check for Updates…", #selector(checkForUpdates))
         menu.addItem(.separator())
@@ -943,6 +952,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 item.keyEquivalentModifierMask = modifierMask(spec)
             }
         }
+        // Window snapping: its shortcuts are the Toolbox's ("snap.<id>"); this applies its other settings.
+        windowSnapper?.apply(config: config)
+        windowLayoutsItem?.isHidden = windowSnapper?.settings.enabled != true
         return failed
     }
 
@@ -971,6 +983,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 }
                 StatusPopover.pressCommandV()
             }
+        }
+    }
+
+    // MARK: Window snapping
+
+    private func setUpWindowSnapper(overlay: OverlayController, client: HubClient) {
+        let snapper = WindowSnapper(dataFolder: paths.root.appendingPathComponent("data"))
+        snapper.log = { [weak overlay] message in overlay?.log(message) }
+        snapper.onNeedsPermission = { [weak self] in self?.windowSnappingNeedsPermission() }
+        snapper.notify = { [weak self] message in self?.postActivity(message, view: "prefs") }
+        snapper.setAutoRestore = { [weak client] on in
+            client?.call("/api/windows/layouts", body: ["action": "options", "window_layouts_autorestore": on]) { _ in }
+        }
+        snapper.attach(to: ToolboxHub.shared)
+        snapper.apply(config: try? Data(contentsOf: paths.config))
+        overlay.onWindowLayouts = { [weak snapper] command, reply in
+            guard let snapper else { return }
+            snapper.handle(command, reply: reply)
+        }
+        snapper.onLayoutsChanged = { [weak overlay, weak snapper] in
+            guard let overlay, let snapper else { return }
+            overlay.deliver(snapper.report())
+        }
+        windowSnapper = snapper
+    }
+
+    private func windowSnappingNeedsPermission() {
+        let alert = NSAlert()
+        alert.messageText = "Window snapping needs Accessibility"
+        alert.informativeText = "To move other apps’ windows, allow Capy Space under System Settings → Privacy & Security → Accessibility. You can turn window snapping off in Capy’s Settings instead."
+        alert.addButton(withTitle: "Open Settings")
+        alert.addButton(withTitle: "Not Now")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn,
+           let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
         }
     }
 
