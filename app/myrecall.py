@@ -140,6 +140,12 @@ DEFAULT_CONFIG = {
     "llm_autostart": True,
     "clicktodo": True,
     "clicktodo_hotkey": "ctrl+alt+q",
+    "screenshots": True,                  # Capy Screenshot: capture, mark up, copy text, pin and scrolling capture
+    "screenshot_hotkey": "ctrl+alt+s",    # area or window (Space switches), Enter for the whole screen
+    "scrollshot_hotkey": "ctrl+alt+r",    # scrolling capture
+    "screenshot_save": True,              # also save each shot as a PNG in screenshot_folder
+    "screenshot_folder": "",              # empty: Pictures/Capy Screenshots
+    "screenshot_history": True,           # list each shot in clipboard history
     "livecaptions": True,
     "captions_hotkey": "ctrl+alt+l",
     "captions_source": "system",          # "system" (what's playing) or "mic"
@@ -2314,9 +2320,10 @@ def edit_action(sid: str, action: str, body: bytes, qs: dict) -> dict:
 HELPERS: dict[str, subprocess.Popen] = {}
 FILE_INDEX_THREAD: threading.Thread | None = None
 HELPER_SCRIPTS = {"clicktodo": "clicktodo.py", "livecaptions": "livecaptions.py", "fileindex": "fileindex.py", "clippicker": "clippicker.py",
-                  "toolkeys": "toolkeys.py"}
+                  "toolkeys": "toolkeys.py", "snippets": "snippets_win.py"}
 HELPER_PORTS = {"clicktodo": 18201, "livecaptions": 18202}
-HELPER_LOCKS = {"clicktodo": 18201, "livecaptions": 18202, "fileindex": 18203, "clippicker": 18206}  # single-instance ports
+HELPER_LOCKS = {"clicktodo": 18201, "livecaptions": 18202, "fileindex": 18203, "clippicker": 18206,
+                "snippets": 18217}  # single-instance ports
 
 
 def helper_alive(name: str) -> bool:
@@ -2335,13 +2342,15 @@ def helper_alive(name: str) -> bool:
             return False
         except OSError:
             return True
-HOTKEY_KEYS = ("hub_hotkey", "clicktodo_hotkey", "captions_hotkey", "files_hotkey", "minibar_hotkey", "clipboard_hotkey")
+HOTKEY_KEYS = ("hub_hotkey", "clicktodo_hotkey", "captions_hotkey", "files_hotkey", "minibar_hotkey", "clipboard_hotkey",
+               "screenshot_hotkey", "scrollshot_hotkey")
 # The Mac app registers its own shortcuts from these keys (see macos/Sources/CapyCore/HotkeySpec.swift, which holds the
-# same defaults). Settings saves them here and then asks the app to register them again. The mini bar has no shortcut
-# until one is set: ⌥Space and the overlay are the main way to ask.
+# same defaults). Settings saves them here and then asks the app to register them again. The mini bar is the
+# launcher now (apps, files, math, tools), so it has its own shortcut next to ⌥Space for the overlay.
 MAC_HOTKEY_DEFAULTS = {"mac_hotkey": "option+space", "mac_clipboard_hotkey": "ctrl+option+v",
-                       "mac_minibar_hotkey": "off", "mac_captions_hotkey": "ctrl+option+l",
-                       "mac_clicktodo_hotkey": "ctrl+option+q"}
+                       "mac_minibar_hotkey": "ctrl+option+space", "mac_captions_hotkey": "ctrl+option+l",
+                       "mac_clicktodo_hotkey": "ctrl+option+q", "mac_screenshot_hotkey": "ctrl+option+s",
+                       "mac_scrollshot_hotkey": "ctrl+option+r"}
 _MAC_HOTKEY = re.compile(r"((cmd|ctrl|option|shift)\+){0,4}([a-z0-9]|f\d{1,2}|space|[-=\[\];',./`\\])")
 
 
@@ -2380,10 +2389,13 @@ def save_mac_prefs(cfg: dict, prefs: dict) -> dict:
     taken = [v for k, v in {**current, **changed}.items() if k in MAC_HOTKEY_DEFAULTS and v != "off"]
     if len(taken) != len(set(taken)):
         return {**current, "error": "Two Capy shortcuts use the same keys. Give each its own."}
-    tool_keys = {b[2]: b[1] for b in toolbox._bindings({**cfg, **changed}, toolbox.MAC) if b[0] not in MAC_HOTKEY_DEFAULTS}
-    clash = next((v for k, v in changed.items() if v != "off" and v in tool_keys and k != "mac_clipboard_hotkey"), None)
+    # A tool that keeps its shortcut in one of these keys (the clipboard, the launcher) is that same shortcut, not a clash.
+    owner = {t.config_keys[toolbox.MAC]: t.id for t in toolbox.tools(toolbox.MAC) if t.config_keys.get(toolbox.MAC)}
+    tool_keys = {b[2]: (b[0], b[1]) for b in toolbox._bindings({**cfg, **changed}, toolbox.MAC)
+                 if b[0] not in MAC_HOTKEY_DEFAULTS}
+    clash = next((v for k, v in changed.items() if v != "off" and v in tool_keys and tool_keys[v][0] != owner.get(k)), None)
     if clash:
-        return {**current, "error": f"{toolbox.label(clash, toolbox.MAC)} is already used by {tool_keys[clash]} in Toolbox."}
+        return {**current, "error": f"{toolbox.label(clash, toolbox.MAC)} is already used by {tool_keys[clash][1]} in Toolbox."}
     if changed:
         _persist_prefs(cfg, changed)
         cfg.update(changed)
@@ -2401,6 +2413,8 @@ def helper_enabled(name: str, cfg: dict) -> bool:
         return toolbox.is_on(cfg, "clipboard") and cfg.get("clipboard_hotkey", "ctrl+shift+c") not in ("off", "", None)
     if name == "toolkeys":
         return bool(toolbox.bindings(cfg, toolbox.WIN))
+    if name == "snippets":  # Snippets' own switch (Tools > Snippets) decides whether its keyboard hook is installed
+        return cfg.get("snippets_helper", True) is not False
     return bool(cfg.get(name))
 
 
@@ -2460,6 +2474,8 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "history_max_gb": (int, 0, 10000), "history_compact_days": (int, 0, 3650),
     "llm_context_tokens": (int, 4096, 32768), "llm_threads": (int, 0, 128), "llm_smart": (bool, None, None),
     "exclude_processes": (list, None, None), "exclude_title_keywords": (list, None, None), "app_history_rules": (list, None, None),
+    "screenshots": (bool, None, None), "screenshot_save": (bool, None, None), "screenshot_history": (bool, None, None),
+    "screenshot_folder": (str, None, None),
     "clicktodo": (bool, None, None), "livecaptions": (bool, None, None), "fileindex": (bool, None, None), "files_index_code": (bool, None, None),
     "files_roots": (list, None, None), "captions_translate_to": (str, None, None), "captions_source": (str, None, None),
     "meetings_detect": (str, None, None), "meetings_detect_ignore": (list, None, None), "meetings_autostop": (bool, None, None),
@@ -2557,10 +2573,10 @@ def _apply_prefs(cfg, body):
                 if not v and sys.platform != "darwin":
                     v = None
         elif typ is str:
-            v = str(v)[:400 if k == "backup_folder" else 80 if k in ("web_home_city", "web_brave_key") else 40].strip()
+            v = str(v)[:400 if k in ("backup_folder", "screenshot_folder") else 80 if k in ("web_home_city", "web_brave_key") else 40].strip()
             if k in PREF_CHOICES and v not in PREF_CHOICES[k]:
                 continue
-            if k == "backup_folder" and v and not Path(v).is_dir():
+            if k in ("backup_folder", "screenshot_folder") and v and not Path(v).expanduser().is_dir():
                 continue
         if v != cfg.get(k):
             changed[k] = v
@@ -2716,7 +2732,7 @@ def save_prefs(cfg: dict, prefs: dict) -> dict:
     changed = {}
     for k in HOTKEY_KEYS:
         v = str(prefs.get(k, "")).strip().lower()
-        if k == "clipboard_hotkey" and v == "off" and v != cfg.get(k):
+        if k in ("clipboard_hotkey", "screenshot_hotkey", "scrollshot_hotkey") and v == "off" and v != cfg.get(k):
             changed[k] = v
             continue
         if v and v != cfg.get(k) and re.fullmatch(r"copilot|((ctrl|alt|shift|win)\+){1,3}([a-z0-9]|f\d{1,2}|space)", v):
@@ -3569,6 +3585,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     return self._archive(qs.get("id", [None])[0], None, qs.get("q", [""])[0])
             if u.path == "/api/workspaces":
                 return self._workspaces()
+            if u.path == "/api/snippets" or u.path.startswith("/api/snippets/"):
+                return self._snippets("GET", u)
             if (LOCKED_PATHS.match(u.path) or LOCKED_EXTRA.match(u.path)) and LOCK.locked(cfg):
                 return self._json({"locked": True, "error": "Capy Space is locked"}, 423)
             with foreground.http_request("GET", u.path):
@@ -3620,6 +3638,15 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 log.exception("saved chat")
                 return self._json({"error": "Capy couldn’t access saved chats."}, 500)
 
+        def _snippets(self, method, u):
+            import snippetroutes
+            # A watcher can still type a snippet while Capy is locked; seeing or changing the list needs unlocking.
+            if u.path not in snippetroutes.UNLOCKED_PATHS and LOCK.locked(cfg):
+                if method == "POST":
+                    return self._deny_post(423, b'{"locked":true,"error":"Capy Space is locked"}', "application/json")
+                return self._json({"locked": True, "error": "Capy Space is locked"}, 423)
+            return snippetroutes.handle(self, method, u, env, app_globals)
+
         def _clipboard(self, method, u, qs):
             return cliproutes.handle(self, method, u, qs, env, app_globals)
 
@@ -3659,6 +3686,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
             if (LOCKED_PATHS.match(u.path) or LOCKED_EXTRA.match(u.path) or u.path in ("/api/attachments/ask", "/api/files/answer", "/api/open-source-link", "/api/clips/skip-next")
                     or u.path.startswith("/api/utilities/") or u.path in ("/api/active-overlay/ask", "/api/active-overlay/act")) and LOCK.locked(cfg):
                 return self._deny_post(423, b'{"locked":true,"error":"Capy Space is locked"}', "application/json")
+            if u.path.startswith("/api/snippets/"):
+                return self._snippets("POST", u)
             with foreground.http_request("POST", u.path):
                 if u.path.startswith("/api/clips/"):
                     return self._clipboard("POST", u, {})
@@ -3927,6 +3956,8 @@ def main():
         import hubwin
         if hubwin.overlay_on():  # start the overlay host hidden, so the first Copilot key press is instant
             threading.Thread(target=hubwin.overlay_cmd, args=("", cfg), daemon=True).start()
+    import keepawake  # toolbox: keep the computer awake by hand or by rule (downloads, apps, presenting)
+    threading.Thread(target=keepawake.loop, args=(lambda: cfg, stop), name="keep-awake", daemon=True).start()
     threading.Thread(target=deep_idle_loop, args=(stop,), name="deep-idle", daemon=True).start()
     threading.Thread(target=llm_idle_loop, args=(cfg, stop), name="llm-idle", daemon=True).start()
     threading.Thread(target=SELFCHECK.schedule, args=(cfg, embedder, selfcheck_ctx(), stop), name="selfcheck", daemon=True).start()

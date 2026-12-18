@@ -6,8 +6,9 @@ import threading
 
 ROUTE = re.compile(r"/api/utilities/(send|find|shield|plugins)/([a-z][a-z0-9-]{0,40})\Z")
 MODULES = {"send": "capysend", "find": "capyfind", "shield": "capyshield", "plugins": "capyplugins"}
-ASSETS = frozenset({"/capysend.js", "/capyfind.js", "/capyshield.js", "/shieldclient.js", "/shieldimage.js", "/capyplugins.js", "/scoreboard.js"})
-VIEW_IDS = ("capysend", "capyfind", "capyshield", "capyplugins")
+ASSETS = frozenset({"/capysend.js", "/capyfind.js", "/capyshield.js", "/shieldclient.js", "/shieldimage.js", "/capyplugins.js", "/scoreboard.js",
+                    "/filefix.js"})
+VIEW_IDS = ("capysend", "capyfind", "capyshield", "capyplugins", "filefix")
 _picker = threading.Lock()
 MAX_JSON = 128 * 1024
 MAX_IMAGE = 8 * 1024 * 1024

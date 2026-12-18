@@ -93,6 +93,11 @@ def get(h, c, u, qs, env, app):
                                "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:; "
                                "style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; "
                                "base-uri 'none'; frame-ancestors 'none'"})
+        if u.path.startswith(("/api/keepawake", "/api/appcleaner/")):  # toolbox: keep awake, app uninstaller
+            import toolboxroutes
+            routed = toolboxroutes.get(h, u, qs, env, app)
+            if routed is not toolboxroutes.NOT_HANDLED:
+                return routed
         if u.path == "/api/power":  # power modes + live battery numbers
             import powermodes
             return h._json(powermodes.describe() | {"npu_running": (app._llm_power[0] or "").rstrip("?") or None,
@@ -253,6 +258,8 @@ def get(h, c, u, qs, env, app):
         if u.path == "/api/files/status":
             p = app.DATA / "fileindex_status.json"
             return h._json(json.loads(p.read_text()) if p.exists() else {"state": "not started"})
+        if u.path == "/api/launcher":  # the mini bar as you type: apps, files, math, clipboard, tool commands
+            return h._json(launcher_search(qs.get("q", [""])[0], env, app))
         if u.path == "/api/settings/search":
             import settings_agent
             return h._json(settings_agent.search(env.cfg, qs.get("q", [""])[0][:300]))
@@ -400,7 +407,8 @@ def get(h, c, u, qs, env, app):
             return h._send(200, (app.WEB_DIR / u.path[1:]).read_bytes(), "text/css; charset=utf-8")
         if u.path in ("/app.js", "/app-images.js", "/app-status.js", "/settings.js", "/hub.js", "/hub-voice.js",
                      "/hub-conversation.js", "/hub-web.js", "/hub-routing.js", "/meetings.js", "/i18n.js", "/translations.js",
-                     "/ui.js", "/features.js", "/toolsview.js", "/devicechecks.js") or u.path in capyutilities.ASSETS:
+                     "/ui.js", "/features.js", "/toolsview.js", "/devicechecks.js", "/snippets.js", "/keepawake.js",
+                     "/appcleaner.js") or u.path in capyutilities.ASSETS:
             return h._send(200, (app.WEB_DIR / u.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
         if u.path in ("/icon-192.png", "/favicon-32.png", "/favicon.ico"):
             p = app.WEB_DIR / ("favicon-32.png" if u.path == "/favicon.ico" else u.path[1:])
@@ -411,3 +419,29 @@ def get(h, c, u, qs, env, app):
     except Exception as e:
         app.log.exception("GET %s", u.path)
         return h._json({"error": str(e)}, 500)
+
+
+def launcher_search(query, env, app):
+    """Launcher results. Clipboard history and files only appear while Capy is unlocked, like their own pages."""
+    import capyfind
+    import launcher
+    grant = env.utilities["grant_id"]()
+    unlocked = grant is not None
+
+    def clips(q, limit):
+        if env.utilities["grant_id"]() != grant:
+            return []
+        with app.closing(app.db()) as c:
+            rows = clipstore.page(c, q, limit=limit)["items"]
+        return [{"id": r["id"], "text": r["text"], "kind": r["kind"], "app": r["app"]} for r in rows]
+
+    def files(q, limit):
+        if sys.platform == "darwin":
+            return launcher.mac_files(q, limit)
+        try:
+            found = capyfind.dispatch("search", {"query": q, "mode": "name", "limit": limit}, env.utilities)
+        except Exception:
+            return []
+        return [{"name": r["name"], "path": r["path"], "kind": r["kind"]} for r in found.get("results", [])]
+
+    return launcher.instance(app.DATA).search(query, env.cfg, unlocked, clips=clips, files=files)

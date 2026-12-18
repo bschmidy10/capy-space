@@ -108,6 +108,22 @@ final class HubClient {
         return data
     }
 
+    /// POST raw bytes (a screenshot PNG, or packed frames to stitch) and hand back the reply's body and response.
+    /// nil on any failure or non-2xx reply. Stitching a long scrolling capture can take a few seconds.
+    func upload(_ path: String, data: Data) async -> (Data, HTTPURLResponse)? {
+        guard path.hasPrefix("/api/"), let token = token(),
+              let url = URL(string: "http://127.0.0.1:\(origin.port)\(path)") else { return nil }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 60
+        request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        request.setValue(token, forHTTPHeaderField: "X-MyRecall-Token")
+        request.setValue("1", forHTTPHeaderField: "X-MyRecall")
+        guard let (body, response) = try? await streamSession.upload(for: request, from: data),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
+        return (body, http)
+    }
+
     /// POST a body and hand over a plain-text reply as it streams in (Click to Do's AI actions). `onText` runs on the
     /// main actor with each new piece; the result is nil when the reply finished, else the error to show. A JSON
     /// error reply ({"error": ...}) comes back as that message.

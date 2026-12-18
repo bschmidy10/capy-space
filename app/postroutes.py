@@ -45,6 +45,9 @@ def post(h, c, u, env, app):
         return devicechecks.handle_post(h, u.path.removeprefix("/api/device-checks/"), env.device_checks)
     if u.path.startswith("/api/utilities/"):
         return capyutilities.handle(h, u.path, env.utilities)
+    if u.path.startswith("/api/filefix/"):  # quick file fixes: reads its own bounded body
+        import filefix
+        return filefix.handle(h, u.path, env.utilities)
     if u.path == "/api/unlock":  # shows the Windows Hello prompt and waits for it
         return h._json(app.LOCK.unlock(env.cfg))
     if u.path == "/api/lock":
@@ -217,6 +220,8 @@ def post(h, c, u, env, app):
         except Exception as e:
             app.log.exception("upscale")
             return h._json({"error": str(e)}, 500)
+    if u.path in ("/api/shots/save", "/api/shots/stitch"):  # Capy Screenshot: raw PNG bytes, not JSON
+        return shot_post(h, u, n, env, app)
     if n > app.MAX_JSON_REQUEST:
         return h._deny_post(413, b'{"error":"Request body is too large."}', "application/json")
     try:
@@ -238,6 +243,10 @@ def post(h, c, u, env, app):
                 return h._json({"error": "Shield blocks opening this external source while protection is on."}, 403)
             with shieldpolicy.unprotected_operation():
                 capyplatform.open_path(url)
+            return h._json({"ok": True})
+        if u.path == "/api/launcher/used":  # the mini bar ran an item: rank it higher next time
+            import launcher
+            launcher.instance(app.DATA).usage.record(str(body.get("id") or "")[:1024])
             return h._json({"ok": True})
         if u.path == "/api/pause":
             env.state.set("paused", True)
@@ -336,6 +345,13 @@ def post(h, c, u, env, app):
             if what == "clicktodo" and sys.platform == "darwin":
                 import hubmac
                 return h._json({"ok": env.cfg.get("clicktodo", True) and hubmac.overlay_cmd("clicktodo")})
+            if what in ("screenshot", "scrollshot"):  # Capy Screenshot, from the Tools page or the launcher
+                if not env.cfg.get("screenshots", True):
+                    return h._json({"ok": False, "error": "Screenshots are turned off in Settings."}, 409)
+                if sys.platform == "darwin":
+                    import hubmac
+                    return h._json({"ok": hubmac.overlay_cmd(what)})
+                return h._json({"ok": app.trigger_helper("clicktodo", what)})
             ok = (app.trigger_helper("clicktodo", "clicktodo") if what == "clicktodo" else
                   app.trigger_helper("livecaptions", "toggle") if what == "captions" else False)
             return h._json({"ok": ok})
@@ -429,3 +445,43 @@ def post(h, c, u, env, app):
     except Exception as e:
         app.log.exception("POST %s", u.path)
         return h._json({"error": str(e)}, 500)
+
+
+def shot_post(h, u, n, env, app):
+    """Capy Screenshot's hub routes (app/shots.py holds the image work).
+
+    /api/shots/save?source=region  body: the finished PNG. Saves it to the Screenshots folder and records it in
+        clipboard history, then skips the clipboard change the caller makes next so the shot isn't listed twice.
+    /api/shots/stitch               body: shots.pack_frames(...). Joins scrolling-capture frames into one PNG.
+    """
+    import shots
+    if h.headers.get("Origin") is not None:
+        return h._deny_post(403, b'{"error":"Use the screenshot tool."}', "application/json")
+    if not env.cfg.get("screenshots", True):
+        return h._deny_post(409, b'{"error":"Screenshots are turned off in Settings."}', "application/json")
+    if not 0 < n <= shots.MAX_UPLOAD:
+        return h._deny_post(413, b'{"error":"Choose a smaller screenshot."}', "application/json")
+    raw = h.rfile.read(n)
+    try:
+        if u.path == "/api/shots/stitch":
+            result = shots.stitch(shots.unpack_frames(raw))
+            return h._send(200, shots.png_bytes(result.image), "image/png",
+                           {"X-Capy-Frames-Used": str(result.used), "X-Capy-Frames-Skipped": str(result.skipped)})
+        image = shots.open_png(raw)
+        source = urllib.parse.parse_qs(u.query).get("source", ["region"])[0]
+        source = source if source in shots.SOURCES else "region"
+        now = time.time()
+        path = shots.save(raw, env.cfg, source, now)
+        clip = None
+        if env.cfg.get("clipboard_history", True) and env.cfg.get("screenshot_history", True):
+            with app.closing(app.db()) as c:
+                clip = clipstore.record(c, "image", shots.history_label(image), raw, now, "Capy Screenshot", None,
+                                        app.encrypt)
+            env.state.skip_next_clip()
+        return h._json({"ok": True, "path": str(path) if path else None, "clip": clip, "shield": shieldpolicy.enabled(),
+                        "size": [image.width, image.height]})
+    except (ValueError, app.UnidentifiedImageError, app.Image.DecompressionBombError) as exc:
+        return h._json({"error": str(exc) or "Choose a readable PNG."}, 400)
+    except OSError as exc:
+        app.log.warning("screenshot save: %s", exc)
+        return h._json({"error": "Couldn’t save the screenshot. Check the Screenshots folder in Settings."}, 500)

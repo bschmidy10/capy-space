@@ -1,0 +1,222 @@
+"use strict";
+
+// Text snippets (Tools > Snippets): type a trigger such as ;sig anywhere and Capy types the rest.
+// The list lives on the server (app/snippets.py); the keyboard watchers only ever see the triggers.
+
+async function snippetApi(path, body) {
+  const options = body === undefined ? {} : {method:"POST", headers:{"Content-Type":"application/json", "X-MyRecall":"1"},
+    body:JSON.stringify(body)};
+  const response = await fetch(path, options);
+  let reply = {};
+  try { reply = await response.json(); } catch { /* an empty or non-JSON reply */ }
+  if (!response.ok) throw new Error(reply.error || T("Capy couldn’t reach Snippets."));
+  return reply;
+}
+
+const snippetTokens = [
+  ["{date}", T("Date")], ["{time}", T("Time")], ["{clipboard}", T("Clipboard")], ["{cursor}", T("Cursor")],
+  ["{field:Name}", T("Fill-in")], ["{choice:Pick=one|two}", T("Pick list")],
+];
+
+async function showSnippets(initialQuery = "") {
+  setNav("snippets");
+  const revision = navRevision;
+  main.innerHTML = String.raw`<div class="hub capytools" id="snippetsView">
+    <style>
+      #snippetsView .snip-grid {display:grid;grid-template-columns:minmax(14rem,20rem) 1fr;gap:14px;align-items:start}
+      @media (max-width:760px) {#snippetsView .snip-grid {grid-template-columns:1fr}}
+      #snippetsView .snip-list {list-style:none;margin:8px 0 0;padding:0;max-height:60vh;overflow:auto}
+      #snippetsView .snip-list button {display:flex;width:100%;gap:8px;justify-content:space-between;text-align:left;
+        padding:7px 9px;border:0;border-radius:8px;background:none;color:inherit;cursor:pointer}
+      #snippetsView .snip-list button[aria-current="true"] {background:var(--space-rim)}
+      #snippetsView .snip-list code {opacity:.85;white-space:nowrap}
+      #snippetsView .snip-list .off {opacity:.5}
+      #snippetsView label.snip-row {display:flex;flex-direction:column;gap:4px;margin:0 0 10px}
+      #snippetsView input[type=text], #snippetsView textarea, #snippetsView select {box-sizing:border-box;width:100%}
+      #snippetsView textarea {min-height:9rem;font:inherit;resize:vertical}
+      #snippetsView .snip-tokens {display:flex;flex-wrap:wrap;gap:6px;margin:-4px 0 10px}
+      #snippetsView .snip-preview {white-space:pre-wrap;overflow-wrap:anywhere;padding:8px;border:1px dashed var(--space-rim);
+        border-radius:8px;min-height:2.5em}
+      #snippetsView .snip-status {min-height:1.4em}
+      #snippetsView :is(button,input,select,textarea):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+    </style>
+    <h1>${TH("Snippets")}</h1>
+    <p class="muted">${TH("Type a trigger like ;sig in any app and Capy types the rest. Snippets never run in password fields.")}</p>
+    <section class="mrec glass-surface" aria-label="${TH("Snippets switch")}">
+      <label><input type="checkbox" id="snipEnabled"> ${TH("Expand snippets as I type")}</label>
+      <p class="muted" id="snipPermission" hidden></p>
+    </section>
+    <div class="snip-grid">
+      <section class="mrec glass-surface" aria-label="${TH("Your snippets")}">
+        <div class="row"><input type="search" id="snipSearch" class="hkrec glass-inset" aria-label="${TH("Search snippets")}"
+          placeholder="${TH("Search snippets")}" autocomplete="off"><button type="button" class="btn" id="snipNew">${TH("New")}</button></div>
+        <ul class="snip-list" id="snipList" aria-label="${TH("Snippets")}"></ul>
+      </section>
+      <section class="mrec glass-surface" aria-labelledby="snipEditorTitle">
+        <h2 id="snipEditorTitle">${TH("Snippet")}</h2>
+        <form id="snipForm">
+          <label class="snip-row">${TH("Trigger")}<input type="text" id="snipTrigger" class="hkrec glass-inset" maxlength="32"
+            placeholder=";sig" autocomplete="off" spellcheck="false" required></label>
+          <label class="snip-row">${TH("Name")}<input type="text" id="snipName" class="hkrec glass-inset" maxlength="80"></label>
+          <label class="snip-row">${TH("Type")}<select id="snipKind" class="hkrec glass-inset">
+            <option value="text">${TH("Text")}</option>
+            <option value="ai">${TH("AI: rewrite the text I copied")}</option></select></label>
+          <label class="snip-row"><span id="snipBodyLabel">${TH("Text to type")}</span><textarea id="snipBody" class="glass-inset" required></textarea></label>
+          <div class="snip-tokens" role="group" aria-label="${TH("Insert a placeholder")}"></div>
+          <label><input type="checkbox" id="snipOn" checked> ${TH("On")}</label>
+          <h3>${TH("Preview")}</h3>
+          <div class="snip-preview" id="snipPreview" aria-live="polite"></div>
+          <p class="snip-status" role="status" id="snipStatus"></p>
+          <div class="row"><button class="btn primary" type="submit">${TH("Save")}</button>
+            <button class="btn" type="button" id="snipDelete">${TH("Delete")}</button></div>
+        </form>
+        <details><summary>${TH("Placeholders")}</summary><p class="muted">${TH("{date} or {date:YYYY-MM-DD}, {date+3d} for three days from now (d, w, m, y). {time} or {time:HH:mm}. {clipboard} for what you copied. {cursor} for where the caret ends up. {field:Name} or {field:Name=default} asks before typing, and {choice:When=today|tomorrow} gives a pick list. An AI snippet rewrites the text you copied with the local model: copy, then type its trigger.")}</p></details>
+      </section>
+    </div>
+  </div>`;
+  const view = main.querySelector("#snippetsView");
+  const $s = selector => view.querySelector(selector);
+  const alive = () => view.isConnected && navRevision === revision;
+  const form = $s("#snipForm"), list = $s("#snipList"), status = $s("#snipStatus");
+  const trigger = $s("#snipTrigger"), name = $s("#snipName"), kind = $s("#snipKind"), body = $s("#snipBody");
+  const on = $s("#snipOn"), search = $s("#snipSearch"), enabled = $s("#snipEnabled"), preview = $s("#snipPreview");
+  search.value = initialQuery;
+  let items = [], current = null, previewTimer = 0;
+
+  for (const [token, label] of snippetTokens) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn";
+    button.textContent = label;
+    button.title = token;
+    button.addEventListener("click", () => {
+      const start = body.selectionStart ?? body.value.length, end = body.selectionEnd ?? start;
+      body.setRangeText(token, start, end, "end");
+      body.focus();
+      schedulePreview();
+    });
+    $s(".snip-tokens").append(button);
+  }
+
+  function say(text) { status.textContent = text || ""; }
+
+  function renderList() {
+    const q = search.value.trim().toLowerCase();
+    const shown = items.filter(s => !q || `${s.trigger} ${s.name} ${s.body}`.toLowerCase().includes(q));
+    list.replaceChildren(...shown.map(s => {
+      const li = document.createElement("li"), button = document.createElement("button");
+      button.type = "button";
+      button.setAttribute("aria-current", String(current?.id === s.id));
+      button.className = s.enabled ? "" : "off";
+      const label = document.createElement("span"), code = document.createElement("code");
+      label.textContent = s.name;
+      code.textContent = s.trigger;
+      button.append(label, code);
+      button.addEventListener("click", () => edit(s));
+      li.append(button);
+      return li;
+    }));
+    if (!shown.length) {
+      const li = document.createElement("li");
+      li.className = "muted";
+      li.textContent = items.length ? T("No matching snippets.") : T("No snippets yet.");
+      list.append(li);
+    }
+  }
+
+  function edit(snippet) {
+    current = snippet;
+    trigger.value = snippet?.trigger || "";
+    name.value = snippet?.name || "";
+    kind.value = snippet?.kind || "text";
+    body.value = snippet?.body || "";
+    on.checked = snippet ? snippet.enabled : true;
+    $s("#snipDelete").hidden = !snippet;
+    syncKind();
+    renderList();
+    say("");
+    schedulePreview();
+  }
+
+  function syncKind() {
+    $s("#snipBodyLabel").textContent = kind.value === "ai" ? T("Instruction for the local model") : T("Text to type");
+  }
+
+  function schedulePreview() {
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(async () => {
+      if (!body.value.trim()) { preview.textContent = ""; return; }
+      try {
+        const reply = await snippetApi("/api/snippets/preview", {body:body.value});
+        if (!alive()) return;
+        const asks = reply.fields.length ? T("Asks for: {names}", {names: reply.fields.map(f => f.name).join(", ")}) + "\n\n" : "";
+        preview.textContent = kind.value === "ai"
+          ? T("The local model gets this instruction with the text you copied:") + "\n" + reply.text
+          : asks + reply.text + (reply.cursor_back ? "\n\n" + T("The caret ends {count} characters before the end.", {count: reply.cursor_back}) : "");
+        preview.classList.remove("error");
+      } catch (error) {
+        if (alive()) preview.textContent = error.message;
+      }
+    }, 180);
+  }
+
+  async function load() {
+    try {
+      const reply = await snippetApi("/api/snippets");
+      if (!alive()) return;
+      items = reply.snippets;
+      enabled.checked = reply.enabled;
+      if (reply.toolbox_on === false) say(T("Snippets is switched off in Settings › Toolbox."));
+      edit(current && items.find(s => s.id === current.id) || items[0] || null);
+    } catch (error) {
+      if (alive()) say(error.message);
+    }
+  }
+
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    say(T("Saving…"));
+    try {
+      const snippet = {trigger:trigger.value.trim(), name:name.value.trim(), kind:kind.value, body:body.value, enabled:on.checked};
+      if (current?.id) snippet.id = current.id;
+      const reply = await snippetApi("/api/snippets/save", {snippet});
+      if (!alive()) return;
+      current = reply.snippet;
+      await load();
+      say(T("Saved. Type {trigger} in any app.", {trigger: reply.snippet.trigger}));
+    } catch (error) {
+      if (alive()) say(error.message);
+    }
+  });
+  $s("#snipDelete").addEventListener("click", async () => {
+    if (!current?.id) return;
+    try {
+      await snippetApi("/api/snippets/delete", {id:current.id});
+      current = null;
+      await load();
+      say(T("Deleted."));
+    } catch (error) {
+      say(error.message);
+    }
+  });
+  $s("#snipNew").addEventListener("click", () => { edit(null); trigger.focus(); });
+  enabled.addEventListener("change", async () => {
+    try {
+      const reply = await snippetApi("/api/snippets/enabled", {enabled:enabled.checked});
+      enabled.checked = reply.enabled;
+      if (reply.toolbox_on === false) say(T("Snippets is switched off in Settings › Toolbox."));
+    } catch (error) {
+      enabled.checked = !enabled.checked;
+      say(error.message);
+    }
+  });
+  search.addEventListener("input", renderList);
+  body.addEventListener("input", schedulePreview);
+  kind.addEventListener("change", () => { syncKind(); schedulePreview(); });
+  if (document.documentElement.dataset.platform === "mac" || /Mac/.test(navigator.platform)) {
+    const note = $s("#snipPermission");
+    note.hidden = false;
+    note.textContent = T("On a Mac, snippets need Input Monitoring and Accessibility for Capy Space (System Settings › Privacy & Security).");
+  }
+  await load();
+}
