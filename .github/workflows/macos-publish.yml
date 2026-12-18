@@ -125,7 +125,9 @@ jobs:
   beta-feed:
     needs: publish
     runs-on: macos-15
-    environment: macos-release
+    # Its own environment: this job runs from main, while macos-release (Developer ID and notary secrets) only accepts
+    # v* tags. macos-beta-feed holds MACOS_SPARKLE_PRIVATE_KEY alone and allows deployments from main.
+    environment: macos-beta-feed
     concurrency:
       group: macos-beta-feed
       cancel-in-progress: false

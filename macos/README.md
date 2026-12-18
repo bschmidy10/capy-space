@@ -186,6 +186,10 @@ and after testing the disk image run **Publish macOS beta** (`macos-publish-beta
 the tested image's SHA-256. It publishes a pre-release (never "latest") and rebuilds the signed beta feed with
 `merge-appcast.py` and `publish-beta-feed.sh`. Publishing a regular release refreshes the beta feed too, so people on
 beta get it. A beta older than the newest regular release drops out of the feed.
+
+Both beta-feed jobs run from `main`, which `macos-release` (tags only) refuses, so they use a separate
+`macos-beta-feed` environment: allow deployments from `main` only and store the same `MACOS_SPARKLE_PRIVATE_KEY`
+there. It holds no Apple signing or notary secrets.
 To verify a downloaded disk image, run:
 
 ```bash
