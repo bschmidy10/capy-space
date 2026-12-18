@@ -192,7 +192,7 @@ def main():
                 sys.exit(f"{path.relative_to(ROOT)} is out of date: run python3 tools/i18n_extract.py")
         return
     for path, text in outputs.items():
-        path.write_text(text, encoding="utf-8")
+        path.write_text(text, encoding="utf-8", newline="\n")
     print(f"{len(catalog['messages'])} messages in {CATALOG.relative_to(ROOT)}; "
           f"{len(translations())} translation(s) in {BUNDLE.relative_to(ROOT)}")
 

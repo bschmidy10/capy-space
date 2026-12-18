@@ -118,7 +118,7 @@ class Catalog(unittest.TestCase):
 class Runtime(unittest.TestCase):
     def run_runtime(self, language):
         run = subprocess.run([NODE, "-e", RUNTIME, language, str(WEB / "i18n.js")],
-                             capture_output=True, text=True, timeout=30)
+                             capture_output=True, encoding="utf-8", timeout=30)
         self.assertEqual(run.returncode, 0, run.stderr)
         return json.loads(run.stdout)
 
