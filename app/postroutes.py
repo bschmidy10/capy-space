@@ -244,6 +244,10 @@ def post(h, c, u, env, app):
             with shieldpolicy.unprotected_operation():
                 capyplatform.open_path(url)
             return h._json({"ok": True})
+        if u.path == "/api/launcher/used":  # the mini bar ran an item: rank it higher next time
+            import launcher
+            launcher.instance(app.DATA).usage.record(str(body.get("id") or "")[:1024])
+            return h._json({"ok": True})
         if u.path == "/api/pause":
             env.state.set("paused", True)
             return h._json({"paused": True})
