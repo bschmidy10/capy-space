@@ -1,5 +1,6 @@
 """The macOS port's OS-independent pieces: hub control socket, exclusions by bundle id, clipboard listener,
 browser checks and portable backups. Native calls are faked, so this runs on any OS."""
+import json
 import os
 import socket
 import subprocess
@@ -235,6 +236,7 @@ class FakeBoard:
 
     def writeObjects_(self, items):
         self.items = items[0].items.copy()
+        self.written = [item.items.copy() for item in items]
         return True
 
     def copy(self, text, *extra):
@@ -306,6 +308,41 @@ class MacClipboard(unittest.TestCase):
         self.board.items["public.png"] = image.getvalue()
         watcher._update()
         self.assertEqual(len(items), 2)
+
+    def test_finder_file_copies_are_opt_in_and_paste_back_as_files(self):
+        text, items = [], []
+        paths = ["/Users/test/Documents/Q3 report.pdf", "/Users/test/Pictures/cat #1.png"]
+        self.board.copy("Q3 report.pdf", "public.file-url")
+        self.enterContext(patch.object(clipboard_mac, "_copied_paths", lambda board: paths))
+        clipboard_mac.ClipWatcher(text.append, on_item=lambda *e: items.append(e), allow_media=lambda: False)._update()
+        self.assertEqual((text, items), (["Q3 report.pdf"], []))  # without the opt-in: just Finder's file name
+        watcher = clipboard_mac.ClipWatcher(text.append, on_item=lambda *e: items.append(e), allow_media=lambda: True,
+                                            allow_images=lambda: True)
+        watcher._update()
+        self.assertEqual(len(text), 1)
+        kind, label, payload = items[0]
+        self.assertEqual((kind, label), ("files", "\n".join(paths)))
+        self.assertEqual(json.loads(payload), paths)
+
+        seq = clipboard_mac.restore_entry_with_sequence(kind, label, payload)
+        self.assertEqual(self.board.count, seq)
+        self.assertEqual([w["public.file-url"] for w in self.board.written],
+                         ["file:///Users/test/Documents/Q3%20report.pdf", "file:///Users/test/Pictures/cat%20%231.png"])
+        self.assertTrue(all("org.nspasteboard.TransientType" in w for w in self.board.written))
+        clipboard_mac.restore_entry_with_sequence(kind, label, payload, plain=True)
+        self.assertEqual(self.board.items[clipboard_mac._TEXT], label)
+        self.assertNotIn("public.file-url", self.board.items)
+        self.assertEqual(0, clipboard_mac.restore_entry_with_sequence(kind, "other.pdf", payload))
+
+    def test_odd_or_secret_file_paths_are_not_recorded(self):
+        items = []
+        watcher = clipboard_mac.ClipWatcher(lambda t: None, on_item=lambda *e: items.append(e), allow_media=lambda: True)
+        for paths in (["relative.txt"], ["/a/../etc/passwd"], ["/tmp/x\ny"], [], None, ["/x"] * 129):
+            with self.subTest(paths=paths), patch.object(clipboard_mac, "_copied_paths", lambda board: paths):
+                self.board.copy("x", "public.file-url")
+                watcher._update()
+                self.assertEqual(items, [])
+                self.assertEqual(watcher.skipped, "invalid or unsupported clipboard format")
 
     def test_listener_polls_change_count(self):
         got, stop = [], threading.Event()

@@ -379,9 +379,55 @@ class PointedControl:
             settable = self.AX.AXUIElementIsAttributeSettable(element, "AXValue", None)
             if not (isinstance(settable, tuple) and settable[0] == 0 and settable[1]):
                 return "The pointed edit field is read-only."
-        if tool == "scroll":
-            return "Scrolling a pointed control isn't available on a Mac yet."
+        if tool == "scroll" and self.scroll_bar(element, "up") is None and self.scroll_bar(element, "left") is None:
+            return "The pointed control cannot scroll."
         return None
+
+    # The pointed control's own scroll view: the control itself when it is one, else the scroll area that directly
+    # holds it (a text view, list, table or web page sits one or two levels inside its AXScrollArea). Never further
+    # out, so a pointed session can't scroll a different part of the window.
+    SCROLL_DEPTH = 3
+    SCROLL_STEP = 0.1  # of the scroll range when the visible part can't be measured
+
+    def scroll_area(self, element):
+        node = element
+        for _ in range(self.SCROLL_DEPTH + 1):
+            if node is None:
+                return None
+            if str(self.get(node, "AXRole") or "") == "AXScrollArea":
+                return node
+            node = self.get(node, "AXParent")
+        return None
+
+    def scroll_bar(self, element, direction):
+        """The pointed scroll view's scroll bar for that direction, if it has a settable position."""
+        area = self.scroll_area(element)
+        if area is None:
+            return None
+        bar = self.get(area, "AXVerticalScrollBar" if direction in ("up", "down") else "AXHorizontalScrollBar")
+        if bar is None or not isinstance(self.get(bar, "AXValue"), (int, float)):
+            return None
+        settable = self.AX.AXUIElementIsAttributeSettable(bar, "AXValue", None)
+        return bar if isinstance(settable, tuple) and settable[0] == 0 and settable[1] else None
+
+    def _size(self, element):
+        """(width, height) of an element, or None."""
+        value = self.get(element, "AXSize")
+        if value is None:
+            return None
+        if isinstance(value, tuple) and len(value) == 2:
+            return value
+        ok, size = self.AX.AXValueGetValue(value, self.AX.kAXValueCGSizeType, None)
+        return (size.width, size.height) if ok else None
+
+    def scroll_step(self, area, vertical):
+        """About one screenful less a little overlap, as a share of the scroll range (like Page Down)."""
+        view, contents = self._size(area), self.get(area, "AXContents") or []
+        content = self._size(contents[0]) if contents else None
+        axis = 1 if vertical else 0
+        if view and content and content[axis] > view[axis] > 0:
+            return min(1.0, max(0.02, 0.85 * view[axis] / (content[axis] - view[axis])))
+        return self.SCROLL_STEP
 
     def operation(self, element, tool, args):
         """(dispatch, verify or None). Call refusal() first."""
@@ -410,6 +456,24 @@ class PointedControl:
             text = args["text"]
             put = lambda: AX.AXUIElementSetAttributeValue(element, "AXValue", text) == 0 or _raise()
             return put, lambda: self.get(element, "AXValue") == text
+        if tool == "scroll":
+            direction = args["direction"]
+            bar = self.scroll_bar(element, direction)
+            if bar is None:
+                raise ValueError("The pointed control cannot scroll in that direction.")
+            before = float(self.get(bar, "AXValue"))
+            forward = direction in ("down", "right")
+            if not 0 <= before <= 1 or (before >= 1 if forward else before <= 0):
+                raise ValueError("The pointed control is already at the " + {
+                    "down": "bottom.", "up": "top.", "right": "right edge.", "left": "left edge."}[direction])
+            step = self.scroll_step(self.scroll_area(element), direction in ("up", "down"))
+            target = min(1.0, before + step) if forward else max(0.0, before - step)
+            move = lambda: AX.AXUIElementSetAttributeValue(bar, "AXValue", target) == 0 or _raise()
+
+            def moved():
+                after = self.get(bar, "AXValue")
+                return isinstance(after, (int, float)) and (after > before if forward else after < before)
+            return move, moved
         raise ValueError("That operation is outside the pointed session.")
 
 

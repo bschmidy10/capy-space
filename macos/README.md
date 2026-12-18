@@ -87,8 +87,17 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
 - **Ask Capy about this** in macOS Services opens a private draft from selected text or up to four local files.
   Unlock Capy first, then send a question when ready. In Capy's **Files** view, press Space on a focused result
   or choose **Quick Look** to preview a supported file.
-- **Shortcuts actions** include **Open Capy Space**, **Start Meeting Notes** and **Pause Screen History**. macOS
-  26 and later can offer the actions in Spotlight. Build the app with full Xcode to include discovery metadata.
+- **Finder Quick Actions**: right-click a file › Quick Actions (or Services) › **Summarize with Capy**, **Ask Capy
+  about this file** or **Find similar files with Capy**, the same three as the Windows Explorer menu. Summarize and
+  Ask open the mini bar with the file attached; Find similar opens Capy on files like it from the file index.
+- **Shortcuts actions** include **Ask Capy** (returns the answer, so other shortcuts can use it), **Search My
+  History**, **Search My Files**, **Summarize Clipboard**, **Open Capy Space**, **Start Meeting Notes** and **Pause
+  Screen History**. Siri knows phrases such as "Ask Capy Space" and "Summarize my clipboard with Capy Space", and
+  macOS 26 and later can offer the actions in Spotlight. Build the app with full Xcode to include discovery metadata.
+- **Click to Do › Add to calendar** reads the event, shows it, and asks: **Add to Calendar** saves it to your default
+  calendar (it asks only for write access), **Open in Calendar…** opens it to review first.
+- **Clipboard history** keeps copied files (their paths, never their contents) with Settings › **Save formatting and
+  file lists**, as on Windows. Picking one copies the files again, ready to paste in Finder.
 - **`capy:` links** (and the older `myrecall:`): `open "capy:what%20did%20I%20work%20on%20today"` sends the question to
   Capy, then opens it, exactly like `app/launch.py` on Windows. A bare `capy:` just opens Capy Space. The schemes are
   declared in `Resources/Info.plist`, so macOS registers them when the app is first opened.

@@ -17,6 +17,9 @@ final class MiniBarWindow: NSPanel {
 @MainActor
 final class MiniBarPanel: NSObject, NSWindowDelegate {
     private static let askHint = "Ask Capy · Enter to ask · Esc to close"
+    /// Finder's "Summarize with Capy": the same request as the Windows Explorer menu (app/minibar.py PROMPTS).
+    static let summarizePrompt = "Summarize this file in a few bullet points: what it is, the key points, important dates, "
+        + "amounts or numbers, and anything I need to do."
     private static let maxOutputHeight: CGFloat = 320
     private static let inset: CGFloat = 14
 
@@ -49,6 +52,8 @@ final class MiniBarPanel: NSObject, NSWindowDelegate {
     /// The screenshot being taken after the chip was turned on.
     private var shotTask: Task<String?, Never>?
     private var useShot = false
+    /// The file a Finder Quick Action attached: every question in this opening is about it.
+    private var file: String?
     private var previousTurn: Any?
     private var lastQuestion = ""
     private var kind = "chat"
@@ -171,7 +176,11 @@ final class MiniBarPanel: NSObject, NSWindowDelegate {
         if isShown { hide() } else { show() }
     }
 
-    func show() {
+    func show() { show(file: nil, ask: nil) }
+
+    /// Opens with a file attached (Finder's Quick Actions); `ask` sends that question straight away, and the box
+    /// stays free for follow-ups about the same file.
+    func show(file: String?, ask: String?) {
         presentation += 1
         generation += 1
         task?.cancel()
@@ -183,11 +192,13 @@ final class MiniBarPanel: NSObject, NSWindowDelegate {
         shotTask?.cancel()
         shotTask = nil
         useShot = false
+        self.file = file
         isShown = true
         reset()
         place()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(entry)
+        if let ask { send(preset: ask) }
     }
 
     func hide() {
@@ -247,6 +258,9 @@ final class MiniBarPanel: NSObject, NSWindowDelegate {
 
     private func reset() {
         entry.stringValue = ""
+        let name = file.map { URL(fileURLWithPath: $0).lastPathComponent }
+        entry.placeholderString = name.map { "Ask about \($0)" } ?? "Ask Capy"
+        entry.setAccessibilityLabel(name.map { "Ask Capy about \($0)" } ?? "Ask Capy")
         hint.stringValue = Self.askHint
         hint.isHidden = false
         separator.isHidden = true
@@ -289,7 +303,7 @@ final class MiniBarPanel: NSObject, NSWindowDelegate {
     }
 
     private func updateChip() {
-        chip.isHidden = shot == nil && !CGPreflightScreenCaptureAccess()
+        chip.isHidden = file != nil || (shot == nil && !CGPreflightScreenCaptureAccess())
         chip.title = (useShot ? "✓ " : "") + "Ask about my screen"
         chip.bezelColor = useShot ? .controlAccentColor : nil
         chip.setAccessibilityValue(useShot ? "on" : "off")
@@ -309,7 +323,7 @@ final class MiniBarPanel: NSObject, NSWindowDelegate {
 
     private func send(preset: String?) {
         let typed = entry.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        let question = String((preset ?? typed).prefix(QuickAnswer.maxQuestion))
+        let question = String((preset ?? (typed.isEmpty && file != nil ? "Summarize this file." : typed)).prefix(QuickAnswer.maxQuestion))
         guard !question.isEmpty, !busy else { return }
         generation += 1
         let current = generation
@@ -329,8 +343,12 @@ final class MiniBarPanel: NSObject, NSWindowDelegate {
         var body: [String: Any] = ["q": question, "events": true]
         if let previousTurn { body["previous_turn"] = previousTurn }
         previousTurn = nil
-        if useShot, let shot { body["image"] = shot }
-        let pendingShot = useShot && shot == nil ? shotTask : nil  // turned on a moment ago: wait for the picture
+        if let file {
+            body["file"] = file
+        } else if useShot, let shot {
+            body["image"] = shot
+        }
+        let pendingShot = file == nil && useShot && shot == nil ? shotTask : nil  // turned on a moment ago: wait for the picture
         let request = body
         task = Task { [weak self] in
             var payload = request

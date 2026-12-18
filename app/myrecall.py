@@ -2520,8 +2520,9 @@ def trigger_helper(name: str, command: str) -> bool:
 
 
 def clicktodo_action(handler, cfg: dict, body: dict):
-    """One Click to Do action for the Mac overlay. Text actions stream plain text; "Calendar" answers JSON after
-    opening the event in the calendar app, where the user reviews it before saving."""
+    """One Click to Do action for the Mac overlay. Text actions stream plain text. "Calendar" answers JSON: with
+    "direct": true the event itself ({"title", "start", "end", "location", "notes"}) for the app to show you and,
+    once you confirm, save to Calendar; otherwise after opening it as an .ics in the calendar app for review."""
     import clickactions
     import tempfile
     action = str(body.get("action", ""))
@@ -2540,6 +2541,9 @@ def clicktodo_action(handler, cfg: dict, body: dict):
                     max_tokens=max_tokens)
         try:
             ev = clickactions.parse_event("".join(parts))
+            if body.get("direct") is True:
+                shieldpolicy.require_unprotected()
+                return handler._json(clickactions.event_fields(ev))
             path = Path(tempfile.gettempdir()) / f"capy-event-{int(time.time())}.ics"
             path.write_text(clickactions.make_ics(ev), encoding="utf-8", newline="")
             shieldpolicy.require_unprotected()
