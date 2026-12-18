@@ -6,8 +6,14 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
 
 ## What it does
 
-- **Menu bar**: Click the Capy Space icon for screen history, meeting notes and image jobs. Open a running job or
-  review a recent failure from the popover. Use **More…** or secondary-click for shortcuts, updates and Quit.
+- **Menu bar**: Click the Capy Space icon for your clipboard history, screen history, meeting notes and image jobs.
+  Open a running job or review a recent failure from the popover. Use **More…** or secondary-click for shortcuts,
+  updates and Quit.
+- **Clipboard in the menu bar**: the popover opens on a search field over your recent clips (text, files and
+  copied images, pins first). Type to search, ↑↓ to choose, **Return** to copy, **⌥Return** to copy and paste into
+  the app you were in (needs Accessibility), **⇧** for plain text, **⌘1–⌘9** for the first nine, **⌥P** to pin and
+  **⌥⌫** (with the search empty) to delete. Right-click a clip for the same commands. It reads the same history as
+  the Clipboard page, so locking Capy Space hides it and images show only when "Save copied images" is on.
 - **Runs the server**: starts `venv/bin/python app/myrecall.py` from the install folder, restarts it if it crashes,
   and stops it (SIGTERM, so meeting notes are saved) when you quit. The packaged app always uses its sealed runtime
   and requires its own authenticated child. macOS grants Screen Recording and Accessibility under "Capy Space".
