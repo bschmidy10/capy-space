@@ -19,7 +19,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(__file__))
 import hubipc
 import pystray  # noqa: E402
-from PIL import Image, ImageDraw, ImageFont  # noqa: E402
+from PIL import Image, ImageDraw  # noqa: E402
 
 ROOT = Path(os.environ["LOCALAPPDATA"]) / "MyRecall"
 APP = Path(__file__).with_name("myrecall.py")

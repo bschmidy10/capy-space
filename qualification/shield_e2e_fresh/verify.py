@@ -3,7 +3,6 @@ from base64 import b64decode
 import hashlib
 from io import BytesIO
 import json
-from pathlib import Path
 import winreg
 
 from PIL import Image, ImageChops

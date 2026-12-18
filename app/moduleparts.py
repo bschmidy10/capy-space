@@ -17,9 +17,11 @@ from types import ModuleType
 def load(module_name: str, parts: tuple[str, ...]) -> None:
     """Run each part file in order and copy the names in its __all__ onto the module."""
     module = sys.modules[module_name]
-    folder = Path(module.__file__).parent
+    folder = Path(str(module.__file__)).parent
     for name in parts:
         spec = importlib.util.spec_from_file_location(f"{module_name}.{name}", folder / f"{name}.py")
+        if spec is None or spec.loader is None:
+            raise ImportError(f"{module_name} has no part {name}")
         part = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = part  # as import does; dataclasses look a class's module up there
         spec.loader.exec_module(part)

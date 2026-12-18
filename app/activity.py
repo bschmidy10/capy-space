@@ -5,7 +5,6 @@ from datetime import datetime
 import json
 import logging
 import sys
-import threading
 import time
 
 _log = logging.getLogger(__name__)

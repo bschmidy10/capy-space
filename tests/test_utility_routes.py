@@ -14,7 +14,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
-import capyutilities
+import capyutilities  # noqa: F401 - loaded before the tests swap sys.modules entries
 import shieldclient
 import trustedlocal
 
