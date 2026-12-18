@@ -1,0 +1,433 @@
+"""Web results for websearch: Bing, Brave, Wikipedia search, page reading and passage ranking.
+
+This file is part of the websearch module (see moduleparts). Names shared with websearch are read through ``web``,
+the websearch module that loaded this file, so a patch or assignment on websearch reaches every caller, as when this
+was one file. That includes this file's own functions, classes and the EMBED/PREFS hooks; its constants are used
+directly.
+"""
+from __future__ import annotations
+
+import base64
+import concurrent.futures as cf
+import html as htmllib
+import logging
+import math
+import re
+import time
+from collections import Counter
+from datetime import datetime, timezone
+from html.parser import HTMLParser
+from urllib.parse import parse_qs, urlparse
+
+import moduleparts
+import shieldpolicy
+
+web = moduleparts.owner(__name__)
+log = logging.getLogger("web")
+__all__ = ["EMBED", "JUNK", "PREFS", "SKIP_SITES", "_Text", "_bing_url", "_fast_search", "_needs_fresh_page", "bing",
+           "brave", "gather", "instant", "news_results", "passages", "personalize", "read", "relevant", "search_all",
+           "search_terms", "wiki_pages"]
+
+
+def _bing_url(u: str) -> str:
+    u = htmllib.unescape(u)
+    if "bing.com/ck/a" in u:
+        enc = (parse_qs(urlparse(u).query).get("u") or [""])[0]
+        if enc.startswith("a1"):
+            enc = enc[2:]
+            try:
+                return base64.urlsafe_b64decode(enc + "=" * (-len(enc) % 4)).decode()
+            except Exception:
+                pass
+    return u
+
+
+def bing(q: str, n: int = 8) -> list[dict]:
+    page = web.fetch("https://www.bing.com/search", {"q": q, "setlang": "en", "cc": "US", "count": 15}, ttl=web._ttl("search", 600), as_json=False,
+                 headers=web.BROWSER, timeout=4)
+    out = []
+    for blk in page.split('<li class="b_algo"')[1:]:
+        a = re.search(r'<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', blk, re.S)
+        if not a:
+            continue
+        p = re.search(r'<p[^>]*>(.*?)</p>', blk, re.S) or re.search(r'class="b_lineclamp\d?"[^>]*>(.*?)</', blk, re.S)
+        clean = lambda t: re.sub(r"\s+", " ", htmllib.unescape(re.sub(r"<[^>]+>", "", t))).replace(" ", " ").strip()  # noqa: E731
+        url = web._bing_url(a.group(1))
+        if not url.startswith("http"):
+            continue
+        out.append({"title": clean(a.group(2)), "url": url, "site": urlparse(url).netloc.removeprefix("www."),
+                    "snippet": clean(p.group(1)) if p else ""})
+        if len(out) >= n:
+            break
+    return out
+
+
+def relevant(r: dict, q: str) -> bool:
+    """Keep a result only if it's actually about the question (engines sometimes answer a looser query)."""
+    terms = [w for w in web._words(q) if w not in web.STOP]
+    if not terms:
+        return True
+    hay = (r.get("title", "") + " " + r.get("snippet", "") + " " + r.get("url", "")).lower()
+    hits = sum(1 for t in terms if t in hay)
+    return hits >= max(1, math.ceil(0.6 * len(terms)))
+
+
+def brave(q: str, key: str, n: int = 10) -> list[dict]:
+    """Brave Search API (optional; your own free key in Preferences). Comes with extra snippets, so fewer pages to read."""
+    j = web.fetch("https://api.search.brave.com/res/v1/web/search", {"q": q, "count": n, "extra_snippets": "true"}, ttl=600,
+              headers={"X-Subscription-Token": key, "Accept": "application/json"}, timeout=4)
+    out = []
+    for r in j.get("web", {}).get("results", [])[:n]:
+        snip = re.sub(r"<[^>]+>", "", " ".join([r.get("description", "")] + (r.get("extra_snippets") or [])[:3]))
+        out.append({"title": htmllib.unescape(r.get("title", "")), "url": r["url"], "site": urlparse(r["url"]).netloc.removeprefix("www."),
+                    "snippet": htmllib.unescape(snip)[:900] + (f" ({r['age']})" if r.get("age") else "")})
+    return out
+
+
+def news_results(q: str, n: int = 6) -> list[dict]:
+    """Google News search as plain results: titles, outlets and times for anything recent (links aren't readable pages)."""
+    x = web.fetch("https://news.google.com/rss/search", {"q": q, "hl": "en-US", "gl": "US", "ceid": "US:en"}, ttl=600, as_json=False,
+              headers=web.BROWSER, timeout=4)
+    out = []
+    for it in re.findall(r"<item>(.*?)</item>", x, re.S)[:n]:
+        g = lambda tag: htmllib.unescape(re.sub(r"<!\[CDATA\[|\]\]>", "", (re.search(rf"<{tag}[^>]*>(.*?)</{tag}>", it, re.S) or [None, ""])[1])).strip()  # noqa: E731
+        title, src = g("title"), g("source")
+        if src and title.endswith(" - " + src):
+            title = title[: -len(src) - 3]
+        try:
+            age = web._ago(datetime.strptime(g("pubDate"), "%a, %d %b %Y %H:%M:%S %Z").replace(tzinfo=timezone.utc))
+        except ValueError:
+            age = ""
+        out.append({"title": title, "url": g("link"), "site": src or "news", "snippet": f"News headline, {age}.", "_noread": True})
+    return out
+
+
+def wiki_pages(q: str, n: int = 2) -> list[dict]:
+    """Wikipedia articles through its API: search, then the plain text of the top articles (readable, no scraping)."""
+    j = web.fetch("https://en.wikipedia.org/w/api.php", {"action": "query", "list": "search", "srsearch": q, "format": "json",
+                                                     "srlimit": n}, ttl=86400, timeout=3, disk=True)
+    titles = [h["title"] for h in j.get("query", {}).get("search", [])][:n]
+    if not titles:
+        return []
+    k = web.fetch("https://en.wikipedia.org/w/api.php", {"action": "query", "prop": "extracts", "explaintext": 1, "exlimit": n,
+                                                     "titles": "|".join(titles), "format": "json", "redirects": 1},
+              ttl=86400, timeout=4, disk=True)
+    out = []
+    for p in k.get("query", {}).get("pages", {}).values():
+        text = re.sub(r"\n={2,}\s*(See also|References|External links|Further reading|Notes)\s*={2,}.*", "", p.get("extract", ""), flags=re.S)
+        if len(text) < 200:
+            continue
+        url = "https://en.wikipedia.org/wiki/" + p["title"].replace(" ", "_")
+        page = {"url": url, "title": p["title"] + " - Wikipedia", "text": re.sub(r"\n={2,}\s*(.*?)\s*={2,}", r"\n## \1", text)[:60000]}
+        out.append({"title": page["title"], "url": url, "site": "wikipedia.org", "snippet": text[:300], "_page": page})
+    out.sort(key=lambda r: titles.index(r["title"][:-12]) if r["title"][:-12] in titles else 9)
+    return out
+
+
+def instant(q: str) -> dict | None:
+    """DuckDuckGo's Instant Answer API: a one-paragraph answer for well-known things, when there is one."""
+    j = web.fetch("https://api.duckduckgo.com/", {"q": q, "format": "json", "no_html": 1, "skip_disambig": 1}, ttl=86400, timeout=3, disk=True)
+    text = j.get("AbstractText") or j.get("Answer") or ""
+    if len(text) < 40:
+        return None
+    return {"title": j.get("Heading") or q, "url": j.get("AbstractURL") or "https://duckduckgo.com", "site": j.get("AbstractSource") or "duckduckgo",
+            "snippet": text[:900], "_noread": True}
+
+
+class _Text(HTMLParser):
+    SKIP = {"script", "style", "noscript", "svg", "nav", "footer", "header", "aside", "form", "button", "iframe", "template",
+            "select", "figure", "menu", "dialog"}
+    BLOCK = {"p", "h1", "h2", "h3", "h4", "li", "td", "th", "blockquote", "pre", "article", "section", "div", "br", "tr", "dd",
+             "dt", "figcaption", "main", "table", "ul", "ol"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.skip, self.blocks, self.cur, self.title, self.in_title = 0, [], [], "", False
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self.skip += 1
+        elif tag == "title":
+            self.in_title = True
+        elif tag in self.BLOCK:
+            self._flush()
+        if tag in ("h1", "h2", "h3"):
+            self.cur.append("## ")
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP:
+            self.skip = max(0, self.skip - 1)
+        elif tag == "title":
+            self.in_title = False
+        elif tag in self.BLOCK:
+            self._flush()
+
+    def handle_data(self, data):
+        if self.in_title:
+            self.title += data
+        elif not self.skip:
+            self.cur.append(data)
+
+    def _flush(self):
+        t = re.sub(r"\s+", " ", "".join(self.cur)).strip()
+        self.cur = []
+        if t and t != "##":
+            self.blocks.append(t)
+
+
+JUNK = re.compile(r"(?i)(cookie|subscribe|sign up|sign in|log in|newsletter|advertisement|all rights reserved|©|privacy policy|"
+                  r"terms of (use|service)|accept all|enable javascript|skip to (main )?content|share this|follow us)")
+
+
+def _needs_fresh_page(q):
+    return bool(web.LIVE_RE.search(q.lower()) or web.fact_question(q))
+
+
+def read(url: str, timeout: float = 3.0, *, fresh=False) -> dict | None:
+    """Fetch a page and keep only its readable text (cached 6 h locally)."""
+    shieldpolicy.require_unprotected()
+    hit = None if fresh else web.STORE.page(url, 6 * 3600)
+    if hit:
+        return hit
+    host = urlparse(url).netloc
+    headers = web.BOT if host.endswith("wikipedia.org") else web.BROWSER
+    r = web._S.get(url, headers=headers, timeout=timeout, stream=True)
+    ctype = r.headers.get("Content-Type", "")
+    if r.status_code >= 400 or not ("html" in ctype or "text/plain" in ctype):
+        r.close()
+        return None
+    raw = r.raw.read(1_500_000, decode_content=True)
+    r.close()
+    text = raw.decode(r.encoding or "utf-8", "ignore")
+    if "text/plain" in ctype:
+        title, blocks = url, text.splitlines()
+    else:
+        p = web._Text()
+        try:
+            p.feed(text)
+            p.close()
+        except Exception:
+            pass
+        title, blocks = p.title.strip() or url, p.blocks
+    keep = [b for b in blocks if (len(b) > 60 or b.startswith("## ")) and not (len(b) < 200 and JUNK.search(b))]
+    body = "\n".join(dict.fromkeys(keep))[:60000]
+    if len(body) < 200:
+        return None
+    web.STORE.add_page(url, title[:200], body)
+    return {"url": url, "title": title[:200], "text": body}
+
+
+SKIP_SITES = re.compile(r"(youtube\.com|youtu\.be|tiktok\.com|facebook\.com|instagram\.com|twitter\.com|x\.com|pinterest\.|"
+                        r"linkedin\.com|reddit\.com|quora\.com|\.pdf($|\?))")
+
+
+EMBED = None  # set by Capy Space: texts -> unit vectors (the local nomic embedder), for meaning-based re-ranking
+PREFS = None  # set by Capy Space: -> current settings (followed teams, home city) for "my team" / "at home"
+
+
+def personalize(q: str, prefs: dict | None = None) -> str:
+    """'how did my team do?' -> 'how did Los Angeles Lakers do?'; 'weather at home' -> 'weather in Denver'. Only used to
+    pick league feeds / a forecast city - the rewritten question itself is never sent to a search engine."""
+    prefs = prefs if prefs is not None else (web.PREFS() if web.PREFS else {})
+    s = q
+    teams = [t for t in (prefs.get("web_teams") or []) if t]
+    if teams:
+        s = re.sub(r"(?i)\bmy (?:favou?rite )?teams\b", " and ".join(teams[:2]), s)
+        s = re.sub(r"(?i)\bmy (?:favou?rite )?team\b", teams[0], s)
+        if re.search(r"(?i)\b(win|won|lose|lost|play|playing|score|game|doing|do|record|next|tonight)\b", s):
+            s = re.sub(r"(?i)\b(?:did|do|are|were) we\b", lambda m: m.group(0).split()[0] + " " + teams[0], s)
+    city = prefs.get("web_home_city")
+    if city and web.WEATHER_RE.search(s.lower()):
+        s = re.sub(r"(?i)\b(at home|back home|where i live|my area|around here|here)\b", f"in {city}", s)
+    return s
+
+
+def passages(q: str, pages: list[dict], k: int, size: int = 650, per_page: int = 3, rerank: bool = False) -> list[tuple[int, str]]:
+    """The k chunks that best match the question (BM25-ish, then re-ranked by meaning when the embedder is up),
+    at most per_page from one page, in page order."""
+    terms = [w for w in web._words(q) if w not in web.STOP] or web._words(q)
+    chunks = []
+    for i, p in enumerate(pages):
+        buf = ""
+        for para in p["text"].split("\n"):
+            if len(buf) + len(para) > size and buf:
+                chunks.append((i, buf.strip()))
+                buf = ""
+            buf += para + "\n"
+        if buf.strip():
+            chunks.append((i, buf.strip()))
+    if not chunks:
+        return []
+    toks = [Counter(web._words(c)) for _, c in chunks]
+    n = len(chunks)
+    idf = {t: math.log(1 + n / (1 + sum(1 for c in toks if t in c))) for t in set(terms)}
+    avg = sum(sum(c.values()) for c in toks) / n
+    wants_num = re.search(r"\b(how (many|much|old|long|tall|far)|when|what time|score|price|cost|date|year|percent)\b", q.lower())
+    scored = []
+    for j, ((i, c), tf) in enumerate(zip(chunks, toks)):
+        ln = sum(tf.values())
+        s = sum(idf[t] * tf[t] * 2.2 / (tf[t] + 1.2 * (0.25 + 0.75 * ln / avg)) for t in idf if tf[t])
+        if not s:
+            continue  # Numbers and source rank alone are not evidence about the subject.
+        s += 0.15 / (1 + i)  # better-ranked results first on ties
+        if wants_num and re.search(r"\d", c):
+            s += 0.3
+        scored.append((s, j, i, c))
+    scored.sort(reverse=True)
+    if rerank and web.EMBED and len(scored) > k:
+        try:  # meaning beats word overlap for paraphrases ("battery life" vs "lasts 14 hours")
+            pool = [x for x in scored if x[0] > 0.2][: max(3 * k, 24)]
+            vecs = web.EMBED([f"search_query: {q}"] + [f"search_document: {c[:1200]}" for _, _, _, c in pool])
+            sims = vecs[1:] @ vecs[0]
+            top = max(x[0] for x in pool) or 1.0
+            scored = sorted(((0.7 * float(sim) + 0.3 * x[0] / top, x[1], x[2], x[3]) for x, sim in zip(pool, sims)), reverse=True)
+        except Exception as e:
+            log.info("rerank: %s", e)
+    picked, per = [], Counter()
+    for s, j, i, c in scored:
+        if s <= 0.2 or per[i] >= per_page:
+            continue
+        picked.append((j, i, c))
+        per[i] += 1
+        if len(picked) >= k:
+            break
+    return [(i, c) for j, i, c in sorted(picked)]
+
+
+def search_terms(q: str) -> str:
+    """'Hey, can you search the web for X please?' -> 'X' (what a search engine should see)."""
+    s = q.strip()
+    s = re.sub(r"(?i)^(hey|ok|okay)?[, ]*(recall|myrecall|capy(?: space)?)?[, ]*(can|could|would|will) you (please )?", "", s)
+    s = re.sub(r"(?i)^(please )?(do (some )?(deep )?research on|deep research|research|investigate|dig into|look up|google|"
+               r"search( the)?( web| online| internet)?( for)?|find( me)?( out)?|check (the )?(web|internet) for)\s+", "", s)
+    s = re.sub(r"(?i)\s+(on the (web|internet)|online|for me|please)\s*([?.!]*)$", r"\3", s)
+    return s.strip() or q.strip()
+
+
+def search_all(q: str, brave_key: str = "", deep: bool = False) -> list[dict]:
+    """All engines at once; ordered best first, off-topic results dropped."""
+    jobs = {"ia": web.POOL.submit(web.instant, q), "wiki": web.POOL.submit(web.wiki_pages, q, 2),
+            "news": web.POOL.submit(web.news_results, q, 6 if deep else 4), "bing": web.POOL.submit(web.bing, q)}
+    if brave_key:
+        jobs["brave"] = web.POOL.submit(web.brave, q, brave_key)
+    got = {}
+    for name, f in jobs.items():
+        try:
+            got[name] = f.result(timeout=5) or []
+        except Exception as e:
+            log.info("engine %s: %s", name, type(e).__name__)  # (the error text can contain the question)
+            got[name] = []
+    ia = got["ia"] if isinstance(got["ia"], dict) else None
+    web_hits = got.get("brave") or [r for r in got["bing"] if web.relevant(r, q)]
+    wiki_hits = [r for r in got["wiki"] if web.relevant({"title": r["title"], "snippet": r["_page"]["text"][:3000]}, q)]
+    recent = web.LIVE_RE.search(q.lower()) or len(web_hits) < 3
+    out = ([ia] if ia else []) + web_hits[:6] + wiki_hits[:1 if web_hits else 2] + (got["news"] if recent else got["news"][:2]) + wiki_hits[1:]
+    seen, res = set(), []
+    for r in out:
+        if r["url"] not in seen:
+            seen.add(r["url"])
+            res.append(r)
+    return res
+
+
+def _fast_search(q: str, brave_key: str, n_pages: int, t0: float) -> tuple[list[dict], dict]:
+    """Quick path: start reading the main engine's top results the moment it answers, while Wikipedia, news and
+    instant answers are still coming in. Returns (results in search_all order, {future: result} of page reads)."""
+    jobs = {"ia": web.POOL.submit(web.instant, q), "wiki": web.POOL.submit(web.wiki_pages, q, 2), "news": web.POOL.submit(web.news_results, q, 4)}
+    prim = web.POOL.submit(web.brave, q, brave_key) if brave_key else web.POOL.submit(web.bing, q)
+    try:
+        raw = prim.result(timeout=web._budget("engine_seconds", 1.4)) or []
+    except Exception as e:
+        log.info("engine %s: %s", "brave" if brave_key else "bing", type(e).__name__)
+        raw = []
+    web_hits = raw if brave_key else [r for r in raw if web.relevant(r, q)]
+    reads = {}
+    for r in [r for r in web_hits if not SKIP_SITES.search(r["url"])][:n_pages]:
+        reads[web.POOL.submit(web.read, r["url"], 2.5, fresh=web._needs_fresh_page(q))] = r
+    done, _ = cf.wait(jobs.values(), timeout=max(0.15, web._budget("engine_seconds", 1.4) - (time.perf_counter() - t0)))
+    got = {k: (f.result() if f in done and not f.exception() else []) or [] for k, f in jobs.items()}
+    ia = got["ia"] if isinstance(got["ia"], dict) else None
+    wiki_hits = [r for r in got["wiki"] if web.relevant({"title": r["title"], "snippet": r["_page"]["text"][:3000]}, q)]
+    recent = web.LIVE_RE.search(q.lower()) or len(web_hits) < 3
+    out = ([ia] if ia else []) + web_hits[:6] + wiki_hits[:1 if web_hits else 2] + (got["news"] if recent else got["news"][:2]) + wiki_hits[1:]
+    seen, res = set(), []
+    for r in out:
+        if r["url"] not in seen:
+            seen.add(r["url"])
+            res.append(r)
+    return res, reads
+
+
+def gather(q: str, deep: bool = False, queries: list[str] | None = None, brave_key: str = "") -> dict:
+    """Search, read the best pages in parallel within a time budget, keep the matching passages."""
+    t0 = time.perf_counter()
+    q = web.search_terms(q)
+    queries = [web.search_terms(x) for x in queries] if queries else [q]
+    budget = web._budget("deep_seconds", 7.0) if deep else web._budget("fast_seconds", 1.9)
+    n_pages = int(web._budget("deep_pages", 8) if deep else web._budget("fast_pages", 3))
+    results, seen, futs = [], set(), {}
+    if not deep and len(queries) == 1:
+        results, futs = web._fast_search(q, brave_key, n_pages, t0)
+        seen = {r["url"] for r in results}
+    else:
+        for f in [web.POOL.submit(web.search_all, x, brave_key, deep) for x in queries]:
+            try:
+                for r in f.result(timeout=8):
+                    if r["url"] not in seen:
+                        seen.add(r["url"])
+                        results.append(r)
+            except Exception as e:
+                log.warning("search: %s", type(e).__name__)
+    local = [] if web._needs_fresh_page(q) else web.STORE.find_pages(q, 6 * 3600, 2)
+    for p in local:
+        if p["url"] not in seen:
+            results.append({"title": p["title"], "url": p["url"], "site": urlparse(p["url"]).netloc, "snippet": "", "_page": p})
+            seen.add(p["url"])
+    reading = {id(r) for r in futs.values()}
+    to_read = [r for r in results if "_page" not in r and id(r) not in reading and not r.get("_noread")
+               and not SKIP_SITES.search(r["url"])][:max(0, n_pages - len(futs))]
+    futs.update({web.POOL.submit(web.read, r["url"], 2.5 if not deep else 6, fresh=web._needs_fresh_page(q)): r for r in to_read})
+    pending = set(futs)
+    enough = int(web._budget("enough_pages", 2))
+    got_pages = sum(1 for r in results if r.get("_page"))
+    while pending:  # stop once a couple of good pages are in (fast path), or the budget runs out
+        left = budget - (time.perf_counter() - t0)
+        if left <= 0:
+            break
+        done, pending = cf.wait(pending, timeout=left, return_when=cf.FIRST_COMPLETED)
+        for f in done:
+            try:
+                p = f.result()
+                if p:
+                    futs[f]["_page"] = p
+                    got_pages += 1
+            except Exception:
+                pass
+        if not deep and got_pages >= enough and time.perf_counter() - t0 > 0.6:
+            break
+    sources = results[: (12 if deep else 6)]
+    pages = [r["_page"] for r in sources if r.get("_page")]
+    picks = web.passages(q, pages, k=14 if deep else 5, per_page=3 if deep else 2,
+                     rerank=deep or bool(web.spec().get("budget", {}).get("rerank_fast", 0)))
+    by_page: dict[int, list[str]] = {}
+    for i, c in picks:
+        by_page.setdefault(i, []).append(c)
+    cited = []
+    cap = int(web._budget("deep_chars", 15000) if deep else web._budget("fast_chars", 5600))
+    page_ix = {id(p): n for n, p in enumerate(pages)}
+    blocks = []
+    for r in sources:
+        pi = page_ix.get(id(r.get("_page")))
+        evidence = "\n...\n".join(filter(None, [(r.get("snippet") or "").strip(), *by_page.get(pi, [])]))
+        if not evidence:
+            continue
+        n = len(cited) + 1
+        header = f"[{n}] {r['title']} - {r['site']}\n"
+        if cap <= len(header):
+            break
+        block = header + evidence[:cap - len(header)]
+        blocks.append(block)
+        cited.append({"n": n, "title": r["title"], "url": r["url"], "site": r["site"]})
+        cap -= len(block) + 2
+    return {"sources": cited, "context": "\n\n".join(blocks), "read": len(pages),
+            "ms": round(1000 * (time.perf_counter() - t0))}

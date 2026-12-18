@@ -21,6 +21,13 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   the default, 420 pt). While hidden it is ordered out and the page pauses every animation, and while another app is
   in front the older material goes flat instead of re-blurring what moves behind it. ⌥Space shows and hides it;
   toggle again to undock back to the overlay or window.
+- **Desktop widget**: **Capy Space Today** (small, medium or large; right-click the desktop › Edit Widgets) shows
+  the morning briefing, your next meetings from Calendar and recent moments from screen history. The widget is a
+  sandboxed extension (`Sources/CapyWidget`) that never talks to the server: the app writes a small snapshot into
+  the shared app group container every 10 minutes (`WidgetFeed.swift`), only while a Capy widget is on the desktop,
+  and deletes it when the last one is removed. While Capy is locked the widget keeps only the greeting, date and
+  weather. Calendar access is asked the first time a widget is added. Clicking opens Ask Capy, Meetings or Screen
+  history (`capy://open/<view>`). A Developer ID build uses the team-prefixed app group; set `CAPY_APP_GROUP` to override.
 - **Clipboard shortcut**: ⌃⌥V opens the clipboard view (`"mac_clipboard_hotkey"`, or `"off"`).
 - **Live Captions**: ⌃⌥L (`"mac_captions_hotkey"`, or `"off"`), the menu, or the hub's Captions button shows a
   floating caption bar (`CaptionPanel.swift`). The server listens and translates (`app/captions_mac.py`); the bar

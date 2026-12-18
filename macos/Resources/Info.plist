@@ -35,11 +35,12 @@
 	<!-- Shown by macOS when Capy asks a browser which site is open, to honour "never record these websites". -->
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Capy Space checks which website your browser is showing so it can skip sites and private windows you excluded from your history.</string>
-	<!-- Meeting notes take their name and attendee list from the Calendar event on at the time. -->
+	<!-- Asked the first time you put the Capy Space widget on the desktop (your next meetings) or take meeting notes
+	     (named after the Calendar event on at the time, with who was invited). -->
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Capy Space names your meeting notes after the Calendar event on at the time and lists who was invited. Your calendar is read on this Mac only and never changed.</string>
+	<string>Capy Space shows your upcoming meetings in its desktop widget and names your meeting notes after the Calendar event on at the time, with who was invited. Your calendar is read on this Mac only and never changed.</string>
 	<key>NSCalendarsUsageDescription</key>
-	<string>Capy Space names your meeting notes after the Calendar event on at the time and lists who was invited. Your calendar is read on this Mac only and never changed.</string>
+	<string>Capy Space shows your upcoming meetings in its desktop widget and names your meeting notes after the Calendar event on at the time, with who was invited. Your calendar is read on this Mac only and never changed.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Capy Space listens only while you hold the talk button, record meeting notes, or have "Hey Capy" turned on. Audio stays on this Mac.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

@@ -3,7 +3,7 @@
 // Loaded after hub-conversation.js.
 
 // ---------------------------------------------------------------- live web answers: cards, sources, refreshing scores
-const WEB_LABEL = { sports: "Live scores · ESPN", weather: "Weather · Open-Meteo", news: "News · Google News", markets: "Markets", web: "Web" };
+const WEB_LABEL = { sports: T("Live scores · ESPN"), weather: T("Weather · Open-Meteo"), news: T("News · Google News"), markets: T("Markets"), web: T("Web") };
 // Keep destinations inert until a user click clears the server-side policy.
 const sourceLink = url => /^https?:\/\//i.test(url || "")
   ? `href="#" data-source-url="${esc(url)}"` : `aria-disabled="true"`;
@@ -28,7 +28,7 @@ main.addEventListener("click", async event => {
   try {
     const r = await _fetch("/api/open-source-link", {method:"POST",
       headers:{"X-MyRecall":"1","Content-Type":"application/json"}, body:JSON.stringify({url:link.dataset.sourceUrl})});
-    if (!r.ok) throw new Error((await r.json()).error || "The source could not be opened.");
+    if (!r.ok) throw new Error((await r.json()).error || T("The source could not be opened."));
   } catch (err) { alert(err.message); }
 });
 function liveScoreHeader(msg) {
@@ -36,10 +36,10 @@ function liveScoreHeader(msg) {
   const checkedAt = Number(freshness?.checked_at);
   const time = checkedAt > 0 ? new Date(checkedAt * 1000).toLocaleTimeString([], {hour:"numeric", minute:"2-digit", second:"2-digit"}) : "";
   const coverage = [...(freshness?.missing || []), ...(freshness?.partial || [])];
-  const state = time ? "Checked " + time : "Fresh result unavailable";
-  return `<div class="chat-detail-actions"><b>ESPN live scores</b>
-    <span class="muted">${esc(state)}${coverage.length ? " · Incomplete coverage for " + esc(coverage.join(", ")) : ""}</span>
-    ${msg.generation ? `<button class="btn sm" type="button" data-refresh-live-scores ${msg.pending ? "disabled" : ""}>Refresh live scores</button>` : ""}</div>`;
+  const state = time ? T("Checked {time}", {time}) : T("Fresh result unavailable");
+  return `<div class="chat-detail-actions"><b>${TH("ESPN live scores")}</b>
+    <span class="muted">${esc(state)}${coverage.length ? " · " + TH("Incomplete coverage for {leagues}", {leagues: coverage.join(", ")}) : ""}</span>
+    ${msg.generation ? `<button class="btn sm" type="button" data-refresh-live-scores ${msg.pending ? "disabled" : ""}>${TH("Refresh live scores")}</button>` : ""}</div>`;
 }
 const logo = (u) => u ? `<img class="tlogo" src="/api/web/img?u=${encodeURIComponent(u)}" alt="" loading="lazy">` : `<span class="tlogo"></span>`;
 

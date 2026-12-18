@@ -96,6 +96,14 @@ _SQL = {
     "matches": """SELECT f.id,snippet(frames_fts,0,'[[',']]',' … ',18) FROM frames_fts
         JOIN frames f ON f.id=frames_fts.rowid WHERE frames_fts MATCH ?1
         AND (?2 IS NULL OR f.ts>=?2) ORDER BY bm25(frames_fts,1.0,2.0,0.5) LIMIT 100""",
+    "matches_filtered": """SELECT f.id,snippet(frames_fts,0,'[[',']]',' … ',18) FROM frames_fts
+        JOIN frames f ON f.id=frames_fts.rowid WHERE frames_fts MATCH ?1
+        AND (?2 IS NULL OR f.ts>=?2) AND (?3 IS NULL OR f.ts<?3) AND (?4 IS NULL OR f.app=?4 COLLATE NOCASE)
+        AND (?5 IS NULL OR f.site=?5 OR f.site LIKE '%.'||?5) ORDER BY bm25(frames_fts,1.0,2.0,0.5) LIMIT 100""",
+    "filtered": """SELECT id,ts,app,title FROM frames WHERE ts<?1 AND (?2 IS NULL OR ts>=?2)
+        AND (?3 IS NULL OR app=?3 COLLATE NOCASE) AND (?4 IS NULL OR site=?4 OR site LIKE '%.'||?4)
+        ORDER BY ts DESC,id DESC LIMIT min(200,max(0,?5))""",
+    "filter_meta": "SELECT id,ts,app,site FROM frames WHERE id IN (SELECT value FROM json_each(?))",
     "search_meta": """SELECT id,ts,app,title,substr(text,1,400) FROM frames
         WHERE id IN (SELECT value FROM json_each(?))""",
     "timestamps": "SELECT id,ts FROM frames WHERE id IN (SELECT value FROM json_each(?))",
@@ -212,6 +220,36 @@ def timeline(c, before, limit, before_id=None):
             for row in rows(c, "timeline", before, before_id, limit)]
 
 
+_SITE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*")
+
+
+def site_key(value):
+    """A website as History stores and filters it: the lowercase host name without "www.", or None.
+    Accepts a bare host ("github.com") or a pasted address ("https://www.github.com/x")."""
+    if not isinstance(value, str):
+        return None
+    host = value.strip().lower()
+    if "://" in host:
+        host = host.split("://", 1)[1]
+    host = host.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0].rsplit("@", 1)[-1]
+    if host.startswith("[") or host.count(":") > 1:
+        return None  # IP-literal addresses are not websites to filter by
+    host = host.split(":", 1)[0].rstrip(".")
+    host = host[4:] if host.startswith("www.") else host
+    return host if 0 < len(host) <= 253 and _SITE.fullmatch(host) else None
+
+
+def site_matches(stored, site):
+    return bool(stored) and (stored == site or stored.endswith("." + site))
+
+
+def filtered(c, before, since=None, until=None, app=None, site=None, limit=96):
+    """Newest-first snapshots inside a filter, older than the cursor (and the range's end)."""
+    end = before if until is None else min(before, until)
+    return [dict(zip(("id", "ts", "app", "title"), row))
+            for row in rows(c, "filtered", end, since, app or None, site or None, limit)]
+
+
 def detail(c, fid):
     found = rows(c, "detail", fid)
     fields = ("id", "ts", "app", "title", "text", "width", "height", "prev", "next")
@@ -233,7 +271,7 @@ def by_ids(c, op, ids):
     if not ids:
         return {}
     fields = {"timestamps": ("id", "ts"), "search_meta": ("id", "ts", "app", "title", "t"),
-              "evidence": ("id", "ts", "app", "title", "text")}[op]
+              "evidence": ("id", "ts", "app", "title", "text"), "filter_meta": ("id", "ts", "app", "site")}[op]
     return {row[0]: dict(zip(fields, row)) for row in rows(c, op, json.dumps(ids))}
 
 

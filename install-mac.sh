@@ -18,6 +18,8 @@
 #   --photo-models-only  download the optional photo search models
 #   --edit-models-only  download background removal and Fast upscaling
 #   --smart-model-only  download the optional smarter chat model, Gemma 4 12B (Apple silicon with 32 GB or more)
+#   --voice-only   download the optional natural voice for spoken replies, Kokoro-82M
+#   --deep-model-only  download the optional deep think model, Inkling 2 Mini (Apple silicon with 36 GB or more)
 # Nothing is downloaded without asking first, and your data and settings are never touched.
 set -euo pipefail
 
@@ -63,6 +65,24 @@ ZIMAGE_LIGHT_URL="https://huggingface.co/leejet/Z-Image-Turbo-GGUF/resolve/c330b
 ZIMAGE_LIGHT_SHA="a9cf1b0368e24c2f9d542d2951c01f6f7fc85ed8c9ed39b5b37b15375508d58a"
 ZIMAGE_LIGHT_ENCODER_URL="https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/6ea010e28d9e9465c833c628ea6980ab173a1f12/Qwen3-4B-Instruct-2507-Q2_K.gguf"
 ZIMAGE_LIGHT_ENCODER_SHA="f7ed2f57713ad29e1a4ec093be0cdf3d7fd31e137e8fd4fc3edcfd04a5267862"
+# Kokoro-82M (Apache-2.0), the natural voice for spoken replies: the ONNX export and voice pack that kokoro-onnx
+# publishes as GitHub release assets.
+KOKORO_REL="https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
+KOKORO_URL="$KOKORO_REL/kokoro-v1.0.onnx"
+KOKORO_SHA="7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5"
+KOKORO_VOICES_URL="$KOKORO_REL/voices-v1.0.bin"
+KOKORO_VOICES_SHA="bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"
+# Deep think: Inkling 2 Mini (Thinking Machines) as Unsloth's dynamic 4-bit GGUF, its vision projector and its DSpark
+# draft model, pinned to one revision. To try another model, change these lines and DEEP_* in app/llmbackend.py.
+DEEP_REV="8078d149286eec7193795413b9e0643da6d11fa1"
+DEEP_HF="https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/resolve/$DEEP_REV"
+DEEP_URL="$DEEP_HF/Inkling-2-Mini-UD-Q4_K_XL.gguf"
+DEEP_SHA="e64276656f072e9b2197a61723667cbdb71da66a716ffd966e572c21088f3cd3"
+DEEP_PROJ_URL="$DEEP_HF/mmproj-F16.gguf"
+DEEP_PROJ_SHA="3bff75ffeb2d6e0371ba7bd42e30d26a7d98aea681fa44b03b5a20891cfa2c5f"
+DEEP_DRAFT_URL="$DEEP_HF/dspark-Inkling-2-Mini-Q8_0.gguf"
+DEEP_DRAFT_SHA="3da00cf7c31bbe5662b3c0d373ecf782d74d32ef43990acc158ce60c2add72e0"
+DEEP_MIN_GB=36
 QUALCOMM_MODELS="https://qaihub-public-assets.s3.us-west-2.amazonaws.com/qai-hub-models/models"
 QUALCOMM_VERSION="v0.68.0"
 U2NET_SHA="79cce1339502482f172e061e47e483552cb29a445151a6f1711bc6c76bcff4a0"
@@ -71,7 +91,7 @@ REALESRGAN_FAST_SHA="f7d27addf8c41bf511cf89c4fcbc898becdb22c7cf945a02a01db729fe4
 BIN="$ROOT/bin"
 MODELS="$ROOT/models"
 CHAT_DIR="$HOME/.cache/geniex/models/local/capy-chat-vl"   # same layout as Windows: llmbackend finds it there
-CHECK=0; CLEAN=0; YES=0; MODELS_ONLY=0; IMAGE_MODELS_ONLY=0; LIGHT=0; PHOTO_ONLY=0; EDIT_ONLY=0; SMALL_ONLY=0; SMART_ONLY=0
+CHECK=0; CLEAN=0; YES=0; MODELS_ONLY=0; IMAGE_MODELS_ONLY=0; LIGHT=0; PHOTO_ONLY=0; EDIT_ONLY=0; SMALL_ONLY=0; SMART_ONLY=0; VOICE_ONLY=0; DEEP_ONLY=0
 for a in "$@"; do
   case "$a" in
     --check) CHECK=1 ;; --clean) CLEAN=1 ;; --yes|-y) YES=1 ;; --models-only) MODELS_ONLY=1 ;;
@@ -81,12 +101,14 @@ for a in "$@"; do
     --edit-models-only) EDIT_ONLY=1 ;;
     --low-power-model) SMALL_ONLY=1 ;;
     --smart-model-only) SMART_ONLY=1 ;;
+    --voice-only) VOICE_ONLY=1 ;;
+    --deep-model-only) DEEP_ONLY=1 ;;
     *) echo "unknown option: $a"; exit 2 ;;
   esac
 done
 
 if [ "$(uname -s)" != "Darwin" ]; then echo "This installer is for macOS. On Windows use install.ps1."; exit 1; fi
-if [ "$MODELS_ONLY" = 0 ] && [ "$IMAGE_MODELS_ONLY" = 0 ] && [ "$PHOTO_ONLY" = 0 ] && [ "$EDIT_ONLY" = 0 ] && [ "$SMALL_ONLY" = 0 ] && [ "$SMART_ONLY" = 0 ] && [ "$HERE" != "$ROOT" ]; then
+if [ "$MODELS_ONLY" = 0 ] && [ "$IMAGE_MODELS_ONLY" = 0 ] && [ "$PHOTO_ONLY" = 0 ] && [ "$EDIT_ONLY" = 0 ] && [ "$SMALL_ONLY" = 0 ] && [ "$SMART_ONLY" = 0 ] && [ "$VOICE_ONLY" = 0 ] && [ "$DEEP_ONLY" = 0 ] && [ "$HERE" != "$ROOT" ]; then
   echo "Capy Space lives in: $ROOT"
   echo "This copy is in:     $HERE"
   echo "Clone (or move) the repository there first:  git clone <repo> \"$ROOT\""
@@ -248,6 +270,49 @@ if [ "$SMART_ONLY" = 1 ]; then
   exit 0
 fi
 
+VOICE_DIR="$MODELS/kokoro"
+VOICE="$VOICE_DIR/kokoro-v1.0.onnx"; VOICE_PACK="$VOICE_DIR/voices-v1.0.bin"
+voice_models() {
+  mkdir -p "$VOICE_DIR"
+  [ -s "$VOICE_PACK" ] || get_file "$KOKORO_VOICES_URL" "$VOICE_PACK" "Kokoro voice pack" "$KOKORO_VOICES_SHA" || return 1
+  [ -s "$VOICE" ] || get_file "$KOKORO_URL" "$VOICE" "natural voice Kokoro-82M (Apache-2.0)" "$KOKORO_SHA" || return 1
+}
+
+if [ "$VOICE_ONLY" = 1 ]; then
+  if [ "$CHECK" = 1 ]; then
+    status "natural voice" "$([ -s "$VOICE" ] && [ -s "$VOICE_PACK" ] && echo installed || echo missing)"
+    exit 0
+  fi
+  mkdir -p "$ROOT/data"
+  PROGRESS="$ROOT/data/setup-progress.tsv"
+  voice_models || exit 1
+  echo "Natural voice ready."
+  exit 0
+fi
+
+if [ "$DEEP_ONLY" = 1 ]; then
+  deep_dir="$MODELS/inkling2-mini"
+  deep="$deep_dir/Inkling-2-Mini-UD-Q4_K_XL.gguf"
+  deep_proj="$deep_dir/mmproj-F16.gguf"; deep_draft="$deep_dir/dspark-Inkling-2-Mini-Q8_0.gguf"
+  if [ "$CHECK" = 1 ]; then
+    status "deep think model" "$([ -s "$deep" ] && [ -s "$deep_proj" ] && [ -s "$deep_draft" ] && echo installed || echo missing)"
+    exit 0
+  fi
+  [ "$ARCH" = arm64 ] || { echo "Deep think requires Apple silicon."; exit 1; }
+  [ "$RAM_GB" -ge "$DEEP_MIN_GB" ] || { echo "Deep think needs $DEEP_MIN_GB GB of memory; this Mac has $RAM_GB GB."; exit 1; }
+  mkdir -p "$ROOT/data" "$deep_dir"
+  PROGRESS="$ROOT/data/setup-progress.tsv"
+  # The app treats deep think as installed only once the weights are complete and "downloading" is gone, so the
+  # smaller files come first and the marker stays until the last file is verified.
+  touch "$deep_dir/downloading"
+  [ -s "$deep_proj" ] || get_file "$DEEP_PROJ_URL" "$deep_proj" "Inkling 2 Mini vision projector" "$DEEP_PROJ_SHA" || exit 1
+  [ -s "$deep_draft" ] || get_file "$DEEP_DRAFT_URL" "$deep_draft" "Inkling 2 Mini draft model" "$DEEP_DRAFT_SHA" || exit 1
+  [ -s "$deep" ] || get_file "$DEEP_URL" "$deep" "deep think model Inkling 2 Mini (Apache-2.0)" "$DEEP_SHA" || exit 1
+  rm -f "$deep_dir/downloading"
+  echo "Deep think ready."
+  exit 0
+fi
+
 # 3.11 to 3.14: the Foundry Local SDK in requirements.txt has no build for 3.15 yet.
 SYS_PY=""; PY_OK=0
 for cand in python3.13 python3.12 python3.14 python3.11 python3; do
@@ -313,6 +378,7 @@ models_section() {
     if [ -f "$PHOTO" ] && [ ! -f "$PHOTO_PROJ" ]; then
       get_file "$PHOTO_PROJ_URL" "$PHOTO_PROJ" "EmbeddingGemma 2 image projector" "$PHOTO_PROJ_SHA" || true
     fi
+    voice_models || true
   fi
 }
 
@@ -333,6 +399,7 @@ status "chat model" "$([ -f "$CHAT" ] && echo "ok ($(basename "$CHAT"))" || { [ 
 status "chat vision projector" "$([ -f "$CHAT_PROJ" ] && echo ok || echo missing)"
 status "meeting voice labels" "$([ -f "$VOICE" ] && echo ok || echo 'missing (28 MB)')"
 status "photo search (optional)" "$([ -f "$PHOTO" ] && [ -f "$PHOTO_PROJ" ] && echo ok || echo 'not installed (825 MB, optional)')"
+status "natural voice (optional)" "$([ -s "$VOICE" ] && [ -s "$VOICE_PACK" ] && echo ok || echo 'not installed (354 MB, optional)')"
 [ "$CHECK" = 1 ] && exit 0
 
 [ $PY_OK = 1 ] || { echo "Python 3.11 to 3.14 is required: brew install python@3.13"; exit 1; }

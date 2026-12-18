@@ -157,6 +157,49 @@ def smart_active(cfg) -> bool:
     return not cfg.get("llm_gguf") and cfg.get("llm_smart") is not False and smart_supported() and smart_installed()
 
 
+# Deep think: the reasoning model loaded on request ("think hard", Deep Think in the agent, the SIM reviewer). This is
+# the one place that names its files, so trying another GGUF means changing DEEP here and the DEEP_* pins in
+# install-mac.sh. The alias is only the name Capy's own server answers to; it can stay when the files change.
+DEEP = {
+    "folder": "inkling2-mini",
+    "model": "Inkling-2-Mini-UD-Q4_K_XL.gguf",       # Unsloth dynamic 4-bit, 17.6 GB
+    "mmproj": "mmproj-F16.gguf",                      # optional: reads images
+    "draft": "dspark-Inkling-2-Mini-Q8_0.gguf",       # optional: DSpark speculative drafter
+    "draft_args": ["--spec-type", "draft-dspark", "--spec-draft-n-max", "2"],
+    "alias": "inkling-2-mini",
+    "min_bytes": 17_000_000_000,                      # anything smaller is a partial copy
+    "sampling": ["--temp", "1.0", "--top-p", "1.0", "--top-k", "0", "--min-p", "0.0"],  # the makers' settings
+}
+# On a Mac the weights live in unified memory beside the chat model, embeddings and speech: 36 GB holds them with a
+# 16K context (Metal may wire about two thirds of RAM there); 48 GB and up gets the full 32K.
+DEEP_MIN_RAM_MAC = 36 * 2**30
+DEEP_FULL_CONTEXT_RAM = 48 * 2**30
+
+
+def deep_supported_mac() -> bool:
+    return metal() and total_ram() >= DEEP_MIN_RAM_MAC
+
+
+def deep_context(ram: int) -> int:
+    return 32768 if not IS_MAC or ram == 0 or ram >= DEEP_FULL_CONTEXT_RAM else 16384
+
+
+def deep_command(folder: Path, port: int, cfg: dict, ram: int) -> list[str]:
+    """llama-server for deep think. Windows: the CPU with 10 threads (the Adreno GPU measured no faster). A Mac: every
+    layer of the model and its drafter on the GPU through Metal."""
+    cmd = [str(bin_dir(ROOT) / LLAMA), "-m", str(folder / DEEP["model"]), "--host", "127.0.0.1", "--port", str(port),
+           "-c", str(deep_context(ram)), "--jinja", "--no-webui", *DEEP["sampling"], "--alias", DEEP["alias"]]
+    gpu = metal()
+    cmd += ["-ngl", "99"] if gpu else ["-t", "10"]
+    if (folder / DEEP["mmproj"]).exists():
+        cmd += ["--mmproj", str(folder / DEEP["mmproj"])]
+    if (folder / DEEP["draft"]).exists() and cfg.get("deep_draft", True):
+        cmd += ["--model-draft", str(folder / DEEP["draft"]), *DEEP["draft_args"]]
+        if gpu:
+            cmd += ["--n-gpu-layers-draft", "99"]
+    return cmd
+
+
 # The smaller chat model for low-power mode on a Mac (Gemma 4 E2B, install-mac.sh --low-power-model). Its own folder,
 # so the main model's folder never holds two projectors.
 SMALL_CHAT_DIR = Path.home() / ".cache" / "geniex" / "models" / "local" / "capy-chat-small"
