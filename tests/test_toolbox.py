@@ -20,6 +20,12 @@ def persist(cfg, changes):
 class ToolboxTest(unittest.TestCase):
     def setUp(self):
         toolbox.load()
+        # Set the real tools aside (all but the clipboard), so their shortcuts can't clash with the test tools.
+        real = dict(toolbox._TOOLS)
+        for tool_id in real:
+            if tool_id != "clipboard":
+                toolbox.unregister(tool_id)
+        self.addCleanup(lambda: [toolbox.register(t) for t in real.values()])
         self.addCleanup(toolbox.unregister, "test-demo")
         self.addCleanup(toolbox.unregister, "test-snap")
         toolbox.register(toolbox.Tool(
