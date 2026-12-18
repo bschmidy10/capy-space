@@ -13,6 +13,7 @@ pyobjc-framework-ApplicationServices==13.1
 pyobjc-framework-Speech==13.1
 pyobjc-framework-AVFoundation==13.1
 pyobjc-framework-CoreMedia==13.1
+pyobjc-framework-EventKit==13.1
 # Kokoro natural voice (app/tts.py): kokoro-onnx and what it needs beyond requirements.txt. espeakng-loader carries
 # the eSpeak NG library that turns text into phonemes. kokoro-onnx 0.6.1 supports Python 3.13 at most (the app bundles
 # 3.13); on 3.14 the voice stays off and the system voice speaks.

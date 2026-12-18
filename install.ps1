@@ -183,6 +183,18 @@ if (-not (Test-Path $chatGguf)) {
         [IO.File]::WriteAllText((Join-Path $ChatDir 'geniex.json'), ($manifest | ConvertTo-Json -Compress -Depth 5))
     }
 }
+# Voice labels in meeting notes: CAM++ speaker embeddings (3D-Speaker, Apache-2.0), ONNX export by sherpa-onnx.
+$VoiceModel = Join-Path $Models 'speaker-campplus\campplus_sv_en_voxceleb_16k.onnx'
+if (-not (Test-Path $VoiceModel)) {
+    New-Item -ItemType Directory -Force (Split-Path $VoiceModel) | Out-Null
+    $voiceUrl = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx'
+    if (Get-File $voiceUrl $VoiceModel 'meeting voice labels CAM++ (Apache-2.0, 28 MB)') {
+        if ((Get-FileHash $VoiceModel -Algorithm SHA256).Hash.ToLower() -ne '98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5') {
+            Remove-Item $VoiceModel -Force
+            "  REFUSED meeting voice labels: the download did not match its pinned checksum."
+        }
+    }
+}
 if (-not $NoOptional -and -not ((Test-Path $PhotoModel) -and (Test-Path $PhotoProj))) {
     $hf = 'https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/main'
     if (Get-File "$hf/embeddinggemma-2-Q8_0.gguf" $PhotoModel 'optional photo search model EmbeddingGemma 2 (Apache-2.0)') {

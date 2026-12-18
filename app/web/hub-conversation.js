@@ -252,6 +252,20 @@ function mountChatDetails() {
       renderConv();
       $("#hubq").focus({preventScroll:true});
       announcement.textContent = "Branch started. Use the conversation selector to return to the original.";
+    } else if (action === "copy-markdown" && answer.content && !answer.pending) {
+      let message = "Question, answer and sources copied as Markdown.";
+      try { await navigator.clipboard.writeText(chatAnswerMarkdown(answer).markdown); }
+      catch { message = "Couldn’t copy the answer."; }
+      if (row.isConnected) report(message);
+    } else if (action === "notes" && answer.content && !answer.pending) {
+      report("Sending to Apple Notes…");
+      let message = "Added to Apple Notes, in the Capy Space folder.";
+      try { await api("/api/export/notes", chatAnswerMarkdown(answer)); }
+      catch (error) {
+        try { message = JSON.parse(error.message).error; } catch { message = ""; }
+        message ||= "Couldn’t reach Apple Notes. Try again.";
+      }
+      if (row.isConnected) report(message);
     } else if (action === "export" && answer.content && !answer.pending && !hub.temporary) {
       exportChatAnswer(answer);
       report("Markdown export requested.");
@@ -270,13 +284,18 @@ function mountChatDetails() {
   return {dispose: () => observer.disconnect()};
 }
 
-function exportChatAnswer(answer) {
+function chatAnswerMarkdown(answer) {
   const prior = hub.chat[hub.chat.indexOf(answer) - 1];
   const web = (answer.web?.sources || []).filter(source => /^https?:\/\/[^\s<>]+$/i.test(source.url));
   const local = (answer.evidence || []).map(source => `${source.label || source.type}${source.page ? ` · page ${source.page}` : ""}`);
   const refs = web.map(source => `${source.title || source.site || "Web source"} <${source.url}>`).concat(local);
   const markdown = [`## You\n\n${prior?.content || ""}`, `## Capy\n\n${answer.content}`,
     ...(refs.length ? ["### Sources\n\n" + refs.map(ref => "- " + ref.replace(/[\r\n]/g, " ")).join("\n")] : [])].join("\n\n");
+  return {markdown, title: (prior?.content || "Capy answer").replace(/\s+/g, " ").trim().slice(0, 80)};
+}
+
+function exportChatAnswer(answer) {
+  const {markdown} = chatAnswerMarkdown(answer);
   const url = URL.createObjectURL(new Blob([markdown], {type:"text/markdown"}));
   const link = document.createElement("a");
   link.href = url; link.download = "capy-conversation.md";
@@ -427,6 +446,8 @@ function syncAnswerActions(message, row) {
   if (sourceButton.textContent !== label) sourceButton.textContent = label;
   action("copy").disabled = !message.content?.trim();
   action("export").disabled = !message.content || message.pending || hub.temporary;
+  action("copy-markdown").disabled = !message.content || message.pending;
+  action("notes").disabled = !message.content || message.pending;
   action("regenerate").hidden = !message.generation || !!message.generation.windowSource ||
     message.pending || message !== hub.chat.at(-1);
   const pin = action("pin");
@@ -493,7 +514,9 @@ function renderConv(changed = null, newQuestion = null) {
               <button type="button" data-answer-action="copy">Copy text</button>
               <button type="button" data-answer-action="sources">Inspect answer</button>
               <button type="button" data-answer-action="branch">Branch here</button>
+              <button type="button" data-answer-action="copy-markdown">Copy as Markdown</button>
               <button type="button" data-answer-action="export">Export Markdown</button>
+              <button type="button" data-answer-action="notes" hidden>Send to Apple Notes</button>
               <button type="button" data-answer-action="regenerate" hidden>Regenerate</button>
               <button type="button" data-answer-action="pin">Pin answer</button>
             </div>
@@ -509,6 +532,9 @@ function renderConv(changed = null, newQuestion = null) {
         if (event.newState !== "open") return;
         menu.querySelector('[data-answer-action="branch"]').disabled =
           !m.content || hub.temporary || hub.chat.some(item => item.pending);
+        if (typeof exportTargets === "function") exportTargets().then(targets => {  // asked once, when a menu first opens
+          menu.querySelector('[data-answer-action="notes"]').hidden = !targets.apple_notes;
+        });
       });
     }
     entry.row.dataset.turn = i;

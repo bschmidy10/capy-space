@@ -67,6 +67,8 @@
     --protected-action: #25846e;
     --weather-ink: light-dark(#245c90, #a9d5ff);
     --speaker-secondary: light-dark(#714475, #dec2ed);
+    --speaker-3: light-dark(#1f6b58, #8fd9c3); --speaker-4: light-dark(#8a4b0f, #f3c08a); --speaker-5: light-dark(#2f5597, #a9c3f5);
+    --speaker-6: light-dark(#8b2252, #f5a3c7); --speaker-7: light-dark(#4f5a12, #d7e08a);
     --warm-fill: color-mix(in srgb, var(--warn) 12%, transparent);
     --warm-rim: color-mix(in srgb, var(--warn) 35%, transparent);
     --utility-fill: var(--workspace-primary, var(--accent2));
@@ -377,6 +379,12 @@
   .seg-line .ts { color: var(--muted); font-size: 12px; min-width: 44px; padding-top: 2px; font-variant-numeric: tabular-nums; }
   .seg-line .who { font-weight: 600; min-width: 62px; }
   .who.You, .who.Speaker { color: var(--accent); } .who.Others { color: var(--speaker-secondary); }
+  .who[data-voice="1"] { color: var(--speaker-secondary); } .who[data-voice="2"] { color: var(--speaker-3); }
+  .who[data-voice="3"] { color: var(--speaker-4); } .who[data-voice="4"] { color: var(--speaker-5); }
+  .who[data-voice="5"] { color: var(--speaker-6); } .who[data-voice="6"] { color: var(--speaker-7); }
+  .mspeakers { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+  .mspeakers .btn small { margin-left: 4px; } .mspeakers-hint { font-size: 12px; }
+  .mpeople { margin-top: 6px; font-size: 13px; }
   .seg-line.partial { color: var(--muted); font-style: italic; }
   .mlist { display: flex; flex-direction: column; gap: 8px; }
   .mitem { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; cursor: pointer; }
@@ -691,9 +699,10 @@
   }
   .answer-options { inset:auto; position-area:bottom span-left; position-try-fallbacks:flip-block; margin:6px 0;
     min-width:184px; padding:5px; background:var(--panel); color:var(--text); border:1px solid var(--gline); border-radius:12px; box-shadow:var(--shadow); }
-  .answer-options button { display:flex; align-items:center; gap:10px; width:100%; background:transparent; border:0;
-    color:var(--text); padding:8px; text-align:left; border-radius:7px; }
-  .answer-options button:hover { background:var(--hover); }
+  .answer-options button, .answer-options a { display:flex; align-items:center; gap:10px; width:100%; background:transparent; border:0;
+    color:var(--text); padding:8px; text-align:left; border-radius:7px; text-decoration:none; box-sizing:border-box; font:inherit; }
+  .answer-options button:hover, .answer-options a:hover { background:var(--hover); }
+  .answer-options [hidden] { display:none; }
   .answer-options button[aria-pressed="true"]::after { content:"✓"; margin-left:auto; color:var(--accent); }
   .askbar:has(.answer-options [aria-pressed="true"]) [popovertarget="answerOptions"] { color:var(--accent); background:var(--glass2); }
   .side [hidden], .hub [hidden] { display:none!important; }

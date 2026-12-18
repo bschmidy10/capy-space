@@ -144,6 +144,8 @@ DEFAULT_CONFIG = {
     "meetings_detect_ignore": [],         # apps never to offer notes for, e.g. ["Chrome"]
     "meetings_autostop": True,            # stop + write notes when the call app releases the mic
     "meetings_detect_browsers": False,    # also offer notes when a browser uses the mic (Meet, web Teams; also dictation)
+    "meetings_speakers": True,            # tell voices apart in meeting transcripts ("Speaker 1", "Speaker 2"…)
+    "meetings_calendar": True,            # name meeting notes after the calendar event on at the time, list its attendees
     "dnd": False,                         # Do not disturb: no Capy Space prompts or notifications
     "theme": "auto",                      # "auto" (follow Windows light/dark), "dark" or "light"
     "hub_style": "overlay",               # full-screen glass, active cursor companion, or classic window
@@ -2326,7 +2328,7 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "power_save": (bool, None, None), "power_pause_history_on_saver": (bool, None, None), "power_low_percent": (int, 5, 60), "low_power": (str, None, None),
     "exclude_private": (bool, None, None), "exclude_sites": (list, None, None), "redact_secrets": (bool, None, None),
     "lock_with_hello": (bool, None, None), "lock_minutes": (int, 0, 240),
-    "meetings_detect_browsers": (bool, None, None), "dnd": (bool, None, None), "theme": (str, None, None), "hub_style": (str, None, None),
+    "meetings_detect_browsers": (bool, None, None), "meetings_speakers": (bool, None, None), "meetings_calendar": (bool, None, None), "dnd": (bool, None, None), "theme": (str, None, None), "hub_style": (str, None, None),
     "web_auto": (bool, None, None), "web_home_city": (str, None, None), "web_units": (str, None, None),
     "web_teams": (list, None, None), "web_topics": (list, None, None), "web_brave_key": (str, None, None),
     "sim_auto": (bool, None, None), "sim_proposer": (str, None, None), "sim_mode": (str, None, None),
@@ -3581,6 +3583,7 @@ def main():
     for name in HELPER_SCRIPTS:
         start_helper(name, cfg)
     threading.Thread(target=watchdog, args=(cfg, embedder, stop), name="watchdog", daemon=True).start()
+    meetings.speakers.configure(ROOT / "models")  # voice labels in meeting notes (off until the model is installed)
     if sys.platform == "darwin":  # the menu-bar app shows the offer and the notices (CallPromptPanel.swift)
         import hubmac
         meetings.configure(cfg, encrypt, decrypt, DATA, ensure_llm, prompt=hubmac.call_prompt,

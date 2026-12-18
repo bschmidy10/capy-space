@@ -9,7 +9,8 @@
 	<!-- The server asks browsers which site is open (AppleScript), to honour excluded sites and private windows. -->
 	<key>com.apple.security.automation.apple-events</key>
 	<true/>
-	<!-- The desktop widget lists upcoming meetings from Calendar (asked the first time a widget is added). -->
+	<!-- The desktop widget lists upcoming meetings from Calendar, and meeting notes (run by the server, its child) read
+	     the event on at the time for their title and attendees. -->
 	<key>com.apple.security.personal-information.calendars</key>
 	<true/>
 	<!-- build-app.sh adds com.apple.security.application-groups here: the container the widget reads. -->
