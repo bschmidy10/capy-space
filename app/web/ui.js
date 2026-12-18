@@ -779,6 +779,7 @@ if (OVERLAY) {
     prep = null;
     document.body.classList.remove("overlay-hidden");
     refreshStatus();
+    prepareChatModel();
     painted("ready", revision);
     if (navigationAtShow !== navRevision) return;
     if (m.view === "context") {
@@ -809,3 +810,13 @@ if (OVERLAY) {
     showShellDialog(lb);
   };
 }
+
+// Someone who opens the panel or clicks into Ask Capy is about to ask: start loading the chat model now, so the first
+// answer doesn't also wait for it (seconds on a cold start, or after it was unloaded while idle). At most once a minute.
+let chatModelPreparedAt = 0;
+function prepareChatModel() {
+  if (Date.now() - chatModelPreparedAt < 60000 || typeof api !== "function") return;
+  chatModelPreparedAt = Date.now();
+  api("/api/llm/prepare", {}).catch(() => {});
+}
+document.addEventListener("focusin", (e) => { if (e.target?.id === "hubq") prepareChatModel(); });

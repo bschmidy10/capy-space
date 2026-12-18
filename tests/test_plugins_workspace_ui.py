@@ -55,6 +55,8 @@ async function exercise(browser, sample) {
       if (key === '/api/hub/inbox') return route.fulfill({json:[]});
       if (key === '/api/hub/prefs') return route.fulfill({json:{briefing_auto:false}});
     }
+    if (url.origin === origin && req.method() === 'POST' && key === '/api/llm/prepare')
+      return route.fulfill({json:{started:false}});  // Ask Capy focus warms the chat model
     if (url.origin === origin && req.method() === 'POST' && key === '/api/lock') {
       locked = true;
       return route.fulfill({json:{locked:true}});
