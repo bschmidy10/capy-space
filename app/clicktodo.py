@@ -23,7 +23,6 @@ import os
 import queue
 import re
 import socket
-import subprocess
 import sys
 import tempfile
 import threading
@@ -32,7 +31,7 @@ import tkinter as tk
 import urllib.parse
 import urllib.request
 import webbrowser
-from datetime import datetime, timedelta
+from datetime import datetime
 from tkinter import filedialog
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -268,7 +267,7 @@ class Overlay:
         try:
             self.lines = ocr_lines(self.img)
             self.blocks = group_blocks(self.lines)
-            msg = (f"Click a highlighted block, or drag to select an area  ·  Esc to cancel"
+            msg = ("Click a highlighted block, or drag to select an area  ·  Esc to cancel"
                    if self.blocks else "No text found - drag to select an area  ·  Esc to cancel")
         except Exception as e:
             log.exception("ocr")

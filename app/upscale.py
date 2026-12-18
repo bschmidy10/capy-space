@@ -136,7 +136,6 @@ def main():
         print(f"\n{p.name} {info['in'][0]}x{info['in'][1]} -> {dest.name} {info['out'][0]}x{info['out'][1]} "
               f"in {info['seconds']}s on the {info['device']} ({info['tiles']} tiles, {mode})")
         if "--reveal" in sys.argv:
-            import subprocess
             __import__("capyplatform").reveal(dest)
 
 

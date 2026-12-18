@@ -5,7 +5,7 @@ All GUI windows use a private desktop. Headless Edge can diagnose a failed nativ
 """
 import argparse
 import base64
-from contextlib import contextmanager, closing
+from contextlib import contextmanager
 import ctypes as ct
 from ctypes import wintypes as wt
 from datetime import datetime, timezone
