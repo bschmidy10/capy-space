@@ -96,6 +96,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var statusItem: NSStatusItem?
     private var statusMenu: NSMenu?
     private var statusPopover: StatusPopover?
+    /// The tools the menu-bar hub and the menu's All Tools list show (Settings › Toolbox plus Capy's own).
+    private var hubTools: HubToolList?
+    private var allToolsMenu: NSMenu?
+    private var allToolsTiles: [HubTile] = []
+    /// Click to Do's and Live Captions' shortcuts as registered, for their hub tiles (nil when off).
+    private var clickToDoSpec: HotkeySpec?
+    private var captionsSpec: HotkeySpec?
     private var selectionRequest = 0
     private var openItem: NSMenuItem?
     private var minibarItem: NSMenuItem?
@@ -655,7 +662,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             menu.addItem(layouts)
             windowLayoutsItem = layouts
         }
-        add(menu, "Settings", #selector(openPrefs))
+        // Every switched-on tool, from the Toolbox registry, so a new tool shows up here without touching this menu.
+        allToolsMenu = addSubmenu(menu, "All Tools")
+        menu.addItem(.separator())
+        pauseItem = add(menu, "Pause screen history", #selector(togglePause))
+        add(menu, "Settings…", #selector(openPrefs), key: ",")
         updatesItem = add(menu, "Check for Updates…", #selector(checkForUpdates))
         menu.addItem(.separator())
         let advanced = addSubmenu(menu, "Advanced")
@@ -669,7 +680,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         commandTapPermissionItem = add(shortcuts, "Allow Input Monitoring…",
                                        #selector(requestCommandTapPermission))
         add(shortcuts, "Check shortcuts…", #selector(checkShortcuts))
-        pauseItem = add(advanced, "Pause screen history", #selector(togglePause))
         advanced.addItem(.separator())
         let state = NSMenuItem(title: "Waiting for the Capy Space service…", action: nil, keyEquivalent: "")
         state.isEnabled = false
@@ -696,7 +706,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         statusMenu = menu
         statusItem = item
         if let client {
-            let panel = StatusPopover(client: client)
+            let tools = HubToolList(client: client)
+            tools.coreTiles = { [weak self] in
+                MenuBarHub.coreTiles(clickToDo: self?.clickToDoSpec, captions: self?.captionsSpec)
+            }
+            hubTools = tools
+            let panel = StatusPopover(client: client, tools: tools)
+            panel.runTile = { [weak self] tile in self?.runHubTile(tile) }
+            panel.askCapy = { [weak self] in self?.toggleMinibar() }
+            panel.askShortcut = { [weak self] in self?.minibarSpec?.description }
+            panel.windowMenu = { [weak self] in
+                guard let snapper = self?.windowSnapper, snapper.settings.enabled else { return nil }
+                return snapper.makeMenu()
+            }
+            panel.isShowing = { [weak self] tile in tile.action == .captions && self?.captions?.isShown == true }
             panel.open = { [weak self] view in self?.overlay?.show(view: view) }
             panel.openImageJob = { [weak self] job in self?.overlay?.show(view: "create", imageJob: job) }
             panel.showMenu = { [weak self] in self?.showStatusMenu() }
@@ -820,7 +843,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        guard menu === statusMenu else { return }
         keepAwakeMenu?.refresh()
+        rebuildAllToolsMenu()
+        hubTools?.refresh()
         refreshCommandTapShortcut()
         refreshModelsItem()
         windowModeItem?.title = overlay?.workspace == true ? "Use Full-Screen Overlay" : "Open as Window"
@@ -846,6 +872,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     @objc private func openHome() { showCapy() }
+
+    /// The menu's All Tools submenu: the hub's tiles, in the same order.
+    private func rebuildAllToolsMenu() {
+        guard let menu = allToolsMenu, let tools = hubTools else { return }
+        menu.removeAllItems()
+        allToolsTiles = tools.tiles
+        for (index, tile) in allToolsTiles.enumerated() {
+            let item = NSMenuItem(title: tile.name, action: #selector(allToolsPicked(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = index
+            item.toolTip = tile.summary
+            item.image = NSImage(systemSymbolName: tile.symbol, accessibilityDescription: nil)
+            if tile.id == "snap", let snapper = windowSnapper, snapper.settings.enabled {
+                item.action = nil
+                item.submenu = snapper.makeMenu()
+            }
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        add(menu, "Customize Tools…", #selector(openToolSettings))
+    }
+
+    @objc private func allToolsPicked(_ sender: NSMenuItem) {
+        guard allToolsTiles.indices.contains(sender.tag) else { return }
+        runHubTile(allToolsTiles[sender.tag])
+    }
+
+    @objc private func openToolSettings() { overlay?.show(view: "tools") }
+
+    /// Runs a tile from the menu-bar hub or All Tools: Capy's own features directly, a Toolbox tool the way its
+    /// shortcut would (natively when the app handles it, else its hub page, else through the server).
+    private func runHubTile(_ tile: HubTile) {
+        switch tile.action {
+        case .clickToDo: openClickToDo()
+        case .captions: captions?.toggle()
+        case .meetings: overlay?.show(view: "meetings")
+        case .history: overlay?.show(view: "timeline")
+        case .tool(let id):
+            if !ToolboxHub.shared.hasHandler(id), !tile.page.isEmpty {
+                overlay?.show(view: tile.page)
+            } else {
+                ToolboxHub.shared.open(id)
+            }
+        }
+    }
 
     @objc private func toggleMinibar() {
         statusPopover?.close()
@@ -907,6 +978,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         refreshMinibarItem()
 
+        captionsSpec = HotkeySpec.captionsFromConfig(data: config)
+        clickToDoSpec = HotkeySpec.clickToDoFromConfig(data: config)
         if let spec = HotkeySpec.captionsFromConfig(data: config) {
             captionsHotKey = GlobalHotKey(spec) { [weak self] in
                 MainActor.assumeIsolated { self?.captions?.toggle() }
@@ -934,6 +1007,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         toolbox.log = { [weak self] line in self?.overlay?.log(line) }
         toolbox.openPage = { [weak self] page in self?.overlay?.toggle(view: page) }
         toolbox.handle("clipboard.next") { [weak self] in self?.pasteNextFromStack() }
+        // The hub's and launcher's Screenshot tiles capture straight away, with no trip through the server.
+        toolbox.handle("screenshot") { [weak self] in self?.takeScreenshot() }
+        toolbox.handle("scrollshot") { [weak self] in self?.takeScrollingScreenshot() }
         failed += toolbox.register(root: paths.root)
         dropShelf?.enabled = !ToolboxBindings.isSwitchedOff("dropshelf", config: try? Data(contentsOf: paths.config))
         for (key, spec, item) in [("mac_screenshot_hotkey", HotkeySpec.screenshotFromConfig(data: config), screenshotItem),
@@ -962,7 +1038,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     /// which opens without loading the web page. Without a menu-bar icon, the Clipboard page instead.
     private func toggleClipboard() {
         if let button = statusItem?.button, let popover = statusPopover {
-            popover.toggle(from: button)
+            popover.toggle(from: button, mode: .clipboard)
         } else {
             overlay?.toggle(view: "clipboard")
         }

@@ -6,10 +6,19 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
 
 ## What it does
 
-- **Menu bar**: Click the Capy Space icon for your clipboard history, screen history, meeting notes and image jobs.
-  Open a running job or review a recent failure from the popover. Use **More…** or secondary-click for shortcuts,
-  updates and Quit.
-- **Clipboard in the menu bar**: **⌃⌥V** (or a click on the icon) opens the popover on a search field over your recent
+- **Menu bar hub**: Click the Capy Space icon for everything in one place (`StatusPopover.swift`): **Ask Capy or
+  open anything…** (the launcher), a grid of every switched-on tool (Screenshot, Scrolling shot, Click to Do, Live
+  Captions, Meeting notes, Screen history, Snippets, Windows, File fixes, Drop shelf, Keep awake, Uninstall app),
+  your clipboard history, screen history's state with Pause, any running meeting or image job, and Open Capy Space.
+  The grid is read from Settings › Toolbox (`GET /api/toolbox`, ordered by `MenuBarHub` in CapyCore), so a tool added
+  to `app/toolbox_tools` shows up by itself; **Customize…** opens Settings › Toolbox. The last list is cached, so the
+  grid is there the moment the popover opens. Tiles act on the first click and tint while their tool is on (Keep
+  awake, Live Captions, meeting notes); click Keep awake to toggle it, right-click it for a time limit, and click
+  Windows for saved layouts. Hover a tile for its full name and shortcut. Typing still goes straight to the
+  clipboard search and ⌘, opens Settings. Secondary-click (or **⋯**) opens the menu, which has the same tools under
+  **All Tools**, Pause screen history, Settings, updates and Quit.
+- **Clipboard in the menu bar**: **⌃⌥V** opens the popover on the clipboard alone (a click on the icon opens the full hub,
+  with the same list) on a search field over your recent
   clips (text, files and copied images, pins first). Type to search, ↑↓ to choose, **Return** to copy, **⌥Return**
   to copy and paste into the app you were in (needs Accessibility), **⇧** for plain text, **⌘1–⌘9** to paste one of
   the first nine, **⌥P** to pin, **⌥S** to add a clip to the paste stack and **⌥⌫** (with the search empty) to

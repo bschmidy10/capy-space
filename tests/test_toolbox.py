@@ -148,6 +148,10 @@ class ToolboxTest(unittest.TestCase):
         self.assertIn("Open Capy Space", [c["name"] for c in state["core"]])
         clip = next(r for r in state["tools"] if r["id"] == "clipboard")
         self.assertEqual(clip["label"], "Ctrl+Shift+C")
+        # The Mac menu-bar hub orders its tool grid by this, with Capy's own features in between.
+        self.assertEqual(clip["order"], 10)
+        orders = [r["order"] for r in state["tools"]]
+        self.assertEqual(orders, sorted(orders))
 
 
 if __name__ == "__main__":

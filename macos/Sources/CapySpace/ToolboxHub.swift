@@ -27,6 +27,9 @@ final class ToolboxHub {
     /// Attach (or replace) the native handler for a tool or one of its shortcuts.
     func handle(_ id: String, _ action: @escaping () -> Void) { handlers[id] = action }
 
+    /// True when the app runs this tool (or "tool.shortcut") itself, with no server round trip.
+    func hasHandler(_ id: String) -> Bool { handlers[id] != nil }
+
     /// Registers every binding in the file, replacing the ones before. Returns "toolbox.<id>" for each shortcut
     /// another app already holds, the same way registerShortcuts names Capy's own.
     @discardableResult

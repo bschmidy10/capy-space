@@ -60,12 +60,23 @@ struct CapyStatus {
     }
 }
 
+/// The menu-bar hub: what a click on Capy's menu-bar icon opens. From the top: Ask Capy (the launcher), a grid of
+/// every switched-on tool (Settings › Toolbox plus Click to Do, Live Captions, meeting notes and screen history),
+/// the clipboard history, then screen history's state with Pause, any running meeting or image job, and the app.
+///
+/// It is built to stay out of the way: it opens with the keyboard in the clipboard search (type to filter, ⌘1–⌘9
+/// paste), every tile acts on the first click, and Escape or a click elsewhere hands focus back to the app you were
+/// in. The clipboard shortcut opens the same popover on the clipboard alone (`Mode.clipboard`).
 @MainActor
 final class StatusPopover: NSObject, NSPopoverDelegate {
+    enum Mode { case hub, clipboard }
+
     private let client: HubClient
+    private let tools: HubToolList
     private let popover = NSPopover()
     private let controller = NSViewController()
     private let history = NSTextField(labelWithString: "Checking screen history…")
+    private let historyDot = NSImageView()
     private let historyDetail = NSTextField(wrappingLabelWithString: "")
     private let lastSaved = NSTextField(labelWithString: "")
     private var contentStack: NSStackView?
@@ -74,6 +85,12 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     private let notice = NSTextField(wrappingLabelWithString: "")
     private var pause: NSButton!
     private var recordingSettings: NSButton!
+    private var askRow: HubRowButton!
+    private let toolsGrid = NSStackView()
+    private var hubOnly: [NSView] = []
+    private var tileButtons: [HubTileButton] = []
+    private var keepAwakeState: [String: Any]?
+    private lazy var keepAwakeMenu: NSMenu = makeKeepAwakeMenu()
     private var timer: Timer?
     private var refreshing = false
     private var status: CapyStatus?
@@ -81,6 +98,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     private var generation = 0
     private var usesSolidBackground = false
     private let clipboard: ClipboardMenuView
+    private(set) var mode = Mode.hub
     /// The app that was in front when the popover opened: focus goes back to it, and ⌥Return pastes into it.
     private var previousApp: NSRunningApplication?
     /// An action moved focus somewhere on purpose (pasting, opening Capy Space), so closing leaves it there.
@@ -93,6 +111,16 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     var checkForUpdates: (() -> Void)?
     var openRecordingSettings: (() -> Void)?
     var changeHistory: ((Bool, @escaping (String?) -> Void) -> Void)?
+    /// Runs a tile's tool (AppDelegate), after the popover has closed.
+    var runTile: ((HubTile) -> Void)?
+    /// Opens Ask Capy, the launcher and ask bar.
+    var askCapy: (() -> Void)?
+    /// How Ask Capy's shortcut reads ("⌃⌥Space"), or nil when it has none.
+    var askShortcut: (() -> String?)?
+    /// Window snapping's layouts menu, shown from its tile (nil when snapping is off).
+    var windowMenu: (() -> NSMenu?)?
+    /// Whether a core tile's feature is on screen right now (Live Captions), so its tile shows as on.
+    var isShowing: ((HubTile) -> Bool)?
 
     var isShown: Bool { popover.isShown }
 
@@ -102,8 +130,9 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         set { clipboard.pasteNextLabel = newValue }
     }
 
-    init(client: HubClient) {
+    init(client: HubClient, tools: HubToolList) {
         self.client = client
+        self.tools = tools
         clipboard = ClipboardMenuView(client: client)
         super.init()
         clipboard.onResize = { [weak self] in self?.resize() }
@@ -115,11 +144,28 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         }
         clipboard.onPicked = { [weak self] choice in self?.picked(choice) }
         clipboard.onCancel = { [weak self] in self?.close() }
-        pause = makeButton("Pause history", #selector(toggleHistory))
+        pause = makeButton("Pause", #selector(toggleHistory))
+        pause.controlSize = .small
         recordingSettings = makeButton("Open System Settings…", #selector(showRecordingSettings))
         recordingSettings.setAccessibilityLabel("Open Screen Recording Settings")
         meetings = makeButton("Meeting notes", #selector(openMeetings))
         images = makeButton("Image Creator", #selector(openImages))
+        askRow = HubRowButton(title: "Ask Capy or open anything…", symbol: "sparkle.magnifyingglass", target: self,
+                              action: #selector(openAsk))
+        askRow.setAccessibilityLabel("Ask Capy")
+        askRow.setAccessibilityHelp("Ask a question, open an app or file, do math, or run any Capy tool.")
+        toolsGrid.orientation = .vertical
+        toolsGrid.alignment = .leading
+        toolsGrid.spacing = 6
+        toolsGrid.setAccessibilityLabel("Tools")
+        historyDot.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 7, weight: .regular)
+        historyDot.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
+        historyDot.setAccessibilityElement(false)
+        tools.onChange = { [weak self] in
+            guard let self, self.isShown else { return }
+            self.renderTiles()
+            self.render()
+        }
         popover.behavior = .transient
         popover.delegate = self
         popover.contentViewController = controller
@@ -133,14 +179,17 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         render()
     }
 
-    func toggle(from button: NSStatusBarButton) {
+    /// Opens (or closes) the popover under the icon: the whole hub, or the clipboard alone for its shortcut.
+    func toggle(from button: NSStatusBarButton, mode: Mode = .hub) {
         if isShown { close(); return }
+        self.mode = mode
         let front = NSWorkspace.shared.frontmostApplication
         previousApp = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
         handedOff = false
         rebuildContent()
         notice.stringValue = ""
         render()
+        clipboard.maxListHeight = mode == .hub ? 196 : 344
         clipboard.reset()
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         // Typing goes straight into the clipboard search, so Capy Space takes the keyboard while the popover is open.
@@ -154,10 +203,11 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let handled = MainActor.assumeIsolated { () -> Bool in
                 guard let self, self.isShown, event.window === self.popover.contentViewController?.view.window else { return false }
-                return self.clipboard.handleKeyEquivalent(event)
+                return self.handleKey(event)
             }
             return handled ? nil : event
         }
+        if mode == .hub { tools.refresh() }
         refresh()
         let timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
@@ -174,6 +224,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         generation += 1
         refreshing = false
         status = nil
+        keepAwakeState = nil
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         clipboard.clear()
@@ -189,6 +240,16 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
                 }
             }
         }
+    }
+
+    /// ⌘, opens Settings; everything else goes to the clipboard list (⌘1–⌘9, ⌥P, ⌥S).
+    private func handleKey(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags == .command, event.charactersIgnoringModifiers == "," {
+            openSettings()
+            return true
+        }
+        return clipboard.handleKeyEquivalent(event)
     }
 
     // MARK: Clipboard
@@ -231,6 +292,125 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         }
     }
 
+    // MARK: Tools
+
+    private func renderTiles() {
+        toolsGrid.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        tileButtons = []
+        for row in MenuBarHub.grid(tools.tiles) {
+            let buttons = row.map { tile -> HubTileButton in
+                let button = HubTileButton(tile: tile, target: self, action: #selector(tilePressed(_:)))
+                if tile.id == "keep-awake" { button.menu = keepAwakeMenu }
+                if tile.action == .meetings { button.activeColor = .systemRed }
+                return button
+            }
+            tileButtons += buttons
+            let line = NSStackView(views: buttons)
+            line.orientation = .horizontal
+            line.spacing = 6
+            toolsGrid.addArrangedSubview(line)
+        }
+        renderTileStates()
+    }
+
+    private func renderTileStates() {
+        for button in tileButtons {
+            let tile = button.tile
+            switch tile.action {
+            case .meetings:
+                let live = status?.recording == true
+                button.isActive = live
+                button.setCaption(live ? "Notes · live" : nil)
+            case .captions:
+                button.isActive = isShowing?(tile) ?? false
+            case .tool("keep-awake"):
+                let caption = MenuBarHub.keepAwakeStatus(keepAwakeState)
+                button.isActive = caption != nil
+                button.toolTip = caption.map { "Keep awake: \($0.lowercased())\nClick to turn off. Right-click for a time limit." }
+                    ?? tile.tooltip + "\nClick to keep this Mac awake. Right-click for a time limit."
+            default:
+                break
+            }
+        }
+    }
+
+    @objc private func tilePressed(_ sender: HubTileButton) {
+        let tile = sender.tile
+        switch tile.action {
+        case .tool("keep-awake"):
+            toggleKeepAwake()
+            return
+        case .tool("snap"):
+            if let menu = windowMenu?() {
+                menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.isFlipped ? sender.bounds.maxY + 4 : -4), in: sender)
+                return
+            }
+        default:
+            break
+        }
+        handedOff = true
+        close()
+        // Let the popover leave the screen first, so a screenshot or Click to Do never catches it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in self?.runTile?(tile) }
+    }
+
+    @objc private func openAsk() { handedOff = true; close(); askCapy?() }
+    @objc private func openToolSettings() { handedOff = true; close(); open?("tools") }
+    @objc private func openSettings() { handedOff = true; close(); open?("prefs") }
+
+    // MARK: Keep awake (the tile toggles; right-click picks a time, like the menu's Keep Awake submenu)
+
+    private func makeKeepAwakeMenu() -> NSMenu {
+        let menu = NSMenu(title: "Keep Awake")
+        menu.autoenablesItems = false
+        for time in KeepAwakeMenu.times {
+            let item = NSMenuItem(title: time.title, action: #selector(keepAwakeFor(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = time.minutes
+            menu.addItem(item)
+        }
+        let off = NSMenuItem(title: "Turn Off", action: #selector(keepAwakeOff), keyEquivalent: "")
+        off.target = self
+        menu.addItem(off)
+        menu.addItem(.separator())
+        let rules = NSMenuItem(title: "Rules…", action: #selector(keepAwakeRules), keyEquivalent: "")
+        rules.target = self
+        menu.addItem(rules)
+        return menu
+    }
+
+    private var keepsScreenOn: Bool { UserDefaults.standard.object(forKey: "KeepAwakeScreenOn") as? Bool ?? true }
+
+    private func toggleKeepAwake() {
+        if keepAwakeState?["manual"] is [String: Any] { keepAwakeOff() } else { startKeepAwake(minutes: 0) }
+    }
+
+    private func startKeepAwake(minutes: Int) {
+        let duration: Any = minutes == 0 ? NSNull() as Any : minutes as Any
+        let body: [String: Any] = ["minutes": duration, "display": keepsScreenOn]
+        client.call("/api/keepawake/start", body: body, includeErrors: true) { [weak self] reply in self?.keepAwakeChanged(reply) }
+    }
+
+    @objc private func keepAwakeFor(_ sender: NSMenuItem) { startKeepAwake(minutes: sender.tag) }
+
+    @objc private func keepAwakeOff() {
+        client.call("/api/keepawake/stop", body: [:], includeErrors: true) { [weak self] reply in self?.keepAwakeChanged(reply) }
+    }
+
+    @objc private func keepAwakeRules() { handedOff = true; close(); open?("keepawake") }
+
+    private func keepAwakeChanged(_ reply: [String: Any]?) {
+        if let error = reply?["error"] as? String, !error.isEmpty {
+            notice.stringValue = error
+        } else if reply == nil {
+            notice.stringValue = "Keep awake needs the Capy Space service."
+        }
+        if reply?["active"] != nil { keepAwakeState = reply }
+        render()
+    }
+
+    // MARK: Layout
+
     private func makeButton(_ title: String, _ action: Selector) -> NSButton {
         let button = NSButton(title: title, target: self, action: action)
         style(button)
@@ -245,6 +425,12 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         #endif
     }
 
+    private func divider() -> NSBox {
+        let box = NSBox()
+        box.boxType = .separator
+        return box
+    }
+
     private func rebuildContent() {
         usesSolidBackground = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
         style(pause)
@@ -252,26 +438,44 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         style(meetings)
         style(images)
         let title = NSTextField(labelWithString: "Capy Space")
-        title.font = .systemFont(ofSize: 16, weight: .semibold)
-        let more = makeButton("More…", #selector(openMenu))
-        more.setAccessibilityLabel("More Capy Space commands")
-        let header = NSStackView(views: [title, NSView(), more])
+        title.font = .systemFont(ofSize: 15, weight: .semibold)
+        let settings = hubIconButton("gearshape", label: "Settings (⌘,)", target: self, action: #selector(openSettings))
+        let more = hubIconButton("ellipsis.circle", label: "More Capy Space commands", target: self, action: #selector(openMenu))
+        let header = NSStackView(views: [title, NSView(), settings, more])
         header.distribution = .fill
-        let historyActions = NSStackView(views: [pause, recordingSettings])
-        let appActions = NSStackView(views: [makeButton("Open Capy Space", #selector(openCapy)),
-                                           makeButton("Check for Updates…", #selector(openUpdater))])
+        header.spacing = 4
+
+        askRow.shortcut = askShortcut?() ?? ""
+        let toolsHeader = NSStackView(views: [hubSectionLabel("Tools"), NSView(),
+                                              hubLinkButton("Customize…", target: self, action: #selector(openToolSettings))])
+        toolsHeader.distribution = .fill
+        renderTiles()
+        let clipboardDivider = divider()
+        hubOnly = [askRow, toolsHeader, toolsGrid, clipboardDivider]
+
+        let historyRow = NSStackView(views: [historyDot, history, NSView(), pause])
+        historyRow.spacing = 6
+        historyRow.distribution = .fill
+        let statusDivider = divider()
         let build = NSTextField(labelWithString: AppBuild.installed.label)
         build.font = .systemFont(ofSize: 11)
         build.textColor = .secondaryLabelColor
         build.isHidden = build.stringValue.isEmpty
-        let divider = NSBox()
-        divider.boxType = .separator
-        let content = NSStackView(views: [header, clipboard, divider, history, historyDetail, lastSaved, historyActions, notice,
-                                         meetings, images, appActions, build])
+        let footer = NSStackView(views: [build, NSView(), hubLinkButton("Updates…", target: self, action: #selector(openUpdater)),
+                                         makeButton("Open Capy Space", #selector(openCapy))])
+        footer.distribution = .fill
+        footer.spacing = 8
+
+        let content = NSStackView(views: [header, askRow, toolsHeader, toolsGrid, clipboardDivider, clipboard, statusDivider,
+                                          historyRow, historyDetail, lastSaved, recordingSettings, notice, meetings, images,
+                                          footer])
         content.orientation = .vertical
         content.alignment = .leading
         content.spacing = 8
-        content.edgeInsets = NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
+        content.setCustomSpacing(4, after: toolsHeader)
+        content.setCustomSpacing(2, after: historyRow)
+        content.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
+        for view in hubOnly { view.isHidden = mode != .hub }
 
         let container = NSView()
         let surface: NSView
@@ -293,18 +497,20 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         }
         container.addSubview(surface)
         surface.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
+        var constraints = [
             surface.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 4),
             surface.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -4),
             surface.topAnchor.constraint(equalTo: container.topAnchor, constant: 4),
             surface.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -4),
             content.widthAnchor.constraint(equalToConstant: 342),
             header.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -28),
-            historyDetail.widthAnchor.constraint(equalTo: header.widthAnchor),
-            clipboard.widthAnchor.constraint(equalTo: header.widthAnchor),
-            divider.widthAnchor.constraint(equalTo: header.widthAnchor),
-            notice.widthAnchor.constraint(equalTo: header.widthAnchor)
-        ])
+        ]
+        let fullWidth: [NSView] = [askRow, toolsHeader, historyRow, historyDetail, clipboard, clipboardDivider,
+                                   statusDivider, notice, footer]
+        for view in fullWidth {
+            constraints.append(view.widthAnchor.constraint(equalTo: header.widthAnchor))
+        }
+        NSLayoutConstraint.activate(constraints)
         controller.view = container
         contentStack = content
         resize()
@@ -328,11 +534,24 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
             self.status = CapyStatus(reply)
             self.render()
         }
+        if mode == .hub, tileButtons.contains(where: { $0.tile.id == "keep-awake" }) {
+            client.call("/api/keepawake") { [weak self] reply in
+                guard let self, self.isShown, request == self.generation, reply?["active"] != nil else { return }
+                self.keepAwakeState = reply
+                self.renderTileStates()
+            }
+        }
     }
 
     private func render() {
         let value = status
         history.stringValue = value?.historyTitle ?? (isShown ? "Waiting for the local service…" : "Checking screen history…")
+        historyDot.contentTintColor = value.map { status -> NSColor in
+            if status.needsRecordingPermission { return .systemOrange }
+            if status.captureState == "on" || status.captureState == "unchanged" || status.captureState == "waiting"
+                || status.captureState == "skipped" { return .systemGreen }
+            return .tertiaryLabelColor
+        } ?? .tertiaryLabelColor
         historyDetail.stringValue = value?.historyDetail ?? ""
         historyDetail.isHidden = historyDetail.stringValue.isEmpty
         if let timestamp = value?.lastSaved {
@@ -343,7 +562,8 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         lastSaved.isHidden = value == nil
         let needsPermission = value?.needsRecordingPermission == true
         recordingSettings.isHidden = !needsPermission
-        pause.title = value?.paused == true ? "Resume history" : "Pause history"
+        pause.title = value?.paused == true ? "Resume" : "Pause"
+        pause.setAccessibilityLabel(value?.paused == true ? "Resume screen history" : "Pause screen history")
         pause.isHidden = needsPermission && value?.paused == true
         pause.isEnabled = !changingCapture && (value?.paused == false || value?.captureAvailable == true)
         notice.isHidden = notice.stringValue.isEmpty
@@ -363,6 +583,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         } else {
             images.title = "Image Creator"
         }
+        renderTileStates()
         resize()
     }
 
