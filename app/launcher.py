@@ -36,6 +36,7 @@ import sys
 import threading
 import time
 from dataclasses import dataclass, field
+from typing import Any, Callable
 from pathlib import Path
 
 MAX_QUERY = 200
@@ -463,7 +464,7 @@ _BUILTIN_WORDS = {"capy:home": "hub main window", "capy:clipboard": "clipboard p
                   "capy:timeline": "recall rewind timeline screenshots", "capy:meetings": "meetings transcripts calls"}
 
 
-def toolbox_commands(cfg: dict) -> list[tuple[str, str, object]]:
+def toolbox_commands(cfg: dict) -> list[tuple[str, str, Any]]:
     """(tool id, tool name, toolbox.Command) for every switched-on tool's launcher commands on this platform."""
     try:
         import toolbox
@@ -485,9 +486,9 @@ class Sources:
     apps: Apps | None = None
     rates: Rates | None = None
     usage: Usage | None = None
-    clips: object = None      # callable(query, limit) -> [{"id", "text", "kind", "app"}], None when locked
-    files: object = None      # callable(query, limit) -> [{"name", "path", "kind"}], None when locked
-    settings: object = None   # callable(query) -> [{"id", "title", "uri"}]
+    clips: Callable[[str, int], list] | None = None  # -> [{"id", "text", "kind", "app"}], None when locked
+    files: Callable[[str, int], list] | None = None  # -> [{"name", "path", "kind"}], None when locked
+    settings: Callable[[str], list] | None = None    # -> [{"id", "title", "uri"}]
     locked: bool = False
 
 
@@ -527,8 +528,9 @@ def search(query: str, src: Sources, limit: int = MAX_ITEMS) -> dict:
 
     if not query:
         # Empty bar: the things you open most, so Enter right away does the obvious.
-        if src.usage:
-            ids = sorted(src.usage.data, key=lambda k: -src.usage.boost(k))[:6]
+        usage = src.usage
+        if usage:
+            ids = sorted(usage.data, key=lambda k: -usage.boost(k))[:6]
             known = {i["id"]: i for i in BUILTIN}
             for app in (src.apps.apps if src.apps else []):
                 known["app:" + app["path"]] = _app_item(app, 0)
