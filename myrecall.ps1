@@ -35,7 +35,7 @@ $Ico     = Join-Path $Root 'app\assets\myrecall.ico'
 
 function Get-Token { (Get-Content (Join-Path $Root 'data\token.txt') -Raw).Trim() }
 function Get-Procs([switch]$StartupOwner) {
-    $pattern = 'MyRecall\\app\\(tray|myrecall|clicktodo|livecaptions|fileindex|clippicker)\.py'
+    $pattern = 'MyRecall\\app\\(tray|myrecall|clicktodo|livecaptions|fileindex|clippicker|snippets_win)\.py'
     if ($StartupOwner) {
         # Only a tray or service running from this installation owns startup.
         $scripts = [regex]::Escape($App) + '|' + [regex]::Escape($Service)
