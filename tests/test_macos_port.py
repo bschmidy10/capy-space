@@ -540,8 +540,8 @@ class SmartChatModel(unittest.TestCase):
             self.assertFalse(self.llm.smart_active({}))
 
     def test_installer_pins_every_file_and_matches_the_tiers(self):
-        script = (APP.parent / "install-mac.sh").read_text()
-        swift = (APP.parent / "macos/Sources/CapySpace/ModelSetup.swift").read_text()
+        script = (APP.parent / "install-mac.sh").read_text(encoding="utf-8")
+        swift = (APP.parent / "macos/Sources/CapySpace/ModelSetup.swift").read_text(encoding="utf-8")
         self.assertIn("--smart-model-only) SMART_ONLY=1", script)
         for name in ("SMART26_SHA", "SMART26_PROJ_SHA", "SMART35_SHA", "SMART35_PART2_SHA", "SMART35_PROJ_SHA"):
             self.assertRegex(script, name + r'="[0-9a-f]{64}"')
