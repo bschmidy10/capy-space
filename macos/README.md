@@ -67,7 +67,9 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
 - **Hold Command to talk:** Hold one Command key on its own for a moment (0.4 s) and speak. The screen dims and
   blurs slightly while a glass card shows your words live; let go and Ask Capy opens with the question and answers or
   acts on it. Any other key, modifier or click cancels, so ⌘ shortcuts are unaffected. Speech is recognized by macOS's
-  on-device recognizer only (Microphone and Speech Recognition permissions, asked on first use); the microphone is on
+  on-device recognizer only (Microphone and Speech Recognition permissions, asked on first use): Apple's
+  SpeechAnalyzer on macOS 26 and later, once macOS has fetched its model for your language after the first hold, and
+  SFSpeechRecognizer before that and on macOS 14-15. The microphone is on
   only while you hold. It shares the double-tap listener and can be turned off in the menu
   (Advanced › Keyboard shortcuts).
 - **Permissions checkup**: Advanced › Setup › **Permissions checkup…** (or Settings › Privacy & recording) lists
