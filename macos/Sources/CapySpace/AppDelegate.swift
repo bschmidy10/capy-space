@@ -356,6 +356,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     private func handle(_ url: URL) {
+        if let mode = MenuBarHub.linkMode(from: url.absoluteString) {  // capy://menubar[/clipboard]
+            if let button = statusItem?.button, let popover = statusPopover, !popover.isShown {
+                popover.toggle(from: button, mode: mode == "clipboard" ? .clipboard : .hub)
+            }
+            return
+        }
         if let view = WidgetLink.view(from: url.absoluteString) {  // a desktop widget opening one of Capy's pages
             overlay?.show(view: view)
             return

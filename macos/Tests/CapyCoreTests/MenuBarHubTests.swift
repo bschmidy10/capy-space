@@ -75,4 +75,14 @@ final class MenuBarHubTests: XCTestCase {
         XCTAssertEqual(MenuBarHub.keepAwakeStatus(["active": true, "manual": ["until": 4_600]], now: now, format: format), "Until t4600")
         XCTAssertEqual(MenuBarHub.keepAwakeStatus(["active": true, "manual": NSNull()], now: now, format: format), "By a rule")
     }
+
+    func testMenuBarLinks() {
+        XCTAssertEqual(MenuBarHub.linkMode(from: "capy://menubar"), "hub")
+        XCTAssertEqual(MenuBarHub.linkMode(from: "capy://menubar/"), "hub")
+        XCTAssertEqual(MenuBarHub.linkMode(from: "CAPY://MenuBar/Clipboard"), "clipboard")
+        XCTAssertNil(MenuBarHub.linkMode(from: "capy://menubar/other"))
+        XCTAssertNil(MenuBarHub.linkMode(from: "capy://menubar?x=1"))
+        XCTAssertNil(MenuBarHub.linkMode(from: "capy://open/home"))
+        XCTAssertNil(MenuBarHub.linkMode(from: "https://menubar"))
+    }
 }

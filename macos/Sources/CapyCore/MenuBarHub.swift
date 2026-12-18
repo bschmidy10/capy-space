@@ -187,6 +187,18 @@ public enum MenuBarHub {
         return manual != nil ? "On" : "By a rule"
     }
 
+    /// `capy://menubar` opens the hub under the menu-bar icon and `capy://menubar/clipboard` the clipboard alone
+    /// (for Shortcuts, scripts and screenshots). Returns "hub" or "clipboard", or nil for any other link.
+    public static func linkMode(from link: String) -> String? {
+        guard let url = URL(string: link), url.scheme?.lowercased() == "capy", url.host?.lowercased() == "menubar",
+              url.query == nil, url.fragment == nil else { return nil }
+        switch url.path.lowercased() {
+        case "", "/": return "hub"
+        case "/clipboard": return "clipboard"
+        default: return nil
+        }
+    }
+
     private static func isID(_ text: String) -> Bool {
         guard let first = text.unicodeScalars.first, ("a"..."z").contains(first), text.count <= 32 else { return false }
         return text.unicodeScalars.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" || $0 == "_" }
