@@ -385,6 +385,10 @@ def db() -> sqlite3.Connection:
 def init_db():
     with closing(db()) as c:
         c.executescript(SCHEMA)
+        if "site" not in {row[1] for row in c.execute("PRAGMA table_info(frames)")}:
+            c.execute("ALTER TABLE frames ADD COLUMN site TEXT")  # the website a browser snapshot shows, for filters
+        c.execute("CREATE INDEX IF NOT EXISTS frames_site ON frames(site) WHERE site IS NOT NULL")
+        c.commit()
         clipstore.initialize(c)
 
 
@@ -722,6 +726,7 @@ def excluded(cfg, fg: dict, *, capture=False) -> str | None:
         else:
             b = browser.inspect(fg["hwnd"], fg["app"], fg["title"], need_url=bool(sites), need_private=want_private)
         fg["url"] = b["url"]
+        fg["site"] = historydb.site_key(b["host"] or "") if b["browser"] else None
         if b["browser"] and want_private and b["private"]:
             return "private browsing window"
         if b["browser"] and want_private and b.get("private_unknown"):  # macOS: fail closed
@@ -920,8 +925,8 @@ def save_frame(c, cfg, img: Image.Image, fg: dict, text: str):
         # method 2: half the encode CPU of method 4 for ~2% larger files (1920 px screen, M3 Pro: 39 vs 77 ms)
         im.save(buf, "WEBP", quality=q, method=2)
         (FRAMES / (rel + suffix + ".bin")).write_bytes(encrypt(buf.getvalue()))
-    c.execute("INSERT INTO frames(ts, app, title, path, width, height, text) VALUES (?,?,?,?,?,?,?)",
-              (now, fg["app"], fg["title"], rel, full.width, full.height, text))
+    c.execute("INSERT INTO frames(ts, app, title, path, width, height, text, site) VALUES (?,?,?,?,?,?,?,?)",
+              (now, fg["app"], fg["title"], rel, full.width, full.height, text, fg.get("site")))
     c.commit()
     EMBED_WAKE.set()
 
@@ -967,15 +972,20 @@ def _fts_query(q: str, mode: str) -> str:
     return f" {mode} ".join(f'"{t}"' for t in toks) if toks else ""
 
 
-def search(c, embedder: Embedder, q: str, limit=40, since: float | None = None) -> list[dict]:
+def search(c, embedder: Embedder, q: str, limit=40, since: float | None = None, *,
+           until: float | None = None, app: str | None = None, site: str | None = None) -> list[dict]:
+    """Keyword and meaning matches, optionally only from one app, one website (and its subdomains) and a time range."""
     historydb.check()
+    narrowed = bool(until is not None or app or site)
     fts_ids: list[int] = []
     snippets: dict[int, str] = {}
     for mode in ("AND", "OR"):
         fq = _fts_query(q, mode)
         if not fq:
             break
-        for fid, snippet in historydb.rows(c, "matches", fq, since or None):
+        found = (historydb.rows(c, "matches_filtered", fq, since or None, until, app or None, site or None) if narrowed
+                 else historydb.rows(c, "matches", fq, since or None))
+        for fid, snippet in found:
             if fid not in snippets:
                 fts_ids.append(fid)
                 snippets[fid] = snippet
@@ -993,8 +1003,19 @@ def search(c, embedder: Embedder, q: str, limit=40, since: float | None = None) 
                 raise ValueError("Invalid query embedding.")
             ids, mat = VEC.get(c, qv.size)
             sims = mat @ qv
-            order = np.argsort(-sims)[:150]
-            if since:
+            # A narrow filter can leave few of the nearest 150, so look further before filtering.
+            order = np.argsort(-sims)[:1500 if narrowed else 150]
+            if narrowed:
+                meta = historydb.by_ids(c, "filter_meta", ids[order])
+                folded = app.casefold() if app else None
+
+                def keep(fid):
+                    r = meta.get(fid)
+                    return bool(r) and (not since or r["ts"] >= since) and (until is None or r["ts"] < until) and (
+                        not folded or (r["app"] or "").casefold() == folded) and (
+                        not site or historydb.site_matches(r["site"], site))
+                order = [i for i in order if keep(int(ids[i]))]
+            elif since:
                 ts = historydb.by_ids(c, "timestamps", ids[order])
                 order = [i for i in order if int(ids[i]) in ts and ts[int(ids[i])]["ts"] >= since]
             if (not isinstance(cfg, dict) or cfg.get("embed_model") == model) and historydb.model_current(c, model):
