@@ -43,7 +43,7 @@
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>While you hold ⌘ to talk, or with Shield on, Capy Space turns your speech into text with the Mac's on-device recognizer. Audio never leaves this Mac.</string>
 	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
-	<string>When you choose Add to calendar in Click to Do and confirm the event, Capy Space saves it to your default calendar. It never reads your calendars.</string>
+	<string>When you choose Add to calendar in Click to Do and confirm the event, Capy Space saves it to your default calendar.</string>
 	<key>NSSupportsAutomaticTermination</key>
 	<false/>
 	<key>NSServices</key>

@@ -623,7 +623,7 @@ final class ClickToDoPanel: NSVisualEffectView {
     @objc private func describe() { run("Describe", "Looking at the image…", image: true) }
 
     /// Reads one event from the text and asks before adding it: "Add to Calendar" saves it straight to your default
-    /// calendar with EventKit (write-only access: Capy never reads your calendars); "Open in Calendar…" opens it
+    /// calendar with EventKit (it needs only write access); "Open in Calendar…" opens it
     /// in Calendar to review first, as on Windows.
     @objc private func calendar() {
         guard handoffAllowed(), work == nil else { return }

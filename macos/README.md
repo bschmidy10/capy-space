@@ -78,7 +78,7 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   Screen History**. Siri knows phrases such as "Ask Capy Space" and "Summarize my clipboard with Capy Space", and
   macOS 26 and later can offer the actions in Spotlight. Build the app with full Xcode to include discovery metadata.
 - **Click to Do › Add to calendar** reads the event, shows it, and asks: **Add to Calendar** saves it to your default
-  calendar (write-only access: Capy never reads your calendars), **Open in Calendar…** opens it to review first.
+  calendar (it asks only for write access), **Open in Calendar…** opens it to review first.
 - **Clipboard history** keeps copied files (their paths, never their contents) with Settings › **Save formatting and
   file lists**, as on Windows. Picking one copies the files again, ready to paste in Finder.
 - **`capy:` links** (and the older `myrecall:`): `open "capy:what%20did%20I%20work%20on%20today"` sends the question to
