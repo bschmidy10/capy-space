@@ -169,7 +169,7 @@ async function renderMeetingList(q) {
       : (r.phase || r.status === "processing") ? `<span class="chip busy"><span class="spinner" style="width:9px;height:9px"></span>${esc(r.phase || "writing notes")}</span>`
       : r.status === "error" ? `<span class="chip err">notes failed</span>` : r.actions ? `<span class="chip">${r.actions} action item${r.actions > 1 ? "s" : ""}</span>` : "";
     return `<button type="button" class="mitem" style="text-align:left" data-mid="${r.id}"><span class="row" style="display:flex;justify-content:space-between;gap:10px"><b>${esc(r.title)}</b>${chip}</span>
-      <div class="t"><span>${esc(fmtMeet(r.started))} · ${Math.max(1, Math.round(r.duration / 60))} min · ${r.words} words</span></div>
+      <div class="t"><span>${esc(fmtMeet(r.started))} · ${Math.max(1, Math.round(r.duration / 60))} min · ${r.words} words${r.people?.length ? ` · with ${esc(r.people.join(", "))}` : ""}</span></div>
       ${r.snippet ? `<span class="s">“${esc(r.snippet)}”</span>` : r.summary ? `<span class="s">${esc(r.summary)}</span>` : ""}</button>`;
   }).join("");
   list.querySelectorAll("[data-mid]").forEach((el) => el.addEventListener("click", () => showMeeting(el.dataset.mid)));
@@ -211,6 +211,8 @@ async function showMeeting(id, focusAt = null) {
     <h1 id="mttl" title="Click to rename">${esc(m.title || n.title || "Untitled meeting")}</h1>
     <div class="muted">${esc(fmtMeet(m.started))} · ${Math.max(1, Math.round(m.duration / 60))} min · ${m.segments.length} lines ·
       ${m.sources === "both" ? "microphone + system audio" : m.sources === "mic" ? "microphone only" : "system audio only"}</div>
+    ${m.calendar?.attendees?.length ? `<div class="mpeople muted"><span aria-hidden="true">📅</span> From ${esc(m.calendar.source || "your calendar")}${m.calendar.title && m.calendar.title !== m.title ? ` (“${esc(m.calendar.title)}”)` : ""} ·
+      Invited: ${m.calendar.attendees.map((a) => `<span title="${esc(a.email || "")}">${esc(a.me ? "you" : a.name)}${a.name === m.calendar.organizer ? " (organizer)" : ""}</span>`).join(", ")}</div>` : ""}
     ${voices.length ? `<div class="mspeakers" role="group" aria-label="Speakers"><span class="muted">Speakers</span>
       ${voices.map((who) => `<button type="button" class="btn sm" data-speaker="${esc(who)}" ${busy ? "disabled" : ""}
         aria-label="Name ${esc(speakerName(m, who))}">${whoTag(who, speakerName(m, who))}${speakerName(m, who) !== who ? `<small class="muted">${esc(who)}</small>` : ""}<span aria-hidden="true"> ✎</span></button>`).join("")}

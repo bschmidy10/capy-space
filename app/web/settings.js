@@ -507,6 +507,8 @@ function renderMorePrefs(p, shortcuts) {
       <div class="pref" style="align-items:flex-start"><label for="pref-meetings_detect_ignore"><b>Never ask for these apps<br><span class="muted" style="font-weight:400">one per line, e.g. Chrome, Discord</span></b></label>
         <textarea id="pref-meetings_detect_ignore" data-pk="meetings_detect_ignore" data-list="1" rows="3" class="hkrec" style="width:340px">${lines(p.meetings_detect_ignore)}</textarea></div>`
       : '<div class="pref">Start recording from Meeting notes. Choose the microphone, system audio, or both.</div>'}
+      ${windows || mac ? tog("meetings_calendar", "Use my calendar", mac ? "Names notes after the Calendar event on at the time and lists who was invited. macOS asks for Calendar access the first time. Read on this Mac only"
+        : "Names notes after the Outlook meeting on at the time and lists who was invited, when classic Outlook is open. Read on this PC only") : ""}
       ${tog("meetings_speakers", "Tell speakers apart", "Labels each voice in the transcript (Speaker 1, Speaker 2…) and names them when the meeting makes it clear. Voice prints stay in memory during the meeting and are never saved")}
     </div>
     </div></section>

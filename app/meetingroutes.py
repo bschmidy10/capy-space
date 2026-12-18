@@ -83,6 +83,7 @@ def post(h, c, u, body, env, app):
                 return h._json({"ok": True, "speakers": names})
             if act == "rename":
                 mt["title"] = str(body.get("title", "")).strip()[:120] or mt.get("title")
+                mt.pop("title_auto", None)
                 app.meetings.save(mt)
                 return h._json({"ok": True, "title": mt["title"]})
             if act == "action":

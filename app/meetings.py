@@ -9,6 +9,7 @@ are summarised in parts first (map-reduce) because the NPU model has an 8k conte
 """
 from __future__ import annotations
 
+import meetingcalendar
 import shieldlocal
 import shieldpolicy
 import speakers
@@ -97,7 +98,8 @@ def summary_row(m: dict) -> dict:
     n = m.get("notes") or {}
     return {"id": m["id"], "title": m.get("title") or n.get("title") or "Untitled meeting", "started": m["started"],
             "duration": m.get("duration", 0), "status": m.get("status"), "summary": n.get("summary", ""),
-            "actions": len(n.get("action_items") or []), "words": sum(len(s["text"].split()) for s in m["segments"])}
+            "actions": len(n.get("action_items") or []), "words": sum(len(s["text"].split()) for s in m["segments"]),
+            "people": [a.get("name") for a in (m.get("calendar") or {}).get("attendees") or [] if a.get("name") and not a.get("me")][:6]}
 
 
 def speaker_name(m: dict, who: str) -> str:
@@ -111,6 +113,16 @@ def transcript_text(m: dict, stamps=True) -> str:
         t = int(s["t"])
         lines.append((f"[{t // 60:02d}:{t % 60:02d}] " if stamps else "") + f"{speaker_name(m, s['who'])}: {s['text']}")
     return "\n".join(lines)
+
+
+def attendees_line(m: dict) -> str:
+    """"Dana Lee (organizer), Sam Ortiz, you" from the calendar event, or ""."""
+    cal = m.get("calendar") or {}
+    out = []
+    for a in cal.get("attendees") or []:
+        name = "you" if a.get("me") else a.get("name") or a.get("email")
+        out.append(f"{name} (organizer)" if cal.get("organizer") and name == cal["organizer"] else name)
+    return ", ".join(x for x in out if x)
 
 
 def voice_labels(m: dict) -> list[str]:
@@ -127,7 +139,7 @@ def search(q: str, limit=20) -> list[dict]:
     rows = []
     for m in all_meetings():
         n = m.get("notes") or {}
-        head = " ".join([m.get("title") or "", n.get("summary", ""), " ".join(n.get("key_points") or []),
+        head = " ".join([m.get("title") or "", attendees_line(m), n.get("summary", ""), " ".join(n.get("key_points") or []),
                          " ".join(n.get("decisions") or []),
                          " ".join(a.get("task", "") for a in n.get("action_items") or [])]).lower()
         body = transcript_text(m, stamps=False).lower()
@@ -147,6 +159,8 @@ def to_markdown(m: dict) -> str:
     when = datetime.fromtimestamp(m["started"])
     md = [f"# {m.get('title') or n.get('title') or 'Meeting'}",
           f"{when:%A %B %d, %Y %H:%M} · {round(m.get('duration', 0) / 60)} min", ""]
+    if attendees_line(m):
+        md[-1:] = [f"Attendees: {attendees_line(m)}", ""]
     if n.get("summary"):
         md += ["## Summary", n["summary"], ""]
     for key, head in (("key_points", "Key points"), ("decisions", "Decisions"), ("open_questions", "Open questions")):
@@ -414,6 +428,7 @@ class Recorder:
                             "segments": [], "status": "recording", "notes": None, "duration": 0}
             if auto_app:  # started for a detected call: stops by itself when that app lets go of the mic
                 self.current["auto_app"] = auto_app
+                self.current["title_auto"] = True  # "Zoom call": the calendar event's name or the notes' title wins
             self.recording.set()
             self.tracks = []
             if sources in ("both", "mic"):
@@ -424,6 +439,8 @@ class Recorder:
                 t.thread.start()
             save(self.current)
             threading.Thread(target=self._autosave, args=(mid,), daemon=True).start()
+            if _cfg.get("meetings_calendar", True):
+                meetingcalendar.lookup_async(self.t_start, auto_app or "", lambda event: self._calendar(mid, event))
             log.info("meeting %s started (%s)", mid, sources)
             return self.status()
 
@@ -457,6 +474,11 @@ class Recorder:
             m["segments"].append(segment)
             m["segments"].sort(key=lambda s: s["t"])
             return segment
+
+    def _calendar(self, mid: str, event: dict | None):
+        with self.lock:
+            if event and self.current and self.current["id"] == mid:
+                apply_calendar(self.current, event)
 
     def _autosave(self, mid):
         while self.recording.is_set() and self.current and self.current["id"] == mid:
@@ -510,6 +532,8 @@ class Recorder:
         try:
             m = load(mid)
             m["status"] = "processing"
+            if "calendar" not in m and _cfg.get("meetings_calendar", True):  # e.g. Calendar access came later
+                apply_calendar(m, meetingcalendar.event_at(m["started"], m.get("auto_app", "")))
             if not m["segments"]:
                 m["notes"] = {"title": m.get("title") or "Empty recording", "summary": "No speech was heard.",
                               "key_points": [], "decisions": [], "action_items": [], "open_questions": []}
@@ -530,8 +554,9 @@ class Recorder:
                         for item in rewritten[field]:
                             item["done"] = (item.get("task"), item.get("owner"), item.get("due")) in completed
                     m["notes"] = {**notes, field: rewritten[field]}
-            if not m.get("title"):
-                m["title"] = m["notes"].get("title") or f"Meeting {datetime.fromtimestamp(m['started']):%b %d %H:%M}"
+            if not m.get("title") or (m.get("title_auto") and m["notes"].get("title")):
+                m["title"] = m["notes"].get("title") or m.get("title") or f"Meeting {datetime.fromtimestamp(m['started']):%b %d %H:%M}"
+                m.pop("title_auto", None)
             m["status"] = "done"
             m.pop("error", None)
         except Exception as e:
@@ -579,6 +604,14 @@ class Recorder:
 
 
 REC = Recorder()
+
+
+def apply_calendar(m: dict, event: dict | None):
+    """Attach the calendar event to a meeting: its name becomes the title unless the user typed one."""
+    m["calendar"] = event or {}
+    if event and event.get("title") and (not m.get("title") or m.get("title_auto")):
+        m["title"] = event["title"]
+        m.pop("title_auto", None)
 
 
 def _source_of(src, who) -> str | None:
@@ -802,6 +835,10 @@ def write_notes(m: dict, progress=lambda p: None, *, field="all") -> dict:
         raise RuntimeError(err)
     when = datetime.fromtimestamp(m["started"])
     ctx = f"Meeting recorded {when:%A %B %d, %Y at %H:%M}, {round(m.get('duration', 0) / 60)} minutes."
+    if (m.get("calendar") or {}).get("title"):
+        ctx += f" Calendar event: {m['calendar']['title']}."
+    if attendees_line(m):
+        ctx += f" Invited: {attendees_line(m)}. Use these spellings for names."
     text = transcript_text(m)
     spec = {"summary": 'Return only a JSON object with "summary" (2–4 sentences).',
             "action_items": 'Return only a JSON object with "action_items", a list of {"task", "owner", "due"} objects. Use empty strings for unstated owners or dates.'}.get(field, JSON_SPEC)
@@ -901,5 +938,6 @@ def ask_context(m: dict, q: str, budget_words=3000) -> str:
             used += k
         text = "\n...\n".join("\n".join(w) for _, w in sorted(keep))
     when = datetime.fromtimestamp(m["started"])
-    return (f"Meeting: {m.get('title') or 'untitled'} ({when:%A %B %d, %Y %H:%M}, {round(m.get('duration', 0) / 60)} min)\n"
+    people = f"Attendees: {attendees_line(m)}\n" if attendees_line(m) else ""
+    return (f"Meeting: {m.get('title') or 'untitled'} ({when:%A %B %d, %Y %H:%M}, {round(m.get('duration', 0) / 60)} min)\n{people}"
             f"Notes: {head}\n\nTranscript:\n{text}")
