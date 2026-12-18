@@ -126,6 +126,8 @@ DEFAULT_CONFIG = {
     "llm_unload_idle_minutes": 60,     # plugged in, free the chat model after this long unused (0 = keep it loaded)
     "memory_limit_mb": 0,              # restart the Capy service above this footprint (0 = automatic, see memguard.py)
     "retention_days": 30,
+    "history_max_gb": 20,              # screen history never grows past this; the oldest snapshots go first (0 = no limit)
+    "history_compact_days": 7,         # recompress snapshots older than this to a smaller size (0 = never)
     "app_history_rules": [],
     "image_max_width": 1920,
     "image_quality": 60,
@@ -390,6 +392,9 @@ def init_db():
         if "site" not in {row[1] for row in c.execute("PRAGMA table_info(frames)")}:
             c.execute("ALTER TABLE frames ADD COLUMN site TEXT")  # the website a browser snapshot shows, for filters
         c.execute("CREATE INDEX IF NOT EXISTS frames_site ON frames(site) WHERE site IS NOT NULL")
+        if "compacted" not in {row[1] for row in c.execute("PRAGMA table_info(frames)")}:
+            c.execute("ALTER TABLE frames ADD COLUMN compacted INTEGER")  # 1 once an old snapshot was recompressed
+        c.execute("CREATE INDEX IF NOT EXISTS frames_uncompacted ON frames(ts) WHERE compacted IS NULL")
         c.commit()
         clipstore.initialize(c)
 
@@ -942,7 +947,117 @@ def app_history_rules(cfg):
     return rules
 
 
+COMPACT_WIDTH = 1280    # old snapshots stay readable at this width
+COMPACT_QUALITY = 40
+COMPACT_BATCH = 200     # snapshots per pass, so a first run over months of history never hogs the CPU
+
+
+def _frame_bytes(path: str) -> int:
+    total = 0
+    for suffix in ("", "_t"):
+        try:
+            total += (FRAMES / (path + suffix + ".bin")).stat().st_size
+        except OSError:
+            pass
+    return total
+
+
+def compact_frames(c: sqlite3.Connection, cfg, stop: threading.Event | None = None, now: float | None = None) -> tuple[int, int]:
+    """Recompress the full-size image of snapshots older than history_compact_days. Returns (frames, bytes saved).
+
+    Thumbnails, text and search vectors are untouched, so search and the timeline work as before."""
+    days = int(cfg.get("history_compact_days") or 0)
+    if days <= 0:
+        return 0, 0
+    cutoff = (now or time.time()) - days * 86400
+    rows = c.execute("SELECT id, path FROM frames WHERE compacted IS NULL AND ts < ? ORDER BY ts LIMIT ?",
+                     (cutoff, COMPACT_BATCH)).fetchall()
+    done, saved = 0, 0
+    for fid, rel in rows:
+        if stop is not None and stop.is_set():
+            break
+        target = FRAMES / (rel + ".bin")
+        width = height = None
+        try:
+            raw = target.read_bytes()
+            with Image.open(io.BytesIO(decrypt(raw))) as im:
+                im.load()
+                small = im.convert("RGB")
+            if small.width > COMPACT_WIDTH:
+                small = small.resize((COMPACT_WIDTH, round(small.height * COMPACT_WIDTH / small.width)), Image.LANCZOS)
+            buf = io.BytesIO()
+            small.save(buf, "WEBP", quality=COMPACT_QUALITY, method=4)
+            packed = encrypt(buf.getvalue())
+            if len(packed) < len(raw):
+                tmp = target.with_name(f".{target.name}.{secrets.token_hex(4)}.tmp")
+                try:
+                    tmp.write_bytes(packed)
+                    os.replace(tmp, target)  # readers see either the old file or the new one, never half of one
+                finally:
+                    tmp.unlink(missing_ok=True)
+                saved += len(raw) - len(packed)
+                width, height = small.width, small.height
+        except FileNotFoundError:
+            pass  # deleted meanwhile; the row goes with retention
+        except Exception:
+            log.warning("compact: could not recompress %s", rel, exc_info=True)
+        with c:
+            if width:
+                c.execute("UPDATE frames SET compacted=1, width=?, height=? WHERE id=? AND path=?", (width, height, fid, rel))
+            else:
+                c.execute("UPDATE frames SET compacted=1 WHERE id=? AND path=?", (fid, rel))
+        done += 1
+        if stop is not None:
+            stop.wait(0.02)  # stay a background chore
+    if saved:
+        invalidate_frame_usage()
+    return done, saved
+
+
+def enforce_history_cap(c: sqlite3.Connection, cfg) -> int:
+    """Delete the oldest snapshots until screen history fits in history_max_gb. Returns frames deleted."""
+    cap = float(cfg.get("history_max_gb") or 0) * 1e9
+    if cap <= 0:
+        return 0
+    invalidate_frame_usage()
+    excess = frame_storage_bytes(FRAMES) - cap
+    if excess <= 0:
+        return 0
+    excess += cap * 0.05  # a little headroom, so the cap isn't enforced again after every few captures
+    deleted = 0
+    while excess > 0:
+        rows = c.execute("SELECT id, path FROM frames ORDER BY ts LIMIT 500").fetchall()
+        if not rows:
+            break
+        last = 0
+        for i, (_, rel) in enumerate(rows):
+            excess -= _frame_bytes(rel)
+            last = i
+            if excess <= 0:
+                break
+        ids = [r[0] for r in rows[:last + 1]]
+        n = delete_frames(c, f"id IN ({','.join('?' * len(ids))})", ids)
+        deleted += n
+        if not n:
+            break
+    return deleted
+
+
+def vacuum_if_bloated(c: sqlite3.Connection) -> bool:
+    """Give space from deleted snapshots back to the disk once at least a quarter of the index is empty pages."""
+    free = c.execute("PRAGMA freelist_count").fetchone()[0]
+    total = c.execute("PRAGMA page_count").fetchone()[0]
+    page = c.execute("PRAGMA page_size").fetchone()[0]
+    if not total or free * page < 64e6 or free < total / 4:
+        return False
+    c.commit()
+    c.execute("VACUUM")
+    c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    return True
+
+
 def retention_loop(cfg, stop: threading.Event):
+    last_vacuum = 0.0
     with closing(db()) as c:
         while not stop.is_set():
             try:
@@ -958,9 +1073,23 @@ def retention_loop(cfg, stop: threading.Event):
                 if n:
                     log.info("retention: deleted %d frames", n)
                 clipstore.expire(c, time.time() - cfg["retention_days"] * 86400)
+                n = enforce_history_cap(c, cfg)
+                if n:
+                    log.info("retention: deleted %d oldest frames to stay under %s GB", n, cfg.get("history_max_gb"))
+                if power.status()["ac"]:  # recompressing is CPU work: leave it for when the Mac or PC is plugged in
+                    while not stop.is_set():
+                        done, saved = compact_frames(c, cfg, stop)
+                        if saved:
+                            log.info("retention: compacted %d frames, saved %.1f MB", done, saved / 1e6)
+                        if done < COMPACT_BATCH or not power.status()["ac"]:
+                            break
                 for d in FRAMES.iterdir() if FRAMES.exists() else []:
                     if d.is_dir() and not any(d.iterdir()):
                         d.rmdir()
+                if time.time() - last_vacuum > 86400 and idle_seconds() > 300:
+                    last_vacuum = time.time()
+                    if vacuum_if_bloated(c):
+                        log.info("retention: compacted the search index")
             except Exception:
                 log.exception("retention")
             stop.wait(1800)
@@ -2320,6 +2449,7 @@ def watchdog(cfg: dict, embedder, stop: threading.Event):
 
 PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "interval_seconds": (int, 1, 60), "idle_pause_seconds": (int, 30, 7200), "input_free_recheck_seconds": (int, 0, 600), "llm_unload_on_battery_minutes": (int, 0, 240), "llm_unload_idle_minutes": (int, 0, 1440), "retention_days": (int, 1, 3650),
+    "history_max_gb": (int, 0, 10000), "history_compact_days": (int, 0, 3650),
     "llm_context_tokens": (int, 4096, 32768), "llm_threads": (int, 0, 128), "llm_smart": (bool, None, None),
     "exclude_processes": (list, None, None), "exclude_title_keywords": (list, None, None), "app_history_rules": (list, None, None),
     "clicktodo": (bool, None, None), "livecaptions": (bool, None, None), "fileindex": (bool, None, None), "files_index_code": (bool, None, None),
