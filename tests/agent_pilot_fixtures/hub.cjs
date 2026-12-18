@@ -96,6 +96,7 @@ async function main() {
     }
     vm.runInContext(code, context, {filename:name, timeout:2000});
   };
+  load("i18n.js"); // T() for UI text
   load("app.js", "function card("); // core DOM helpers and real api(); omit timeline startup
   load("ui.js", "function setNav("); // includes the real 423 / Windows Hello overlay
   run('const KIND = {text:"TXT"}');

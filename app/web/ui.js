@@ -1,5 +1,6 @@
 "use strict";
 // Capy Space shell: line icons, the sidebar, and which page is active. Loaded before app.js / hub.js / meetings.js.
+CapyI18n.apply(document.body);  // the text in index.html, before anything reads or copies it
 function applyTheme(t) {  // "auto" follows Windows light/dark via prefers-color-scheme (see index.html)
   t = ["auto", "dark", "light"].includes(t) ? t : "auto";
   document.documentElement.dataset.theme = t;
@@ -129,7 +130,7 @@ function capy(size = 40, state = "idle", orb = true) {
     ${orb ? `<rect x="${inset}" y="${inset}" width="${edge}" height="${edge}" rx="27" fill="${capyArt.midnight}"/>` : ""}
     ${compact ? capyArt.compact : capyArt.full}</svg></span>`;
 }
-const thinking = (label = "Preparing a reply…") => `<span class="capythink">${capy(24, "thinking")}<span>${label}</span><i></i><i></i><i></i></span>`;
+const thinking = (label = T("Preparing a reply…")) => `<span class="capythink">${capy(24, "thinking")}<span>${label}</span><i></i><i></i><i></i></span>`;
 
 const icon = (k, cls = "") => `<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[k] || ""}</svg>`;
 // gradient chip colours for the home tiles
@@ -160,15 +161,15 @@ function requireUnlock() {
   window.hideClipboard?.();
   if (_unlocking) return _unlocking;
   const mac = capyUnlockMethod === "Touch ID";
-  const method = mac ? "Touch ID or Mac password" : capyUnlockMethod;
+  const method = mac ? T("Touch ID or Mac password") : capyUnlockMethod;
   _unlocking = new Promise((resolve, reject) => {
     const ov = document.createElement("dialog");
     ov.className = "lockov";
     ov.setAttribute("aria-labelledby", "unlockTitle");
-    ov.innerHTML = `<div class="lockcard"><div class="lockic">${icon("lock")}</div><h2 id="unlockTitle">Capy Space is locked</h2>
-      <p>Unlock to view your saved history, meeting notes and file answers.</p>
-      <button class="btn go" id="unlk">Unlock with ${esc(method)}</button>
-      <button class="btn" id="unlkx" autofocus>Not now</button><div class="muted" id="unlkmsg" role="status"></div></div>`;
+    ov.innerHTML = `<div class="lockcard"><div class="lockic">${icon("lock")}</div><h2 id="unlockTitle">${TH("Capy Space is locked")}</h2>
+      <p>${TH("Unlock to view your saved history, meeting notes and file answers.")}</p>
+      <button class="btn go" id="unlk">${TH("Unlock with {method}", {method})}</button>
+      <button class="btn" id="unlkx" autofocus>${TH("Not now")}</button><div class="muted" id="unlkmsg" role="status"></div></div>`;
     document.body.appendChild(ov);
     showShellDialog(ov);
     const done = ok => {
@@ -176,20 +177,20 @@ function requireUnlock() {
       ov.close();
       ov.remove();
       _unlocking = null;
-      if (ok) resolve(); else reject(new Error("Capy Space is locked"));
+      if (ok) resolve(); else reject(new Error(T("Capy Space is locked")));
     };
     ov.addEventListener("cancel", event => { event.preventDefault(); done(false); });
     const go = async () => {
       const b = ov.querySelector("#unlk"), m = ov.querySelector("#unlkmsg");
       b.disabled = true;
-      m.textContent = mac ? "Use Touch ID or enter your password in the macOS prompt…"
-        : "Look at the camera, touch the fingerprint reader or enter your PIN…";
+      m.textContent = mac ? T("Use Touch ID or enter your password in the macOS prompt…")
+        : T("Look at the camera, touch the fingerprint reader or enter your PIN…");
       try {
         const r = await (await _fetch("/api/unlock", { method: "POST", headers: { "X-MyRecall": "1" } })).json();
         if (!ov.open) return;
         if (r.unlocked) { if (window.refreshStatus) refreshStatus(); return done(true); }
-        m.textContent = r.result === "Canceled" ? "Cancelled." : `Not unlocked (${r.result || "unknown"}).`;
-      } catch (e) { m.textContent = "Couldn’t open the system unlock prompt: " + e.message; }
+        m.textContent = r.result === "Canceled" ? T("Cancelled.") : T("Not unlocked ({reason}).", {reason: r.result || T("unknown")});
+      } catch (e) { m.textContent = T("Couldn’t open the system unlock prompt: {error}", {error: e.message}); }
       b.disabled = false;
     };
     ov.querySelector("#unlk").addEventListener("click", go);
@@ -209,11 +210,11 @@ window.fetch = async (url, opts) => {
 
 let navRevision = 0;
 const workspaceNames = {
-  home:"Ask Capy", timeline:"Screen history", files:"Files", clipboard:"Clipboard", tools:"All tools",
-  capyplugins:"Plugins", prefs:"Settings", capyshield:"Capy Shield", create:"Image Creator", meetings:"Meeting notes",
-  agent:"Do it for me", captions:"Live Captions", talk:"Voice", scoreboard:"Live scores", capysend:"Capy Send",
-  camera:"Camera", edit:"Image Editor", upscale:"Upscale", recall:"Ask about history", settings:"Device settings",
-  whatsnew:"What's new",
+  home:T("Ask Capy"), timeline:T("Screen history"), files:T("Files"), clipboard:T("Clipboard"), tools:T("All tools"),
+  capyplugins:T("Plugins"), prefs:T("Settings"), capyshield:T("Capy Shield"), create:T("Image Creator"),
+  meetings:T("Meeting notes"), agent:T("Do it for me"), captions:T("Live Captions"), talk:T("Voice"),
+  scoreboard:T("Live scores"), capysend:T("Capy Send"), camera:T("Camera"), edit:T("Image Editor"), upscale:T("Upscale"),
+  recall:T("Ask about history"), settings:T("Device settings"), whatsnew:T("What's new"),
 };
 const workspaceBack = document.getElementById("workspaceBack");
 const workspaceForward = document.getElementById("workspaceForward");
@@ -312,7 +313,7 @@ function setNav(id) {
     main.classList.add("page-enter");
   }
   navRevision++;
-  document.getElementById("workspaceTitle").textContent = workspaceNames[id] || "Capy Space";
+  document.getElementById("workspaceTitle").textContent = workspaceNames[id] || T("Capy Space");
   document.body.dataset.workspace = id;
   if (Object.hasOwn(workspaceNames, id) && workspaceTrail[workspaceIndex]?.id !== id) {
     workspaceTrail.splice(workspaceIndex + 1, workspaceTrail.length, {id, state:null});
@@ -369,7 +370,7 @@ const sideCollapse = document.getElementById("sideCollapse");
 const OVERLAY = new URLSearchParams(location.search).get("overlay") === "1" && !!window.chrome?.webview;
 function setCollapsed(collapsed) {
   document.body.classList.toggle("side-collapsed", collapsed);
-  sideCollapse.title = collapsed ? "Expand navigation" : "Collapse navigation";
+  sideCollapse.title = collapsed ? T("Expand navigation") : T("Collapse navigation");
   sideCollapse.setAttribute("aria-label", sideCollapse.title);
   sideCollapse.setAttribute("aria-expanded", String(!collapsed));
 }
@@ -519,8 +520,8 @@ picker.addEventListener("click", e => {
     } else if (["back", "forward"].includes(b.dataset.command)) {
       stepWorkspace(b.dataset.command === "back" ? -1 : 1);
     } else if (b.dataset.command === "pause") {
-      setScreenHistoryPaused(true).then(() => { commandFeedback.textContent = "Screen history paused."; })
-        .catch(() => { commandFeedback.textContent = "Couldn’t pause screen history. Try again."; });
+      setScreenHistoryPaused(true).then(() => { commandFeedback.textContent = T("Screen history paused."); })
+        .catch(() => { commandFeedback.textContent = T("Couldn’t pause screen history. Try again."); });
     }
     return;
   }
@@ -540,7 +541,7 @@ async function toggleToolDock() {
     return;
   }
   const r = await fetch("/api/hub/dock", {method:"POST", headers:{"Content-Type":"application/json","X-MyRecall":"1"}, body:"{}"});
-  if (!r.ok) throw new Error("Open the compact panel from the Capy Space window.");
+  if (!r.ok) throw new Error(T("Open the compact panel from the Capy Space window."));
 }
 document.getElementById("dockBtn")?.addEventListener("click", () => toggleToolDock().catch(error => alert(error.message)));
 
@@ -650,7 +651,7 @@ function applyHostAppearance(m) {
     const dock = document.getElementById("ovdock");
     if (dock) {
       dock.setAttribute("aria-pressed", String(m.panel));
-      dock.title = m.panel ? "Undock the side panel" : "Dock as a side panel";
+      dock.title = m.panel ? T("Undock the side panel") : T("Dock as a side panel");
     }
   }
   const hex = /^#[0-9a-f]{6}$/i, root = document.documentElement.style;
@@ -690,9 +691,9 @@ if (OVERLAY) {
   if (!hasNativeWindow) document.getElementById("dockBtn")?.remove();  // the Mac app can dock itself
   const bar = document.querySelector("header .bar");
   bar.insertAdjacentHTML("beforeend", `<span class="ovctl">${hasNativeWindow ? `
-    <button type="button" id="ovdock" aria-label="Side panel" aria-pressed="false" title="Dock as a side panel">${icon("sidepanel")}</button>` : ""}
-    <button type="button" id="ovpop" title="${hasNativeWindow ? "Switch between overlay and native window" : "Open as a normal window (for long jobs beside your apps)"}">${icon("upscale")}</button>
-    <button type="button" id="ovclose" aria-label="Close overlay" title="Close overlay (Esc)">✕</button></span>`);
+    <button type="button" id="ovdock" aria-label="${TH("Side panel")}" aria-pressed="false" title="${TH("Dock as a side panel")}">${icon("sidepanel")}</button>` : ""}
+    <button type="button" id="ovpop" title="${hasNativeWindow ? TH("Switch between overlay and native window") : TH("Open as a normal window (for long jobs beside your apps)")}">${icon("upscale")}</button>
+    <button type="button" id="ovclose" aria-label="${TH("Close overlay")}" title="${TH("Close overlay (Esc)")}">✕</button></span>`);
   document.getElementById("ovclose").addEventListener("click", hideOverlay);
   document.getElementById("ovdock")?.addEventListener("click", () => window.chrome.webview.postMessage("toggle-side-panel"));
   document.getElementById("ovpop").addEventListener("click", () => {
@@ -799,8 +800,8 @@ if (OVERLAY) {
   window.mrLightbox = (url) => {
     const lb = document.createElement("dialog");
     lb.className = "mrlb";
-    lb.setAttribute("aria-label", "Image preview");
-    lb.innerHTML = '<img alt="Expanded image"><button type="button" class="btn" autofocus aria-label="Close image preview">×</button>';
+    lb.setAttribute("aria-label", T("Image preview"));
+    lb.innerHTML = `<img alt="${TH("Expanded image")}"><button type="button" class="btn" autofocus aria-label="${TH("Close image preview")}">×</button>`;
     lb.querySelector("img").src = url;
     lb.addEventListener("click", () => lb.close());
     lb.addEventListener("close", () => lb.remove(), {once:true});
