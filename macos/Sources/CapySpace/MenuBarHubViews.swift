@@ -21,7 +21,10 @@ final class HubToolList {
         rows = MenuBarHub.decodeCache(UserDefaults.standard.data(forKey: Self.cacheKey)) ?? MenuBarHub.knownTools
     }
 
+    /// The grid's tiles.
     var tiles: [HubTile] { MenuBarHub.tiles(tools: rows, core: coreTiles()) }
+    /// Every tile, the rarely used ones too, for the menu's All Tools list.
+    var menuTiles: [HubTile] { MenuBarHub.tiles(tools: rows, core: coreTiles(), includeMenuOnly: true) }
 
     /// Ask the service for the current list (when the popover or the menu opens). A failed request keeps the old one.
     func refresh() {
@@ -95,7 +98,7 @@ class HubControl: NSButton {
 
     /// Neutral fill for the given interaction, a little stronger with Increase Contrast.
     func neutralFill() -> NSColor {
-        let base: [CGFloat] = Self.increasedContrast ? [0.12, 0.18, 0.26] : [0.07, 0.11, 0.17]
+        let base: [CGFloat] = Self.increasedContrast ? [0.16, 0.22, 0.30] : [0.10, 0.15, 0.22]
         return NSColor.labelColor.withAlphaComponent(base[interaction])
     }
 
@@ -108,7 +111,7 @@ class HubControl: NSButton {
 /// One tile in the hub's tool grid, like Control Center's: a round icon well over a short name. The well fills with
 /// the accent while the tool is on (red for live meeting notes). The tooltip gives the full name, shortcut and summary.
 final class HubTileButton: HubControl {
-    static let size = NSSize(width: 74, height: 66)
+    static let size = NSSize(width: 74, height: 62)
     private static let well: CGFloat = 38
     let tile: HubTile
     private let wellView = NSView()
@@ -143,13 +146,13 @@ final class HubTileButton: HubControl {
         NSLayoutConstraint.activate([
             widthAnchor.constraint(equalToConstant: Self.size.width),
             heightAnchor.constraint(equalToConstant: Self.size.height),
-            wellView.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+            wellView.topAnchor.constraint(equalTo: topAnchor, constant: 2),
             wellView.centerXAnchor.constraint(equalTo: centerXAnchor),
             wellView.widthAnchor.constraint(equalToConstant: Self.well),
             wellView.heightAnchor.constraint(equalToConstant: Self.well),
             glyph.centerXAnchor.constraint(equalTo: wellView.centerXAnchor),
             glyph.centerYAnchor.constraint(equalTo: wellView.centerYAnchor),
-            label.topAnchor.constraint(equalTo: wellView.bottomAnchor, constant: 5),
+            label.topAnchor.constraint(equalTo: wellView.bottomAnchor, constant: 4),
             label.leadingAnchor.constraint(equalTo: leadingAnchor),
             label.trailingAnchor.constraint(equalTo: trailingAnchor),
         ])
@@ -195,43 +198,46 @@ final class HubTileButton: HubControl {
     }
 }
 
-/// A shortcut drawn as a small keycap ("⌃⌥Space"), quiet enough to sit beside a label.
-final class HubKeycap: NSTextField {
-    init(_ text: String = "") {
+/// A shortcut drawn as a small keycap ("⌃⌥Space"), quiet enough to sit beside a label. The text is centered in
+/// the cap both ways (a bare label would sit at the top of it).
+final class HubKeycap: NSView {
+    private let label = NSTextField(labelWithString: "")
+
+    init() {
         super.init(frame: .zero)
-        isBezeled = false
-        isEditable = false
-        isSelectable = false
-        drawsBackground = false
-        font = .systemFont(ofSize: 11, weight: .medium)
-        textColor = .secondaryLabelColor
-        alignment = .center
-        stringValue = text
         wantsLayer = true
         layer?.cornerRadius = 5
+        layer?.cornerCurve = .continuous
         layer?.borderWidth = 1
+        label.font = .systemFont(ofSize: 11, weight: .medium)
+        label.textColor = NSColor.labelColor.withAlphaComponent(0.68)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
         translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: 20),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+        ])
         setAccessibilityElement(false)
+        isHidden = true
         refreshLook()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    override var intrinsicContentSize: NSSize {
-        let size = super.intrinsicContentSize
-        return NSSize(width: stringValue.isEmpty ? 0 : size.width + 10, height: 18)
-    }
-
-    override var stringValue: String {
-        didSet { isHidden = stringValue.isEmpty; invalidateIntrinsicContentSize() }
+    var stringValue: String {
+        get { label.stringValue }
+        set { label.stringValue = newValue; isHidden = newValue.isEmpty }
     }
 
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); refreshLook() }
 
     private func refreshLook() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.05).cgColor
+            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
             layer?.borderColor = NSColor.separatorColor.cgColor
         }
     }
@@ -263,7 +269,7 @@ final class HubRowButton: HubControl {
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         note.font = .systemFont(ofSize: 11)
-        note.textColor = .secondaryLabelColor
+        note.textColor = NSColor.labelColor.withAlphaComponent(0.68)
         for view in [icon, label, keycap, note] {
             view.translatesAutoresizingMaskIntoConstraints = false
             view.setAccessibilityElement(false)
@@ -324,7 +330,7 @@ final class HubRowButton: HubControl {
             }
         }
         icon.contentTintColor = iconTint ?? (style == .field ? .controlAccentColor : .secondaryLabelColor)
-        label.textColor = style == .field ? .secondaryLabelColor : .labelColor
+        label.textColor = style == .field ? NSColor.labelColor.withAlphaComponent(0.62) : .labelColor
     }
 }
 
@@ -361,7 +367,8 @@ func hubLinkButton(_ title: String, target: AnyObject?, action: Selector) -> NSB
 func hubSectionLabel(_ text: String) -> NSTextField {
     let label = NSTextField(labelWithString: text)
     label.font = .systemFont(ofSize: 11, weight: .semibold)
-    label.textColor = .secondaryLabelColor
+    // Stronger than secondaryLabelColor, which is too faint on glass over a dark desktop.
+    label.textColor = NSColor.labelColor.withAlphaComponent(0.72)
     label.setAccessibilityRole(.staticText)
     return label
 }

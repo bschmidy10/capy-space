@@ -71,9 +71,12 @@ public enum MenuBarHub {
     ]
     public static let fallbackSymbol = "wrench.and.screwdriver"
 
+    /// Tools used too rarely for the grid: they stay in the menu's All Tools list.
+    public static let menuOnly: Set<String> = ["app-uninstaller"]
+
     /// Short names that fit under a 74 pt tile. Anything else uses its own name.
     public static let shortTitles: [String: String] = [
-        "scrollshot": "Scrolling shot",
+        "scrollshot": "Scrolling",
         "snippets": "Snippets",
         "snap": "Windows",
         "filefix": "File fixes",
@@ -137,22 +140,24 @@ public enum MenuBarHub {
                                  summary: "Act on anything on screen: copy text, look it up, summarize or ask.",
                                  symbol: "cursorarrow.rays", shortcut: clickToDo.description, action: .clickToDo, order: 20))
         }
-        tiles.append(HubTile(id: "captions", title: "Live Captions",
+        tiles.append(HubTile(id: "captions", title: "Captions", name: "Live Captions",
                              summary: "Caption and translate any audio playing on this Mac.",
                              symbol: "captions.bubble", shortcut: captions?.description ?? "", action: .captions, order: 45))
-        tiles.append(HubTile(id: "meetings", title: "Meeting notes",
+        tiles.append(HubTile(id: "meetings", title: "Meetings", name: "Meeting notes",
                              summary: "Take notes from a call, and read the ones you took.",
                              symbol: "waveform", page: "meetings", action: .meetings, order: 50))
-        tiles.append(HubTile(id: "history", title: "Screen history",
+        tiles.append(HubTile(id: "history", title: "History", name: "Screen history",
                              summary: "Scroll back through what was on your screen.",
                              symbol: "clock.arrow.circlepath", page: "timeline", action: .history, order: 55))
         return tiles
     }
 
-    /// Core tiles and tool tiles together, by order (ties keep core first, then the Toolbox's order).
-    public static func tiles(tools rows: [[String: Any]], core: [HubTile]) -> [HubTile] {
+    /// Core tiles and tool tiles together, by order (ties keep core first, then the Toolbox's order). The grid
+    /// leaves out `menuOnly` tools; the menu's All Tools list passes `includeMenuOnly`.
+    public static func tiles(tools rows: [[String: Any]], core: [HubTile], includeMenuOnly: Bool = false) -> [HubTile] {
+        let tools = toolTiles(rows).filter { includeMenuOnly || !menuOnly.contains($0.id) }
         let all = core.enumerated().map { (0, $0.offset, $0.element) }
-            + toolTiles(rows).enumerated().map { (1, $0.offset, $0.element) }
+            + tools.enumerated().map { (1, $0.offset, $0.element) }
         return all.sorted { ($0.2.order, $0.0, $0.1) < ($1.2.order, $1.0, $1.1) }.map(\.2)
     }
 

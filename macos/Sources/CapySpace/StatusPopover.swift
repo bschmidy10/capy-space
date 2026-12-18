@@ -71,6 +71,9 @@ struct CapyStatus {
 final class StatusPopover: NSObject, NSPopoverDelegate {
     enum Mode { case hub, clipboard }
 
+    /// Secondary text that stays readable on glass over a dark or busy desktop (secondaryLabelColor is too faint there).
+    static var quietText: NSColor { NSColor.labelColor.withAlphaComponent(0.68) }
+
     private let client: HubClient
     private let tools: HubToolList
     private let popover = NSPopover()
@@ -173,12 +176,12 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         popover.contentViewController = controller
         history.font = .systemFont(ofSize: 13, weight: .medium)
         historySubtitle.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        historySubtitle.textColor = .secondaryLabelColor
+        historySubtitle.textColor = Self.quietText
         historySubtitle.lineBreakMode = .byTruncatingTail
         historySubtitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         for label in [historyDetail, notice] {
             label.font = .systemFont(ofSize: 12)
-            label.textColor = .secondaryLabelColor
+            label.textColor = Self.quietText
         }
         historyDetail.preferredMaxLayoutWidth = 314
         notice.preferredMaxLayoutWidth = 314
@@ -482,14 +485,15 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         let statusDivider = divider()
         let build = NSTextField(labelWithString: AppBuild.installed.label)
         build.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        build.textColor = .tertiaryLabelColor
+        build.textColor = Self.quietText
         build.isHidden = build.stringValue.isEmpty
         let openButton = makeButton("Open Capy Space", #selector(openCapy))
+        openButton.controlSize = .small
         let footer = NSStackView(views: [build, NSView(), hubLinkButton("Check for Updates…", target: self, action: #selector(openUpdater)),
                                          openButton])
         footer.distribution = .fill
         footer.spacing = 10
-        footer.alignment = .centerY
+        footer.alignment = .firstBaseline
 
         let content = NSStackView(views: [header, askRow, toolsHeader, toolsGrid, clipboardHeader, clipboard, statusDivider,
                                           historyRow, historyDetail, notice, meetings, images, footer])
@@ -497,9 +501,9 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         content.alignment = .leading
         content.spacing = 8
         content.setCustomSpacing(12, after: header)
-        content.setCustomSpacing(16, after: askRow)
+        content.setCustomSpacing(14, after: askRow)
         content.setCustomSpacing(6, after: toolsHeader)
-        content.setCustomSpacing(14, after: toolsGrid)
+        content.setCustomSpacing(12, after: toolsGrid)
         content.setCustomSpacing(6, after: clipboardHeader)
         content.setCustomSpacing(10, after: clipboard)
         content.setCustomSpacing(10, after: statusDivider)
@@ -581,7 +585,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         if value == nil {
             history.stringValue = "Screen history"
             historySubtitle.stringValue = isShown ? "Waiting for the local service…" : "Checking…"
-            historySubtitle.textColor = .secondaryLabelColor
+            historySubtitle.textColor = Self.quietText
         } else if needsPermission {
             history.stringValue = "Screen history"
             historySubtitle.stringValue = "Needs Screen Recording access"
@@ -595,10 +599,10 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
                 line += " · saved " + timestamp.formatted(format)
             }
             historySubtitle.stringValue = line
-            historySubtitle.textColor = .secondaryLabelColor
+            historySubtitle.textColor = Self.quietText
         }
         historySwitch.state = value?.paused == false ? .on : .off
-        historySwitch.isHidden = needsPermission && value?.paused == true
+        historySwitch.isHidden = value == nil || (needsPermission && value?.paused == true)
         historySwitch.isEnabled = !changingCapture && value != nil && (value?.paused == false || value?.captureAvailable == true)
         historySwitch.setAccessibilityValueDescription(historySubtitle.stringValue)
         historyDetail.stringValue = value?.historyDetail ?? ""

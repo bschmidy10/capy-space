@@ -893,7 +893,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private func rebuildAllToolsMenu() {
         guard let menu = allToolsMenu, let tools = hubTools else { return }
         menu.removeAllItems()
-        allToolsTiles = tools.tiles
+        allToolsTiles = tools.menuTiles
         for (index, tile) in allToolsTiles.enumerated() {
             let item = NSMenuItem(title: tile.name, action: #selector(allToolsPicked(_:)), keyEquivalent: "")
             item.target = self

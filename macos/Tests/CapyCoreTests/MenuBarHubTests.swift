@@ -38,6 +38,8 @@ final class MenuBarHubTests: XCTestCase {
         XCTAssertEqual(tiles.map(\.id), ["clicktodo", "snippets", "screenshot", "captions", "meetings", "history", "new-tool"])
         XCTAssertEqual(tiles[0].shortcut, "⌃⌥Q")
         XCTAssertEqual(tiles[3].shortcut, "")
+        XCTAssertEqual(tiles[3].title, "Captions")
+        XCTAssertEqual(tiles[3].name, "Live Captions")
         // Click to Do switched off has no tile.
         XCTAssertFalse(MenuBarHub.coreTiles(clickToDo: nil, captions: nil).contains { $0.id == "clicktodo" })
     }
@@ -45,12 +47,19 @@ final class MenuBarHubTests: XCTestCase {
     func testKnownToolsFillTheGridBeforeTheServiceAnswers() {
         let tiles = MenuBarHub.tiles(tools: MenuBarHub.knownTools,
                                      core: MenuBarHub.coreTiles(clickToDo: HotkeySpec("ctrl+option+q"), captions: HotkeySpec("ctrl+option+l")))
-        XCTAssertEqual(tiles.count, 12)
+        XCTAssertEqual(tiles.count, 11)
+        XCTAssertFalse(tiles.contains { $0.id == "app-uninstaller" })  // rarely used: in the menu only
+        let menu = MenuBarHub.tiles(tools: MenuBarHub.knownTools, core: [], includeMenuOnly: true)
+        XCTAssertEqual(menu.last?.id, "app-uninstaller")
         let grid = MenuBarHub.grid(tiles)
-        XCTAssertEqual(grid.map(\.count), [4, 4, 4])
+        XCTAssertEqual(grid.map(\.count), [4, 4, 3])
         XCTAssertEqual(MenuBarHub.grid(Array(tiles.prefix(5))).map(\.count), [4, 1])
         XCTAssertTrue(MenuBarHub.grid([]).isEmpty)
-        for tile in tiles { XCTAssertNotEqual(tile.symbol, MenuBarHub.fallbackSymbol, tile.id) }
+        for tile in tiles {
+            XCTAssertNotEqual(tile.symbol, MenuBarHub.fallbackSymbol, tile.id)
+            // Fits under a 74 pt tile at 11 pt without truncating.
+            XCTAssertLessThanOrEqual(tile.title.count, 12, tile.id)
+        }
     }
 
     func testCacheRoundTripKeepsOnlyWhatTheGridReads() throws {
