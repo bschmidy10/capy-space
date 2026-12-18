@@ -1,4 +1,6 @@
 import AppKit
+import ApplicationServices
+import CapyCore
 
 struct CapyStatus {
     let paused: Bool
@@ -78,6 +80,12 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     private var changingCapture = false
     private var generation = 0
     private var usesSolidBackground = false
+    private let clipboard: ClipboardMenuView
+    /// The app that was in front when the popover opened: focus goes back to it, and ⌥Return pastes into it.
+    private var previousApp: NSRunningApplication?
+    /// An action moved focus somewhere on purpose (pasting, opening Capy Space), so closing leaves it there.
+    private var handedOff = false
+    private var keyMonitor: Any?
 
     var open: ((String) -> Void)?
     var openImageJob: ((String) -> Void)?
@@ -90,7 +98,17 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
 
     init(client: HubClient) {
         self.client = client
+        clipboard = ClipboardMenuView(client: client)
         super.init()
+        clipboard.onResize = { [weak self] in self?.resize() }
+        clipboard.open = { [weak self] view in
+            guard let self else { return }
+            self.handedOff = true
+            self.close()
+            self.open?(view)
+        }
+        clipboard.onPicked = { [weak self] choice in self?.picked(choice) }
+        clipboard.onCancel = { [weak self] in self?.close() }
         pause = makeButton("Pause history", #selector(toggleHistory))
         recordingSettings = makeButton("Open System Settings…", #selector(showRecordingSettings))
         recordingSettings.setAccessibilityLabel("Open Screen Recording Settings")
@@ -111,12 +129,29 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
 
     func toggle(from button: NSStatusBarButton) {
         if isShown { close(); return }
+        let front = NSWorkspace.shared.frontmostApplication
+        previousApp = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
+        handedOff = false
         rebuildContent()
         notice.stringValue = ""
         render()
+        clipboard.reset()
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        // Typing goes straight into the clipboard search, so Capy Space takes the keyboard while the popover is open.
+        NSApp.activate()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        popover.contentViewController?.view.window?.sharingType = .none
+        let window = popover.contentViewController?.view.window
+        window?.sharingType = .none
+        window?.makeKey()
+        window?.makeFirstResponder(clipboard.searchField)
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let handled = MainActor.assumeIsolated { () -> Bool in
+                guard let self, self.isShown, event.window === self.popover.contentViewController?.view.window else { return false }
+                return self.clipboard.handleKeyEquivalent(event)
+            }
+            return handled ? nil : event
+        }
         refresh()
         let timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
@@ -133,7 +168,61 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         generation += 1
         refreshing = false
         status = nil
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
+        clipboard.clear()
         render()
+        // Closed with Escape or a click on the icon: give the keyboard back to the app that had it. A click into
+        // another app already moved focus there, so only do this while Capy Space is still in front.
+        let previous = previousApp
+        previousApp = nil
+        if !handedOff, let previous, !previous.isTerminated {
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if NSApp.isActive, NSApp.keyWindow == nil { previous.activate(options: []) }
+                }
+            }
+        }
+    }
+
+    // MARK: Clipboard
+
+    private func picked(_ choice: ClipboardMenu.Pick) {
+        guard choice.paste else {
+            handedOff = false
+            close()
+            return
+        }
+        guard AXIsProcessTrusted() else {
+            // Pasting types ⌘V into the other app, which macOS allows only with Accessibility access.
+            let prompt = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+            _ = AXIsProcessTrustedWithOptions(prompt)
+            clipboard.show(note: "Copied. To paste automatically too, allow Capy Space under Privacy & Security › Accessibility in System Settings.")
+            return
+        }
+        let target = previousApp
+        handedOff = true
+        close()
+        guard let target, !target.isTerminated else { return }
+        target.activate(options: [])
+        Task { @MainActor in
+            for _ in 0..<20 where NSWorkspace.shared.frontmostApplication?.processIdentifier != target.processIdentifier {
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+            Self.pressCommandV()
+        }
+    }
+
+    /// ⌘V into whatever app is in front, the way a person would paste.
+    private static func pressCommandV() {
+        let source = CGEventSource(stateID: .combinedSessionState)
+        let v: CGKeyCode = 9  // kVK_ANSI_V
+        for down in [true, false] {
+            let event = CGEvent(keyboardEventSource: source, virtualKey: v, keyDown: down)
+            event?.flags = .maskCommand
+            event?.post(tap: .cghidEventTap)
+        }
     }
 
     private func makeButton(_ title: String, _ action: Selector) -> NSButton {
@@ -169,8 +258,10 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         build.font = .systemFont(ofSize: 11)
         build.textColor = .secondaryLabelColor
         build.isHidden = build.stringValue.isEmpty
-        let content = NSStackView(views: [header, history, historyDetail, lastSaved, historyActions, notice, meetings, images,
-                                         appActions, build])
+        let divider = NSBox()
+        divider.boxType = .separator
+        let content = NSStackView(views: [header, clipboard, divider, history, historyDetail, lastSaved, historyActions, notice,
+                                         meetings, images, appActions, build])
         content.orientation = .vertical
         content.alignment = .leading
         content.spacing = 8
@@ -204,6 +295,8 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
             content.widthAnchor.constraint(equalToConstant: 342),
             header.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -28),
             historyDetail.widthAnchor.constraint(equalTo: header.widthAnchor),
+            clipboard.widthAnchor.constraint(equalTo: header.widthAnchor),
+            divider.widthAnchor.constraint(equalTo: header.widthAnchor),
             notice.widthAnchor.constraint(equalTo: header.widthAnchor)
         ])
         controller.view = container
@@ -220,6 +313,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     private func refresh() {
         guard isShown, !refreshing, !changingCapture else { return }
         if usesSolidBackground != NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency { rebuildContent() }
+        clipboard.reload(quiet: true)
         refreshing = true
         let request = generation
         client.call("/api/native/status") { [weak self] reply in
@@ -282,14 +376,15 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         }
     }
 
-    @objc private func openCapy() { close(); open?("home") }
-    @objc private func openMeetings() { close(); open?("meetings") }
+    @objc private func openCapy() { handedOff = true; close(); open?("home") }
+    @objc private func openMeetings() { handedOff = true; close(); open?("meetings") }
     @objc private func openImages() {
         let job = status?.imageJob
+        handedOff = true
         close()
         if let job { openImageJob?(job) } else { open?("create") }
     }
-    @objc private func openMenu() { close(); showMenu?() }
-    @objc private func openUpdater() { close(); checkForUpdates?() }
-    @objc private func showRecordingSettings() { close(); openRecordingSettings?() }
+    @objc private func openMenu() { handedOff = true; close(); showMenu?() }
+    @objc private func openUpdater() { handedOff = true; close(); checkForUpdates?() }
+    @objc private func showRecordingSettings() { handedOff = true; close(); openRecordingSettings?() }
 }
