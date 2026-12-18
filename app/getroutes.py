@@ -23,6 +23,38 @@ import urllib.parse
 import urllib.request
 
 
+def _moment(qs, key):
+    raw = qs.get(key, [""])[0]
+    if not raw:
+        return None
+    try:
+        value = float(raw)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value) or not 0 <= value < 1e11:
+        raise ValueError("Choose valid History dates.")
+    return value
+
+
+def history_filter(qs, now=None):
+    """The History filter in a query string: app, website and time range. Unset parts are None.
+    `days` (1, 7 or 30) is a period ending now; `since`/`until` are a custom range in epoch seconds."""
+    app_name = qs.get("app", [""])[0].strip()[:120] or None
+    raw_site = qs.get("site", [""])[0].strip()
+    site = historydb.site_key(raw_site) if raw_site else None
+    if raw_site and not site:
+        raise ValueError("Enter a website like example.com.")
+    days = qs.get("days", ["0"])[0]
+    if days not in ("0", "1", "7", "30"):
+        raise ValueError("Choose a valid history period.")
+    since, until = _moment(qs, "since"), _moment(qs, "until")
+    if since is None and days != "0":
+        since = (time.time() if now is None else now) - int(days) * 86400
+    if since is not None and until is not None and until <= since:
+        raise ValueError("The end date must be after the start date.")
+    return {"since": since, "until": until, "app": app_name, "site": site}
+
+
 def get(h, c, u, qs, env, app):
     try:
         if u.path == "/api/hub/launch-code":
@@ -131,25 +163,30 @@ def get(h, c, u, qs, env, app):
                     raise ValueError
             except (ValueError, OverflowError):
                 return h._json({"error": "Invalid timeline cursor."}, 400)
-            app_name = qs.get("app", [""])[0][:120]
-            days = qs.get("days", ["0"])[0]
-            if days not in ("0", "1", "7", "30"):
-                return h._json({"error": "Choose a valid history period."}, 400)
-            if app_name or days != "0":
-                args = [before, time.time() - int(days) * 86400 if days != "0" else 0, app_name, app_name, limit]
-                return h._json([dict(row) for row in c.execute(
-                    "SELECT id,ts,app,title FROM frames WHERE ts < ? AND ts >= ? AND (?='' OR app=? COLLATE NOCASE) "
-                    "ORDER BY ts DESC,id DESC LIMIT ?", args)])
+            try:
+                narrow = history_filter(qs)
+            except ValueError as e:
+                return h._json({"error": str(e)}, 400)
+            if any(v is not None for v in narrow.values()):
+                return h._json(historydb.filtered(c, before, limit=limit, **narrow))
             return h._json(historydb.timeline(c, before, limit, before_id))
         if u.path == "/api/history/apps":
             # App names seen in the last 30 days, most recent first, for the per-app rule picker.
             return h._json([row[0] for row in c.execute(
                 "SELECT app FROM frames WHERE ts >= ? AND app != '' GROUP BY app COLLATE NOCASE "
                 "ORDER BY MAX(ts) DESC LIMIT 40", [time.time() - 30 * 86400])])
+        if u.path == "/api/history/sites":
+            # Websites seen in the last 90 days, most recent first, for the History filter suggestions.
+            return h._json([row[0] for row in c.execute(
+                "SELECT site FROM frames WHERE ts >= ? AND site IS NOT NULL AND site != '' GROUP BY site "
+                "ORDER BY MAX(ts) DESC LIMIT 60", [time.time() - 90 * 86400])])
         if u.path == "/api/search":
             q = qs.get("q", [""])[0].strip()
-            since = qs.get("since", [None])[0]
-            return h._json(app.search(c, env.embedder, q, since=float(since) if since else None) if q else [])
+            try:
+                narrow = history_filter(qs)
+            except ValueError as e:
+                return h._json({"error": str(e)}, 400)
+            return h._json(app.search(c, env.embedder, q, **narrow) if q else [])
         m = re.fullmatch(r"/api/frame/(\d+)", u.path)
         if m:
             fid = int(m.group(1))
