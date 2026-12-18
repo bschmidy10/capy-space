@@ -1,6 +1,5 @@
 """UI text: the message catalog stays current, translations keep their placeholders, and the runtime translates."""
 import json
-import os
 from pathlib import Path
 import re
 import shutil
