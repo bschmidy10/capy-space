@@ -258,6 +258,8 @@ def get(h, c, u, qs, env, app):
         if u.path == "/api/files/status":
             p = app.DATA / "fileindex_status.json"
             return h._json(json.loads(p.read_text()) if p.exists() else {"state": "not started"})
+        if u.path == "/api/launcher":  # the mini bar as you type: apps, files, math, clipboard, tool commands
+            return h._json(launcher_search(qs.get("q", [""])[0], env, app))
         if u.path == "/api/settings/search":
             import settings_agent
             return h._json(settings_agent.search(env.cfg, qs.get("q", [""])[0][:300]))
@@ -413,3 +415,29 @@ def get(h, c, u, qs, env, app):
     except Exception as e:
         app.log.exception("GET %s", u.path)
         return h._json({"error": str(e)}, 500)
+
+
+def launcher_search(query, env, app):
+    """Launcher results. Clipboard history and files only appear while Capy is unlocked, like their own pages."""
+    import capyfind
+    import launcher
+    grant = env.utilities["grant_id"]()
+    unlocked = grant is not None
+
+    def clips(q, limit):
+        if env.utilities["grant_id"]() != grant:
+            return []
+        with app.closing(app.db()) as c:
+            rows = clipstore.page(c, q, limit=limit)["items"]
+        return [{"id": r["id"], "text": r["text"], "kind": r["kind"], "app": r["app"]} for r in rows]
+
+    def files(q, limit):
+        if sys.platform == "darwin":
+            return launcher.mac_files(q, limit)
+        try:
+            found = capyfind.dispatch("search", {"query": q, "mode": "name", "limit": limit}, env.utilities)
+        except Exception:
+            return []
+        return [{"name": r["name"], "path": r["path"], "kind": r["kind"]} for r in found.get("results", [])]
+
+    return launcher.instance(app.DATA).search(query, env.cfg, unlocked, clips=clips, files=files)

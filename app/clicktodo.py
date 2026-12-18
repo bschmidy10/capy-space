@@ -609,6 +609,15 @@ class ActionPanel:
         self.frame.destroy()
 
 
+def _launcher_on(cfg: dict) -> bool:
+    """Settings › Toolbox can switch the launcher (the mini bar) off."""
+    try:
+        import toolbox
+        return toolbox.is_on(cfg, "launcher")
+    except Exception:
+        return True
+
+
 class App:
     def __init__(self):
         self.cfg = mr.load_config()
@@ -621,7 +630,7 @@ class App:
         if self.cfg.get("fileindex"):
             threading.Thread(target=hotkey_thread, args=(self.cfg.get("files_hotkey", "ctrl+alt+f"), self.q, "files"),
                              daemon=True).start()
-        if self.cfg.get("minibar_hotkey"):
+        if self.cfg.get("minibar_hotkey") not in (None, "", "off") and _launcher_on(self.cfg):
             threading.Thread(target=hotkey_thread, args=(self.cfg["minibar_hotkey"], self.q, "minibar"), daemon=True).start()
         self.shots = None
         if self.cfg.get("screenshots", True):

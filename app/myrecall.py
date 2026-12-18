@@ -2345,10 +2345,10 @@ def helper_alive(name: str) -> bool:
 HOTKEY_KEYS = ("hub_hotkey", "clicktodo_hotkey", "captions_hotkey", "files_hotkey", "minibar_hotkey", "clipboard_hotkey",
                "screenshot_hotkey", "scrollshot_hotkey")
 # The Mac app registers its own shortcuts from these keys (see macos/Sources/CapyCore/HotkeySpec.swift, which holds the
-# same defaults). Settings saves them here and then asks the app to register them again. The mini bar has no shortcut
-# until one is set: ⌥Space and the overlay are the main way to ask.
+# same defaults). Settings saves them here and then asks the app to register them again. The mini bar is the
+# launcher now (apps, files, math, tools), so it has its own shortcut next to ⌥Space for the overlay.
 MAC_HOTKEY_DEFAULTS = {"mac_hotkey": "option+space", "mac_clipboard_hotkey": "ctrl+option+v",
-                       "mac_minibar_hotkey": "off", "mac_captions_hotkey": "ctrl+option+l",
+                       "mac_minibar_hotkey": "ctrl+option+space", "mac_captions_hotkey": "ctrl+option+l",
                        "mac_clicktodo_hotkey": "ctrl+option+q", "mac_screenshot_hotkey": "ctrl+option+s",
                        "mac_scrollshot_hotkey": "ctrl+option+r"}
 _MAC_HOTKEY = re.compile(r"((cmd|ctrl|option|shift)\+){0,4}([a-z0-9]|f\d{1,2}|space|[-=\[\];',./`\\])")
@@ -2389,10 +2389,13 @@ def save_mac_prefs(cfg: dict, prefs: dict) -> dict:
     taken = [v for k, v in {**current, **changed}.items() if k in MAC_HOTKEY_DEFAULTS and v != "off"]
     if len(taken) != len(set(taken)):
         return {**current, "error": "Two Capy shortcuts use the same keys. Give each its own."}
-    tool_keys = {b[2]: b[1] for b in toolbox._bindings({**cfg, **changed}, toolbox.MAC) if b[0] not in MAC_HOTKEY_DEFAULTS}
-    clash = next((v for k, v in changed.items() if v != "off" and v in tool_keys and k != "mac_clipboard_hotkey"), None)
+    # A tool that keeps its shortcut in one of these keys (the clipboard, the launcher) is that same shortcut, not a clash.
+    owner = {t.config_keys[toolbox.MAC]: t.id for t in toolbox.tools(toolbox.MAC) if t.config_keys.get(toolbox.MAC)}
+    tool_keys = {b[2]: (b[0], b[1]) for b in toolbox._bindings({**cfg, **changed}, toolbox.MAC)
+                 if b[0] not in MAC_HOTKEY_DEFAULTS}
+    clash = next((v for k, v in changed.items() if v != "off" and v in tool_keys and tool_keys[v][0] != owner.get(k)), None)
     if clash:
-        return {**current, "error": f"{toolbox.label(clash, toolbox.MAC)} is already used by {tool_keys[clash]} in Toolbox."}
+        return {**current, "error": f"{toolbox.label(clash, toolbox.MAC)} is already used by {tool_keys[clash][1]} in Toolbox."}
     if changed:
         _persist_prefs(cfg, changed)
         cfg.update(changed)
