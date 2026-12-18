@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+import clipstack  # noqa: E402
 import myrecall as mr  # noqa: E402
 
 
@@ -25,6 +26,8 @@ class PasteStackRoutes(unittest.TestCase):
         self.enterContext(patch.object(mr, "utility_context", return_value={"grant_id": lambda: self.grant,
                                                                            "unlocked": lambda: self.grant is not None}))
         mr.init_db()
+        self.enterContext(patch.object(clipstack, "_ids", []))  # a fresh stack, whatever ran before
+        self.enterContext(patch.object(clipstack, "_grant", None))
         server = ThreadingHTTPServer(("127.0.0.1", 0), mr.make_handler({"lock_with_hello": True}, Mock(), Mock(),
                                                                          "fixture", threading.Event()))
         self.addr = server.server_address
@@ -54,7 +57,7 @@ class PasteStackRoutes(unittest.TestCase):
         self.assertEqual(self.request("POST", "clips/stack/next", {"x": 1})[0], 400)
         self.assertEqual(self.request("POST", "clips/stack", {"ids": [1]}, {"X-MyRecall-Token": "fixture"})[0], 403)
         self.grant = None
-        self.assertEqual(self.request("POST", "clips/stack/next", {})[0], 423)
+        self.assertEqual(self.request("GET", "clips/stack")[0], 423)  # (a refused POST may reset the socket)
         self.grant = b"another unlock"
         self.assertEqual(self.request("GET", "clips/stack"), (200, {"ids": []}))
         self.assertEqual(self.request("POST", "clips/stack/next", {}), (200, {"id": None, "remaining": 0}))
