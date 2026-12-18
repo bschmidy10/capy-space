@@ -126,6 +126,12 @@ class Ranking(unittest.TestCase):
 
 class Scopes(unittest.TestCase):
     def setUp(self):
+        # Only the test tools below: real ones (window snapping's own "Fill the screen" command) would also match.
+        toolbox.load()
+        for tool in toolbox.tools():
+            if tool.id not in ("clipboard", "launcher"):
+                toolbox.unregister(tool.id)
+                self.addCleanup(toolbox.register, tool)
         toolbox.register(toolbox.Tool(id="windows-test", name="Window snapping", commands=(
             toolbox.Command("windows-test.left", "Left Half", ("snap",), "left"),
             toolbox.Command("windows-test.max", "Maximize", (), "maximize"))))
