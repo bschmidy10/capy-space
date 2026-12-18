@@ -543,6 +543,8 @@ function renderMorePrefs(p, shortcuts) {
       <input class="hkrec" id="pdelc" aria-label="Type DELETE to confirm" placeholder="type DELETE" style="width:130px"><button class="btn danger" id="pdel">Delete all</button></div></div>
     </details>
     </div></section>
+    <section class="pref-group" id="prefs-toolbox" data-icon="tools" aria-labelledby="prefs-toolbox-title" hidden><h2 id="prefs-toolbox-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("tools")}</span>Toolbox</h2>
+    <div class="pref-body" id="toolboxBox"><span class="muted" role="status">Loading tools…</span></div></section>
     <section class="pref-group" id="prefs-appearance" data-icon="screen" aria-labelledby="prefs-appearance-title" hidden><h2 id="prefs-appearance-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("screen")}</span>Appearance &amp; shortcuts</h2>
     <div class="pref-body">
     <div class="prefs">
@@ -740,6 +742,14 @@ function renderMorePrefs(p, shortcuts) {
         content.textContent = "Couldn’t load this section. Close and reopen it to retry.";
       }
     });
+  }
+  // Settings › Toolbox loads the first time its section is shown.
+  const toolboxGroup = box.querySelector("#prefs-toolbox");
+  if (toolboxGroup && typeof renderToolbox === "function") {
+    const revision = navRevision;
+    const load = () => { if (toolboxGroup.hidden) return; watch.disconnect(); renderToolbox(box.querySelector("#toolboxBox"), revision); };
+    const watch = new MutationObserver(load);
+    watch.observe(toolboxGroup, {attributes:true, attributeFilter:["hidden"]});
   }
   const revealPreference = wirePreferenceNavigation(box);
   const clearCache = box.querySelector("#webclear");

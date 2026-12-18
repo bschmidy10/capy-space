@@ -295,6 +295,16 @@ class WindowsTypingTests(unittest.TestCase):
         self.assertEqual(snippets_win.erase_count(";café"), 5)
 
 
+class ToolboxTests(unittest.TestCase):
+    def test_registered_with_the_toolbox(self):
+        import toolbox
+        tool = toolbox.get("snippets")
+        self.assertIsNotNone(tool)
+        self.assertEqual((tool.page, tool.mac_hotkey, tool.win_hotkey), ("snippets", "off", "off"))
+        self.assertTrue(snippets.toolbox_on({}))
+        self.assertFalse(snippets.toolbox_on({"toolbox": {"snippets": {"on": False}}}))
+
+
 class WiringTests(unittest.TestCase):
     def test_helper_and_page_are_registered(self):
         source = (PROJECT / "app" / "myrecall.py").read_text(encoding="utf-8")

@@ -339,7 +339,7 @@ async function exercise(page) {
       "/api/backup/status","/api/power"]);
   } else {
     const groups = page.locator("#prefSections > button");
-    assert.deepEqual(await groups.allTextContents(), ["Privacy & recording", "Appearance & shortcuts",
+    assert.deepEqual(await groups.allTextContents(), ["Privacy & recording", "Toolbox", "Appearance & shortcuts",
       "Answers & memory", "Voice & meetings", "Features & power", "Advanced & diagnostics"]);
     assert.ok(await get("prefs-privacy").isVisible());
     assert.ok(await get("helloDuration").isVisible());

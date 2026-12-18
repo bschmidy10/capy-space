@@ -96,6 +96,12 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
 
     var isShown: Bool { popover.isShown }
 
+    /// How the Toolbox's Paste next shortcut reads, for the clipboard list's hint (nil when it is off).
+    var pasteNextLabel: (() -> String?)? {
+        get { clipboard.pasteNextLabel }
+        set { clipboard.pasteNextLabel = newValue }
+    }
+
     init(client: HubClient) {
         self.client = client
         clipboard = ClipboardMenuView(client: client)
@@ -214,8 +220,8 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         }
     }
 
-    /// ⌘V into whatever app is in front, the way a person would paste.
-    private static func pressCommandV() {
+    /// ⌘V into whatever app is in front, the way a person would paste (also Paste next from the paste stack).
+    static func pressCommandV() {
         let source = CGEventSource(stateID: .combinedSessionState)
         let v: CGKeyCode = 9  // kVK_ANSI_V
         for down in [true, false] {
