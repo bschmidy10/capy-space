@@ -40,8 +40,7 @@ MAX_FIELD_VALUE = 4_000
 MAX_AI_INPUT = 12_000
 FILE = "snippets.json"
 
-# Settings › Toolbox (app/toolbox.py, in review) will list this tool with its switch. Until that registry is on main
-# this dictionary is the stand-in, and `toolbox_on` reads the switch from the same place in config.json.
+# What the Tools page shows for Snippets. Settings › Toolbox lists the tool from app/toolbox_tools/snippets.py.
 TOOLBOX_ENTRY = {
     "id": "snippets",
     "name": "Text snippets",
@@ -54,7 +53,7 @@ TOOLBOX_ENTRY = {
 
 
 def toolbox_on(cfg: dict | None) -> bool:
-    """Settings › Toolbox's switch for Snippets (on unless switched off). Uses the Toolbox registry once it exists."""
+    """Settings › Toolbox's switch for Snippets (on unless switched off), read through the Toolbox registry."""
     cfg = cfg or {}
     try:
         import toolbox
