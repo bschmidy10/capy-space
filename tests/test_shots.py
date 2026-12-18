@@ -280,3 +280,14 @@ class WindowsUI(unittest.TestCase):
             root.update()
         finally:
             root.destroy()
+
+
+class Toolbox(unittest.TestCase):
+    def test_screenshot_tools_register_with_their_config_keys(self):
+        import toolbox
+        toolbox.load()
+        self.assertEqual(toolbox.hotkey({}, "screenshot", "mac"), "ctrl+option+s")
+        self.assertEqual(toolbox.hotkey({"scrollshot_hotkey": "ctrl+alt+9"}, "scrollshot", "win"), "ctrl+alt+9")
+        self.assertEqual(toolbox.hotkey({"screenshots": False}, "screenshot", "win"), "off")
+        for platform in ("mac", "win"):
+            self.assertFalse([c for c in toolbox.clashes({}, platform) if c["id"] in ("screenshot", "scrollshot")])
