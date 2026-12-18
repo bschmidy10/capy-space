@@ -376,6 +376,11 @@
   .seg-line .ts { color: var(--muted); font-size: 12px; min-width: 44px; padding-top: 2px; font-variant-numeric: tabular-nums; }
   .seg-line .who { font-weight: 600; min-width: 62px; }
   .who.You, .who.Speaker { color: var(--accent); } .who.Others { color: var(--speaker-secondary); }
+  .who[data-voice="1"] { color: var(--speaker-secondary); } .who[data-voice="2"] { color: light-dark(#1f6b58, #8fd9c3); }
+  .who[data-voice="3"] { color: light-dark(#8a4b0f, #f3c08a); } .who[data-voice="4"] { color: light-dark(#2f5597, #a9c3f5); }
+  .who[data-voice="5"] { color: light-dark(#8b2252, #f5a3c7); } .who[data-voice="6"] { color: light-dark(#4f5a12, #d7e08a); }
+  .mspeakers { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+  .mspeakers .btn small { margin-left: 4px; } .mspeakers-hint { font-size: 12px; }
   .seg-line.partial { color: var(--muted); font-style: italic; }
   .mlist { display: flex; flex-direction: column; gap: 8px; }
   .mitem { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; cursor: pointer; }

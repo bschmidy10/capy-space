@@ -3,8 +3,12 @@
 const MT = { since: 0, segs: [], timer: null, sources: localStorage.mrMeetSrc || "both" };
 const mmss = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60;
   return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
-const segLine = (s, cls = "", index = null) => `<div class="seg-line ${cls}" ${index === null ? "" : `id="meet-line-${index}" tabindex="-1"`}>
-  <span class="ts">${mmss(s.t)}</span><span class="who ${esc(s.who)}">${esc(s.who)}</span><span>${esc(s.text)}${index === null ? "" :
+// A voice's shown name: the one the user or the notes gave it ("Speaker 2" -> "Dana"), otherwise its label.
+const speakerName = (m, who) => m?.speakers?.[who]?.name || who;
+const whoTag = (who, name = who) => `<span class="who ${esc(who.split(" ")[0])}" ${/^Speaker \d+$/.test(who) ? `data-voice="${(Number(who.split(" ")[1]) - 1) % 6 + 1}"` : ""}
+  ${name !== who ? `title="${esc(who)}"` : ""}>${esc(name)}</span>`;
+const segLine = (s, cls = "", index = null, m = null) => `<div class="seg-line ${cls}" ${index === null ? "" : `id="meet-line-${index}" tabindex="-1"`}>
+  <span class="ts">${mmss(s.t)}</span>${whoTag(s.who, speakerName(m, s.who))}<span>${esc(s.text)}${index === null ? "" :
   ` <button type="button" class="btn sm" data-segment-edit="${index}" aria-label="Edit transcript at ${mmss(s.t)}">Edit</button>`}</span></div>`;
 const fmtMeet = (ts) => new Date(ts * 1000).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const SOURCES = [["both", "Call", "Microphone and system audio"], ["mic", "In person", "Microphone only"], ["system", "System audio only", "For example, a webinar"]];
@@ -136,7 +140,7 @@ async function meetingTick() {
   if (!lv.recording || !live) return;
   MT.segs.push(...lv.segments); MT.since += lv.segments.length;
   $("#mclock").textContent = mmss(lv.elapsed);
-  $("#mmeters").innerHTML = lv.tracks.map((t) => `<span class="meter"><b class="who ${esc(t.who)}">${esc(t.who)}</b><i aria-hidden="true"><b style="--level:${Math.min(1, Math.max(0, Number(t.level) || 0))}"></b></i>${t.error ? `<span style="color:var(--rec)">${esc(t.error)}</span>` : ""}</span>`).join("");
+  $("#mmeters").innerHTML = lv.tracks.map((t) => `<span class="meter"><b class="who ${esc(t.who)}">${esc(t.who === "Others" ? "System audio" : t.who === "Speaker" ? "Microphone" : t.who)}</b><i aria-hidden="true"><b style="--level:${Math.min(1, Math.max(0, Number(t.level) || 0))}"></b></i>${t.error ? `<span style="color:var(--rec)">${esc(t.error)}</span>` : ""}</span>`).join("");
   const atEnd = live.scrollHeight - live.scrollTop - live.clientHeight < 40;
   const partials = lv.tracks.filter((t) => t.partial).map((t) => segLine({ t: lv.elapsed, who: t.who, text: t.partial }, "partial"));
   live.innerHTML = (MT.segs.length || partials.length) ? MT.segs.slice(-200).map((s) => segLine(s)).join("") + partials.join("")
@@ -186,6 +190,7 @@ async function showMeeting(id, focusAt = null) {
   const list = (arr) => arr?.length ? `<ul>${arr.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<span class="muted">None</span>`;
   const busy = !!(m.status === "processing" || m.phase);
   MT.detailBusy = busy;
+  const voices = [...new Set(m.segments.map((segment) => segment.who))];
   const notes = busy ? `<div class="mrec"><span class="spinner"></span>Preparing meeting notes… ${esc(m.phase || "")}</div>`
     : m.status === "error" ? `<div class="mrec" style="border-color:var(--rec)">Couldn't write notes: ${esc(m.error || "")} <button class="btn" id="mredo2">Try again</button></div>`
     : `<div class="mnotes">
@@ -206,13 +211,17 @@ async function showMeeting(id, focusAt = null) {
     <h1 id="mttl" title="Click to rename">${esc(m.title || n.title || "Untitled meeting")}</h1>
     <div class="muted">${esc(fmtMeet(m.started))} · ${Math.max(1, Math.round(m.duration / 60))} min · ${m.segments.length} lines ·
       ${m.sources === "both" ? "microphone + system audio" : m.sources === "mic" ? "microphone only" : "system audio only"}</div>
+    ${voices.length ? `<div class="mspeakers" role="group" aria-label="Speakers"><span class="muted">Speakers</span>
+      ${voices.map((who) => `<button type="button" class="btn sm" data-speaker="${esc(who)}" ${busy ? "disabled" : ""}
+        aria-label="Name ${esc(speakerName(m, who))}">${whoTag(who, speakerName(m, who))}${speakerName(m, who) !== who ? `<small class="muted">${esc(who)}</small>` : ""}<span aria-hidden="true"> ✎</span></button>`).join("")}
+      <span class="muted mspeakers-hint">Click a speaker to name them everywhere they speak.</span></div>` : ""}
     ${notes}
     <form class="mask" id="mask"><input id="maskq" placeholder="Ask about this meeting… e.g. what did we agree about the budget? who owns the timeline?" ${busy ? "disabled" : ""}>
       <button class="btn primary">Ask</button></form><div id="mans"></div>
     <details class="mtrans" ${n.summary && focusAt === null ? "" : "open"}><summary>Transcript (${m.segments.length} lines)</summary>
       <input id="mfilter" class="hkrec" style="width:260px;margin-top:10px" placeholder="Find in transcript…">
       <p id="mtransStatus" class="muted" role="status"></p>
-      <div class="lines" id="mlines">${m.segments.map((s, i) => segLine(s, "", busy ? null : i)).join("") || `<span class="muted">No speech was heard.</span>`}</div></details></div>`;
+      <div class="lines" id="mlines">${m.segments.map((s, i) => segLine(s, "", busy ? null : i, m)).join("") || `<span class="muted">No speech was heard.</span>`}</div></details></div>`;
   $("#mback").addEventListener("click", () => showMeetings());
   $("#mttl").addEventListener("click", async () => {
     const title = $("#mttl"), t = prompt("Rename meeting", title.textContent); if (!t) return;
@@ -244,10 +253,18 @@ async function showMeeting(id, focusAt = null) {
     await api(`/api/meetings/${id}/action`, { i: +cb.dataset.ai, done: cb.checked });
     cb.closest(".act").classList.toggle("done", cb.checked);
   }));
+  main.querySelectorAll("[data-speaker]").forEach((button) => button.addEventListener("click", async () => {
+    const label = button.dataset.speaker;
+    const name = prompt(`Who is ${label}? Leave empty to go back to “${label}”.`, speakerName(m, label) === label ? "" : speakerName(m, label));
+    if (name === null) return;
+    button.disabled = true;
+    try { await api(`/api/meetings/${id}/speaker`, {label, name}); if (revision === navRevision) showMeeting(id); }
+    catch { if (button.isConnected) { button.disabled = false; $("#mtransStatus").textContent = "Couldn’t rename that speaker. Try again."; } }
+  }));
   $("#mfilter").addEventListener("input", () => {
     const f = $("#mfilter").value.trim().toLowerCase();
-    $("#mlines").innerHTML = m.segments.map((s, i) => (!f || s.text.toLowerCase().includes(f) || s.who.toLowerCase() === f)
-      ? segLine(s, "", busy ? null : i) : "").join("") || `<span class="muted">No lines match.</span>`;
+    $("#mlines").innerHTML = m.segments.map((s, i) => (!f || s.text.toLowerCase().includes(f) || s.who.toLowerCase() === f
+      || speakerName(m, s.who).toLowerCase() === f) ? segLine(s, "", busy ? null : i, m) : "").join("") || `<span class="muted">No lines match.</span>`;
   });
   $("#mlines").onclick = async event => {
     const button = event.target.closest("[data-segment-edit]");

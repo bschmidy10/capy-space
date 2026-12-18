@@ -34,7 +34,7 @@ def post(h, c, u, body, env, app):
                 ign = list(env.cfg.get("meetings_detect_ignore") or [])
                 app.set_prefs(env.cfg, {"meetings_detect_ignore": ign + [app] if app not in ign else ign})
             return h._json(r)
-        m = re.fullmatch(r"/api/meetings/([0-9a-f]{12})/(delete|rename|renotes|action|segment|ask)", u.path)
+        m = re.fullmatch(r"/api/meetings/([0-9a-f]{12})/(delete|rename|renotes|action|segment|speaker|ask)", u.path)
         if not m:
             return h._send(404, b"not found", "text/plain")
         mid, act = m.groups()
@@ -66,6 +66,21 @@ def post(h, c, u, body, env, app):
                 mt["transcript_revision"] = revision + 1
                 app.meetings.save(mt)
                 return h._json({"ok": True})
+            if act == "speaker":  # name a voice everywhere it speaks ("Speaker 2" -> "Dana"); "" goes back to the label
+                label, name = body.get("label"), body.get("name")
+                if not isinstance(label, str) or label not in {s["who"] for s in mt["segments"]}:
+                    return h._json({"error": "That speaker isn't in this transcript."}, 400)
+                if not isinstance(name, str) or len(name.strip()) > 60:
+                    return h._json({"error": "Enter a name of up to 60 characters."}, 400)
+                names = dict(mt.get("speakers") or {})
+                name = " ".join(name.split())
+                if name and name != label:
+                    names[label] = {"name": name, "by": "user"}
+                else:
+                    names.pop(label, None)
+                mt["speakers"] = names
+                app.meetings.save(mt)
+                return h._json({"ok": True, "speakers": names})
             if act == "rename":
                 mt["title"] = str(body.get("title", "")).strip()[:120] or mt.get("title")
                 app.meetings.save(mt)
@@ -89,7 +104,8 @@ def post(h, c, u, body, env, app):
             h.wfile.write(t.encode("utf-8"))
             h.wfile.flush()
         system = ("You answer questions about one meeting using only its notes and transcript below. "
-                  "'You' is the person who recorded it; 'Others' are people heard through the computer. "
+                  "'You' is the person who recorded it; 'Others' are people heard through the computer; "
+                  "'Speaker 1', 'Speaker 2'… are different voices when no name is known. "
                   "Quote timestamps like [12:30] when useful. If the answer isn't there, say so.\n\n"
                   + app.meetings.ask_context(mt, q))
         try:

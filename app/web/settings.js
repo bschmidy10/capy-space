@@ -507,6 +507,7 @@ function renderMorePrefs(p, shortcuts) {
       <div class="pref" style="align-items:flex-start"><label for="pref-meetings_detect_ignore"><b>Never ask for these apps<br><span class="muted" style="font-weight:400">one per line, e.g. Chrome, Discord</span></b></label>
         <textarea id="pref-meetings_detect_ignore" data-pk="meetings_detect_ignore" data-list="1" rows="3" class="hkrec" style="width:340px">${lines(p.meetings_detect_ignore)}</textarea></div>`
       : '<div class="pref">Start recording from Meeting notes. Choose the microphone, system audio, or both.</div>'}
+      ${tog("meetings_speakers", "Tell speakers apart", "Labels each voice in the transcript (Speaker 1, Speaker 2…) and names them when the meeting makes it clear. Voice prints stay in memory during the meeting and are never saved")}
     </div>
     </div></section>
     <section class="pref-group" id="prefs-features" data-icon="capyplugins" aria-labelledby="prefs-features-title" hidden><h2 id="prefs-features-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("capyplugins")}</span>Features &amp; power</h2>
