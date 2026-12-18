@@ -6,6 +6,11 @@
     "index.html"
    ]
   },
+  "AI: rewrite the text I copied": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "All categories": {
    "where": [
     "toolsview.js"
@@ -58,6 +63,11 @@
     "ui.js"
    ]
   },
+  "Asks for: {names}": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "Base URL": {
    "where": [
     "shieldclient.js"
@@ -91,6 +101,11 @@
   "Cancelled.": {
    "where": [
     "ui.js"
+   ]
+  },
+  "Capy couldn’t reach Snippets.": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Capy is locked": {
@@ -179,6 +194,7 @@
   "Clipboard": {
    "where": [
     "index.html",
+    "snippets.js",
     "ui.js"
    ]
   },
@@ -269,9 +285,24 @@
     "toolsview.js"
    ]
   },
+  "Cursor": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "Customize quick access": {
    "where": [
     "toolsview.js"
+   ]
+  },
+  "Date": {
+   "where": [
+    "snippets.js"
+   ]
+  },
+  "Delete": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Delete last 15 minutes": {
@@ -297,6 +328,11 @@
   "Delete this snapshot": {
    "where": [
     "index.html"
+   ]
+  },
+  "Deleted.": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Desktop actions": {
@@ -340,6 +376,11 @@
     "ui.js"
    ]
   },
+  "Expand snippets as I type": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "Expanded image": {
    "where": [
     "ui.js"
@@ -359,6 +400,11 @@
   "Files and history": {
    "where": [
     "index.html"
+   ]
+  },
+  "Fill-in": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Find a page or tool": {
@@ -444,6 +490,16 @@
   "Incomplete coverage for {leagues}": {
    "where": [
     "hub-web.js"
+   ]
+  },
+  "Insert a placeholder": {
+   "where": [
+    "snippets.js"
+   ]
+  },
+  "Instruction for the local model": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Key active until revoked or Capy restarts. Capy must be unlocked.": {
@@ -532,9 +588,19 @@
     "index.html"
    ]
   },
+  "Name": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "Navigation": {
    "where": [
     "index.html"
+   ]
+  },
+  "New": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Newer": {
@@ -552,6 +618,11 @@
     "index.html"
    ]
   },
+  "No matching snippets.": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "No matching tools": {
    "where": [
     "toolsview.js"
@@ -565,6 +636,11 @@
   "No results": {
    "where": [
     "toolsview.js"
+   ]
+  },
+  "No snippets yet.": {
+   "where": [
+    "snippets.js"
    ]
   },
   "None": {
@@ -585,6 +661,16 @@
   "Older": {
    "where": [
     "index.html"
+   ]
+  },
+  "On": {
+   "where": [
+    "snippets.js"
+   ]
+  },
+  "On a Mac, snippets need Input Monitoring and Accessibility for Capy Space (System Settings › Privacy & Security).": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Open as a normal window (for long jobs beside your apps)": {
@@ -647,6 +733,16 @@
     "index.html"
    ]
   },
+  "Pick list": {
+   "where": [
+    "snippets.js"
+   ]
+  },
+  "Placeholders": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "Plugins": {
    "where": [
     "index.html",
@@ -656,6 +752,11 @@
   "Preparing a reply…": {
    "where": [
     "ui.js"
+   ]
+  },
+  "Preview": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Previous workspace": {
@@ -740,12 +841,23 @@
   },
   "Save": {
    "where": [
+    "snippets.js",
     "toolsview.js"
    ]
   },
   "Save a report with recent logs.": {
    "where": [
     "index.html"
+   ]
+  },
+  "Saved. Type {trigger} in any app.": {
+   "where": [
+    "snippets.js"
+   ]
+  },
+  "Saving…": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Screen history": {
@@ -799,6 +911,11 @@
     "index.html"
    ]
   },
+  "Search snippets": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "Search tools": {
    "where": [
     "toolsview.js"
@@ -828,6 +945,28 @@
   "Skip to main content": {
    "where": [
     "index.html"
+   ]
+  },
+  "Snippet": {
+   "where": [
+    "snippets.js"
+   ]
+  },
+  "Snippets": {
+   "where": [
+    "index.html",
+    "snippets.js",
+    "ui.js"
+   ]
+  },
+  "Snippets is switched off in Settings › Toolbox.": {
+   "where": [
+    "snippets.js"
+   ]
+  },
+  "Snippets switch": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Sports scores": {
@@ -865,6 +1004,26 @@
     "index.html"
    ]
   },
+  "Text": {
+   "where": [
+    "snippets.js"
+   ]
+  },
+  "Text to type": {
+   "where": [
+    "snippets.js"
+   ]
+  },
+  "The caret ends {count} characters before the end.": {
+   "where": [
+    "snippets.js"
+   ]
+  },
+  "The local model gets this instruction with the text you copied:": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "The source could not be opened.": {
    "where": [
     "hub-web.js"
@@ -873,6 +1032,11 @@
   "The tool catalog is unavailable.": {
    "where": [
     "toolsview.js"
+   ]
+  },
+  "Time": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Toggle captions for live audio.": {
@@ -906,6 +1070,11 @@
     "index.html"
    ]
   },
+  "Trigger": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "Try again": {
    "where": [
     "hub-voice.js",
@@ -915,6 +1084,21 @@
   "Turn a text prompt into an image.": {
    "where": [
     "index.html"
+   ]
+  },
+  "Type": {
+   "where": [
+    "snippets.js"
+   ]
+  },
+  "Type a short trigger like ;sig and Capy types the rest.": {
+   "where": [
+    "index.html"
+   ]
+  },
+  "Type a trigger like ;sig in any app and Capy types the rest. Snippets never run in password fields.": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Undock the side panel": {
@@ -1013,11 +1197,21 @@
     "index.html"
    ]
   },
+  "Your snippets": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "{count} tool": {
    "where": [
     "toolsview.js"
    ],
    "plural": "{count} tools"
+  },
+  "{date} or {date:YYYY-MM-DD}, {date+3d} for three days from now (d, w, m, y). {time} or {time:HH:mm}. {clipboard} for what you copied. {cursor} for where the caret ends up. {field:Name} or {field:Name=default} asks before typing, and {choice:When=today|tomorrow} gives a pick list. An AI snippet rewrites the text you copied with the local model: copy, then type its trigger.": {
+   "where": [
+    "snippets.js"
+   ]
   }
  }
 }

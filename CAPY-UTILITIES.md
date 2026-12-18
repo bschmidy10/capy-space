@@ -41,3 +41,16 @@ The inspector’s **Public plugin library** offers 14 general questions for case
 The provider picker names the credential environment variable. With protection off, for LM Studio or a local OpenAI-compatible server, map `capyshield-public` to a text model or `capyshield-vision` to a vision model. Either server could forward a request, so both use the same explicit review and confirmation flow.
 
 For an independent local text client, open **Connect a local chat client**, create a key, and use base URL `http://127.0.0.1:18200/shield/v1` with model `capy-private`. The key works until revoked or Capy restarts. This endpoint accepts plain-text chat for Capy’s verified local engine. It operates while Capy is unlocked. A client that also uses its own cloud services, tools, telemetry or fallbacks controls those connections separately.
+
+## Snippets
+
+Open **Tools → Snippets**. Type a trigger such as `;sig` in any app and Capy replaces it with the snippet's text. A
+snippet can include `{date}` (or `{date:YYYY-MM-DD}`, `{date+3d}`), `{time}`, `{clipboard}`, `{cursor}` for where the
+caret ends up, and fill-ins: `{field:Name}` or `{choice:When=today|tomorrow}` ask before the text goes in. An **AI**
+snippet rewrites the text you copied with the local model: copy some text, then type `;fix` (spelling and grammar) or
+`;short` (make it shorter).
+
+Snippets never run in password fields or while secure keyboard entry is on. Typed characters stay in a short buffer in
+memory and are never stored or sent; only a matched trigger reaches Capy. On a Mac, snippets need **Input Monitoring**
+and **Accessibility** for Capy Space. On Windows a small helper (`snippets_win.py`) watches the keyboard and types the
+text; new lines go in as Shift+Enter so chat apps don't send a half-written message.

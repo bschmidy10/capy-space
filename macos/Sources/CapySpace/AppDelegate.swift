@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var client: HubClient?
     private var hotKey: GlobalHotKey?
     private var commandTapShortcut: GlobalCommandTap?
+    private var snippets: SnippetExpander?
     private var commandTapItem: NSMenuItem?
     private var voiceModeItem: NSMenuItem?
     private var voiceMode: VoiceMode?
@@ -225,6 +226,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         voiceMode = voice
         let commandStatus = refreshCommandTapShortcut()
         overlay.log("Double-tap Command: \(commandStatus.rawValue)")
+        let snippets = SnippetExpander(client: client)
+        snippets.log = { [weak overlay] message in overlay?.log(message) }
+        snippets.start()
+        self.snippets = snippets
         overlay.log("Hold Command to talk: \(voiceModeEnabled ? commandStatus.rawValue : CommandTapState.off.rawValue)")
 
         clickToDo.log = { [weak overlay] message in overlay?.log(message) }
@@ -295,6 +300,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         guard let supervisor, !terminating else { return .terminateNow }
         terminating = true
         commandTapShortcut = nil
+        snippets?.stop()
         voiceMode?.cancel()
         statusPopover?.close()
         overlay?.hide(restoreFocus: true)
@@ -1118,6 +1124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 guard let self else { return }
                 self.terminating = true  // nothing restarts the service or reopens a panel from here on
                 self.commandTapShortcut = nil
+                self.snippets?.stop()
                 self.voiceMode?.cancel()
                 self.captions?.hide()
                 self.callPrompt?.close()

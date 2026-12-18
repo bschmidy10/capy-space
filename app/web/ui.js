@@ -45,6 +45,7 @@ const ICON_PATHS = {
   agent: '<path d="M4 4.5 9.6 19l2.1-5.9 5.9-2.1z"/><path d="M17.5 3.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/><path d="M19.5 14.5l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5z"/>',
   brain: '<path d="M9 4.5a3 3 0 0 0-3 3 3 3 0 0 0-2 5.2A3.2 3.2 0 0 0 7 17.5a2.8 2.8 0 0 0 5 1.5V6a2.5 2.5 0 0 0-3-1.5z"/><path d="M15 4.5a3 3 0 0 1 3 3 3 3 0 0 1 2 5.2 3.2 3.2 0 0 1-3 4.8 2.8 2.8 0 0 1-5 1.5"/><path d="M8.5 11h1.5M14 11h1.5M12 9v4"/>',
   talk: '<path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 4v-4h0A2.5 2.5 0 0 1 4 13.5z"/><path d="M8.5 9v2M11 7.5v5M13.5 8.5v3M16 9.5v1"/>',
+  snippets: '<path d="M4 7h9M4 12h6M4 17h9"/><path d="m15 10 5 2-5 2"/><path d="M17.5 5.5 16 18.5"/>',
   clipboard: '<rect x="5" y="4.5" width="14" height="16.5" rx="2"/><path d="M9 4.5V3.8A1.3 1.3 0 0 1 10.3 2.5h3.4A1.3 1.3 0 0 1 15 3.8v.7"/><path d="M8.5 10h7M8.5 13.5h7M8.5 17h4"/>',
   rewind: '<path d="M11 7.5 5 12l6 4.5z"/><path d="M19 7.5 13 12l6 4.5z"/><path d="M3 20.5h18"/>',
   globe: '<circle cx="12" cy="12" r="8.8"/><path d="M3.2 12h17.6"/><path d="M12 3.2c2.4 2.5 3.6 5.4 3.6 8.8s-1.2 6.3-3.6 8.8c-2.4-2.5-3.6-5.4-3.6-8.8s1.2-6.3 3.6-8.8z"/>',
@@ -140,7 +141,7 @@ const TILE_COLORS = {
   askfiles: ["#10b981", "#0ea5e9"], files: ["#14b8a6", "#22c55e"], meetings: ["#f43f5e", "#f97316"],
   create: ["#ec4899", "#8b5cf6"], edit: ["#a855f7", "#6366f1"], upscale: ["#06b6d4", "#3b82f6"],
   clicktodo: ["#f59e0b", "#ef4444"], captions: ["#64748b", "#0ea5e9"], settings: ["#64748b", "#6366f1"],
-  camera: ["#0ea5e9", "#14b8a6"], prefs: ["#475569", "#64748b"], rewind: ["#f97316", "#ec4899"], clipboard: ["#22c55e", "#0ea5e9"],
+  camera: ["#0ea5e9", "#14b8a6"], prefs: ["#475569", "#64748b"], rewind: ["#f97316", "#ec4899"], clipboard: ["#22c55e", "#0ea5e9"], snippets: ["#8b5cf6", "#0ea5e9"],
 };
 
 // ---------------------------------------------------------------- device lock
@@ -210,7 +211,7 @@ window.fetch = async (url, opts) => {
 
 let navRevision = 0;
 const workspaceNames = {
-  home:T("Ask Capy"), timeline:T("Screen history"), files:T("Files"), clipboard:T("Clipboard"), tools:T("All tools"),
+  home:T("Ask Capy"), timeline:T("Screen history"), files:T("Files"), clipboard:T("Clipboard"), snippets:T("Snippets"), tools:T("All tools"),
   capyplugins:T("Plugins"), prefs:T("Settings"), capyshield:T("Capy Shield"), create:T("Image Creator"),
   meetings:T("Meeting notes"), agent:T("Do it for me"), captions:T("Live Captions"), talk:T("Voice"),
   scoreboard:T("Live scores"), capysend:T("Capy Send"), camera:T("Camera"), edit:T("Image Editor"), upscale:T("Upscale"),
@@ -563,6 +564,7 @@ function openShellDestination(id, state = null) {
     captions: () => openTile("captions"), settings: () => openTile("settings"), camera: () => openTile("camera"),
     capyplugins: () => openTile("capyplugins"), capysend: () => openTile("capysend"), capyfind: () => openTile("capyfind"), capyshield: () => openTile("capyshield"),
     talk: () => showTalk(), prefs: () => showPrefs(), clipboard: () => showClipboard(state?.query || "", state?.selected), agent: () => showAgent(),
+    snippets: () => showSnippets(state?.query || ""),
   }[id];
   return go?.();
 }
