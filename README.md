@@ -42,7 +42,8 @@ secrets, and it won't type into password fields.
 
 - A Mac with Apple Silicon (M1 or later) running macOS 14 Sonoma or later
 - 16 GB of memory recommended. Macs with 8 GB get the smaller Gemma 4 E2B chat model; Macs with 32 GB or more
-  can add the smarter Gemma 4 12B from **Media setup…**
+  can add the smarter Gemma 4 12B from **Media setup…**, and Macs with 36 GB or more can add deep think (Inkling 2
+  Mini, about 18.8 GB) for hard questions
 - About 8 GB of free disk space for the app and the core models; Image Creator needs 4.6 to 6.5 GB more
 - Nothing else for the disk image: Python, llama.cpp (with Metal) and Capy's code come inside the app. A source
   install needs Python 3.11 to 3.14 (`brew install python@3.13`) and Git.
@@ -122,6 +123,8 @@ original working name). It asks before every download and shows its source and s
 | [EmbeddingGemma 300M](https://huggingface.co/ggml-org/embeddinggemma-300M-GGUF) | search by meaning | 318 MB | [Gemma Terms of Use](https://ai.google.dev/gemma/terms) |
 | [EmbeddingGemma 2](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF) + projector (optional) | photo search by look | 825 MB | Apache-2.0 |
 | [Gemma 4 12B](https://huggingface.co/unsloth/gemma-4-12b-it-GGUF) (Q4_0 + vision projector, optional, Macs with 32 GB or more) | smarter chat | ~6.9 GB | Apache-2.0 |
+| [Kokoro-82M](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) (ONNX + voice pack, optional) | natural voice for spoken replies | 354 MB | Apache-2.0 |
+| [Inkling 2 Mini](https://huggingface.co/unsloth/Inkling-2-Mini-GGUF) (UD-Q4_K_XL + vision projector + DSpark drafter, optional, Macs with 36 GB or more) | deep think | ~18.8 GB | Apache-2.0 |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) server | runs the models | ~15-40 MB | MIT |
 
 ## Use
@@ -167,6 +170,8 @@ subscriptions also use fixed league and date requests for the scoreboard view.
   need the other platform skip themselves.
 - Native component tests: `cargo test` in `native/`
 - Porting notes for other platforms: [PORTING.md](PORTING.md)
+- UI text and translations: [TRANSLATING.md](TRANSLATING.md)
+- The project website: `site/` (see [site/README.md](site/README.md))
 
 ## License
 

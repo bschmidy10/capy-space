@@ -185,6 +185,7 @@ class UseInCapyTests(unittest.TestCase):
           const resume='/api/utilities/find/resume', search='/api/utilities/find/search';
           await page.route(local.origin+'/**',r=>{
             const p=new URL(r.request().url()).pathname;
+            if(p==='/api/llm/prepare')return r.fulfill({json:{started:false}});  // Ask Capy focus warms the chat model
             if(r.request().method()==='POST')writes.push(p);
             if(p==='/api/attachments/ask')asks.push(r.request().postDataJSON());
             if([resume,search,'/api/attachments/ask','/api/lock/status','/'].includes(p) || files.has(p.slice(1)))return r.continue();

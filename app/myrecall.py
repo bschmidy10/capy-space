@@ -385,6 +385,10 @@ def db() -> sqlite3.Connection:
 def init_db():
     with closing(db()) as c:
         c.executescript(SCHEMA)
+        if "site" not in {row[1] for row in c.execute("PRAGMA table_info(frames)")}:
+            c.execute("ALTER TABLE frames ADD COLUMN site TEXT")  # the website a browser snapshot shows, for filters
+        c.execute("CREATE INDEX IF NOT EXISTS frames_site ON frames(site) WHERE site IS NOT NULL")
+        c.commit()
         clipstore.initialize(c)
 
 
@@ -722,6 +726,7 @@ def excluded(cfg, fg: dict, *, capture=False) -> str | None:
         else:
             b = browser.inspect(fg["hwnd"], fg["app"], fg["title"], need_url=bool(sites), need_private=want_private)
         fg["url"] = b["url"]
+        fg["site"] = historydb.site_key(b["host"] or "") if b["browser"] else None
         if b["browser"] and want_private and b["private"]:
             return "private browsing window"
         if b["browser"] and want_private and b.get("private_unknown"):  # macOS: fail closed
@@ -920,8 +925,8 @@ def save_frame(c, cfg, img: Image.Image, fg: dict, text: str):
         # method 2: half the encode CPU of method 4 for ~2% larger files (1920 px screen, M3 Pro: 39 vs 77 ms)
         im.save(buf, "WEBP", quality=q, method=2)
         (FRAMES / (rel + suffix + ".bin")).write_bytes(encrypt(buf.getvalue()))
-    c.execute("INSERT INTO frames(ts, app, title, path, width, height, text) VALUES (?,?,?,?,?,?,?)",
-              (now, fg["app"], fg["title"], rel, full.width, full.height, text))
+    c.execute("INSERT INTO frames(ts, app, title, path, width, height, text, site) VALUES (?,?,?,?,?,?,?,?)",
+              (now, fg["app"], fg["title"], rel, full.width, full.height, text, fg.get("site")))
     c.commit()
     EMBED_WAKE.set()
 
@@ -967,15 +972,20 @@ def _fts_query(q: str, mode: str) -> str:
     return f" {mode} ".join(f'"{t}"' for t in toks) if toks else ""
 
 
-def search(c, embedder: Embedder, q: str, limit=40, since: float | None = None) -> list[dict]:
+def search(c, embedder: Embedder, q: str, limit=40, since: float | None = None, *,
+           until: float | None = None, app: str | None = None, site: str | None = None) -> list[dict]:
+    """Keyword and meaning matches, optionally only from one app, one website (and its subdomains) and a time range."""
     historydb.check()
+    narrowed = bool(until is not None or app or site)
     fts_ids: list[int] = []
     snippets: dict[int, str] = {}
     for mode in ("AND", "OR"):
         fq = _fts_query(q, mode)
         if not fq:
             break
-        for fid, snippet in historydb.rows(c, "matches", fq, since or None):
+        found = (historydb.rows(c, "matches_filtered", fq, since or None, until, app or None, site or None) if narrowed
+                 else historydb.rows(c, "matches", fq, since or None))
+        for fid, snippet in found:
             if fid not in snippets:
                 fts_ids.append(fid)
                 snippets[fid] = snippet
@@ -993,8 +1003,19 @@ def search(c, embedder: Embedder, q: str, limit=40, since: float | None = None) 
                 raise ValueError("Invalid query embedding.")
             ids, mat = VEC.get(c, qv.size)
             sims = mat @ qv
-            order = np.argsort(-sims)[:150]
-            if since:
+            # A narrow filter can leave few of the nearest 150, so look further before filtering.
+            order = np.argsort(-sims)[:1500 if narrowed else 150]
+            if narrowed:
+                meta = historydb.by_ids(c, "filter_meta", ids[order])
+                folded = app.casefold() if app else None
+
+                def keep(fid):
+                    r = meta.get(fid)
+                    return bool(r) and (not since or r["ts"] >= since) and (until is None or r["ts"] < until) and (
+                        not folded or (r["app"] or "").casefold() == folded) and (
+                        not site or historydb.site_matches(r["site"], site))
+                order = [i for i in order if keep(int(ids[i]))]
+            elif since:
                 ts = historydb.by_ids(c, "timestamps", ids[order])
                 order = [i for i in order if int(ids[i]) in ts and ts[int(ids[i])]["ts"] >= since]
             if (not isinstance(cfg, dict) or cfg.get("embed_model") == model) and historydb.model_current(c, model):
@@ -1024,6 +1045,7 @@ def search(c, embedder: Embedder, q: str, limit=40, since: float | None = None) 
 
 _llm_proc = None
 _llm_start_lock = threading.Lock()
+_STARTED = time.monotonic()  # for the startup timings in HEALTH
 _llm_power = [None]   # the NPU clock mode the running model server was started with
 _llm_last = [0.0]     # when the model was last asked something (so a power-mode restart never cuts an answer off)
 
@@ -1107,17 +1129,32 @@ def _ensure_llm_locked(cfg) -> str | None:
     if not Path(cmd[0]).exists():
         return f"The local LLM at {cfg['llm_url']} is not running ({Path(cmd[0]).name} is not installed)."
     files = llmbackend.launch_files(cmd)
+    started = time.monotonic()
     _llm_proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)
     _llm_proc.launch_files = files
     wait = 30 if llmbackend.choose(cfg) == "geniex" else 120  # llama.cpp loads the whole GGUF first
     for _ in range(wait):
         time.sleep(1)
         if _port_open(port):
+            HEALTH["chat_model_load_s"] = round(time.monotonic() - started, 1)
+            log.info("chat model ready %.1f s after it was started", HEALTH["chat_model_load_s"])
             return None
         if _llm_proc.poll() is not None and llmbackend.choose(cfg) == "llamacpp" and cfg.get("llama_gpu_dirs") != []:
             log.info("GPU build of llama.cpp exited while starting: falling back to the CPU build")
             return _ensure_llm_locked(dict(cfg, llama_gpu_dirs=[]))
     return f"Started the model server but it did not come up in {wait} s."
+
+
+def prepare_llm(cfg) -> bool:
+    """Start loading the chat model in the background when someone is about to ask (the panel opened, the ask box got
+    focus), so the first answer doesn't also wait for the model to load. True if a load started."""
+    import llmbackend
+    if not cfg.get("llm_autostart") or not llmbackend.local_url(cfg["llm_url"]):
+        return False
+    if _llm_start_lock.locked() or _port_open(urllib.parse.urlparse(cfg["llm_url"]).port):
+        return False  # loading or loaded
+    threading.Thread(target=ensure_llm, args=(cfg,), name="llm-prepare", daemon=True).start()
+    return True
 
 
 def ask(c, cfg, embedder: Embedder, question: str) -> dict:
@@ -1625,14 +1662,16 @@ def cached_life_sources(c, q, grant):
     return result
 
 
-# --------------------------------------------------------------------------- deep think (Inkling 2 Mini on the CPU)
+# --------------------------------------------------------------------------- deep think (Inkling 2 Mini: CPU on Windows, Metal on a Mac)
 
-DEEP_DIR = ROOT / "models" / "inkling2-mini"
+import llmbackend as _llmbackend
+DEEP_DIR = ROOT / "models" / _llmbackend.DEEP["folder"]
 DEEP_PORT = 18192
 _deep = {"proc": None, "last": 0.0, "lock": threading.Lock()}
 
 
-DEEP_MIN_RAM = 48 * 2**30  # the 18 GB model plus a 32K context, beside chat, embeddings and speech
+DEEP_MIN_RAM = 48 * 2**30  # Windows (CPU): the 18 GB model plus a 32K context, beside chat, embeddings and speech
+DEEP_MIN_RAM_MAC = _llmbackend.DEEP_MIN_RAM_MAC  # a Mac (Metal): 36 GB, with a smaller context below 48 GB
 
 
 def total_ram() -> int:
@@ -1658,16 +1697,20 @@ def total_ram() -> int:
         return 0
 
 
+def deep_min_ram() -> int:
+    return DEEP_MIN_RAM_MAC if sys.platform == "darwin" else DEEP_MIN_RAM
+
+
 def deep_ram_ok() -> bool:
     ram = total_ram()
-    return ram == 0 or ram >= DEEP_MIN_RAM  # unknown: don't block (Windows PCs that shipped with it already work)
+    return ram == 0 or ram >= deep_min_ram()  # unknown: don't block (Windows PCs that shipped with it already work)
 
 
 def deep_available() -> bool:
-    p = DEEP_DIR / "Inkling-2-Mini-UD-Q4_K_XL.gguf"
+    p = DEEP_DIR / _llmbackend.DEEP["model"]
     shieldlocal.model_file(p)
     shieldpolicy.require_local_path(DEEP_DIR / "downloading")
-    return (deep_ram_ok() and p.exists() and p.stat().st_size > 17_000_000_000
+    return (deep_ram_ok() and p.exists() and p.stat().st_size > _llmbackend.DEEP["min_bytes"]
             and not (DEEP_DIR / "downloading").exists())
 
 
@@ -1679,26 +1722,19 @@ def review_model_available() -> bool:
 
 
 def ensure_deep() -> str | None:
-    """Start the deep-think llama-server on first use (about 18 GB of RAM); it is stopped after 15 idle minutes."""
+    """Start the deep-think llama-server on first use (about 18 GB of memory); it is stopped after 15 idle minutes."""
     with _deep["lock"]:
         _deep["last"] = time.time()
         if _port_open(DEEP_PORT):
             return None
         if not deep_ram_ok():
-            return f"Deep think needs {DEEP_MIN_RAM // 2**30} GB of memory; this computer has {total_ram() // 2**30} GB."
+            return f"Deep think needs {deep_min_ram() // 2**30} GB of memory; this computer has {total_ram() // 2**30} GB."
         if not deep_available():
             return "Deep think isn't installed yet."
-        cmd = [str(bin_dir(ROOT) / f"llama-server{EXE}"), "-m", str(DEEP_DIR / "Inkling-2-Mini-UD-Q4_K_XL.gguf"),
-               "--host", "127.0.0.1", "--port", str(DEEP_PORT), "-c", "32768", "-t", "10", "--jinja", "--no-webui",
-               "--temp", "1.0", "--top-p", "1.0", "--top-k", "0", "--min-p", "0.0", "--alias", "inkling-2-mini"]
+        for key in ("mmproj", "draft"):
+            shieldlocal.model_file(DEEP_DIR / _llmbackend.DEEP[key])
+        cmd = _llmbackend.deep_command(DEEP_DIR, DEEP_PORT, _CFG, total_ram())
         shieldlocal.engine(cmd[0], DEEP_PORT)
-        for name in ("mmproj-F16.gguf", "dspark-Inkling-2-Mini-Q8_0.gguf"):
-            shieldlocal.model_file(DEEP_DIR / name)
-        if (DEEP_DIR / "mmproj-F16.gguf").exists():
-            cmd += ["--mmproj", str(DEEP_DIR / "mmproj-F16.gguf")]
-        if (DEEP_DIR / "dspark-Inkling-2-Mini-Q8_0.gguf").exists() and _CFG.get("deep_draft", True):
-            cmd += ["--model-draft", str(DEEP_DIR / "dspark-Inkling-2-Mini-Q8_0.gguf"), "--spec-type", "draft-dspark",
-                    "--spec-draft-n-max", "2"]
         logf = open(DATA / "deepthink.log", "ab")
         import llmbackend
         files = llmbackend.launch_files(cmd)
@@ -1928,7 +1964,7 @@ def decision_endpoint(cfg, attempt, deep):
         if ensure_deep():
             return None
         proc = _deep["proc"]
-        url, model = f"http://127.0.0.1:{DEEP_PORT}/v1", "inkling-2-mini"
+        url, model = f"http://127.0.0.1:{DEEP_PORT}/v1", _llmbackend.DEEP["alias"]
     else:
         url, model = cfg["llm_url"], cfg["llm_model"]
         try:
@@ -2327,6 +2363,7 @@ def get_prefs(cfg: dict) -> dict:
     out["smart_model_supported"] = llmbackend.smart_supported()
     out["smart_model_installed"] = out["smart_model_supported"] and llmbackend.smart_installed()
     out["llm_smart"] = cfg.get("llm_smart") is not False
+    out["deep_model_supported"] = llmbackend.deep_supported_mac()
     return out
 
 
@@ -2445,7 +2482,8 @@ def health(cfg: dict) -> dict:
         pass
     import memguard
     memory = memguard.GUARD.status() if memguard.GUARD is not None else None
-    return {"components": procs, "restarts": HEALTH["restarts"], "uptime": round(time.time() - HEALTH.get("started", time.time())),
+    startup = {k: HEALTH[k] for k in ("listening_s", "chat_model_load_s", "first_word_s") if k in HEALTH}
+    return {"components": procs, "restarts": HEALTH["restarts"], "startup": startup, "uptime": round(time.time() - HEALTH.get("started", time.time())),
             "memory": memory,
             "storage_mb": {k: round(v / 1e6, 1) for k, v in storage.items()}, "recent_problems": errors,
             "platform": capyplatform.current().name, "python": sys.version.split()[0],
@@ -2575,6 +2613,7 @@ CAPY = (CAPY_CORE + " What you can do in Capy Space (suggest one only when the u
 def stream_chat(cfg, messages: list, write, system: str | None = None, limit: int = 4000, deep: bool = False,
                 max_tokens: int = 900, ordinary_chat: bool = False):
     import llmbackend
+    asked = time.perf_counter()
     if ordinary_chat:
         context = min(8192, llmbackend.llama_context(cfg)) if llmbackend.choose(cfg) == "llamacpp" else 8192
         messages = shieldlocal.recent_chat(messages[-12:], context, max_tokens)
@@ -2599,6 +2638,8 @@ def stream_chat(cfg, messages: list, write, system: str | None = None, limit: in
         return dict(llmbackend.runtime_profile(proc, cfg["llm_url"], tm.get("model")), phase="answer",
                     ms=round((time.perf_counter() - t0) * 1000))
     finally:
+        if tm.get("first") and "first_word_s" not in HEALTH:  # the first answer since start, model load included
+            HEALTH["first_word_s"] = round(t0 - asked + tm["first"], 2)
         log.info("llm: %d msgs, system %d chars, history %d chars | prompt %s tok in %s ms, wrote %s tok | first word %.2fs",
                  len(msgs), len(system), sum(len(json.dumps(m["content"])) for m in msgs[1:]), tm.get("prompt_n"),
                  round(tm.get("prompt_ms") or 0), tm.get("predicted_n"), tm.get("first") or -1)
@@ -2892,7 +2933,7 @@ def stream_deep(messages: list, write, system: str | None, limit: int, effort: s
         write(err)
         return
     msgs = ([{"role": "system", "content": system}] if system else []) + shieldlocal.messages(messages[-12:], limit)
-    body = json.dumps({"model": "inkling-2-mini", "messages": msgs, "max_tokens": 4096, "stream": True,
+    body = json.dumps({"model": _llmbackend.DEEP["alias"], "messages": msgs, "max_tokens": 4096, "stream": True,
                        "chat_template_kwargs": {"reasoning_effort": effort}}).encode()
     req = urllib.request.Request(f"http://127.0.0.1:{DEEP_PORT}/v1/chat/completions", body, {"Content-Type": "application/json"})
     import llmbackend
@@ -3530,6 +3571,8 @@ def main():
             return conn, peer
 
     srv = LocalHubServer(("127.0.0.1", cfg["web_port"]), make_handler(cfg, state, embedder, token, stop))
+    HEALTH["listening_s"] = round(time.monotonic() - _STARTED, 2)
+    log.info("listening %.2f s after start", HEALTH["listening_s"])
     if native_ready:
         notify_host("CAPY_READY " + token)
     threads.append(threading.Thread(target=srv.serve_forever, name="web", daemon=True))

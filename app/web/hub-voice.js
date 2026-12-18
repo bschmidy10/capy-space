@@ -7,7 +7,7 @@ hub.speak = localStorage.mrSpeak === "1";
 async function micToggle() {
   const b = $("#hubmic");
   if (!hub.recording) {
-    hub.recording = true; b.classList.add("rec"); b.innerHTML = icon("stop") + `<span style="margin-left:6px">Stop</span>`;
+    hub.recording = true; b.classList.add("rec"); b.innerHTML = icon("stop") + `<span style="margin-left:6px">${TH("Stop")}</span>`;
     try { await api("/api/voice/start", {}); } catch (e) { hub.recording = false; b.classList.remove("rec"); b.innerHTML = icon("mic"); return alert(e.message); }
     hub.meter = setInterval(async () => { const s = await api("/api/voice/status"); b.style.boxShadow = `0 0 0 ${2 + Math.round(s.level * 10)}px rgba(255,93,93,.35)`; }, 200);
     return;
@@ -81,7 +81,7 @@ async function readInbox() {
     if (!$("#conv")) await showHome();
     if (m.link && linkNeedsEnter(m.text)) {  // a capy: link that would act: you confirm it with Enter
       const box = $("#hubq");
-      if (box) { hub.draft = box.value = m.text; box.focus(); box.title = "From a capy: link - press Enter to run it"; }
+      if (box) { hub.draft = box.value = m.text; box.focus(); box.title = T("From a capy: link - press Enter to run it"); }
       continue;
     }
     await handle(m.text, "auto", m.voice);
@@ -105,17 +105,17 @@ function utilityLockScreen(id, draft = "") {
     if (box && hub.mode === "files") { id = "askfiles"; draft = box.value; }
   }
   const revision = navRevision;
-  main.innerHTML = '<section class="capytools" data-utility-locked><h1>Capy is locked</h1><button type="button" class="btn go">Unlock Capy</button><p role="status"></p></section>';
+  main.innerHTML = `<section class="capytools" data-utility-locked><h1>${TH("Capy is locked")}</h1><button type="button" class="btn go">${TH("Unlock Capy")}</button><p role="status"></p></section>`;
   const button = main.querySelector("button"), message = main.querySelector("[role=status]");
   button.onclick = async () => {
     if (button.disabled) return;
     button.disabled = true;
-    message.textContent = "Waiting for device authentication…";
+    message.textContent = T("Waiting for device authentication…");
     try {
       await requireUnlock();
       if (revision === navRevision && button.isConnected) await openCapyUtility(id, draft);
     } catch {
-      message.textContent = "Capy is still locked. You can try again.";
+      message.textContent = T("Capy is still locked. You can try again.");
     } finally { button.disabled = false; }
   };
 }
@@ -123,7 +123,7 @@ async function openCapyUtility(id, query = "", image = null) {
   if (id === "capyfind") id = "files";
   setNav(id);
   let revision = navRevision;
-  main.innerHTML = '<div class="empty" role="status">Opening tool…</div>';
+  main.innerHTML = `<div class="empty" role="status">${TH("Opening tool…")}</div>`;
   const opening = main.firstElementChild;
   if (id === "askfiles") opening.dataset.openingFileQuestions = "";
   try {
@@ -146,8 +146,8 @@ async function openCapyUtility(id, query = "", image = null) {
     }
   } catch (e) {
     if (revision !== navRevision || main.querySelector("[data-utility-locked]")) return;
-    main.innerHTML = '<section class="empty"><p role="alert">Couldn’t open the tool. ' + esc(e.message) +
-      '</p><button type="button" class="btn" data-tool-retry>Try again</button></section>';
+    main.innerHTML = `<section class="empty"><p role="alert">${TH("Couldn’t open the tool. {error}", {error: e.message})}</p>` +
+      `<button type="button" class="btn" data-tool-retry>${TH("Try again")}</button></section>`;
     const retry = main.querySelector("[data-tool-retry]");
     retry.onclick = () => openCapyUtility(id, query, image);
     retry.focus();
@@ -163,7 +163,7 @@ async function capyToolRequest(tool, action, body = {}) {
   if (response.status === 423 && revision === navRevision && document.querySelector('.nav [data-nav="' + route + '"].on')) {
     utilityLockScreen(route);
   }
-  if (!response.ok) throw new Error(result.error || "Request failed.");
+  if (!response.ok) throw new Error(result.error || T("Request failed."));
   return result;
 }
 

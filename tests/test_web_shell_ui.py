@@ -491,6 +491,10 @@ async function checkHistoryStatus(page, proof) {
       const shield = {healthy:true,enabled:true};
       window.fetch = async (input, init={}) => {
         const pathname = new URL(input,location.href).pathname;
+        if (pathname === "/api/llm/prepare") {  // the panel or Ask Capy opened: counted apart from the writes below
+          fixture.prepared = (fixture.prepared || 0) + 1;
+          return Response.json({started:true});
+        }
         if ((init.method || "GET") !== "GET") {
           fixture.writes.push(pathname);
           if (scenario === "overlay-conversation" && pathname === "/api/webchat") {
@@ -939,6 +943,7 @@ async function checkHistoryStatus(page, proof) {
       "overlay-conversation":["/api/webchat"],
     };
     assert.deepEqual(await page.evaluate(()=>fixture.writes), expectedWrites[scenario] || []);
+    if (scenario === "overlay-conversation") assert.equal(await page.evaluate(()=>fixture.prepared), 1);  // once a minute
     assert.deepEqual(errors,[]); assert.deepEqual(blocked,[]);
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -339,6 +339,8 @@ def post(h, c, u, env, app):
             ok = (app.trigger_helper("clicktodo", "clicktodo") if what == "clicktodo" else
                   app.trigger_helper("livecaptions", "toggle") if what == "captions" else False)
             return h._json({"ok": ok})
+        if u.path == "/api/llm/prepare":  # the panel opened or the ask box got focus: load the chat model now
+            return h._json({"started": app.prepare_llm(env.cfg)})
         if u.path == "/api/hub/prefs":
             return h._json(app.save_mac_prefs(env.cfg, body) if sys.platform == "darwin" else app.save_prefs(env.cfg, body))
         if u.path == "/api/create":
