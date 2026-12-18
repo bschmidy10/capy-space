@@ -63,6 +63,7 @@ import shieldlocal
 import shieldpolicy
 import power
 import capyplatform
+import toolbox
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # sibling modules (upscale.py)
 
@@ -2312,7 +2313,8 @@ def edit_action(sid: str, action: str, body: bytes, qs: dict) -> dict:
 
 HELPERS: dict[str, subprocess.Popen] = {}
 FILE_INDEX_THREAD: threading.Thread | None = None
-HELPER_SCRIPTS = {"clicktodo": "clicktodo.py", "livecaptions": "livecaptions.py", "fileindex": "fileindex.py", "clippicker": "clippicker.py"}
+HELPER_SCRIPTS = {"clicktodo": "clicktodo.py", "livecaptions": "livecaptions.py", "fileindex": "fileindex.py", "clippicker": "clippicker.py",
+                  "toolkeys": "toolkeys.py"}
 HELPER_PORTS = {"clicktodo": 18201, "livecaptions": 18202}
 HELPER_LOCKS = {"clicktodo": 18201, "livecaptions": 18202, "fileindex": 18203, "clippicker": 18206}  # single-instance ports
 
@@ -2378,6 +2380,10 @@ def save_mac_prefs(cfg: dict, prefs: dict) -> dict:
     taken = [v for k, v in {**current, **changed}.items() if k in MAC_HOTKEY_DEFAULTS and v != "off"]
     if len(taken) != len(set(taken)):
         return {**current, "error": "Two Capy shortcuts use the same keys. Give each its own."}
+    tool_keys = {b[2]: b[1] for b in toolbox._bindings({**cfg, **changed}, toolbox.MAC) if b[0] not in MAC_HOTKEY_DEFAULTS}
+    clash = next((v for k, v in changed.items() if v != "off" and v in tool_keys and k != "mac_clipboard_hotkey"), None)
+    if clash:
+        return {**current, "error": f"{toolbox.label(clash, toolbox.MAC)} is already used by {tool_keys[clash]} in Toolbox."}
     if changed:
         _persist_prefs(cfg, changed)
         cfg.update(changed)
@@ -2392,7 +2398,9 @@ def helper_enabled(name: str, cfg: dict) -> bool:
     if not IS_WINDOWS and name not in PORTABLE_HELPERS:
         return False
     if name == "clippicker":
-        return cfg.get("clipboard_hotkey", "ctrl+shift+c") not in ("off", "", None)
+        return toolbox.is_on(cfg, "clipboard") and cfg.get("clipboard_hotkey", "ctrl+shift+c") not in ("off", "", None)
+    if name == "toolkeys":
+        return bool(toolbox.bindings(cfg, toolbox.WIN))
     return bool(cfg.get(name))
 
 
@@ -2720,6 +2728,45 @@ def save_prefs(cfg: dict, prefs: dict) -> dict:
             start_helper(helper, cfg)
         time.sleep(3)  # let them register so we can report shortcuts that are taken
     return hotkey_report(cfg)
+
+
+def toolbox_publish(cfg: dict) -> None:
+    """Write the Toolbox shortcuts the native side registers (data/toolbox-<platform>.json)."""
+    try:
+        toolbox.publish(cfg, DATA, toolbox.platform_name())
+    except OSError as e:
+        log.warning("toolbox: couldn't publish shortcuts (%s)", e)
+
+
+def toolbox_report(cfg: dict) -> dict:
+    """Settings › Toolbox: every tool, its switch and shortcuts, clashes, and shortcuts another app holds."""
+    platform = toolbox.platform_name()
+    report = toolbox.state(cfg, platform)
+    failed = []
+    if platform == toolbox.WIN:
+        try:
+            failed = json.loads((DATA / "toolbox-hotkeys.json").read_text(encoding="utf-8")).get("failed") or []
+        except (OSError, ValueError, AttributeError):
+            pass
+        failed += [k for k in hotkey_report(cfg)["failed"] if k == cfg.get("clipboard_hotkey")]
+    report["failed"] = [k for k in failed if isinstance(k, str)]
+    return report
+
+
+def toolbox_save(cfg: dict, body: dict) -> dict:
+    platform = toolbox.platform_name()
+    before = (toolbox.is_on(cfg, "clipboard"), cfg.get("clipboard_hotkey"))
+    with _PREF_LOCK:
+        result = toolbox.save(cfg, body, platform, _persist_prefs)
+    if "error" in result:
+        return result
+    toolbox_publish(cfg)
+    if platform == toolbox.WIN and IS_WINDOWS:
+        start_helper("toolkeys", cfg)
+        if before != (toolbox.is_on(cfg, "clipboard"), cfg.get("clipboard_hotkey")):
+            start_helper("clippicker", cfg)
+        time.sleep(1)  # let them register so the reply can name shortcuts another app holds
+    return toolbox_report(cfg)
 
 
 def hotkey_report(cfg: dict) -> dict:
@@ -3718,6 +3765,7 @@ def main():
     threads.append(threading.Thread(target=srv.serve_forever, name="web", daemon=True))
     for t in threads:
         t.start()
+    toolbox_publish(cfg)
     for name in HELPER_SCRIPTS:
         start_helper(name, cfg)
     threading.Thread(target=watchdog, args=(cfg, embedder, stop), name="watchdog", daemon=True).start()
