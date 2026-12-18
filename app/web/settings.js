@@ -493,7 +493,7 @@ function renderMorePrefs(p, shortcuts) {
       ${p.voice_pack_available !== false ? `<div class="pref"><div class="pref-copy"><label for="pref-voice_name"><b>Spoken answers voice</b></label><span class="muted" style="flex:1">On-device voice for spoken answers</span></div>
         <select id="pref-voice_name" data-pk="voice_name" class="hkrec" style="width:220px">${[["af_heart", "Heart (US, warm)"], ["af_bella", "Bella (US)"], ["af_nicole", "Nicole (US, soft)"], ["am_michael", "Michael (US)"], ["am_fenrir", "Fenrir (US, deep)"], ["bf_emma", "Emma (UK)"], ["bm_george", "George (UK)"]].map(([v, l]) => `<option value="${v}" ${(p.voice_name || "af_heart") === v ? "selected" : ""}>${l}</option>`).join("")}</select>
         <button class="btn" type="button" id="vtest">Test voice</button><span role="status" id="vtestStatus"></span></div>`
-        : mac ? `<p class="muted">Spoken answers use the Mac’s system voice. For a natural on-device voice, download it from Media setup in the Capy Space menu (about 340 MB).</p>` : ""}
+        : mac ? `<p class="muted">Spoken answers use the Mac’s system voice. For a natural on-device voice, download it from Media setup in the Capy Space menu (about 354 MB).</p>` : ""}
       ${tog("wake_word", "“Hey Capy” wake word", mac ? "Uses the Mac’s on-device speech recognizer while listening."
         : "Say “Hey Capy” (or “Hey Recall”) to start a voice conversation using the offline recognizer. Off in energy saver.")}
     </div>

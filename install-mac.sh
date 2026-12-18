@@ -390,7 +390,7 @@ status "search model" "$([ -f "$EMBED" ] && echo ok || echo missing)"
 status "chat model" "$([ -f "$CHAT" ] && echo "ok ($(basename "$CHAT"))" || { [ "$RAM_GB" -gt 0 ] && [ "$RAM_GB" -le 8 ] && echo 'missing (Gemma 4 E2B, about 3.4 GB with its vision part)' || echo 'missing (Gemma 4 E4B, about 5.2 GB with its vision part)'; })"
 status "chat vision projector" "$([ -f "$CHAT_PROJ" ] && echo ok || echo missing)"
 status "photo search (optional)" "$([ -f "$PHOTO" ] && [ -f "$PHOTO_PROJ" ] && echo ok || echo 'not installed (825 MB, optional)')"
-status "natural voice (optional)" "$([ -s "$VOICE" ] && [ -s "$VOICE_PACK" ] && echo ok || echo 'not installed (340 MB, optional)')"
+status "natural voice (optional)" "$([ -s "$VOICE" ] && [ -s "$VOICE_PACK" ] && echo ok || echo 'not installed (354 MB, optional)')"
 [ "$CHECK" = 1 ] && exit 0
 
 [ $PY_OK = 1 ] || { echo "Python 3.11 to 3.14 is required: brew install python@3.13"; exit 1; }
