@@ -20,6 +20,10 @@ with a Snapdragon X Elite. Reports from other machines are welcome.
 - **Power-aware**: background work slows down on battery; on a Mac, Capy's low-power mode turns on by itself on low
   battery or with macOS Low Power Mode
 - **Capy Shield**: block general web requests and microphone or system-audio recording
+- **Screenshots** (⌃⌥S on a Mac, Ctrl+Alt+S on Windows): capture an area or a window, mark it up (arrows, boxes,
+  highlights, blur, text, numbered steps), measure pixels, pick colors, copy the text in a shot, pin a shot above every
+  app, or capture a long page while it scrolls (⌃⌥R, Ctrl+Alt+R). Each shot is copied, saved to Pictures › Capy
+  Screenshots and listed in Clipboard history
 
 ### "Do it for me" on each platform
 

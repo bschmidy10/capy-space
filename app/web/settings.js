@@ -59,9 +59,10 @@ async function showPrefs() {
     return;
   }
   const rows = [["hub_hotkey", "Open Capy Space (this window)", true], ["clicktodo_hotkey", "Click to Do", false],
-    ["captions_hotkey", "Live captions", false], ["files_hotkey", "Files", false], ["clipboard_hotkey", "Clipboard picker", false], ["minibar_hotkey", "Mini ask bar (over any app)", false]];
+    ["captions_hotkey", "Live captions", false], ["files_hotkey", "Files", false], ["clipboard_hotkey", "Clipboard picker", false], ["minibar_hotkey", "Mini ask bar (over any app)", false],
+    ["screenshot_hotkey", "Screenshot", false], ["scrollshot_hotkey", "Scrolling screenshot", false]];
   const shortcuts = `<h3>Keyboard shortcuts</h3>
-    <p class="muted" id="shortcutHelp">Focus a box, press your shortcut, then save. Delete turns off the Clipboard shortcut.</p>
+    <p class="muted" id="shortcutHelp">Focus a box, press your shortcut, then save. Delete turns off the Clipboard and Screenshot shortcuts.</p>
     ${(p.failed || []).length ? `<p class="pref-warning" role="status">Unavailable shortcuts: ${esc(p.failed.map(HOTKEY_LABEL).join(", "))}</p>` : ""}
     <div class="prefs">${rows.map(([k, label, copilot]) => `<div class="pref"><b>${label}</b>
       ${copilot ? `<label><input type="radio" name="hubkey" value="copilot" ${p[k] === "copilot" ? "checked" : ""}> Copilot key</label>
@@ -94,13 +95,13 @@ async function showPrefs() {
   for (const input of shortcutInputs) {
     const value = p[input.dataset.key];
     if (value && value !== "copilot") input.dataset.combo = value;
-    if (input.dataset.key === "clipboard_hotkey") input.title = "Press a shortcut, or Delete to turn it off.";
+    if (OFFABLE_HOTKEYS.includes(input.dataset.key)) input.title = "Press a shortcut, or Delete to turn it off.";
   }
   shortcutEdited();
   shortcutInputs.forEach((inp) => {
     inp.addEventListener("keydown", (e) => {
       if (["Tab", "Escape", "Control", "Alt", "Shift", "Meta"].includes(e.key)) return;
-      if (inp.dataset.key === "clipboard_hotkey" && ["Delete", "Backspace"].includes(e.key)) {
+      if (OFFABLE_HOTKEYS.includes(inp.dataset.key) && ["Delete", "Backspace"].includes(e.key)) {
         e.preventDefault();
         inp.dataset.combo = "off"; inp.value = "Off";
         shortcutEdited(); return;
@@ -138,8 +139,11 @@ async function showPrefs() {
 // ---------------------------------------------------------------- Mac shortcut editor
 // The Mac app registers its own global shortcuts from config.json. Settings records new keys, the server saves them,
 // and the app registers them again at once and reports any that another app already holds.
+// Windows shortcuts that Delete turns off (the others always open something).
+const OFFABLE_HOTKEYS = ["clipboard_hotkey", "screenshot_hotkey", "scrollshot_hotkey"];
 const MAC_SHORTCUTS = [["mac_hotkey", "Open Capy Space"], ["mac_minibar_hotkey", "Ask Capy (mini bar)"],
-  ["mac_clipboard_hotkey", "Clipboard picker"], ["mac_captions_hotkey", "Live captions"], ["mac_clicktodo_hotkey", "Click to Do"]];
+  ["mac_clipboard_hotkey", "Clipboard picker"], ["mac_captions_hotkey", "Live captions"], ["mac_clicktodo_hotkey", "Click to Do"],
+  ["mac_screenshot_hotkey", "Screenshot"], ["mac_scrollshot_hotkey", "Scrolling screenshot"]];
 const MAC_KEY_GLYPH = {ctrl:"⌃", option:"⌥", shift:"⇧", cmd:"⌘"};
 function macShortcutLabel(combo) {
   if (!combo) return "";
@@ -178,7 +182,7 @@ function wireMacShortcuts(prefs, revision) {
   const label = key => MAC_SHORTCUTS.find(([k]) => k === key)[1];
   const changes = () => Object.fromEntries(Object.entries(draft).filter(([key, value]) => value !== prefs[key]));
   const refresh = () => {
-    const used = Object.entries(draft).filter(([, value]) => value !== "off");
+    const used = Object.entries(draft).filter(([, value]) => value && value !== "off");
     const clash = used.find(([key, value]) => used.some(([other, v]) => other !== key && v === value));
     for (const input of inputs) {
       const key = input.dataset.macKey;
@@ -532,6 +536,11 @@ function renderMorePrefs(p, shortcuts) {
       ${tog("clipboard_auto_paste", "Paste when selecting in the Clipboard picker", "Paste into the app you opened the picker from. When off, Enter copies and Alt+Enter pastes.")}
       ${windows || mac ? tog("clipboard_images", "Save copied images", "Save copied images in Clipboard history. Images may contain private details.") : ""}
       ${windows || mac ? tog("clipboard_media", "Save formatting and file lists", "Keep supported text formatting and the paths of copied files in Clipboard history.") : ""}
+      ${windows || mac ? tog("screenshots", "Screenshots", `Capture an area or window (${mac ? "⌃⌥S" : "Ctrl+Alt+S"}) or a scrolling page (${mac ? "⌃⌥R" : "Ctrl+Alt+R"}), then mark it up, copy its text or pin it on top. Capy's own windows are left out.`) : ""}
+      ${windows || mac ? tog("screenshot_save", "Save screenshots as files", "Also save each screenshot as a PNG in the folder below.") : ""}
+      ${windows || mac ? tog("screenshot_history", "List screenshots in Clipboard history", "Keep each screenshot in Clipboard history, even when saving copied images is off.") : ""}
+      ${windows || mac ? `<div class="pref"><label for="pref-screenshot_folder"><b>Screenshots folder<br><span class="muted" style="font-weight:400">Empty uses Pictures › Capy Screenshots.</span></b></label>
+        <input id="pref-screenshot_folder" data-pk="screenshot_folder" class="hkrec" style="width:340px" value="${esc(p.screenshot_folder || "")}" placeholder="Pictures/Capy Screenshots"></div>` : ""}
       <div class="pref" style="align-items:flex-start"><label for="pref-files_roots"><b>Folders to index<br><span class="muted" style="font-weight:400">${mac ? "One full folder path per line. An empty list indexes no folders." : "One per line. Leave empty to use the default folders."}</span></b></label>
         <textarea id="pref-files_roots" data-pk="files_roots" data-list="1" rows="4" class="hkrec" style="width:340px" placeholder="${esc((p.files_roots_effective || []).join("\n"))}">${lines(p.files_roots)}</textarea></div>
     </div>

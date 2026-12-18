@@ -167,6 +167,7 @@ def text_in_rect(lines, rect):
 
 
 def copy_image(img: Image.Image):
+    shieldpolicy.require_unprotected()
     buf = io.BytesIO()
     img.convert("RGB").save(buf, "BMP")
     data = buf.getvalue()[14:]  # strip BITMAPFILEHEADER -> CF_DIB
@@ -185,6 +186,32 @@ def copy_image(img: Image.Image):
         user32.EmptyClipboard()
         user32.SetClipboardData(8, h)
         user32.CloseClipboard()
+
+
+def copy_text(text: str):
+    """Put text on the clipboard from any thread (Tk's clipboard needs the UI thread)."""
+    shieldpolicy.require_unprotected()
+    data = (text + "\0").encode("utf-16-le")
+    kernel32.GlobalAlloc.restype = ctypes.c_void_p
+    kernel32.GlobalAlloc.argtypes = [wt.UINT, ctypes.c_size_t]
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+    user32.SetClipboardData.argtypes = [wt.UINT, ctypes.c_void_p]
+    h = kernel32.GlobalAlloc(0x0002, len(data))
+    p = kernel32.GlobalLock(h)
+    ctypes.memmove(p, data, len(data))
+    kernel32.GlobalUnlock(h)
+    for _ in range(10):  # another app may hold the clipboard for a moment
+        if user32.OpenClipboard(None):
+            try:
+                user32.EmptyClipboard()
+                user32.SetClipboardData(13, h)  # CF_UNICODETEXT
+            finally:
+                user32.CloseClipboard()
+            return
+        time.sleep(0.02)
+    raise OSError("The clipboard is busy.")
 
 
 # --------------------------------------------------------------------------- LLM
@@ -596,6 +623,15 @@ class App:
                              daemon=True).start()
         if self.cfg.get("minibar_hotkey"):
             threading.Thread(target=hotkey_thread, args=(self.cfg["minibar_hotkey"], self.q, "minibar"), daemon=True).start()
+        self.shots = None
+        if self.cfg.get("screenshots", True):
+            import shotwin
+            self.shots = shotwin.ScreenshotTool(self.root, api=self._api, copy_image=copy_image, copy_text=copy_text,
+                                                ocr=ocr_lines)
+            for key, event in (("screenshot_hotkey", "screenshot"), ("scrollshot_hotkey", "scrollshot")):
+                spec = str(self.cfg.get(key) or mr.DEFAULT_CONFIG[key]).lower()
+                if spec != "off":
+                    threading.Thread(target=hotkey_thread, args=(spec, self.q, event), daemon=True).start()
         import minibar
         self.minibar = minibar.MiniBar(self.root)
         self.shelf = None
@@ -638,6 +674,8 @@ class App:
                         self.minibar.show()
                 elif kind == "dropshelf" and self.shelf is not None:
                     self.shelf.toggle()
+                elif kind in ("screenshot", "scrollshot") and self.shots and not self.overlay:
+                    self._safe(self.shots.capture, kind == "scrollshot")
                 elif kind == "files":
                     threading.Thread(target=hubwin.toggle_hub, args=(self.cfg, "files"), daemon=True).start()
                 elif kind == "callprompt":
@@ -660,12 +698,14 @@ class App:
         except Exception as exc:
             log.warning("quick file fixes: %s", exc)
 
-    def _api(self, path, body=None):
+    def _api(self, path, body=None, raw=None):
+        """Call the hub. `raw` sends bytes (a screenshot PNG) instead of a JSON body."""
         tok = (mr.DATA / "token.txt").read_text().strip()
         port = int(self.cfg["web_port"])
-        req = urllib.request.Request(f"http://127.0.0.1:{port}{path}",
-                                     json.dumps(body).encode() if body is not None else None,
-                                     {"Content-Type": "application/json", "X-MyRecall-Token": tok, "X-MyRecall": "1"})
+        data = raw if raw is not None else json.dumps(body).encode() if body is not None else None
+        kind = "application/octet-stream" if raw is not None else "application/json"
+        req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data,
+                                     {"Content-Type": kind, "X-MyRecall-Token": tok, "X-MyRecall": "1"})
         with hubipc.open_request(req, timeout=120) as response:
             return json.loads(response.read())
 
@@ -810,6 +850,8 @@ def main():
                 app.q.put(("hub", None))
             elif cmd == "dropshelf":  # the launcher's "Show drop shelf", or its Toolbox shortcut
                 app.q.put(("dropshelf", None))
+            elif cmd in ("screenshot", "scrollshot"):  # the hub's Tools page or the launcher
+                app.q.put((cmd, None))
             elif cmd.startswith("callprompt "):  # Capy Space saw a call app take the mic
                 name = re.sub(r"[^\w .+-]", "", cmd[11:])[:40]
                 if name:

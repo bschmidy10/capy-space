@@ -5,7 +5,8 @@ import Foundation
 /// this app also runs the server: quitting is the user's call, from the menu bar. "captions" shows or hides the
 /// Live Captions bar (on Windows that's the livecaptions helper's own "toggle"). "callprompt <App>" offers meeting
 /// notes for a call that app just started; "callstarted <App>" and "callended <App>" say notes started or stopped by
-/// themselves (app/meetings.py, CallWatcher). "clicktodo" opens Click to Do on the screen with the pointer. "dock"
+/// themselves (app/meetings.py, CallWatcher). "clicktodo" opens Click to Do on the screen with the pointer.
+/// "screenshot" and "scrollshot" start Capy Screenshot (Settings, the Tools page or the launcher asked). "dock"
 /// switches the hub between the compact side panel and the overlay (hubwin.toggle_dock on Windows).
 public struct OverlayCommand: Equatable, Sendable {
     public enum Verb: String, Sendable {
@@ -20,6 +21,9 @@ public struct OverlayCommand: Equatable, Sendable {
         case clickToDo = "clicktodo"
         /// Show or hide the drop shelf (the launcher's "Show drop shelf", app/toolbox_tools/dropshelf.py).
         case dropShelf = "dropshelf"
+        /// Capy Screenshot: capture an area or window, or start a scrolling capture.
+        case screenshot
+        case scrollshot = "scrollshot"
         case dock
 
         var takesApp: Bool { self == .callPrompt || self == .callStarted || self == .callEnded }

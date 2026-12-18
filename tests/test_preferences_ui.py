@@ -54,7 +54,8 @@ async function exercise(page) {
     window.reads = [];
     window.writes = [];
     const macDefaults = {mac_hotkey:"option+space", mac_clipboard_hotkey:"ctrl+option+v",
-      mac_minibar_hotkey:"ctrl+option+a", mac_captions_hotkey:"ctrl+option+l", mac_clicktodo_hotkey:"ctrl+option+q"};
+      mac_minibar_hotkey:"ctrl+option+a", mac_captions_hotkey:"ctrl+option+l", mac_clicktodo_hotkey:"ctrl+option+q",
+      mac_screenshot_hotkey:"ctrl+option+s", mac_scrollshot_hotkey:"ctrl+option+r"};
     window.macShortcuts = {platform:"macos", ...macDefaults, defaults:macDefaults, failed:[]};
     window.api = async (path, body) => {
       if (mac && path === "/api/hub/prefs") {
