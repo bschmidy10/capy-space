@@ -341,6 +341,16 @@ def post(h, c, u, env, app):
             return h._json({"ok": ok})
         if u.path == "/api/llm/prepare":  # the panel opened or the ask box got focus: load the chat model now
             return h._json({"started": app.prepare_llm(env.cfg)})
+        if u.path == "/api/toolbox":
+            return h._json(app.toolbox_save(env.cfg, body))
+        if u.path.startswith("/api/toolbox/"):
+            import toolbox
+            match = re.fullmatch(r"/api/toolbox/([a-z][a-z0-9_-]{0,31})/open", u.path)
+            if not match:
+                return h._json({"error": "Unknown Toolbox route."}, 404)
+            action = str(body.get("action") or body.get("shortcut") or "open")[:64]
+            result = toolbox.open_tool(env.cfg, match[1], action)
+            return h._json(result, 200 if result.get("ok") else 404 if result.get("error") == "Unknown tool." else 409)
         if u.path == "/api/hub/prefs":
             return h._json(app.save_mac_prefs(env.cfg, body) if sys.platform == "darwin" else app.save_prefs(env.cfg, body))
         if u.path == "/api/create":

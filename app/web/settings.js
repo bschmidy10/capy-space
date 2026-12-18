@@ -234,7 +234,8 @@ function wireMacShortcuts(prefs, revision) {
       saving = false; refresh(); status.textContent = result.error; return;
     }
     for (const [key] of MAC_SHORTCUTS) if (key in result) prefs[key] = result[key];
-    const failed = await applied([]);
+    // Toolbox shortcuts are reported in Settings › Toolbox, so this list names only the core shortcuts.
+    const failed = (await applied([])).filter(key => MAC_SHORTCUTS.some(([k]) => k === key));
     if (revision !== navRevision) return;
     saving = false;
     refresh();
