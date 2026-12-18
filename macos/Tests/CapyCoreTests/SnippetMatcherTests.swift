@@ -24,7 +24,7 @@ final class SnippetMatcherTests: XCTestCase {
         var matcher = SnippetMatcher(triggers: [";sig"])
         XCTAssertEqual(type(";sx", into: &matcher), [])
         matcher.backspace()
-        XCTAssertEqual(type("ig", into: &matcher), [])  // ";sig" was never typed as such: ";s" + "ig" after fixing x
+        XCTAssertEqual(type("ig", into: &matcher), [";sig"])  // the typo was fixed, so ";sig" is what's on screen
         matcher.reset()
         XCTAssertEqual(type(";si", into: &matcher), [])
         XCTAssertNil(matcher.feed("\r"))
