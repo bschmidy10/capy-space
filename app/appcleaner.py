@@ -402,5 +402,5 @@ def dispatch_post(action: str, body: dict) -> dict:
     if action == "quit":
         return quit_app(path)
     if action == "remove":
-        return remove(path, body.get("items"))
+        return remove(path, body.get("items") or [])
     raise LookupError("Unknown uninstaller action.")

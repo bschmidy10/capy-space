@@ -36,10 +36,12 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 from osenv import profile_root
 
 log = logging.getLogger("keepawake")
+windll: Any = getattr(ctypes, "windll", None)  # Windows only
 IS_MAC, IS_WINDOWS = sys.platform == "darwin", sys.platform == "win32"
 STATE = profile_root() / "data" / "keep_awake.json"
 TICK_S = 15
@@ -61,7 +63,7 @@ PARTIAL = (".crdownload", ".download", ".part", ".partial", ".opdownload", ".ari
 PARTIAL_FRESH_S = 300  # an unfinished download counts while it was written to in the last 5 minutes
 ANY_FRESH_S = 45  # any file in Downloads that changed this recently (a download that writes straight to its name)
 
-DEFAULT = {
+DEFAULT: dict[str, Any] = {
     "manual": None,  # {"until": epoch seconds or 0 for indefinitely, "display": bool, "started": epoch}
     "rules": {"downloads": False, "apps": False, "presenting": False},
     "apps": ["Zoom"],
@@ -82,7 +84,8 @@ def load() -> dict:
     except (OSError, ValueError):
         saved = {}
     s = {**DEFAULT, **(saved if isinstance(saved, dict) else {})}
-    s["rules"] = {**DEFAULT["rules"], **(s.get("rules") if isinstance(s.get("rules"), dict) else {})}
+    rules = s.get("rules")
+    s["rules"] = {**DEFAULT["rules"], **(rules if isinstance(rules, dict) else {})}
     return s
 
 
@@ -145,7 +148,7 @@ def configure(body: dict) -> dict:
             apps = body["apps"]
             if not isinstance(apps, list) or len(apps) > 20 or not all(isinstance(a, str) for a in apps):
                 raise ValueError("Choose up to 20 apps.")
-            cleaned = []
+            cleaned: list[str] = []
             for a in apps:
                 a = a.strip()
                 if a and len(a) <= 80 and a.lower() not in (c.lower() for c in cleaned):
@@ -301,9 +304,9 @@ def _mac_presenting() -> str:
 
 def _win_presenting() -> str:
     state = ctypes.c_int()
-    if ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state)) == 0 and state.value == 4:
+    if windll.shell32.SHQueryUserNotificationState(ctypes.byref(state)) == 0 and state.value == 4:
         return "Presentation mode"  # QUNS_PRESENTATION_MODE (Windows Mobility Center / presentationsettings)
-    user32 = ctypes.windll.user32
+    user32 = windll.user32
     hwnd = user32.GetForegroundWindow()
     if hwnd:
         cls = ctypes.create_unicode_buffer(64)
@@ -323,17 +326,17 @@ def _known_folder(guid: str) -> Path:
     g = GUID()
     ctypes.memmove(g.b, uuid.UUID(guid).bytes_le, 16)
     p = ctypes.c_wchar_p()
-    if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(g), 0, None, ctypes.byref(p)) != 0:
+    if windll.shell32.SHGetKnownFolderPath(ctypes.byref(g), 0, None, ctypes.byref(p)) != 0:
         raise OSError("SHGetKnownFolderPath failed")
     try:
-        return Path(p.value)
+        return Path(p.value or "")
     finally:
-        ctypes.windll.ole32.CoTaskMemFree(p)
+        windll.ole32.CoTaskMemFree(p)
 
 
 def _win_process_paths() -> list[str]:
     import ctypes.wintypes as wt
-    psapi, kernel32 = ctypes.windll.psapi, ctypes.windll.kernel32
+    psapi, kernel32 = windll.psapi, windll.kernel32
     kernel32.OpenProcess.restype = wt.HANDLE
     arr = (wt.DWORD * 4096)()
     needed = wt.DWORD()
@@ -420,7 +423,7 @@ class _WinHold(_Hold):
         threading.Thread(target=self._run, name="keep-awake", daemon=True).start()
 
     def _run(self):
-        kernel32 = ctypes.windll.kernel32
+        kernel32 = windll.kernel32
         kernel32.SetThreadExecutionState.restype = ctypes.c_uint32
         kernel32.SetThreadExecutionState.argtypes = [ctypes.c_uint32]
         current = object()
