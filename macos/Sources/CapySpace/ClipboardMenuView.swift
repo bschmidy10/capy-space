@@ -49,6 +49,12 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
 
     var query: String { searchField.stringValue }
 
+    /// The tallest the list grows before it scrolls: shorter in the full menu-bar hub, taller when the clipboard
+    /// shortcut opens the popover on the clipboard alone.
+    var maxListHeight: CGFloat = 344 {
+        didSet { if maxListHeight != oldValue { render() } }
+    }
+
     init(client: HubClient) {
         self.client = client
         super.init(frame: .zero)
@@ -191,7 +197,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
 
     private func render() {
         let rows = entries.indices.reduce(CGFloat(0)) { $0 + rowHeight($1) + table.intercellSpacing.height }
-        scrollHeight.constant = min(max(rows, 0) + (entries.isEmpty ? 0 : 6), 344)
+        scrollHeight.constant = min(max(rows, 0) + (entries.isEmpty ? 0 : 6), maxListHeight)
         scroll.isHidden = entries.isEmpty
         hint.isHidden = entries.isEmpty
         messageButton.isHidden = true

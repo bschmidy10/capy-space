@@ -359,6 +359,7 @@ def state(cfg: dict, platform: str) -> dict:
             "id": tool.id, "name": tool.name, "summary": tool.summary, "on": on,
             "hotkey": main, "label": label(main, platform), "default": normalize(default_hotkey(tool, platform), platform),
             "managed": tool.managed, "page": tool.page, "native": tool.opener is None and not tool.page,
+            "order": tool.order,
             "shortcuts": [{"id": s.id, "title": s.title, "hotkey": _chosen_shortcut(cfg, tool, s, platform),
                            "label": label(_chosen_shortcut(cfg, tool, s, platform), platform),
                            "default": normalize(getattr(s, platform), platform)} for s in tool.shortcuts],
