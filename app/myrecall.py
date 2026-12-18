@@ -3889,6 +3889,8 @@ def main():
         import hubwin
         if hubwin.overlay_on():  # start the overlay host hidden, so the first Copilot key press is instant
             threading.Thread(target=hubwin.overlay_cmd, args=("", cfg), daemon=True).start()
+    import keepawake  # toolbox: keep the computer awake by hand or by rule (downloads, apps, presenting)
+    threading.Thread(target=keepawake.loop, args=(lambda: cfg, stop), name="keep-awake", daemon=True).start()
     threading.Thread(target=deep_idle_loop, args=(stop,), name="deep-idle", daemon=True).start()
     threading.Thread(target=llm_idle_loop, args=(cfg, stop), name="llm-idle", daemon=True).start()
     threading.Thread(target=SELFCHECK.schedule, args=(cfg, embedder, selfcheck_ctx(), stop), name="selfcheck", daemon=True).start()

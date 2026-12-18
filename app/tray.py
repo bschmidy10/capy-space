@@ -155,6 +155,7 @@ class Supervisor:
         seen_prompt = seen_end = seen_rec = None
         while not self.quitting:
             self.status = self.api("/api/status") or {}
+            self.awake = self.api("/api/keepawake") or {}
             mt = self.status.get("meeting") or {}
             call = mt.get("call") or {}
             now = set((mt.get("processing") or {}).keys())
@@ -212,6 +213,34 @@ class Supervisor:
         self.status = self.api("/api/status") or self.status
         self.refresh()
 
+    # ---- Keep awake (app/keepawake.py): a session from this menu, rules in Tools › Keep awake
+    AWAKE_TIMES = ((30, "For 30 minutes"), (60, "For 1 hour"), (120, "For 2 hours"), (300, "For 5 hours"))
+
+    def awake_manual(self) -> bool:
+        return bool((getattr(self, "awake", None) or {}).get("manual"))
+
+    def awake_for(self, until) -> bool:
+        m = (getattr(self, "awake", None) or {}).get("manual")
+        return bool(m) and (m.get("until") or 0) == until
+
+    def awake_title(self) -> str:
+        a = getattr(self, "awake", None) or {}
+        m = a.get("manual")
+        if m and m.get("until"):
+            return "Keep awake: on until " + time.strftime("%H:%M", time.localtime(m["until"]))
+        return "Keep awake: on" if a.get("active") else "Keep awake"
+
+    def keep_awake(self, minutes):
+        def go():
+            r = self.api("/api/keepawake/stop", {}) if minutes is False else \
+                self.api("/api/keepawake/start", {"minutes": minutes, "display": True})
+            if r is not None:
+                self.awake = r
+            elif minutes is not False:
+                self.notify("Keep awake", "Couldn't keep the PC awake. Is Capy Space running?")
+            self.refresh()
+        threading.Thread(target=go, daemon=True).start()
+
     def notify(self, title, msg):
         if (self.status or {}).get("quiet"):  # Do not disturb, presenting or full screen: stay silent
             return
@@ -244,6 +273,12 @@ class Supervisor:
                              lambda: threading.Thread(target=self.toggle_meeting, daemon=True).start(),
                              checked=self.meeting_recording),
             pystray.MenuItem("Meeting notes…", lambda: self.open_hub("meetings")),
+            pystray.MenuItem(lambda item: self.awake_title(), pystray.Menu(
+                pystray.MenuItem("Until I turn it off", lambda: self.keep_awake(None), checked=lambda item: self.awake_for(0)),
+                *[pystray.MenuItem(label, (lambda m: lambda: self.keep_awake(m))(m)) for m, label in self.AWAKE_TIMES],
+                pystray.MenuItem("Turn off", lambda: self.keep_awake(False), enabled=lambda item: self.awake_manual()),
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem("Rules…", lambda: self.open_hub("keepawake")))),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Pause recording", lambda: self.api("/api/resume" if self.status.get("paused") else "/api/pause", {}),
                              checked=paused),

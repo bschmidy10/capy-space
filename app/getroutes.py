@@ -93,6 +93,11 @@ def get(h, c, u, qs, env, app):
                                "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:; "
                                "style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; "
                                "base-uri 'none'; frame-ancestors 'none'"})
+        if u.path.startswith(("/api/keepawake", "/api/appcleaner/")):  # toolbox: keep awake, app uninstaller
+            import toolboxroutes
+            routed = toolboxroutes.get(h, u, qs, env, app)
+            if routed is not toolboxroutes.NOT_HANDLED:
+                return routed
         if u.path == "/api/power":  # power modes + live battery numbers
             import powermodes
             return h._json(powermodes.describe() | {"npu_running": (app._llm_power[0] or "").rstrip("?") or None,
@@ -396,7 +401,8 @@ def get(h, c, u, qs, env, app):
             return h._send(200, (app.WEB_DIR / u.path[1:]).read_bytes(), "text/css; charset=utf-8")
         if u.path in ("/app.js", "/app-images.js", "/app-status.js", "/settings.js", "/hub.js", "/hub-voice.js",
                      "/hub-conversation.js", "/hub-web.js", "/hub-routing.js", "/meetings.js", "/i18n.js", "/translations.js",
-                     "/ui.js", "/features.js", "/toolsview.js", "/devicechecks.js", "/snippets.js") or u.path in capyutilities.ASSETS:
+                     "/ui.js", "/features.js", "/toolsview.js", "/devicechecks.js", "/snippets.js", "/keepawake.js",
+                     "/appcleaner.js") or u.path in capyutilities.ASSETS:
             return h._send(200, (app.WEB_DIR / u.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
         if u.path in ("/icon-192.png", "/favicon-32.png", "/favicon.ico"):
             p = app.WEB_DIR / ("favicon-32.png" if u.path == "/favicon.ico" else u.path[1:])
