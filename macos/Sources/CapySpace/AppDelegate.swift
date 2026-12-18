@@ -708,6 +708,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         add(advanced, "Remove Capy Space from This Mac…", #selector(removeCapy))
         menu.addItem(.separator())
         add(menu, "Quit Capy Space", #selector(quit), key: "q")
+        // Symbols beside the everyday commands, as in macOS's own menus, so they're found at a glance.
+        let symbols = ["Open Capy Space": "macwindow", "Ask Capy…": "sparkles", "Click to Do": "cursorarrow.rays",
+                       "Keep Awake": "cup.and.saucer", "Take Screenshot": "camera.viewfinder",
+                       "Scrolling Screenshot": "arrow.down.doc", "Window Layouts": "rectangle.split.2x1",
+                       "All Tools": "square.grid.2x2", "Open as Window": "macwindow.on.rectangle",
+                       "Dock as Side Panel": "sidebar.right", "Pause screen history": "pause.circle",
+                       "Settings…": "gearshape", "Check for Updates…": "arrow.triangle.2.circlepath"]
+        for item in menu.items {
+            if let name = symbols[item.title] { item.image = NSImage(systemSymbolName: name, accessibilityDescription: nil) }
+        }
 
         statusMenu = menu
         statusItem = item
@@ -1297,6 +1307,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         } else {
             pauseItem?.title = paused ? "Resume screen history" : "Pause screen history"
         }
+        pauseItem?.image = NSImage(systemSymbolName: paused ? "play.circle" : "pause.circle", accessibilityDescription: nil)
     }
 
     @objc private func quit() { NSApp.terminate(nil) }
