@@ -946,8 +946,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         permissions?.show()
     }
 
-    /// First launch: show the checkup once, after the model download offer has had its turn. Later launches only
-    /// mention it when Screen Recording, which screen history needs, has been turned off.
+    /// First launch: show the checkup once, after the model download offer has had its turn. After that it opens
+    /// only from the menu or Settings.
     private func offerPermissionsCheckupOnce() {
         guard !UserDefaults.standard.bool(forKey: Self.checkupShownPreference) else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
