@@ -54,3 +54,21 @@ Snippets never run in password fields or while secure keyboard entry is on. Type
 memory and are never stored or sent; only a matched trigger reaches Capy. On a Mac, snippets need **Input Monitoring**
 and **Accessibility** for Capy Space. On Windows a small helper (`snippets_win.py`) watches the keyboard and types the
 text; new lines go in as Shift+Enter so chat apps don't send a half-written message.
+
+## Quick file fixes
+
+Open **Tools → Quick file fixes**, or type “shrink”, “convert” or “rename” in the launcher. You can also select files in Finder or Explorer and right-click. On a Mac, choose **Quick Actions** or **Services**, then **Quick fix with Capy**, **Shrink with Capy** or **Add to Capy drop shelf**. On Windows, choose **Capy Space → Quick fix** or **Shrink**. Windows 11 shows these under **Show more options**.
+
+- **Shrink** saves a smaller copy beside each picture, PDF or video. Choose **Light**, **Balanced** or **Smallest**. If a file is already as small as Capy can make it, no copy is saved.
+- **Resize** sets the longest side of a picture in pixels, or scales it by a percentage.
+- **Convert** turns pictures into JPG, PNG, WebP, PDF or HEIC. HEIC needs a Mac. It turns videos into MP4, MOV, GIF or M4A audio.
+- **Make a PDF** puts pictures into one PDF, one page each. **Combine PDFs** joins PDFs in the order shown.
+- **Rename** previews new names from a pattern. The pattern can use `{name}`, `{n}`, `{n:02}`, `{date}` and `{parent}`, along with find and replace and a naming style. **Suggest names with AI** asks Capy's local model for descriptive names based on each file's name, dates and a short text snippet. You can edit any name before you rename. **Undo last rename** puts the old names back.
+
+Originals are never changed or overwritten. Everything runs on this computer. Videos need ffmpeg (`winget install Gyan.FFmpeg` or `brew install ffmpeg`). Without ffmpeg, a Mac can still shrink and convert videos to MP4 or MOV with its built-in `avconvert`. AI names need Capy to be unlocked. Patterns work while it's locked.
+
+## Drop shelf
+
+Start dragging files, then shake the pointer quickly from side to side. A small shelf appears under the pointer. Drop the files on it, go to wherever they need to be, then drag them out again. Drag the pile at the top to take them all, or drag single files from the list. On Windows you can select several files in the list first. Files you drag out leave the shelf. **Quick fix** opens the files in Quick file fixes. **Share** (Mac) or **Copy** (Windows) passes them on. **✕** clears the shelf.
+
+Turn the shelf off, or give it a shortcut, in **Settings → Toolbox**. While the mouse button is up, watching for the shake costs almost nothing. The pointer is only sampled while you hold the button.

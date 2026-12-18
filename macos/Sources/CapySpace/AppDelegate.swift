@@ -61,6 +61,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var minibarHotKey: GlobalHotKey?
     private var minibarSpec: HotkeySpec?
     private var minibar: MiniBarPanel?
+    /// Shake while dragging files (Toolbox "dropshelf").
+    private var dropShelf: DropShelf?
     private var companion: ActiveCompanion?
     private var menuBarIcon: MenuBarIcon?
     private var widgetFeed: WidgetFeed?
@@ -184,6 +186,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             client.call("/api/hub/inject", body: ["text": question]) { _ in self?.overlay?.show(view: "home") }
         }
         companion.openHub = { [weak self] view in self?.overlay?.show(view: view) }
+        let shelf = DropShelf()
+        shelf.onFix = { [weak self] urls in self?.openFileFixes(urls.map(\.path)) }
+        dropShelf = shelf
+        ToolboxHub.shared.handle("dropshelf") { [weak shelf] in shelf?.toggle() }
         // The desktop widget reads a snapshot this app keeps current (only while a widget is on the desktop).
         if let feed = WidgetFeed(client: client) {
             feed.log = { [weak overlay] message in overlay?.log(message) }
@@ -256,6 +262,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         case .imageReady: postActivity("A Capy image is ready", view: "create")
         case .scoreFinal: postActivity("A game you follow has a final score", view: "scoreboard")
         case .clickToDo: openClickToDo()
+        case .dropShelf: dropShelf?.toggle()
         case .dock: overlay.toggleSidePanel()
         case .callPrompt: if let app = command.app { callPrompt?.show(app: app) }
         case .callStarted:
@@ -421,6 +428,80 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 self?.overlay?.show(view: "home")
             }
         }
+    }
+
+    // MARK: Quick file fixes and the drop shelf from Finder
+
+    /// Every local file a Finder service was given, or [] with the reason in `error`.
+    private func serviceFiles(_ pasteboard: NSPasteboard, _ error: AutoreleasingUnsafeMutablePointer<NSString?>?) -> [String] {
+        let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        let paths = urls.compactMap { $0.isFileURL && ($0.host == nil || $0.host == "" || $0.host == "localhost") ? $0.path : nil }
+        if paths.isEmpty { error?.pointee = "Select files in Finder first." }
+        return paths
+    }
+
+    /// Hand files to Quick file fixes and open it (Finder's Quick Actions and the drop shelf's Quick fix).
+    func openFileFixes(_ paths: [String], op: String = "") {
+        Task {
+            guard let client = try? await readyClient(), !terminating else { return }
+            client.call("/api/filefix/stage", body: ["paths": Array(paths.prefix(200)), "op": op]) { [weak self] _ in
+                self?.overlay?.show(view: "filefix")
+            }
+        }
+    }
+
+    /// "Quick fix with Capy": the selected files open in Quick file fixes.
+    @objc(fixFilesWithCapy:userData:error:)
+    func fixFilesWithCapy(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>?) {
+        let paths = serviceFiles(pasteboard, error)
+        if !paths.isEmpty { openFileFixes(paths) }
+    }
+
+    /// "Shrink with Capy": smaller copies are saved beside the originals straight away, then a notification says
+    /// how much was saved.
+    @objc(shrinkFilesWithCapy:userData:error:)
+    func shrinkFilesWithCapy(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>?) {
+        let paths = serviceFiles(pasteboard, error)
+        guard !paths.isEmpty else { return }
+        Task {
+            guard let client = try? await readyClient(), !terminating else { return }
+            client.call("/api/filefix/start", body: ["op": "shrink", "paths": Array(paths.prefix(200)),
+                                                     "opts": ["level": "balanced"]], includeErrors: true) { [weak self] reply in
+                guard let id = reply?["id"] as? String else {
+                    self?.postActivity((reply?["error"] as? String) ?? "Capy couldn’t shrink those files.", view: "filefix", unique: true)
+                    return
+                }
+                self?.followShrink(id, client: client, polls: 0)
+            }
+        }
+    }
+
+    private func followShrink(_ id: String, client: HubClient, polls: Int) {
+        client.call("/api/filefix/job", body: ["id": id]) { [weak self] reply in
+            guard let self, let reply, let state = reply["state"] as? String else { return }
+            if state == "queued" || state == "running" {
+                guard polls < 7200 else { return }  // an hour of video
+                Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.followShrink(id, client: client, polls: polls + 1) }
+                }
+                return
+            }
+            let results = reply["results"] as? [[String: Any]] ?? []
+            let done = results.filter { $0["out"] != nil }.count
+            let failed = results.filter { $0["error"] != nil }.count
+            let saved = max(0, ((reply["before"] as? Double) ?? 0) - ((reply["after"] as? Double) ?? 0))
+            var text = done == 0 ? "Those files are already as small as Capy can make them."
+                : "Saved \(ByteCountFormatter.string(fromByteCount: Int64(saved), countStyle: .file)) on \(done) file\(done == 1 ? "" : "s"). The smaller copies are beside the originals."
+            if failed > 0 { text += " \(failed) couldn’t be shrunk: open Quick file fixes to see why." }
+            self.postActivity(text, view: "filefix", unique: true)
+        }
+    }
+
+    /// "Add to Capy drop shelf": park the selected files on the shelf.
+    @objc(addFilesToDropShelf:userData:error:)
+    func addFilesToDropShelf(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>?) {
+        let paths = serviceFiles(pasteboard, error)
+        if !paths.isEmpty { dropShelf?.add(paths.map { URL(fileURLWithPath: $0) }) }
     }
 
     func showCapy() { overlay?.show(view: "home") }
@@ -825,6 +906,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         toolbox.log = { [weak self] line in self?.overlay?.log(line) }
         toolbox.openPage = { [weak self] page in self?.overlay?.toggle(view: page) }
         failed += toolbox.register(root: paths.root)
+        dropShelf?.enabled = !ToolboxBindings.isSwitchedOff("dropshelf", config: try? Data(contentsOf: paths.config))
         return failed
     }
 

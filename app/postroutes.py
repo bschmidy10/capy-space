@@ -45,6 +45,9 @@ def post(h, c, u, env, app):
         return devicechecks.handle_post(h, u.path.removeprefix("/api/device-checks/"), env.device_checks)
     if u.path.startswith("/api/utilities/"):
         return capyutilities.handle(h, u.path, env.utilities)
+    if u.path.startswith("/api/filefix/"):  # quick file fixes: reads its own bounded body
+        import filefix
+        return filefix.handle(h, u.path, env.utilities)
     if u.path == "/api/unlock":  # shows the Windows Hello prompt and waits for it
         return h._json(app.LOCK.unlock(env.cfg))
     if u.path == "/api/lock":

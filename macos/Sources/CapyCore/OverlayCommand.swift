@@ -18,6 +18,8 @@ public struct OverlayCommand: Equatable, Sendable {
         case callStarted = "callstarted"
         case callEnded = "callended"
         case clickToDo = "clicktodo"
+        /// Show or hide the drop shelf (the launcher's "Show drop shelf", app/toolbox_tools/dropshelf.py).
+        case dropShelf = "dropshelf"
         case dock
 
         var takesApp: Bool { self == .callPrompt || self == .callStarted || self == .callEnded }
@@ -25,7 +27,7 @@ public struct OverlayCommand: Equatable, Sendable {
 
     public static let views: Set<String> = [
         "home", "context", "prefs", "meetings", "files", "clipboard", "tools", "agent",
-        "capyplugins", "capyshield", "capysend", "capyfind", "timeline", "create", "scoreboard",
+        "capyplugins", "capyshield", "capysend", "capyfind", "timeline", "create", "scoreboard", "filefix",
     ]
     public static let maxLength = 64
 
