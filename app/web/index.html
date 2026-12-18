@@ -613,6 +613,7 @@
 .utility-mark .ico { width:.82em; height:.82em; }
 .utility-mark.capysend { background:var(--utility-fill); }
 .utility-mark.capyfind { background:var(--utility-fill); }
+.utility-mark.filefix { background:var(--utility-fill); }
 .utility-mark.capyshield { background:var(--utility-fill); }
 .capytools :where(details.mrec,details.row,details.utility-client) { display:block; }
 .capytools :where(details>summary) { cursor:pointer; }
@@ -900,6 +901,7 @@
   <div id="toolGroups"><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="files"></span>Files and history</summary><div class="nav">
 <button data-description="Search local filenames or ask about matching files." data-keywords="capy find search filename folders meaning semantic" data-nav="files" data-icon="files" title="Files"><span class="lbl">Files</span></button>
 <button data-description="Transfer files to another device." data-keywords="share transfer nearby device" data-nav="capysend" data-icon="capysend" title="Capy Send"><span class="lbl">Capy Send</span></button>
+<button data-description="Shrink, resize, convert or rename files." data-keywords="compress smaller convert resize rename batch heic jpg png webp pdf video gif" data-nav="filefix" data-icon="filefix" title="Quick file fixes"><span class="lbl">Quick file fixes</span></button>
 <button data-utility="capyshield" data-icon="capyshield" data-keywords="capy shield privacy redact mask preview" data-description="Mask private details before sharing.">Redact an image</button>
 <button data-description="Find, pin, and reuse copied items." data-keywords="paste history pins maccy" data-nav="clipboard" data-icon="clipboard"><span class="lbl">Clipboard</span></button>
 <button data-description="Type a short trigger like ;sig and Capy types the rest." data-keywords="text expansion textexpander abbreviations autotext signature" data-nav="snippets" data-icon="snippets"><span class="lbl">Snippets</span></button>
@@ -913,7 +915,9 @@
 <button data-description="Open the Windows camera settings." data-nav="camera" data-icon="camera" data-windows-only hidden><span class="lbl">Camera effects</span></button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="clicktodo"></span>Desktop actions</summary><div class="nav">
 <button data-description="Review and approve steps for a desktop task." data-keywords="automate control desktop" data-nav="agent" data-icon="agent"><span class="lbl">Do it for me</span></button>
 <button data-description="Choose something on screen to act on." data-nav="clicktodo" data-icon="clicktodo" data-desktop-only hidden><span class="lbl">Click to Do</span></button>
-<button data-description="Find a Windows setting by describing it." data-nav="settings" data-icon="settings" data-windows-only hidden><span class="lbl">Change Windows settings</span></button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="capyplugins"></span>Extensions</summary><div class="nav">
+<button data-description="Find a Windows setting by describing it." data-nav="settings" data-icon="settings" data-windows-only hidden><span class="lbl">Change Windows settings</span></button>
+<button data-description="Stop the computer sleeping for a while, or while you download, call or present." data-keywords="amphetamine caffeine caffeinate sleep awake insomnia presenting zoom download" data-nav="keepawake" data-icon="awake"><span class="lbl">Keep awake</span></button>
+<button data-description="Remove an app and the files it left behind, with undo." data-keywords="appcleaner uninstall remove delete leftovers cleanup" data-nav="appcleaner" data-icon="trash" data-mac-only hidden><span class="lbl">Uninstall apps</span></button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="capyplugins"></span>Extensions</summary><div class="nav">
 <button data-description="Browse optional tasks and integrations." data-nav="capyplugins" data-icon="capyplugins">Plugins</button>
 <button data-description="Follow live scores for your leagues." data-nav="scoreboard" data-icon="scoreboard">Sports scores</button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="chat"></span>Help and shortcuts</summary><div class="nav">
 <button data-description="Read recent Capy Space changes." data-nav="whatsnew" id="wnBtn" data-icon="whatsnew"><span class="lbl">What's new</span></button>
@@ -972,9 +976,12 @@
 <script src="/shieldimage.js"></script>
 <script src="/capysend.js"></script>
 <script src="/capyfind.js"></script>
+<script src="/filefix.js"></script>
 <script src="/capyshield.js"></script>
 <script src="/capyplugins.js"></script>
 <script src="/scoreboard.js"></script>
+<script src="/keepawake.js"></script>
+<script src="/appcleaner.js"></script>
 <script src="/toolsview.js"></script>
 <script src="/snippets.js"></script>
 </body>

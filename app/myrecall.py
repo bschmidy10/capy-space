@@ -140,6 +140,12 @@ DEFAULT_CONFIG = {
     "llm_autostart": True,
     "clicktodo": True,
     "clicktodo_hotkey": "ctrl+alt+q",
+    "screenshots": True,                  # Capy Screenshot: capture, mark up, copy text, pin and scrolling capture
+    "screenshot_hotkey": "ctrl+alt+s",    # area or window (Space switches), Enter for the whole screen
+    "scrollshot_hotkey": "ctrl+alt+r",    # scrolling capture
+    "screenshot_save": True,              # also save each shot as a PNG in screenshot_folder
+    "screenshot_folder": "",              # empty: Pictures/Capy Screenshots
+    "screenshot_history": True,           # list each shot in clipboard history
     "livecaptions": True,
     "captions_hotkey": "ctrl+alt+l",
     "captions_source": "system",          # "system" (what's playing) or "mic"
@@ -2336,13 +2342,15 @@ def helper_alive(name: str) -> bool:
             return False
         except OSError:
             return True
-HOTKEY_KEYS = ("hub_hotkey", "clicktodo_hotkey", "captions_hotkey", "files_hotkey", "minibar_hotkey", "clipboard_hotkey")
+HOTKEY_KEYS = ("hub_hotkey", "clicktodo_hotkey", "captions_hotkey", "files_hotkey", "minibar_hotkey", "clipboard_hotkey",
+               "screenshot_hotkey", "scrollshot_hotkey")
 # The Mac app registers its own shortcuts from these keys (see macos/Sources/CapyCore/HotkeySpec.swift, which holds the
 # same defaults). Settings saves them here and then asks the app to register them again. The mini bar has no shortcut
 # until one is set: ⌥Space and the overlay are the main way to ask.
 MAC_HOTKEY_DEFAULTS = {"mac_hotkey": "option+space", "mac_clipboard_hotkey": "ctrl+option+v",
                        "mac_minibar_hotkey": "off", "mac_captions_hotkey": "ctrl+option+l",
-                       "mac_clicktodo_hotkey": "ctrl+option+q"}
+                       "mac_clicktodo_hotkey": "ctrl+option+q", "mac_screenshot_hotkey": "ctrl+option+s",
+                       "mac_scrollshot_hotkey": "ctrl+option+r"}
 _MAC_HOTKEY = re.compile(r"((cmd|ctrl|option|shift)\+){0,4}([a-z0-9]|f\d{1,2}|space|[-=\[\];',./`\\])")
 
 
@@ -2463,6 +2471,8 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "history_max_gb": (int, 0, 10000), "history_compact_days": (int, 0, 3650),
     "llm_context_tokens": (int, 4096, 32768), "llm_threads": (int, 0, 128), "llm_smart": (bool, None, None),
     "exclude_processes": (list, None, None), "exclude_title_keywords": (list, None, None), "app_history_rules": (list, None, None),
+    "screenshots": (bool, None, None), "screenshot_save": (bool, None, None), "screenshot_history": (bool, None, None),
+    "screenshot_folder": (str, None, None),
     "clicktodo": (bool, None, None), "livecaptions": (bool, None, None), "fileindex": (bool, None, None), "files_index_code": (bool, None, None),
     "files_roots": (list, None, None), "captions_translate_to": (str, None, None), "captions_source": (str, None, None),
     "meetings_detect": (str, None, None), "meetings_detect_ignore": (list, None, None), "meetings_autostop": (bool, None, None),
@@ -2560,10 +2570,10 @@ def _apply_prefs(cfg, body):
                 if not v and sys.platform != "darwin":
                     v = None
         elif typ is str:
-            v = str(v)[:400 if k == "backup_folder" else 80 if k in ("web_home_city", "web_brave_key") else 40].strip()
+            v = str(v)[:400 if k in ("backup_folder", "screenshot_folder") else 80 if k in ("web_home_city", "web_brave_key") else 40].strip()
             if k in PREF_CHOICES and v not in PREF_CHOICES[k]:
                 continue
-            if k == "backup_folder" and v and not Path(v).is_dir():
+            if k in ("backup_folder", "screenshot_folder") and v and not Path(v).expanduser().is_dir():
                 continue
         if v != cfg.get(k):
             changed[k] = v
@@ -2719,7 +2729,7 @@ def save_prefs(cfg: dict, prefs: dict) -> dict:
     changed = {}
     for k in HOTKEY_KEYS:
         v = str(prefs.get(k, "")).strip().lower()
-        if k == "clipboard_hotkey" and v == "off" and v != cfg.get(k):
+        if k in ("clipboard_hotkey", "screenshot_hotkey", "scrollshot_hotkey") and v == "off" and v != cfg.get(k):
             changed[k] = v
             continue
         if v and v != cfg.get(k) and re.fullmatch(r"copilot|((ctrl|alt|shift|win)\+){1,3}([a-z0-9]|f\d{1,2}|space)", v):
@@ -3889,6 +3899,8 @@ def main():
         import hubwin
         if hubwin.overlay_on():  # start the overlay host hidden, so the first Copilot key press is instant
             threading.Thread(target=hubwin.overlay_cmd, args=("", cfg), daemon=True).start()
+    import keepawake  # toolbox: keep the computer awake by hand or by rule (downloads, apps, presenting)
+    threading.Thread(target=keepawake.loop, args=(lambda: cfg, stop), name="keep-awake", daemon=True).start()
     threading.Thread(target=deep_idle_loop, args=(stop,), name="deep-idle", daemon=True).start()
     threading.Thread(target=llm_idle_loop, args=(cfg, stop), name="llm-idle", daemon=True).start()
     threading.Thread(target=SELFCHECK.schedule, args=(cfg, embedder, selfcheck_ctx(), stop), name="selfcheck", daemon=True).start()

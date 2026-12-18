@@ -247,8 +247,17 @@ switch ($Command) {
             $c = $s.CreateSubKey('command'); $c.SetValue('', "`"$Pyw`" `"$mb`" $($e.Act) `"%1`"")
             $c.Close(); $s.Close()
         }
+        # Quick file fixes (app/filefix.py): "stage" gathers every selected file into one panel; "shrink" saves
+        # smaller copies beside the originals straight away.
+        $ff = Join-Path $Root 'app\filefix.py'
+        foreach ($e in @(@{ Key = '04fix'; Label = 'Quick fix (shrink, convert, rename)…'; Args = 'stage' },
+                         @{ Key = '05shrink'; Label = 'Shrink (save smaller copies)'; Args = 'shrink' })) {
+            $s = $k.CreateSubKey("shell\$($e.Key)"); $s.SetValue('MUIVerb', $e.Label)
+            $c = $s.CreateSubKey('command'); $c.SetValue('', "`"$Pyw`" `"$ff`" $($e.Args) `"%1`"")
+            $c.Close(); $s.Close()
+        }
         $k.Close()
-        "Added Capy Space > Summarize / Ask about this file / Find similar files to the right-click menu (Windows 11: Show more options)."
+        "Added Capy Space > Summarize / Ask about this file / Find similar files / Quick fix / Shrink to the right-click menu (Windows 11: Show more options)."
     }
     'file-menu-off' { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\Classes\*\shell\MyRecall', $false); "Removed the Capy Space file menu." }
     'link-on' {
