@@ -1024,6 +1024,7 @@ def search(c, embedder: Embedder, q: str, limit=40, since: float | None = None) 
 
 _llm_proc = None
 _llm_start_lock = threading.Lock()
+_STARTED = time.monotonic()  # for the startup timings in HEALTH
 _llm_power = [None]   # the NPU clock mode the running model server was started with
 _llm_last = [0.0]     # when the model was last asked something (so a power-mode restart never cuts an answer off)
 
@@ -1107,17 +1108,32 @@ def _ensure_llm_locked(cfg) -> str | None:
     if not Path(cmd[0]).exists():
         return f"The local LLM at {cfg['llm_url']} is not running ({Path(cmd[0]).name} is not installed)."
     files = llmbackend.launch_files(cmd)
+    started = time.monotonic()
     _llm_proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)
     _llm_proc.launch_files = files
     wait = 30 if llmbackend.choose(cfg) == "geniex" else 120  # llama.cpp loads the whole GGUF first
     for _ in range(wait):
         time.sleep(1)
         if _port_open(port):
+            HEALTH["chat_model_load_s"] = round(time.monotonic() - started, 1)
+            log.info("chat model ready %.1f s after it was started", HEALTH["chat_model_load_s"])
             return None
         if _llm_proc.poll() is not None and llmbackend.choose(cfg) == "llamacpp" and cfg.get("llama_gpu_dirs") != []:
             log.info("GPU build of llama.cpp exited while starting: falling back to the CPU build")
             return _ensure_llm_locked(dict(cfg, llama_gpu_dirs=[]))
     return f"Started the model server but it did not come up in {wait} s."
+
+
+def prepare_llm(cfg) -> bool:
+    """Start loading the chat model in the background when someone is about to ask (the panel opened, the ask box got
+    focus), so the first answer doesn't also wait for the model to load. True if a load started."""
+    import llmbackend
+    if not cfg.get("llm_autostart") or not llmbackend.local_url(cfg["llm_url"]):
+        return False
+    if _llm_start_lock.locked() or _port_open(urllib.parse.urlparse(cfg["llm_url"]).port):
+        return False  # loading or loaded
+    threading.Thread(target=ensure_llm, args=(cfg,), name="llm-prepare", daemon=True).start()
+    return True
 
 
 def ask(c, cfg, embedder: Embedder, question: str) -> dict:
@@ -2445,7 +2461,8 @@ def health(cfg: dict) -> dict:
         pass
     import memguard
     memory = memguard.GUARD.status() if memguard.GUARD is not None else None
-    return {"components": procs, "restarts": HEALTH["restarts"], "uptime": round(time.time() - HEALTH.get("started", time.time())),
+    startup = {k: HEALTH[k] for k in ("listening_s", "chat_model_load_s", "first_word_s") if k in HEALTH}
+    return {"components": procs, "restarts": HEALTH["restarts"], "startup": startup, "uptime": round(time.time() - HEALTH.get("started", time.time())),
             "memory": memory,
             "storage_mb": {k: round(v / 1e6, 1) for k, v in storage.items()}, "recent_problems": errors,
             "platform": capyplatform.current().name, "python": sys.version.split()[0],
@@ -2575,6 +2592,7 @@ CAPY = (CAPY_CORE + " What you can do in Capy Space (suggest one only when the u
 def stream_chat(cfg, messages: list, write, system: str | None = None, limit: int = 4000, deep: bool = False,
                 max_tokens: int = 900, ordinary_chat: bool = False):
     import llmbackend
+    asked = time.perf_counter()
     if ordinary_chat:
         context = min(8192, llmbackend.llama_context(cfg)) if llmbackend.choose(cfg) == "llamacpp" else 8192
         messages = shieldlocal.recent_chat(messages[-12:], context, max_tokens)
@@ -2599,6 +2617,8 @@ def stream_chat(cfg, messages: list, write, system: str | None = None, limit: in
         return dict(llmbackend.runtime_profile(proc, cfg["llm_url"], tm.get("model")), phase="answer",
                     ms=round((time.perf_counter() - t0) * 1000))
     finally:
+        if tm.get("first") and "first_word_s" not in HEALTH:  # the first answer since start, model load included
+            HEALTH["first_word_s"] = round(t0 - asked + tm["first"], 2)
         log.info("llm: %d msgs, system %d chars, history %d chars | prompt %s tok in %s ms, wrote %s tok | first word %.2fs",
                  len(msgs), len(system), sum(len(json.dumps(m["content"])) for m in msgs[1:]), tm.get("prompt_n"),
                  round(tm.get("prompt_ms") or 0), tm.get("predicted_n"), tm.get("first") or -1)
@@ -3530,6 +3550,8 @@ def main():
             return conn, peer
 
     srv = LocalHubServer(("127.0.0.1", cfg["web_port"]), make_handler(cfg, state, embedder, token, stop))
+    HEALTH["listening_s"] = round(time.monotonic() - _STARTED, 2)
+    log.info("listening %.2f s after start", HEALTH["listening_s"])
     if native_ready:
         notify_host("CAPY_READY " + token)
     threads.append(threading.Thread(target=srv.serve_forever, name="web", daemon=True))
