@@ -697,6 +697,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 guard let self else { completion("The Capy Space service is unavailable."); return }
                 self.setHistoryPaused(pause, completion: completion)
             }
+            panel.pasteNextLabel = { ToolboxHub.shared.bindings.first { $0.handlerID == "clipboard.next" }?.spec.description }
             statusPopover = panel
         }
         availabilityChanged(false)
@@ -883,7 +884,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
         if let spec = HotkeySpec.clipboardFromConfig(data: config) {
             clipboardHotKey = GlobalHotKey(spec) { [weak self] in
-                MainActor.assumeIsolated { self?.overlay?.toggle(view: "clipboard") }
+                MainActor.assumeIsolated { self?.toggleClipboard() }
             }
             if clipboardHotKey == nil { failed.append("mac_clipboard_hotkey"); overlay?.log("clipboard hotkey \(spec) unavailable") }
         }
@@ -923,6 +924,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         toolbox.client = client
         toolbox.log = { [weak self] line in self?.overlay?.log(line) }
         toolbox.openPage = { [weak self] page in self?.overlay?.toggle(view: page) }
+        toolbox.handle("clipboard.next") { [weak self] in self?.pasteNextFromStack() }
         failed += toolbox.register(root: paths.root)
         dropShelf?.enabled = !ToolboxBindings.isSwitchedOff("dropshelf", config: try? Data(contentsOf: paths.config))
         for (key, spec, item) in [("mac_screenshot_hotkey", HotkeySpec.screenshotFromConfig(data: config), screenshotItem),
@@ -942,6 +944,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             }
         }
         return failed
+    }
+
+    /// The clipboard shortcut: the native clipboard list under the menu-bar icon (type to filter, ⌘1–⌘9 paste),
+    /// which opens without loading the web page. Without a menu-bar icon, the Clipboard page instead.
+    private func toggleClipboard() {
+        if let button = statusItem?.button, let popover = statusPopover {
+            popover.toggle(from: button)
+        } else {
+            overlay?.toggle(view: "clipboard")
+        }
+    }
+
+    /// Paste next (Settings › Toolbox › Clipboard): copy the next clip queued in the paste stack and paste it into the
+    /// app in front. Capy stays in the background, so focus never moves.
+    private func pasteNextFromStack() {
+        guard let client else { return }
+        client.call(ClipboardMenu.stackNextPath, body: [:], includeErrors: true) { reply in
+            guard let id = ClipboardMenu.nextID(from: reply) else { NSSound.beep(); return }
+            client.call(ClipboardMenu.copyPath(id), body: ["plain": false], includeErrors: true) { copied in
+                guard copied?["ok"] as? Bool == true else { NSSound.beep(); return }
+                guard AXIsProcessTrusted() else {
+                    // Pasting types ⌘V into the other app, which macOS allows only with Accessibility access.
+                    _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+                    return
+                }
+                StatusPopover.pressCommandV()
+            }
+        }
     }
 
     /// Shows the mini bar's shortcut beside its menu item once the shortcut is registered.

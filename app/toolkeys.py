@@ -36,18 +36,51 @@ def report(root: Path, failed: list[str]) -> None:
     os.replace(tmp, path)
 
 
+def hub(root: Path, port: int, path: str, body: dict | None = None) -> dict:
+    import hubipc
+    token = (root / "data/token.txt").read_text(encoding="utf-8").strip()
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", None if body is None else json.dumps(body).encode(),
+                                 {"Content-Type": "application/json", "X-MyRecall": "1", "X-MyRecall-Token": token})
+    with hubipc.open_request(req, timeout=30) as response:
+        return json.loads(response.read(65536) or b"{}")
+
+
+def paste_next(root: Path, port: int) -> None:
+    """Paste the next clip from the paste stack into the app in front, as if you had pressed Ctrl+V."""
+    nxt = hub(root, port, "/api/clips/stack/next", {})
+    if type(nxt.get("id")) is not int:
+        return
+    if hub(root, port, f"/api/clips/{nxt['id']}/copy", {"plain": False}).get("ok") is not True:
+        return
+    press_ctrl_v()
+
+
+def press_ctrl_v() -> None:
+    import ctypes as ct
+    import time
+    user = ct.WinDLL("user32", use_last_error=True)  # type: ignore[attr-defined]  # Windows only
+    # The shortcut's own keys are usually still held: wait for Alt, Shift and Win to come up, so the app sees Ctrl+V.
+    deadline = time.monotonic() + 1.5
+    while time.monotonic() < deadline and any(user.GetAsyncKeyState(vk) & 0x8000 for vk in (0x10, 0x11, 0x12, 0x5B, 0x5C)):
+        time.sleep(0.02)
+    for vk, up in ((0x11, 0), (0x56, 0), (0x56, 2), (0x11, 2)):  # KEYEVENTF_KEYUP = 2
+        user.keybd_event(vk, 0, up, 0)
+
+
+# Shortcuts this helper handles itself, without a round trip through the tool's opener.
+NATIVE = {"clipboard.next": paste_next}
+
+
 def open_tool(root: Path, port: int, binding: dict) -> None:
+    native = NATIVE.get(f"{binding['tool']}.{binding.get('shortcut')}")
+    if native:
+        native(root, port)
+        return
     if binding.get("page") and not binding.get("shortcut"):
         import hubwin  # Windows only
         hubwin.toggle_hub(json.loads((root / "config.json").read_text(encoding="utf-8-sig")), binding["page"])
         return
-    import hubipc
-    token = (root / "data/token.txt").read_text(encoding="utf-8").strip()
-    body = json.dumps({"shortcut": binding.get("shortcut") or ""}).encode()
-    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/toolbox/{binding['tool']}/open", body,
-                                 {"Content-Type": "application/json", "X-MyRecall": "1", "X-MyRecall-Token": token})
-    with hubipc.open_request(req, timeout=5):
-        pass
+    hub(root, port, f"/api/toolbox/{binding['tool']}/open", {"shortcut": binding.get("shortcut") or ""})
 
 
 def main() -> None:

@@ -197,3 +197,27 @@
   #preferences .privacy-disk > li { grid-template-columns: minmax(0, 1fr) auto; }
   #preferences .privacy-bar { display: none; }
 }
+
+/* Settings › Toolbox (toolbox.js): one row per tool, a switch, its shortcut and any clash. */
+#preferences .toolbox-list { display: grid; }
+#preferences .toolbox-tool { border-bottom: 1px solid var(--line); }
+#preferences .toolbox-tool > .pref { border-bottom: 0; }
+#preferences .toolbox-switch { display: flex; align-items: flex-start; gap: 12px; flex: 1 1 15rem; min-width: 0; cursor: pointer; }
+#preferences .toolbox-switch > input {
+  appearance: none; flex: none; width: 35px; height: 21px; position: relative; padding: 0; margin: 2px 0 0; cursor: pointer;
+  background: var(--space-inset, var(--field)); border: 1px solid var(--muted); border-radius: 99px;
+}
+#preferences .toolbox-switch > input::before {
+  content: ""; display: block; width: 13px; height: 13px; margin: 3px; background: var(--text2); border-radius: 50%;
+}
+#preferences .toolbox-switch > input:checked { background: var(--accent); border-color: var(--accent); }
+#preferences .toolbox-switch > input:checked::before { transform: translateX(13px); background: var(--bgdeep); }
+#preferences .toolbox-off { min-width: 8rem; text-align: end; }
+#preferences .toolbox-note { flex-basis: 100%; margin: 0 0 0 47px; font-size: .85rem; }
+#preferences .toolbox-more { margin: 0 0 12px 47px; }
+#preferences .toolbox-core { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
+#preferences .toolbox-core li { display: flex; justify-content: space-between; gap: 12px; }
+#preferences .toolbox-core kbd { font: inherit; font-variant-numeric: tabular-nums; color: var(--text2); }
+#preferences .toolbox-status:empty { display: none; }
+@media (forced-colors: active) { #preferences .toolbox-switch > input { appearance: auto; } #preferences .toolbox-switch > input::before { display: none; } }
+@media (prefers-reduced-motion: no-preference) { #preferences .toolbox-switch > input::before { transition: transform .12s ease; } }

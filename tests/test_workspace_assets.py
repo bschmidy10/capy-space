@@ -45,7 +45,7 @@ class WorkspaceAssets(unittest.TestCase):
             self.assertEqual((code, mime), (200, "text/html"))
             shell = ShellAssets()
             shell.feed(html.decode("utf-8"))
-            for entry in ("/clipboard-workspace.css", "/toolsview.js", "/tools-workspace.css", "/plugins-workspace.css", "/settings-workspace.css", "/workspace.css", "/navigation.css", "/theme.css", "/settings.js", "/devicechecks.js"):
+            for entry in ("/clipboard-workspace.css", "/toolsview.js", "/tools-workspace.css", "/plugins-workspace.css", "/settings-workspace.css", "/workspace.css", "/navigation.css", "/theme.css", "/settings.js", "/toolbox.js", "/devicechecks.js"):
                 self.assertIn(entry, shell.urls)
             for path, expected in shell.urls.items():
                 with self.subTest(path=path):

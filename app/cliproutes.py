@@ -5,6 +5,7 @@ utilities…) and `app` reads myrecall's module globals when used, so tests that
 """
 import capydb
 import clipprivacy
+import clipstack
 import clipstore
 import json
 import re
@@ -25,6 +26,8 @@ def handle(h, method, u, qs, env, app):
     if not current():
         return h._json(locked, 423)
     try:
+        if u.path in ("/api/clips/stack", "/api/clips/stack/next"):
+            return _stack(h, method, u, grant, current, locked)
         if method == "GET":
             with app.closing(app.db()) as c:
                 if u.path == "/api/clips/manager":
@@ -146,3 +149,30 @@ def handle(h, method, u, qs, env, app):
         return h._json({"error": "Invalid clipboard request."}, 400)
     except (OSError, *capydb.errors()):
         return h._json({"error": "Clipboard storage is unavailable."}, 503)
+
+
+def _stack(h, method, u, grant, current, locked):
+    """GET /api/clips/stack: the queued ids. POST it {"ids": [...]} to replace them. POST /api/clips/stack/next
+    takes the next id off the front ({"id": null} when empty); the caller then copies it with /api/clips/<id>/copy."""
+    if method == "GET":
+        if u.path != "/api/clips/stack":
+            return h._json({"error": "Unknown clipboard route."}, 404)
+        result = {"ids": clipstack.get(grant)}
+    else:
+        length = int(h.headers.get("Content-Length") or 0)
+        if h.headers.get("Transfer-Encoding") or not 0 <= length <= 4096:
+            return h._deny_post(413, b"Invalid clipboard request size", "text/plain")
+        raw = h.rfile.read(length)
+        body = json.loads(raw) if raw else {}
+        if not isinstance(body, dict):
+            raise ValueError
+        if u.path.endswith("/next"):
+            if body:
+                raise ValueError
+            cid, remaining = clipstack.pop(grant)
+            result = {"id": cid, "remaining": remaining}
+        else:
+            if set(body) != {"ids"}:
+                raise ValueError
+            result = {"ids": clipstack.put(grant, body["ids"])}
+    return h._json(result) if current() else h._json(locked, 423)
