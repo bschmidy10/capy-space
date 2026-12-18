@@ -64,7 +64,7 @@ public struct ClipboardEntry: Equatable, Sendable {
 }
 
 /// The rules of the clipboard list in the menu-bar popover: parsing, search paths, previews, ages, shortcuts and
-/// keyboard selection. Foundation only, so it is unit-tested; the AppKit view is ClipboardMenuView.
+/// keyboard selection, and the paste stack. Foundation only, so it is unit-tested; the AppKit view is ClipboardMenuView.
 public enum ClipboardMenu {
     /// How many clips one fetch asks for. The list scrolls; ⌘1–⌘9 reach the first nine.
     public static let pageSize = 40
@@ -177,6 +177,32 @@ public enum ClipboardMenu {
     }
 
     public static func pick(option: Bool, shift: Bool) -> Pick { Pick(paste: option, plain: shift) }
+
+    /// ⌘1–⌘9 paste straight into the app you were in, as in Maccy; ⇧ drops formatting.
+    public static func numberPick(shift: Bool) -> Pick { Pick(paste: true, plain: shift) }
+
+    // MARK: Paste stack
+
+    /// The queued clip ids (GET) or a new queue (POST {"ids": […]}), and the route that takes the next one off.
+    public static let stackPath = "/api/clips/stack"
+    public static let stackNextPath = "/api/clips/stack/next"
+    public static let stackLimit = 50
+
+    /// ⌥S on a row: add the clip to the end of the stack, or take it out if it is already queued.
+    public static func toggled(_ stack: [Int64], _ id: Int64) -> [Int64] {
+        if stack.contains(id) { return stack.filter { $0 != id } }
+        return stack.count >= stackLimit ? stack : stack + [id]
+    }
+
+    /// The ids in a stack reply, or nil when it isn't one.
+    public static func stackIDs(from reply: [String: Any]?) -> [Int64]? {
+        guard let ids = reply?["ids"] as? [Any] else { return nil }
+        let parsed = ids.compactMap(integer)
+        return parsed.count == ids.count ? parsed : nil
+    }
+
+    /// The next clip to paste from a /api/clips/stack/next reply, or nil when the stack is empty.
+    public static func nextID(from reply: [String: Any]?) -> Int64? { integer(reply?["id"]).flatMap { $0 > 0 ? $0 : nil } }
 
     static func integer(_ value: Any?) -> Int64? {
         switch value {

@@ -453,13 +453,12 @@ def open_tool(cfg: dict, tool_id: str, action: str = "open") -> dict:
 
 
 def bindings(cfg: dict, platform: str) -> list[dict]:
-    """The shortcuts the Mac app or the Windows key helper registers for Toolbox-managed tools that are on."""
+    """The shortcuts the Mac app or the Windows key helper registers for tools that are on. A tool that registers its
+    own opening shortcut (`managed=False`) still has its extra shortcuts registered here."""
     out = []
     for tool in enabled(cfg, platform):
-        if not tool.managed:
-            continue
         main = _chosen_hotkey(cfg, tool, platform)
-        if main != OFF:
+        if main != OFF and tool.managed:
             out.append({"tool": tool.id, "shortcut": "", "keys": main, "page": tool.page})
         for sid, spec in shortcuts(cfg, tool, platform).items():
             if spec != OFF:
