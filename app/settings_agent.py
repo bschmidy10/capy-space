@@ -11,7 +11,6 @@ matching System Settings page for each catalog row.
 from __future__ import annotations
 
 import shieldlocal
-import shieldpolicy
 
 import asyncio
 import ctypes

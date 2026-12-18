@@ -24,7 +24,6 @@ import logging
 import subprocess
 import sys
 import threading
-import time
 import uuid
 from ctypes import wintypes as wt
 from osenv import profile_root
