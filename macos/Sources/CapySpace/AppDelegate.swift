@@ -805,6 +805,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         } else {
             clickToDoItem?.isHidden = true
         }
+
+        // Settings › Toolbox: every switched-on tool's shortcuts (ToolboxHub.swift).
+        let toolbox = ToolboxHub.shared
+        toolbox.client = client
+        toolbox.log = { [weak self] line in self?.overlay?.log(line) }
+        toolbox.openPage = { [weak self] page in self?.overlay?.toggle(view: page) }
+        failed += toolbox.register(root: paths.root)
         return failed
     }
 
