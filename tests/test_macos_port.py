@@ -462,37 +462,76 @@ class KeyFile(unittest.TestCase):
 
 
 class SmartChatModel(unittest.TestCase):
-    """Gemma 4 12B is used on Apple silicon with 32 GB or more once both files are installed, unless turned off."""
+    """The smarter chat model on Apple silicon: Gemma 4 26B A4B with 32 GB or more, Qwen4-35B-A3B with 48 GB or more,
+    used once every file is installed unless turned off. A Gemma 4 12B from an earlier version still works."""
 
     def setUp(self):
         import llmbackend
         self.llm = llmbackend
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
-        self.smart = Path(self.folder.name) / "chat-12b"
-        self.smart.mkdir()
-        for target in (patch.object(llmbackend, "SMART_DIR", self.smart), patch.object(llmbackend, "SMART_MIN_BYTES", 4),
+        self.root = Path(self.folder.name)
+        self.tiers = {t["folder"]: dict(t, min_bytes=4) for t in llmbackend.SMART_TIERS}
+        for target in (patch.object(llmbackend, "SMART_ROOT", self.root),
+                       patch.object(llmbackend, "SMART_TIERS", tuple(self.tiers.values())),
                        patch.object(llmbackend, "metal", return_value=True)):
             target.start()
             self.addCleanup(target.stop)
 
-    def install(self):
-        (self.smart / self.llm.SMART_MODEL).write_bytes(b"GGUF")
-        (self.smart / self.llm.SMART_PROJ).write_bytes(b"GGUF")
+    def install(self, folder):
+        t = self.tiers[folder]
+        (self.root / folder).mkdir(exist_ok=True)
+        for name in (t["model"], t["mmproj"], *t["parts"]):
+            (self.root / folder / name).write_bytes(b"GGUF")
+        return self.root / folder / t["model"], self.root / folder / t["mmproj"]
+
+    def test_tier_offered_by_memory(self):
+        with patch.object(self.llm, "total_ram", return_value=36 * 2**30):
+            self.assertEqual(self.llm.smart_offer()["folder"], "chat-26b")
+        with patch.object(self.llm, "total_ram", return_value=48 * 2**30):
+            self.assertEqual(self.llm.smart_offer()["folder"], "chat-35b")
+        with patch.object(self.llm, "total_ram", return_value=24 * 2**30):
+            self.assertIsNone(self.llm.smart_offer())
 
     def test_used_once_installed_on_a_32_gb_mac(self):
-        self.install()
+        paths = self.install("chat-26b")
         with patch.object(self.llm, "total_ram", return_value=36 * 2**30):
-            self.assertEqual(self.llm.gguf_paths({}), (self.smart / self.llm.SMART_MODEL, self.smart / self.llm.SMART_PROJ))
+            self.assertEqual(self.llm.gguf_paths({}), paths)
             self.assertTrue(self.llm.smart_active({"llm_smart": True}))
+            cmd, _ = self.llm.command({}, 18181)
+            self.assertNotIn("--presence-penalty", cmd)
 
-    def test_not_used_below_32_gb_off_or_partial(self):
+    def test_qwen_on_48_gb_with_its_settings_and_both_parts(self):
+        self.install("chat-26b")
+        paths = self.install("chat-35b")
+        with patch.object(self.llm, "total_ram", return_value=36 * 2**30):  # can't hold it: the 26B instead
+            self.assertEqual(self.llm.smart_tier()["folder"], "chat-26b")
+        with patch.object(self.llm, "total_ram", return_value=64 * 2**30):
+            self.assertEqual(self.llm.gguf_paths({}), paths)
+            cmd, _ = self.llm.command({}, 18181)
+            self.assertEqual(cmd[cmd.index("--presence-penalty") + 1], "1.5")
+            (self.root / "chat-35b" / self.tiers["chat-35b"]["parts"][0]).unlink()  # second part missing
+            self.assertEqual(self.llm.smart_tier()["folder"], "chat-26b")
+
+    def test_legacy_12b_still_used_until_replaced(self):
+        old = self.install("chat-12b")
+        with patch.object(self.llm, "total_ram", return_value=36 * 2**30):
+            self.assertEqual(self.llm.gguf_paths({}), old)
+            self.assertTrue(self.llm.smart_tier().get("legacy"))
+            new = self.install("chat-26b")
+            self.assertEqual(self.llm.gguf_paths({}), new)
+
+    def test_not_used_below_32_gb_off_partial_or_downloading(self):
         with patch.object(self.llm, "total_ram", return_value=36 * 2**30):
             self.assertFalse(self.llm.smart_active({}))  # nothing installed
-            (self.smart / self.llm.SMART_MODEL).write_bytes(b"GG")  # a partial download
-            (self.smart / self.llm.SMART_PROJ).write_bytes(b"GGUF")
+            model, proj = self.install("chat-26b")
+            model.write_bytes(b"GG")  # a partial download
             self.assertFalse(self.llm.smart_active({}))
-            self.install()
+            self.install("chat-26b")
+            (self.root / "chat-26b" / "downloading").touch()
+            self.assertFalse(self.llm.smart_active({}))
+            (self.root / "chat-26b" / "downloading").unlink()
+            self.assertTrue(self.llm.smart_active({}))
             self.assertFalse(self.llm.smart_active({"llm_smart": False}))
             self.assertFalse(self.llm.smart_active({"llm_gguf": "/elsewhere/custom.gguf"}))
         with patch.object(self.llm, "total_ram", return_value=24 * 2**30):
@@ -500,14 +539,20 @@ class SmartChatModel(unittest.TestCase):
         with patch.object(self.llm, "total_ram", return_value=64 * 2**30), patch.object(self.llm, "metal", return_value=False):
             self.assertFalse(self.llm.smart_active({}))
 
-    def test_installer_pins_both_files(self):
+    def test_installer_pins_every_file_and_matches_the_tiers(self):
         script = (APP.parent / "install-mac.sh").read_text()
+        swift = (APP.parent / "macos/Sources/CapySpace/ModelSetup.swift").read_text()
         self.assertIn("--smart-model-only) SMART_ONLY=1", script)
-        self.assertRegex(script, r'SMART_SHA="[0-9a-f]{64}"')
-        self.assertRegex(script, r'SMART_PROJ_SHA="[0-9a-f]{64}"')
-        self.assertIn(f"chat-12b/{self.llm.SMART_MODEL}", script)
-        self.assertIn(f"chat-12b/{self.llm.SMART_PROJ}", script)
+        for name in ("SMART26_SHA", "SMART26_PROJ_SHA", "SMART35_SHA", "SMART35_PART2_SHA", "SMART35_PROJ_SHA"):
+            self.assertRegex(script, name + r'="[0-9a-f]{64}"')
+        for t in self.tiers.values():
+            if t.get("legacy"):
+                continue
+            for name in (t["model"], t["mmproj"], *t["parts"]):
+                self.assertIn(name, script)
+                self.assertIn(f'{t["folder"]}/{name}', swift)
         self.assertIn('[ "$RAM_GB" -ge 32 ]', script)
+        self.assertIn('[ "$RAM_GB" -ge 48 ]', script)
 
 
 class DeepThink(unittest.TestCase):

@@ -116,14 +116,30 @@ def llamacpp_exe(cfg) -> Path:
     return bin_dir(ROOT) / LLAMA
 
 
-# The optional smarter chat model for Apple Silicon Macs with 32 GB or more: Gemma 4 12B (Q4_0, ~6.7 GB, + its vision
-# projector), downloaded on request by install-mac.sh --smart-model-only into its own folder so it never replaces the
-# standard E4B/E2B chat model. Once installed it is used instead of the standard model unless llm_smart is false.
-SMART_DIR = ROOT / "models" / "chat-12b"
-SMART_MODEL = "gemma-4-12b-it-Q4_0.gguf"
-SMART_PROJ = "mmproj-gemma-4-12b-it-F16.gguf"
-SMART_MIN_RAM = 32 * 2**30
-SMART_MIN_BYTES = 6_000_000_000  # a complete Q4_0 file (6.74 GB); anything smaller is a partial copy
+# The optional smarter chat model for Apple Silicon, downloaded on request by install-mac.sh --smart-model-only into its
+# own folder so it never replaces the standard E4B/E2B chat model. Once installed it is used instead of the standard
+# model unless llm_smart is false. Which one is offered depends on memory (install-mac.sh and ModelSetup.swift use the
+# same tiers):
+#   48 GB or more: Qwen4-35B-A3B (MoE, ~3B active; Unsloth UD-Q4_K_XL, ~36 GB on disk in two parts, ~21-25 GB in use:
+#                  the second part is an n-gram embedding table llama.cpp reads from disk on demand)
+#   32 GB or more: Gemma 4 26B A4B (MoE, ~4B active; Google's QAT Q4_0, ~15.6 GB with its vision projector)
+# Gemma 4 12B, which this replaced on 32 GB Macs, is still used where it is installed and nothing newer is.
+SMART_TIERS = (  # the best tier first: the first one installed and supported is used
+    {"label": "Qwen4-35B-A3B", "folder": "chat-35b", "min_ram": 48 * 2**30,
+     "model": "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+     "parts": ("Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf",),
+     "mmproj": "mmproj-Qwen4-35B-A3B-F16.gguf", "min_bytes": 24_000_000_000,
+     # The makers' settings for answers without thinking (a request's own temperature still wins).
+     "args": ["--temp", "0.7", "--top-p", "0.8", "--top-k", "20", "--min-p", "0.0", "--presence-penalty", "1.5"]},
+    {"label": "Gemma 4 26B A4B", "folder": "chat-26b", "min_ram": 32 * 2**30,
+     "model": "gemma-4-26B-A4B-it-qat-Q4_0.gguf", "parts": (),
+     "mmproj": "mmproj-gemma-4-26B-A4B-it.gguf", "min_bytes": 14_000_000_000, "args": []},
+    {"label": "Gemma 4 12B", "folder": "chat-12b", "min_ram": 32 * 2**30, "legacy": True,
+     "model": "gemma-4-12b-it-Q4_0.gguf", "parts": (),
+     "mmproj": "mmproj-gemma-4-12b-it-F16.gguf", "min_bytes": 6_000_000_000, "args": []},
+)
+SMART_ROOT = ROOT / "models"
+SMART_MIN_RAM = min(t["min_ram"] for t in SMART_TIERS)
 
 
 def total_ram() -> int:
@@ -138,21 +154,43 @@ def total_ram() -> int:
 
 
 def smart_supported() -> bool:
-    """Apple Silicon with at least 32 GB of unified memory: the 12B weights, their context and the rest of Capy fit
-    without pushing other apps into swap."""
+    """Apple Silicon with at least 32 GB of unified memory: a smarter model's weights, their context and the rest of
+    Capy fit without pushing other apps into swap."""
     return metal() and total_ram() >= SMART_MIN_RAM
 
 
-def smart_installed() -> bool:
+def smart_offer() -> dict | None:
+    """The smarter model this Mac would download: the best tier its memory holds (never the legacy 12B)."""
+    if not metal():
+        return None
+    ram = total_ram()
+    return next((t for t in SMART_TIERS if not t.get("legacy") and ram >= t["min_ram"]), None)
+
+
+def _tier_installed(t) -> bool:
+    folder = SMART_ROOT / t["folder"]
     try:
-        return ((SMART_DIR / SMART_MODEL).stat().st_size >= SMART_MIN_BYTES
-                and (SMART_DIR / SMART_PROJ).stat().st_size > 0)
+        return ((folder / t["model"]).stat().st_size >= t["min_bytes"]
+                and all((folder / p).stat().st_size > 0 for p in t["parts"])
+                and (folder / t["mmproj"]).stat().st_size > 0 and not (folder / "downloading").exists())
     except OSError:
         return False
 
 
+def smart_tier() -> dict | None:
+    """The best smarter model that is installed completely and that this Mac's memory holds."""
+    if not metal():
+        return None
+    ram = total_ram()
+    return next((t for t in SMART_TIERS if ram >= t["min_ram"] and _tier_installed(t)), None)
+
+
+def smart_installed() -> bool:
+    return smart_tier() is not None
+
+
 def smart_active(cfg) -> bool:
-    """Use the 12B model: it's installed, this Mac can hold it, the user hasn't turned it off, and no explicit
+    """Use a smarter model: one is installed, this Mac can hold it, the user hasn't turned it off, and no explicit
     llm_gguf override is set."""
     return not cfg.get("llm_gguf") and cfg.get("llm_smart") is not False and smart_supported() and smart_installed()
 
@@ -213,7 +251,7 @@ def small_model() -> tuple[Path | None, Path | None]:
 def gguf_paths(cfg) -> tuple[Path | None, Path | None]:
     """The chat model and its vision projector for llama.cpp: cfg llm_gguf / llm_mmproj, else GenieX's cached copy.
     On a Mac in low-power mode: the smaller model, when it's installed. Otherwise on a Mac with 32 GB or more that
-    has it: the optional 12B model."""
+    has one: the optional smarter model."""
     m = Path(cfg["llm_gguf"]) if cfg.get("llm_gguf") else None
     v = Path(cfg["llm_mmproj"]) if cfg.get("llm_mmproj") else None
     if not m and IS_MAC:
@@ -223,7 +261,8 @@ def gguf_paths(cfg) -> tuple[Path | None, Path | None]:
             if small:
                 return small, proj
     if not m and smart_active(cfg):
-        return SMART_DIR / SMART_MODEL, SMART_DIR / SMART_PROJ
+        t = smart_tier()
+        return SMART_ROOT / t["folder"] / t["model"], SMART_ROOT / t["folder"] / t["mmproj"]
     if not m:
         name = str(cfg.get("llm_model", "")).split(":")[0].replace("/", os.sep)
         d = Path.home() / ".cache" / "geniex" / "models" / name
@@ -273,6 +312,9 @@ def command(cfg, port: int, npu_mode: str = "burst") -> tuple[list[str], dict]:
            "-ngl", "99" if gpu else "0", "--threads", str(threads)]
     if mmproj:
         cmd += ["--mmproj", str(mmproj)]
+    tier = smart_tier() if smart_active(cfg) else None
+    if tier and model == SMART_ROOT / tier["folder"] / tier["model"]:
+        cmd += tier["args"]
     if cfg.get("llamacpp_spec"):
         cmd += ["--spec-type", "ngram-simple"]
     return cmd, env
