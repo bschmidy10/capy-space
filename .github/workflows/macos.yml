@@ -228,6 +228,11 @@ jobs:
           mkdir -p "$root/models" "$chat"
           touch "$root/models/embeddinggemma-300M-Q8_0.gguf" "$chat/capy-chat-Q4_0.gguf" "$chat/capy-chat-mmproj-Q8_0.gguf"
           touch "$root/stamp"
+          # The smoke test above ran the server alone, which made its own key (data-key-v1). Copying that to v2 asks
+          # once in a Keychain dialog, which nobody can answer here, so start as a new install does.
+          for account in data-key-v1 data-key-v2; do
+            security delete-generic-password -s "Capy Space" -a "$account" >/dev/null 2>&1 || true
+          done
           CAPY_ROOT="$root" "build/Capy Space.app/Contents/MacOS/CapySpace" > "$RUNNER_TEMP/app-launch.log" 2>&1 &
           app=$!
           fail() {
