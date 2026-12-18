@@ -56,6 +56,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var clickToDo: ClickToDo?
     private var clickToDoHotKey: GlobalHotKey?
     private var clickToDoItem: NSMenuItem?
+    private var screenshots: ScreenshotTool?
+    private var screenshotHotKey: GlobalHotKey?
+    private var scrollshotHotKey: GlobalHotKey?
+    private var screenshotItem: NSMenuItem?
+    private var scrollshotItem: NSMenuItem?
     private var minibarHotKey: GlobalHotKey?
     private var minibarSpec: HotkeySpec?
     private var minibar: MiniBarPanel?
@@ -140,6 +145,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             self?.client?.inject(question: query) { _ in self?.overlay?.show(view: "home") }
         }
         self.clickToDo = clickToDo
+        let screenshots = ScreenshotTool(client: client)
+        screenshots.onNeedsPermission = { [weak self] in self?.clickToDoNeedsPermission(feature: "Screenshots") }
+        screenshots.log = { [weak self] in self?.overlay?.log($0) }
+        self.screenshots = screenshots
         let minibar = MiniBarPanel(client: client)
         self.minibar = minibar
         let companion = ActiveCompanion(client: client)
@@ -250,6 +259,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         case .imageReady: postActivity("A Capy image is ready", view: "create")
         case .scoreFinal: postActivity("A game you follow has a final score", view: "scoreboard")
         case .clickToDo: openClickToDo()
+        case .screenshot: takeScreenshot()
+        case .scrollshot: takeScrollingScreenshot()
         case .dock: overlay.toggleSidePanel()
         case .callPrompt: if let app = command.app { callPrompt?.show(app: app) }
         case .callStarted:
@@ -537,6 +548,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         windowModeItem = add(menu, "Open as Window", #selector(toggleWorkspace))
         sidePanelItem = add(menu, "Dock as Side Panel", #selector(toggleSidePanel))
         clickToDoItem = add(menu, "Click to Do", #selector(openClickToDo))
+        screenshotItem = add(menu, "Take Screenshot", #selector(takeScreenshot))
+        scrollshotItem = add(menu, "Scrolling Screenshot", #selector(takeScrollingScreenshot))
         add(menu, "Settings", #selector(openPrefs))
         updatesItem = add(menu, "Check for Updates…", #selector(checkForUpdates))
         menu.addItem(.separator())
@@ -746,6 +759,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         minibarHotKey = nil
         captionsHotKey = nil
         clickToDoHotKey = nil
+        screenshotHotKey = nil
+        scrollshotHotKey = nil
 
         hotkeySpec = HotkeySpec.fromConfig(data: config)
         hotKey = GlobalHotKey(hotkeySpec) { [weak self] in
@@ -804,6 +819,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             }
         } else {
             clickToDoItem?.isHidden = true
+        }
+
+        for (key, spec, item) in [("mac_screenshot_hotkey", HotkeySpec.screenshotFromConfig(data: config), screenshotItem),
+                                  ("mac_scrollshot_hotkey", HotkeySpec.scrollshotFromConfig(data: config), scrollshotItem)] {
+            let scrolling = key == "mac_scrollshot_hotkey"
+            item?.isHidden = !HotkeySpec.screenshotsOn(config)
+            item?.keyEquivalent = ""
+            guard let spec else { continue }
+            let hotKey = GlobalHotKey(spec) { [weak self] in
+                MainActor.assumeIsolated { scrolling ? self?.takeScrollingScreenshot() : self?.takeScreenshot() }
+            }
+            if scrolling { scrollshotHotKey = hotKey } else { screenshotHotKey = hotKey }
+            if hotKey == nil { failed.append(key); overlay?.log("screenshot hotkey \(spec) unavailable") }
+            if let item, spec.key.count == 1 {
+                item.keyEquivalent = spec.key
+                item.keyEquivalentModifierMask = modifierMask(spec)
+            }
         }
         return failed
     }
@@ -1024,9 +1056,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
     }
 
-    private func clickToDoNeedsPermission() {
+    /// Capy Screenshot over the screen with the pointer. Capy Space's own windows are never in the shot.
+    @objc private func takeScreenshot() {
+        statusPopover?.close()
+        screenshots?.capture()
+    }
+
+    @objc private func takeScrollingScreenshot() {
+        statusPopover?.close()
+        screenshots?.capture(scrolling: true)
+    }
+
+    private func clickToDoNeedsPermission(feature: String = "Click to Do") {
         let alert = NSAlert()
-        alert.messageText = "Click to Do needs Screen Recording"
+        alert.messageText = "\(feature) needs Screen Recording"
         alert.informativeText = "Allow Capy Space under System Settings → Privacy & Security → Screen & System Audio Recording, then try again."
         alert.addButton(withTitle: "Open Settings")
         alert.addButton(withTitle: "Cancel")

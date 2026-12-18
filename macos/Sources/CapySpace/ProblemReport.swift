@@ -25,6 +25,7 @@ final class ProblemReport {
         "llm_unload_idle_minutes", "llm_unload_on_battery_minutes", "meetings_detect", "fileindex", "clipboard_history",
         "clipboard_images", "wake_word", "screen_aware", "web_auto", "model_updates", "lock_with_hello", "lock_minutes",
         "mac_hotkey", "mac_minibar_hotkey", "mac_clipboard_hotkey", "mac_captions_hotkey", "mac_clicktodo_hotkey",
+        "mac_screenshot_hotkey", "mac_scrollshot_hotkey",
         "exclude_private", "redact_secrets", "sim_auto", "sim_mode", "capy_memory", "capy_learn",
     ]
 

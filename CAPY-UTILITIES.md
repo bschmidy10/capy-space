@@ -41,3 +41,34 @@ The inspector’s **Public plugin library** offers 14 general questions for case
 The provider picker names the credential environment variable. With protection off, for LM Studio or a local OpenAI-compatible server, map `capyshield-public` to a text model or `capyshield-vision` to a vision model. Either server could forward a request, so both use the same explicit review and confirmation flow.
 
 For an independent local text client, open **Connect a local chat client**, create a key, and use base URL `http://127.0.0.1:18200/shield/v1` with model `capy-private`. The key works until revoked or Capy restarts. This endpoint accepts plain-text chat for Capy’s verified local engine. It operates while Capy is unlocked. A client that also uses its own cloud services, tools, telemetry or fallbacks controls those connections separately.
+
+## Capy Screenshot
+
+Press **⌃⌥S** on a Mac or **Ctrl+Alt+S** on Windows. The screen under the pointer freezes:
+
+- **Drag** over an area, press **Space** and click a window, or press **Return** for the whole screen.
+- The loupe beside the pointer shows the pixels, the position and the color under it. **C** copies that color as hex,
+  and the arrow keys move the pointer by one point for exact edges. The selection shows its size as you drag.
+- **Esc** or a right-click cancels.
+
+Each shot is copied to the clipboard, saved as a PNG in **Pictures › Capy Screenshots**, and listed in Clipboard
+history. A preview in the corner offers **Edit**, **Pin** and **Copy text**, and goes away after a few seconds.
+
+**Edit** opens the shot in the editor. Pick a tool, or press its letter: **A**rrow, Box (**R**), **H**ighlight,
+**B**lur, **T**ext, Step (**N**, numbered 1, 2, 3…), **M**easure and Color (**I**). Drag with Measure to see a
+distance, or click to measure the space between the edges around a point. **Copy** (⌘C / Ctrl+C) copies and saves the
+marked-up shot, **Save as…** picks a file, and **Undo** (⌘Z / Ctrl+Z) removes the last mark.
+
+**Pin** keeps a shot above every app, handy for copying numbers from one window to another. Drag it to move it, scroll
+or pinch to zoom, hold ⌘ (Ctrl on Windows) while scrolling to fade it, and double-click or press Esc to close it.
+Right-click for Copy, Edit, Copy text and Actual size.
+
+**Copy text** reads the shot on this device (Vision on a Mac, Windows OCR) and copies the text.
+
+**Scrolling capture** (⌃⌥R, Ctrl+Alt+R): drag over the part of the window that scrolls, then scroll down slowly, or
+press **Auto-scroll**. Press **Done** when you reach the end. Capy joins the frames and keeps a sticky header or
+footer only once. On a Mac, Auto-scroll needs the Accessibility permission.
+
+Capy's own windows never appear in a shot or in screen sharing. With Capy Shield on, shots are saved but not copied
+to the clipboard. Turn screenshots, saving and the Clipboard history entry on or off in **Settings › Features &
+power**, and change the shortcuts in **Settings › Appearance & shortcuts**.
