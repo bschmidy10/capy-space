@@ -51,11 +51,11 @@ async function showPrefs() {
     if (revision !== navRevision) return;
     const check = `<div class="prefs"><div class="pref"><span>Check your global shortcut and double-tap Command.</span>
       <button type="button" class="btn" id="prefShortcutKey">Check shortcuts…</button></div></div>`;
-    const shortcuts = !nativeMac ? "" : mac?.platform === "macos" ? macShortcutEditor(mac) + check
+    const shortcuts = !nativeMac ? "" : mac?.platform === "macos" ? macShortcutEditor(mac) + check + windowSnapSection(true)
       : `<h3>Keyboard shortcuts</h3>${check}`;
     renderMorePrefs(settings, shortcuts);
     $("#prefShortcutKey")?.addEventListener("click", () => window.chrome.webview.postMessage("check-shortcuts"));
-    if (mac?.platform === "macos") wireMacShortcuts(mac, revision);
+    if (mac?.platform === "macos") { wireMacShortcuts(mac, revision); wireWindowSnap(true, revision); }
     return;
   }
   const rows = [["hub_hotkey", "Open Capy Space (this window)", true], ["clicktodo_hotkey", "Click to Do", false],
@@ -68,8 +68,10 @@ async function showPrefs() {
         <label><input type="radio" name="hubkey" value="custom" ${p[k] !== "copilot" ? "checked" : ""}> Custom:</label>` : ""}
       <input class="hkrec" ${copilot ? 'id="prefShortcutKey"' : ""} data-key="${k}" readonly aria-label="${esc(label)} shortcut" aria-describedby="shortcutHelp"
         value="${esc(p[k] === "copilot" ? "" : HOTKEY_LABEL(p[k]))}" placeholder="Press keys…"></div>`).join("")}</div>
-    <div class="row"><button class="btn go" id="psave">Save shortcuts</button><span id="pmsg" class="muted" role="status"></span></div>`;
+    <div class="row"><button class="btn go" id="psave">Save shortcuts</button><span id="pmsg" class="muted" role="status"></span></div>
+    ${windowSnapSection(false)}`;
   renderMorePrefs(settings, shortcuts);
+  wireWindowSnap(false, revision);
   const shortcutInputs = [...main.querySelectorAll(".hkrec[data-key]")];
   const saveShortcuts = $("#psave"), shortcutStatus = $("#pmsg");
   const copilot = main.querySelector('input[name=hubkey][value=copilot]');
@@ -244,6 +246,92 @@ function wireMacShortcuts(prefs, revision) {
       : "Shortcuts saved.";
   });
   refresh();
+}
+
+// ---------------------------------------------------------------- Window snapping and saved layouts
+// The Mac app snaps windows and keeps layouts itself (WindowSnapper.swift), so on the Mac the list comes over the
+// bridge ("window-layouts…" messages). On Windows, Snap is built in and the server keeps layouts (windowlayouts.py).
+// Both store their switches through /api/windows/layouts; the snap shortcuts live in Settings › Toolbox.
+function windowSnapSection(mac) {
+  const opt = (key, label, desc) => `<label class="pref pref-switch"><span class="pref-copy"><b id="label-${key}">${label}</b>
+    <span id="help-${key}" class="muted">${desc}</span></span>
+    <input type="checkbox" data-snap-opt="${key}" aria-labelledby="label-${key}" aria-describedby="help-${key}" disabled></label>`;
+  return `<h3 id="winSnapTitle">${mac ? "Window snapping" : "Window layouts"}</h3>
+    <p class="muted" id="winSnapHelp">${mac
+      ? "Press ⌃⌥ with an arrow to snap the front window to half the screen. ⌃⌥U, I, J and K snap corners, ⌃⌥D, F and G snap thirds, ⌃⌥Return fills the screen, and ⌃⌥Delete puts it back. Change the keys in Toolbox."
+      : "Windows Snap arranges your windows (Windows key with an arrow, or drag to an edge). Capy remembers where they were for each set of monitors."}</p>
+    <div class="prefs" role="group" aria-labelledby="winSnapTitle" aria-describedby="winSnapHelp">
+      ${mac ? opt("mac_window_drag_snap", "Snap by dragging to a screen edge", "Drag a window by its title bar to an edge for a half, a corner for a quarter, the top to fill the screen.") : ""}
+      ${opt("window_layouts_autorestore", "Put windows back when displays change", "When you plug in a set of displays with a saved layout, its windows go back where they were.")}
+      <div class="pref"><span class="pref-copy"><b>Saved layouts</b><span class="muted" id="snapDisplays">One per set of displays.</span></span>
+        <button type="button" class="btn" id="snapSaveLayout">Save layout for these displays</button></div>
+    </div>
+    <ul class="prefs snap-layouts" id="snapLayouts" aria-label="Saved window layouts"></ul>
+    <p id="snapStatus" class="muted" role="status"></p>`;
+}
+function wireWindowSnap(mac, revision) {
+  const list = $("#snapLayouts"), status = $("#snapStatus"), saveBtn = $("#snapSaveLayout");
+  if (!list) return;
+  const bridge = window.chrome?.webview;
+  const render = r => {
+    if (revision !== navRevision || !r) return;
+    for (const input of main.querySelectorAll("[data-snap-opt]")) {
+      if (typeof r[input.dataset.snapOpt] === "boolean") { input.checked = r[input.dataset.snapOpt]; input.disabled = false; }
+    }
+    if (Array.isArray(r.displays) && r.displays.length) $("#snapDisplays").textContent = `Connected now: ${r.displays.join(", ")}.`;
+    const layouts = Array.isArray(r.layouts) ? r.layouts : [];
+    list.innerHTML = layouts.length ? layouts.map(l => `<li class="pref"><span class="pref-copy"><b>${esc(l.name)}${l.current ? " (connected now)" : ""}</b>
+        <span class="muted">${esc(l.summary)}${l.saved ? ` · saved ${esc(new Date(l.saved).toLocaleString())}` : ""}</span></span>
+        <span class="row"><button type="button" class="btn sm" data-layout-restore="${esc(l.id)}" aria-label="Restore ${esc(l.name)}">Restore</button>
+        <button type="button" class="btn sm" data-layout-delete="${esc(l.id)}" aria-label="Remove ${esc(l.name)}">Remove</button></span></li>`).join("")
+      : `<li class="muted">No saved layouts yet. Arrange your windows, then save.</li>`;
+    if (mac && r.accessibility === false) status.textContent = "Allow Accessibility for Capy Space in System Settings so it can move windows.";
+    else if (r.message) status.textContent = r.message;
+    else if (r.error) status.textContent = r.error;
+  };
+  // Mac: ask the app, and keep listening (a layout saved from the menu bar updates the list).
+  let ask;
+  if (mac && bridge?.addEventListener) {
+    let merged = {};
+    const listen = e => {
+      if (!document.body.contains(list)) { bridge.removeEventListener("message", listen); return; }
+      if (e.data?.type === "window-layouts") { merged = {...merged, ...e.data, message: e.data.message}; render(merged); }
+    };
+    bridge.addEventListener("message", listen);
+    ask = (command, busy) => { status.textContent = busy || ""; bridge.postMessage(command); };
+    api("/api/windows/layouts").then(r => { merged = {...r, ...merged, layouts: merged.layouts || []}; render(merged); }).catch(() => {});
+    ask("window-layouts");
+  } else {
+    const send = async (body, busy) => {
+      status.textContent = busy || "";
+      try { render(await api("/api/windows/layouts", body)); }
+      catch { status.textContent = "Couldn’t reach Capy. Try again."; }
+    };
+    ask = (command, busy) => {
+      const [, action, id] = command.split(":");
+      send({action, id}, busy);
+    };
+    api("/api/windows/layouts").then(render).catch(() => { status.textContent = "Window layouts couldn’t be loaded."; });
+  }
+  saveBtn.addEventListener("click", () => ask("window-layouts:save", "Saving where your windows are…"));
+  list.addEventListener("click", e => {
+    const restore = e.target.closest("[data-layout-restore]"), remove = e.target.closest("[data-layout-delete]");
+    if (restore) ask(`window-layouts:restore:${restore.dataset.layoutRestore}`, "Moving windows…");
+    if (remove) ask(`window-layouts:delete:${remove.dataset.layoutDelete}`);
+  });
+  for (const input of main.querySelectorAll("[data-snap-opt]")) {
+    input.addEventListener("change", async () => {
+      input.disabled = true;
+      try {
+        const r = await api("/api/windows/layouts", {action: "options", [input.dataset.snapOpt]: input.checked});
+        if (revision !== navRevision) return;
+        input.checked = r[input.dataset.snapOpt] !== false;
+        status.textContent = "Saved.";
+        if (mac) bridge?.postMessage("reload-shortcuts");  // the app reads the new switches from config.json
+      } catch { input.checked = !input.checked; status.textContent = "Couldn’t save. Try again."; }
+      finally { input.disabled = false; }
+    });
+  }
 }
 
 function wirePreferenceNavigation(box) {

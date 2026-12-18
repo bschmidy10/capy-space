@@ -341,6 +341,8 @@ def post(h, c, u, env, app):
             return h._json({"ok": ok})
         if u.path == "/api/llm/prepare":  # the panel opened or the ask box got focus: load the chat model now
             return h._json({"started": app.prepare_llm(env.cfg)})
+        if u.path == "/api/windows/layouts":
+            return h._json(app.window_layouts_action(env.cfg, body))
         if u.path == "/api/toolbox":
             return h._json(app.toolbox_save(env.cfg, body))
         if u.path.startswith("/api/toolbox/"):

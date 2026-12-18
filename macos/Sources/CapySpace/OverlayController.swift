@@ -118,6 +118,8 @@ final class OverlayController: NSObject {
     /// Settings saved new shortcuts to config.json: register them again and say which ones another app holds.
     var onReloadShortcuts: (() -> [String])?
     var onToggleCaptions: (() -> Void)?
+    /// Settings asked about saved window layouts ("window-layouts[:save|:restore:<id>|:delete:<id>]").
+    var onWindowLayouts: ((String, @escaping ([String: Any]) -> Void) -> Void)?
     /// Ask Capy started a reply, finished one (with its text, for the menu-bar icon's tooltip), or stopped one.
     enum AnswerEvent { case started, finished(String), ended }
     var onAnswer: ((AnswerEvent) -> Void)?
@@ -606,6 +608,9 @@ final class OverlayController: NSObject {
         return screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main ?? screens.first
     }
 
+    /// Sends the page a message it didn't ask for (a layout saved from the menu bar while Settings is open).
+    func deliver(_ message: [String: Any]) { post(message) }
+
     private func post(_ message: [String: Any], then: (() -> Void)? = nil) {
         guard isReady, hub.isHubPage(webView.url?.absoluteString), let script = WebBridge.deliver(message) else {
             then?()
@@ -663,6 +668,9 @@ final class OverlayController: NSObject {
             if text.hasPrefix("quick-look:") { previewFile(String(text.dropFirst("quick-look:".count))) }
             if text.hasPrefix("answer-done:") { onAnswer?(.finished(String(text.dropFirst("answer-done:".count).prefix(400)))) }
             if text.hasPrefix("titlebar-drag:") { setTitlebarDrag(String(text.dropFirst("titlebar-drag:".count))) }
+            if text == "window-layouts" || text.hasPrefix("window-layouts:") {
+                onWindowLayouts?(text) { [weak self] reply in self?.post(reply) }
+            }
         }
     }
 

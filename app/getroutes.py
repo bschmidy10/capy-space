@@ -289,6 +289,8 @@ def get(h, c, u, qs, env, app):
             return h._json(privacyreport.summary(
                 env.cfg, root=app.ROOT, paused=bool(env.state.get("paused")),
                 capture_available=bool(app.CAPTURE_OS) and app.capture_available(), mac=sys.platform == "darwin"))
+        if u.path == "/api/windows/layouts":
+            return h._json(app.window_layouts_report(env.cfg))
         if u.path == "/api/toolbox":
             return h._json(app.toolbox_report(env.cfg))
         if u.path == "/api/hub/prefs" and sys.platform == "darwin":
