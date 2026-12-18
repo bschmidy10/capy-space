@@ -9,6 +9,7 @@ function applyTheme(t) {  // "auto" follows Windows light/dark via prefers-color
 applyTheme(localStorage.mrTheme || "auto");  // before first paint: no flash
 const ICON_PATHS = {
   tools: '<rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1.6"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1.6"/><rect x="14" y="14" width="6.5" height="6.5" rx="1.6"/><path d="M17.25 3v7.5M13.5 6.75H21"/>',
+  awake: '<path d="M5 9h11v5.5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 11h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8.5 3.5c-.6.8-.6 1.7 0 2.5M12 3.5c-.6.8-.6 1.7 0 2.5"/>',
   shieldoff: '<path d="M6.5 10.5v-3a4 4 0 0 1 7.7-1.6"/><rect x="4.5" y="10.5" width="15" height="10" rx="2.2"/><path d="M12 14.5v2.5"/>',
   capyplugins: '<path d="M7 3v5m6-5v5M5 8h10v3a5 5 0 0 1-10 0zm5 8v2a3 3 0 0 0 3 3h3"/>',
   capysend: '<path d="m3 10 17-7-6 18-3.5-7.5L3 10z"/><path d="m10.5 13.5 5.8-6"/>',
@@ -215,6 +216,7 @@ const workspaceNames = {
   meetings:T("Meeting notes"), agent:T("Do it for me"), captions:T("Live Captions"), talk:T("Voice"),
   scoreboard:T("Live scores"), capysend:T("Capy Send"), camera:T("Camera"), edit:T("Image Editor"), upscale:T("Upscale"),
   recall:T("Ask about history"), settings:T("Device settings"), whatsnew:T("What's new"),
+  keepawake:T("Keep awake"), appcleaner:T("Uninstall apps"),
 };
 const workspaceBack = document.getElementById("workspaceBack");
 const workspaceForward = document.getElementById("workspaceForward");
@@ -410,6 +412,7 @@ function supportsCapyTool(button) {
   const platform = window.capyRuntimePlatform || (commandOnMac ? "macos" : "windows");
   if (button.hasAttribute("data-windows-only")) return platform === "windows";
   if (button.hasAttribute("data-desktop-only")) return platform === "windows" || platform === "macos";  // Click to Do
+  if (button.hasAttribute("data-mac-only")) return platform === "macos";  // App uninstaller
   return true;
 }
 function preferredTool(buttons, query) {
@@ -560,6 +563,7 @@ function openShellDestination(id, state = null) {
     tools: () => showTools(), timeline: () => state?.selected ? timeline(false, state.selected) : openTile("timeline"), recall: () => openTile("recall"), askfiles: () => openTile("askfiles"),
     files: () => openCapyUtility("files", state?.query || ""), meetings: () => showMeetings(state?.query || ""), clicktodo: () => openTile("clicktodo"),
     create: () => showCreate(), scoreboard: () => showScoreboard(),
+    keepawake: () => showKeepAwake(), appcleaner: () => showAppCleaner(),
     captions: () => openTile("captions"), settings: () => openTile("settings"), camera: () => openTile("camera"),
     capyplugins: () => openTile("capyplugins"), capysend: () => openTile("capysend"), capyfind: () => openTile("capyfind"), capyshield: () => openTile("capyshield"),
     talk: () => showTalk(), prefs: () => showPrefs(), clipboard: () => showClipboard(state?.query || "", state?.selected), agent: () => showAgent(),

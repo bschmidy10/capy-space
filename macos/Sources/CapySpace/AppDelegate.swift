@@ -56,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var clickToDo: ClickToDo?
     private var clickToDoHotKey: GlobalHotKey?
     private var clickToDoItem: NSMenuItem?
+    private var keepAwakeMenu: KeepAwakeMenu?
     private var minibarHotKey: GlobalHotKey?
     private var minibarSpec: HotkeySpec?
     private var minibar: MiniBarPanel?
@@ -537,6 +538,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         windowModeItem = add(menu, "Open as Window", #selector(toggleWorkspace))
         sidePanelItem = add(menu, "Dock as Side Panel", #selector(toggleSidePanel))
         clickToDoItem = add(menu, "Click to Do", #selector(openClickToDo))
+        if let client {
+            let keepAwake = KeepAwakeMenu(client: client) { [weak self] in self?.overlay?.show(view: "keepawake") }
+            menu.addItem(keepAwake.item)
+            keepAwakeMenu = keepAwake
+        }
         add(menu, "Settings", #selector(openPrefs))
         updatesItem = add(menu, "Check for Updates…", #selector(checkForUpdates))
         menu.addItem(.separator())
@@ -701,6 +707,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        keepAwakeMenu?.refresh()
         refreshCommandTapShortcut()
         refreshModelsItem()
         windowModeItem?.title = overlay?.workspace == true ? "Use Full-Screen Overlay" : "Open as Window"

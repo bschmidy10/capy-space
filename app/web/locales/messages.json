@@ -446,6 +446,12 @@
     "hub-web.js"
    ]
   },
+  "Keep awake": {
+   "where": [
+    "index.html",
+    "ui.js"
+   ]
+  },
   "Key active until revoked or Capy restarts. Capy must be unlocked.": {
    "where": [
     "shieldclient.js"
@@ -708,6 +714,11 @@
     "index.html"
    ]
   },
+  "Remove an app and the files it left behind, with undo.": {
+   "where": [
+    "index.html"
+   ]
+  },
   "Replace client key": {
    "where": [
     "shieldclient.js"
@@ -840,6 +851,11 @@
     "hub-voice.js"
    ]
   },
+  "Stop the computer sleeping for a while, or while you download, call or present.": {
+   "where": [
+    "index.html"
+   ]
+  },
   "Switch between overlay and native window": {
    "where": [
     "ui.js"
@@ -919,6 +935,12 @@
   },
   "Undock the side panel": {
    "where": [
+    "ui.js"
+   ]
+  },
+  "Uninstall apps": {
+   "where": [
+    "index.html",
     "ui.js"
    ]
   },
