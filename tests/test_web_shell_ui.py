@@ -970,7 +970,10 @@ async function checkHistoryStatus(page, proof) {
       await page.evaluate(() => window.applyWindowsTransparency(false));
       assert.equal(await page.evaluate(()=>document.documentElement.dataset.transparency),"reduced");
       await page.evaluate(() => fixture.receive({type:"appearance", reduceTransparency:false}));
-      assert.equal(await page.evaluate(()=>document.documentElement.dataset.transparency),undefined);
+      // Chromium on a Mac reports the machine's own Reduce Transparency through the media query (macOS CI runners
+      // have it on), so the page stays reduced there; otherwise turning the host flag off restores the material.
+      const systemReduced = await page.evaluate(() => matchMedia("(prefers-reduced-transparency: reduce)").matches);
+      assert.equal(await page.evaluate(()=>document.documentElement.dataset.transparency), systemReduced ? "reduced" : undefined);
       await page.setViewportSize({width:1280,height:800});
       await page.evaluate(() => fixture.receive({type:"show", view:"create", job:"aabbccddeeff", bg:"native"}));
       await el("#cstatus").filter({hasText:"Waiting for power"}).waitFor();
