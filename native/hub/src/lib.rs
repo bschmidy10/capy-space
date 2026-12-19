@@ -132,7 +132,7 @@ const JS: &str="text/javascript; charset=utf-8";
     assets! {
         "/" => ("index.html","text/html; charset=utf-8"), "/app.js"=>("app.js",JS),
         "/app-images.js"=>("app-images.js",JS), "/app-status.js"=>("app-status.js",JS),
-        "/hub.js"=>("hub.js",JS), "/hub-voice.js"=>("hub-voice.js",JS), "/hub-conversation.js"=>("hub-conversation.js",JS),
+        "/markdown.js"=>("markdown.js",JS), "/hub.js"=>("hub.js",JS), "/hub-voice.js"=>("hub-voice.js",JS), "/hub-conversation.js"=>("hub-conversation.js",JS),
         "/hub-web.js"=>("hub-web.js",JS), "/hub-routing.js"=>("hub-routing.js",JS),
         "/settings.js"=>("settings.js",JS), "/ui.js"=>("ui.js",JS), "/i18n.js"=>("i18n.js",JS),
         "/translations.js"=>("translations.js",JS), "/features.js"=>("features.js",JS),
