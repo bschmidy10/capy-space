@@ -509,7 +509,7 @@ body.overlay.mac-side-panel :is(#appNav, .content > header) {
 #capy-plugins .plugin-stage { border-color: var(--hairline); box-shadow: var(--shadow-float); }
 @media (prefers-reduced-motion: reduce) { #capy-plugins .plugin-card:hover { transform: none; } }
 
-/* Settings › Advanced capture: per-app rules as rows. */
+/* Settings › Screen history: per-app and per-website rules as rows. */
 #preferences .app-rules-pref { flex-direction: column; align-items: stretch; gap: 10px; }
 #preferences .app-rules { display: grid; gap: 8px; }
 #preferences .app-rules-list { display: grid; gap: 6px; }

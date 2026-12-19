@@ -94,6 +94,7 @@ async function exercise(page) {
           presets:Object.fromEntries(["performance","balanced","efficiency","saver"]
             .map(mode => [mode, {label:mode}]))};
         case "/api/history/apps": return rules ? ["Safari", "Notes", 7] : [];
+        case "/api/history/sites": return rules ? ["slack.com", "Safari"] : [];
         case "/api/privacy/summary": return {
           recording:[{id:"screen_history", label:"Screen history", on:true, detail:"Pictures and text of the screen every 5 seconds, kept for 14 days."},
             {id:"clipboard", label:"Clipboard history", on:false, detail:"Text you copy."}],
@@ -373,24 +374,28 @@ async function exercise(page) {
     assert.deepEqual(await reads(), ["/api/prefs/all","/api/hub/prefs"]);
   }
   if (cfg.case === "rules") {
-    // Per-app rules are rows under Advanced capture; the saved value keeps the "App | seconds | days" form.
+    // Per-app rules are rows under Screen history; the saved value keeps the "Name | seconds | days" form.
     await select("privacy");
-    await toggle("capture-advanced");
     const rows = page.locator(".app-rule"), store = get("pref-app-history");
     assert.equal(await rows.count(), 1);
+    assert.ok(await page.locator(".app-rules-pref").isVisible());
     assert.equal(await page.getByLabel("App name", {exact:true}).inputValue(), "Safari");
-    await page.getByRole("button", {name:"Add app", exact:true}).press("Enter");
+    await page.getByRole("button", {name:"Add app or website", exact:true}).press("Enter");
     assert.equal(await rows.count(), 2);
     assert.ok(await rows.nth(1).locator('[data-rule="app"]').evaluate(el => el === document.activeElement));
-    assert.equal(await rows.nth(1).locator('[data-rule="seconds"]').inputValue(), "5");
+    // A new rule only sets how long to keep; the check interval is left blank for the usual one.
+    assert.equal(await rows.nth(1).locator('[data-rule="seconds"]').inputValue(), "");
+    assert.equal(await rows.nth(1).locator('[data-rule="seconds"]').getAttribute("placeholder"), "5");
     assert.equal(await rows.nth(1).locator('[data-rule="days"]').inputValue(), "14");
-    await page.waitForFunction(() => [...document.querySelectorAll("#app-rules-apps option")].map(o => o.value).join() === "Safari,Notes");
+    await page.waitForFunction(() => [...document.querySelectorAll("#app-rules-apps option")].map(o => o.value).join() === "Safari,Notes,slack.com");
     // A blank name leaves the row out of the value and marks the rule as unfinished until it's filled in.
     await rows.nth(1).locator('[data-rule="days"]').fill("3");
     assert.equal(await store.evaluate(el => el.validity.valid), false);
     await rows.nth(1).locator('[data-rule="app"]').fill("No|tes");
-    assert.equal(await store.inputValue(), "Safari | 10 | 7\nNo tes | 5 | 3");
+    assert.equal(await store.inputValue(), "Safari | 10 | 7\nNo tes | | 3");
     assert.equal(await store.evaluate(el => el.validity.valid), true);
+    await rows.nth(1).locator('[data-rule="seconds"]').fill("5");
+    assert.equal(await store.inputValue(), "Safari | 10 | 7\nNo tes | 5 | 3");
     assert.ok(await page.locator(".app-rules-pref").evaluate(el => el.classList.contains("pref-edited")));
     await page.getByRole("button", {name:"Remove rule for Safari"}).press("Enter");
     assert.equal(await rows.count(), 1);

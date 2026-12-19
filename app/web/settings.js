@@ -513,6 +513,11 @@ function renderMorePrefs(p, shortcuts) {
     </div>
     <h3>Screen history</h3><div class="prefs">
       <div class="pref"><label for="pref-retention_days"><b>Keep screen history for</b></label><span class="pref-measure"><input type="number" id="pref-retention_days" data-pk="retention_days" min="1" max="3650" value="${p.retention_days}" class="hkrec" style="width:80px"> days</span></div>
+      <div class="pref app-rules-pref"><div class="pref-copy"><b id="app-rules-title">Keep some apps for a different time</b><span class="muted">For example Slack for 7 days and Safari for 90. A website like slack.com works in any browser. You can also check an app more or less often.</span></div>
+        <textarea id="pref-app-history" data-pk="app_history_rules" data-list="1" hidden aria-hidden="true" tabindex="-1">${lines(p.app_history_rules)}</textarea>
+        <div class="app-rules" role="group" aria-labelledby="app-rules-title"><div class="app-rules-list"></div>
+          <datalist id="app-rules-apps"></datalist>
+          <button type="button" class="btn sm app-rule-add">Add app or website</button></div></div>
       <div class="pref"><label for="pref-history_max_gb"><span class="pref-copy"><b>Limit screen history to</b><span class="muted">The oldest snapshots are removed first. 0 means no limit.</span></span></label><span class="pref-measure"><input type="number" id="pref-history_max_gb" data-pk="history_max_gb" min="0" max="10000" value="${p.history_max_gb ?? 20}" class="hkrec" style="width:80px"> GB</span></div>
       <div class="pref"><label for="pref-history_compact_days"><span class="pref-copy"><b>Shrink snapshots older than</b><span class="muted">Saves them smaller while plugged in. Text and search stay the same. 0 turns this off.</span></span></label><span class="pref-measure"><input type="number" id="pref-history_compact_days" data-pk="history_compact_days" min="0" max="3650" value="${p.history_compact_days ?? 7}" class="hkrec" style="width:80px"> days</span></div>
       ${tog("exclude_private", "Skip private browsing", mac ? "Skip private windows and browser windows whose privacy mode Capy can’t verify." : "Skip InPrivate, Incognito, and private browsing windows.")}
@@ -523,11 +528,6 @@ function renderMorePrefs(p, shortcuts) {
     </div>
     <details class="pref-sub" id="prefs-capture-advanced"><summary>Advanced capture</summary>
     <div class="prefs">
-      <div class="pref app-rules-pref"><div class="pref-copy"><b id="app-rules-title">Per-app rules</b><span class="muted">Check some apps more or less often, or keep their history for a different time.</span></div>
-        <textarea id="pref-app-history" data-pk="app_history_rules" data-list="1" hidden aria-hidden="true" tabindex="-1">${lines(p.app_history_rules)}</textarea>
-        <div class="app-rules" role="group" aria-labelledby="app-rules-title"><div class="app-rules-list"></div>
-          <datalist id="app-rules-apps"></datalist>
-          <button type="button" class="btn sm app-rule-add">Add app</button></div></div>
       <div class="pref"><label for="pref-interval_seconds"><b>Check the screen every</b></label><span class="pref-measure"><input type="number" id="pref-interval_seconds" data-pk="interval_seconds" min="1" max="60" value="${p.interval_seconds}" class="hkrec" style="width:80px"> seconds</span></div>
       <div class="pref"><label for="pref-idle_pause_seconds"><b>Pause after no activity for</b></label><span class="pref-measure"><input type="number" id="pref-idle_pause_seconds" data-pk="idle_pause_seconds" min="30" max="7200" value="${p.idle_pause_seconds}" class="hkrec" style="width:90px"> seconds</span></div>
     </div>
@@ -1297,7 +1297,8 @@ async function renderSim() {
 }
 
 
-// Per-app capture rules as rows (app, check interval, days kept). The hidden textarea stays the saved value.
+// Per-app and per-website rules as rows (name, days kept, optional check interval).
+// The hidden textarea stays the saved value, "Name | seconds | days", with blank seconds for the usual interval.
 function wireAppRules(box, p) {
   const store = box.querySelector("#pref-app-history");
   const list = box.querySelector(".app-rules-list");
@@ -1309,11 +1310,13 @@ function wireAppRules(box, p) {
   const row = ([app = "", seconds = "", days = ""] = []) => {
     const item = document.createElement("div");
     item.className = "app-rule";
-    item.innerHTML = `<input class="hkrec" data-rule="app" list="app-rules-apps" maxlength="120" aria-label="App name" placeholder="App name">
-      <label class="pref-measure">every <input class="hkrec" data-rule="seconds" type="number" min="1" max="60" aria-label="Seconds between checks"> s</label>
+    item.innerHTML = `<input class="hkrec" data-rule="app" list="app-rules-apps" maxlength="120" aria-label="App name" placeholder="App or website">
       <label class="pref-measure">keep <input class="hkrec" data-rule="days" type="number" min="1" max="3650" aria-label="Days to keep"> days</label>
+      <label class="pref-measure">check every <input class="hkrec" data-rule="seconds" type="number" min="1" max="60" aria-label="Seconds between checks"
+        placeholder="${Number(p.interval_seconds) || 3}" title="Leave blank to use the usual interval"> s</label>
       <button type="button" class="btn sm app-rule-remove" aria-label="Remove rule">Remove</button>`;
-    const [name, every, keep] = item.querySelectorAll("input");
+    const name = item.querySelector('[data-rule="app"]'), every = item.querySelector('[data-rule="seconds"]'),
+      keep = item.querySelector('[data-rule="days"]');
     name.value = app; every.value = seconds; keep.value = days;
     item.querySelector(".app-rule-remove").setAttribute("aria-label", "Remove rule" + (app ? " for " + app : ""));
     return item;
@@ -1322,12 +1325,14 @@ function wireAppRules(box, p) {
     list.replaceChildren(...parse(store.value).map(row));
   };
   const sync = () => {
-    const rows = [...list.querySelectorAll(".app-rule")].map(item => [...item.querySelectorAll("input")]);
+    const rows = [...list.querySelectorAll(".app-rule")].map(item => ["app", "seconds", "days"]
+      .map(key => item.querySelector(`[data-rule="${key}"]`)));
+    // The check interval is optional; a row needs a name and a number of days.
     const incomplete = rows.some(([name, every, keep]) => (name.value.trim() || every.value || keep.value) &&
-      !(name.value.trim() && every.value && keep.value && every.validity.valid && keep.validity.valid));
+      !(name.value.trim() && keep.value && every.validity.valid && keep.validity.valid));
     store.setCustomValidity(incomplete ? "Finish or remove the incomplete app rule." : "");
     store.value = rows.filter(([name]) => name.value.trim())
-      .map(([name, every, keep]) => `${name.value.replace(/[|\r\n]/g, " ").trim()} | ${every.value} | ${keep.value}`).join("\n");
+      .map(([name, every, keep]) => `${name.value.replace(/[|\r\n]/g, " ").trim()} |${every.value ? ` ${every.value} ` : " "}| ${keep.value}`).join("\n");
     store.dispatchEvent(new Event("input", {bubbles:true}));
   };
   list.addEventListener("input", event => { if (event.target.matches("[data-rule]")) sync(); });
@@ -1341,15 +1346,18 @@ function wireAppRules(box, p) {
     (next?.querySelector("input") || box.querySelector(".app-rule-add")).focus();
   });
   box.querySelector(".app-rule-add").addEventListener("click", async () => {
-    const item = row(["", String(p.interval_seconds || 3), String(p.retention_days || 30)]);
+    const item = row(["", "", String(p.retention_days || 30)]);
     list.append(item);
     item.querySelector("input").focus();
     sync();
     if (appsLoaded) return;
     appsLoaded = true;
     try {
-      const apps = await api("/api/history/apps");
-      options.replaceChildren(...(Array.isArray(apps) ? apps : []).filter(a => typeof a === "string")
+      // Recent apps first, then recent websites, so either can be picked as a rule.
+      const [apps, sites] = await Promise.all([api("/api/history/apps"), api("/api/history/sites").catch(() => [])]);
+      const names = [...(Array.isArray(apps) ? apps : []), ...(Array.isArray(sites) ? sites : [])]
+        .filter(a => typeof a === "string");
+      options.replaceChildren(...[...new Set(names)]
         .map(app => Object.assign(document.createElement("option"), {value:app})));
     } catch { appsLoaded = false; }
   });

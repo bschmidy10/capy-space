@@ -51,6 +51,7 @@ from activemode import COMPANION
 from activeoverlay import windows_appearance  # noqa: F401 - getroutes reads app.windows_appearance
 import moment  # noqa: F401 - routes and qualification read app.moment
 import history as historydb
+from historyrules import app_history_rules, history_rule_for, rule_site
 import foreground
 import meetings
 import promises
@@ -845,7 +846,8 @@ def capture_loop(cfg, state: State, stop: threading.Event):
         while not stop.is_set():
             pm = power.mode(cfg)
             # battery-aware: half as many checks on battery (each one is a screenshot + compare, sometimes OCR)
-            rules = app_history_rules(cfg)
+            # Only rules that set their own check interval change the capture cadence; days-only rules don't.
+            rules = {name: rule for name, rule in app_history_rules(cfg).items() if rule[0] is not None}
             power_factor = 2 if pm != "full" else 1
             interval = min([cfg["interval_seconds"], *(rule[0] for rule in rules.values())]) * power_factor
             if stop.wait(interval):
@@ -880,8 +882,9 @@ def capture_loop(cfg, state: State, stop: threading.Event):
                 # On battery, avoid every other screenshot of a stable Mac window
                 # during brief inactivity. A window change or new input resumes normal cadence.
                 now = time.monotonic()
-                app = fg["app"].lower()
-                app_interval = rules.get(app, (cfg["interval_seconds"], 0))[0] * power_factor
+                key, rule = history_rule_for(rules, fg["app"], fg.get("site"))
+                app = key or fg["app"].lower()
+                app_interval = (rule[0] if rule else cfg["interval_seconds"]) * power_factor
                 if rules and now - app_grabs.get(app, float("-inf")) < app_interval * 0.95:
                     state.last_skip_reason = "app capture interval"
                     continue
@@ -961,13 +964,22 @@ def save_frame(c, cfg, img: Image.Image, fg: dict, text: str):
     EMBED_WAKE.set()
 
 
-def app_history_rules(cfg):
-    rules = {}
-    for entry in cfg.get("app_history_rules") or []:
-        match = re.fullmatch(r"([^|\r\n]{1,120})\|\s*([0-9]{1,2})\s*\|\s*([0-9]{1,4})", entry) if isinstance(entry, str) else None
-        if match and match[1].strip() and 1 <= int(match[2]) <= 60 and 1 <= int(match[3]) <= 3650:
-            rules[match[1].strip().lower()] = (int(match[2]), int(match[3]))
-    return rules
+def expire_history(c: sqlite3.Connection, cfg, now: float | None = None) -> int:
+    """Delete snapshots past their keep time: a website's rule, else the app's rule, else retention_days."""
+    now = time.time() if now is None else now
+    default = now - cfg["retention_days"] * 86400
+    rules = app_history_rules(cfg)
+    if not rules:
+        return delete_frames(c, "ts < ?", (default,))
+    cases, args = [], []
+    # Longest site first, so "eng.slack.com" wins over "slack.com" and both win over the browser's own rule.
+    for name in sorted((n for n in rules if rule_site(n)), key=len, reverse=True):
+        cases.append("WHEN site = ? OR substr(site, ?) = ? THEN ?")
+        args += [name, -(len(name) + 1), "." + name, now - rules[name][1] * 86400]
+    for name, (_, days) in rules.items():
+        cases.append("WHEN lower(app) = ? THEN ?")
+        args += [name, now - days * 86400]
+    return delete_frames(c, f"ts < CASE {' '.join(cases)} ELSE ? END", (*args, default))
 
 
 COMPACT_WIDTH = 1280    # old snapshots stay readable at this width
@@ -1084,15 +1096,7 @@ def retention_loop(cfg, stop: threading.Event):
     with closing(db()) as c:
         while not stop.is_set():
             try:
-                now = time.time()
-                default = now - cfg["retention_days"] * 86400
-                rules = app_history_rules(cfg)
-                if rules:
-                    switches = "WHEN ? THEN ? " * len(rules)
-                    args = tuple(value for app, (_, days) in rules.items() for value in (app, now - days * 86400))
-                    n = delete_frames(c, f"ts < CASE lower(app) {switches} ELSE ? END", (*args, default))
-                else:
-                    n = delete_frames(c, "ts < ?", (default,))
+                n = expire_history(c, cfg)
                 if n:
                     log.info("retention: deleted %d frames", n)
                 clipstore.expire(c, time.time() - cfg["retention_days"] * 86400)
@@ -2649,7 +2653,7 @@ def _apply_prefs(cfg, body):
         elif typ is list:
             v = [str(x).strip()[:200] for x in (v or []) if str(x).strip()][:200]
             if k == "app_history_rules" and len(app_history_rules({k: v})) != len(v):
-                raise ValueError("Enter each app once as App name | seconds between checks | days to keep.")
+                raise ValueError("Enter each app or website once as Name | seconds between checks (or blank) | days to keep.")
             if k == "files_roots":
                 v = [p for p in v if Path(p).is_dir()]
                 if not v and sys.platform != "darwin":
