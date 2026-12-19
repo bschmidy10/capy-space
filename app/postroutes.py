@@ -322,7 +322,7 @@ def post(h, c, u, env, app):
                 return h._json({"error": "natural voice not installed"}, 404)
             wav = tts.wav_bytes(str(body.get("text", ""))[:600], str(body.get("voice") or env.cfg.get("voice_name") or "af_heart"))
             return h._send(200, wav, "audio/wav")
-        routed = trashroutes.post(h, u, body, env, app)  # before controlroutes, which owns the rest of /api/agent/
+        routed = trashroutes.post(h, u, body, env, app)
         if routed is not trashroutes.NOT_HANDLED:
             return routed
         routed = controlroutes.post(h, c, u, body, env, app)
@@ -455,8 +455,7 @@ def post(h, c, u, env, app):
             if "id" in body:  # one moment: kept in Recently deleted for 7 days
                 with app.closing(app.db()) as history:
                     return h._json({"deleted": recentlydeleted.trash_frame(history, int(body["id"]), app.encrypt,
-                                                                           invalidate=app.VEC.invalidate),
-                                    "recoverable_days": recentlydeleted.KEEP_DAYS})
+                                                                           invalidate=app.VEC.invalidate)})
             if "minutes" in body:  # an erasure request: permanent, including moments from then already in the bin
                 since = time.time() - float(body["minutes"]) * 60
                 with app.closing(app.db()) as history:

@@ -663,7 +663,7 @@ async function showAgent(task = "") {
       const msg = $("#agsavemsg"), button = e.target.querySelector("button");
       button.disabled = true;
       try {
-        await api("/api/agent/recipes/save", { run_id: s.run_id, name: $("#agname").value });
+        await api("/api/recipes/save", { run_id: s.run_id, name: $("#agname").value });
         msg.textContent = T("Saved. Find it under Saved recipes.");
         loadRecipes();
       } catch (error) { reportError(error, msg); button.disabled = false; }
@@ -699,7 +699,7 @@ async function showAgent(task = "") {
     posting = action;
     if (action === "decide") sentDecision = body.decision_id;
     try {
-      const s = await api("/api/agent/" + action, body);
+      const s = await api(action === "recipes/run" ? "/api/recipes/run" : "/api/agent/" + action, body);
       if (fresh || s.run_id === body.run_id) present(s, version, 0);
       else await poll(version);
     } catch (error) {
@@ -712,7 +712,7 @@ async function showAgent(task = "") {
   }
   async function loadRecipes() {
     let rows;
-    try { rows = (await api("/api/agent/recipes")).recipes; } catch { return; }
+    try { rows = (await api("/api/recipes")).recipes; } catch { return; }
     if (!onPage()) return;
     recipeList.closest("section").hidden = !rows.length;
     recipeList.innerHTML = rows.map((r) => `<div class="doc" data-recipe="${esc(r.id)}"><div class="icon">${icon("agent")}</div><div class="body">
@@ -736,13 +736,13 @@ async function showAgent(task = "") {
         const form = name.querySelector("form");
         form.addEventListener("submit", async (ev) => {
           ev.preventDefault();
-          try { await api("/api/agent/recipes/rename", { id, name: form.elements[0].value }); await loadRecipes(); }
+          try { await api("/api/recipes/rename", { id, name: form.elements[0].value }); await loadRecipes(); }
           catch (error) { showActionError(form.querySelector("button"), error); }
         });
         form.elements[0].select();
         return;
       }
-      if ("remove" in b.dataset) await api("/api/agent/recipes/delete", { id });
+      if ("remove" in b.dataset) await api("/api/recipes/delete", { id });
       await loadRecipes();
     } catch (error) { showActionError(b, error); }
   });

@@ -109,7 +109,7 @@ def handle(h, method, u, qs, env, app):
             elif op == "delete":  # one clip: kept in Recently deleted for 7 days
                 if not recentlydeleted.trash_clip(c, cid, app.encrypt, app.decrypt):
                     raise KeyError(cid)
-                result = {"ok": True, "recoverable_days": recentlydeleted.KEEP_DAYS}
+                result = {"ok": True}
             elif op == "pin":
                 key = clipstore.set_pin(c, cid, body["pinned"])
                 result = {"ok": True, "pinned": body["pinned"], "pin_key": key}

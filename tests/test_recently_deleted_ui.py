@@ -55,13 +55,13 @@ async function audit(page, label) {
         if(p==='/api/recently-deleted/restore'){ const it = bin.find(i=>i.id===body.id); bin = bin.filter(i=>i!==it); return route.fulfill({json:{ok:true, kind: it.kind}}); }
         if(p==='/api/recently-deleted/delete'){ bin = bin.filter(i=>i.id!==body.id); return route.fulfill({json:{deleted:1}}); }
         if(p==='/api/agent/status')return route.fulfill({json: agent});
-        if(p==='/api/agent/recipes')return route.fulfill({json:{recipes}});
-        if(p==='/api/agent/recipes/save'){
+        if(p==='/api/recipes')return route.fulfill({json:{recipes}});
+        if(p==='/api/recipes/save'){
           recipes = [{id:'r2', name: body.name, task: verified.task, created: now, last_run: null, runs: 0,
                       steps: [{tool:'search_files',thought:''},{tool:'rename_file',thought:''}]}, ...recipes];
           return route.fulfill({json: recipes[0]});
         }
-        if(p==='/api/agent/recipes/run'){
+        if(p==='/api/recipes/run'){
           agent = {run_id:'run2', state:'waiting', task: recipes.find(r=>r.id===body.id).task, steps:[{tool:'open_app', args:{name:'Mail'}, thought:'Open Mail', status:''}],
                    pending:{id:'run2:1', kind:'approve', tool:'open_app', describe:'Open Mail', thought:'Open Mail'}};
           return route.fulfill({json: agent});
@@ -106,13 +106,13 @@ async function audit(page, label) {
       await get('#agsave button').click();
       await page.waitForFunction(() => document.querySelectorAll('[data-recipe]').length === 2);
       assert.match(await get('#agsavemsg').textContent(), /Saved/);
-      assert.deepEqual(posts.find(([p]) => p === '/api/agent/recipes/save')[1], {run_id: 'run1', name: 'Name screenshots'});
+      assert.deepEqual(posts.find(([p]) => p === '/api/recipes/save')[1], {run_id: 'run1', name: 'Name screenshots'});
       await audit(page, 'do it for me ' + scheme);
       if (cfg.shots) await page.screenshot({path: path.join(cfg.shots, `recipes-${scheme}.png`), fullPage: true});
       await get('[data-recipe=r1] [data-run]').click();
       await get('#agyes').waitFor();
       assert.match(await get('#agsteps').textContent(), /Open Mail/);
-      assert.deepEqual(posts.find(([p]) => p === '/api/agent/recipes/run')[1], {id: 'r1', careful: false});
+      assert.deepEqual(posts.find(([p]) => p === '/api/recipes/run')[1], {id: 'r1', careful: false});
       if (cfg.shots) await page.screenshot({path: path.join(cfg.shots, `recipe-run-${scheme}.png`)});
       assert.deepEqual(errors, []);
       await page.close();

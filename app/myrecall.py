@@ -1514,7 +1514,7 @@ SENSITIVE_PREFS = ("lock_with_hello", "lock_minutes", "exclude_processes", "excl
                    "exclude_private", "redact_secrets", "retention_days", "web_brave_key", "screen_aware", "clipboard_history", "clipboard_media", "clipboard_images", "hub_style", "fileindex", "files_roots", "screenshot_search")
 MASK = "••••••••"
 LOCKED_PATHS = re.compile(r"^/(api/(timeline|history/(apps|week)|search|frame/\d+(?:/question)?|ask|files|files/passages|files/answer|files/thumb/\d+|files/raw/\d+|screenshots|screenshots/thumb/\d+|screenshots/open|"
-                          r"backup/create|backup/restore|files/similar|clips|clips/(manager|clear)|clips/\d+/(action|delete|copy|copy-result|pin|image)|life/sources|life/answer|rewind|agent/start|agent/recipes(?:/(?:save|run|rename|delete))?|recently-deleted(?:/(?:restore|delete|empty))?|sim/status|memory|memory/clear|"
+                          r"backup/create|backup/restore|files/similar|clips|clips/(manager|clear)|clips/\d+/(action|delete|copy|copy-result|pin|image)|life/sources|life/answer|rewind|agent/start|recipes(?:/(?:save|run|rename|delete))?|recently-deleted(?:/(?:restore|delete|empty))?|sim/status|memory|memory/clear|"
                           r"meetings(/[0-9a-f]{12}(\.md|/ask)?)?)|img/\d+(_t)?)$")
 
 
@@ -3783,7 +3783,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
             with foreground.http_request("GET", u.path):
                 if u.path == "/api/clips" or u.path.startswith("/api/clips/"):
                     return self._clipboard("GET", u, qs)
-                if u.path in ("/api/recently-deleted", "/api/agent/recipes"):
+                if u.path in ("/api/recently-deleted", "/api/recipes"):
                     import trashroutes
                     return trashroutes.get(self, u, qs, env, app_globals)
                 if historydb.private_get(u.path):

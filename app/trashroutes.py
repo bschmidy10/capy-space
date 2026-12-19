@@ -5,11 +5,11 @@ POST /api/recently-deleted/restore            {"id"}                   put one b
 POST /api/recently-deleted/delete             {"id"}                   delete one now, for good
 POST /api/recently-deleted/empty              {"confirm":"DELETE"}     delete everything here now
 
-GET  /api/agent/recipes                                                saved recipes
-POST /api/agent/recipes/save                  {"run_id","name"}        save the finished, verified run
-POST /api/agent/recipes/run                   {"id","careful"?}        start the recipe (still asks before each change)
-POST /api/agent/recipes/rename                {"id","name"}
-POST /api/agent/recipes/delete                {"id"}
+GET  /api/recipes                                                saved recipes
+POST /api/recipes/save                  {"run_id","name"}        save the finished, verified run
+POST /api/recipes/run                   {"id","careful"?}        start the recipe (still asks before each change)
+POST /api/recipes/rename                {"id","name"}
+POST /api/recipes/delete                {"id"}
 
 Both are behind the lock (myrecall.LOCKED_PATHS). `app` reads myrecall's module globals, as in the other route files.
 """
@@ -39,7 +39,7 @@ def get(h, u, qs, env, app):
             return h._json({"locked": True}, 423)
         except ValueError as e:
             return h._json({"error": str(e)}, 400)
-    if u.path == "/api/agent/recipes":
+    if u.path == "/api/recipes":
         return h._json({"recipes": recipes.list_recipes(app.DATA, app.decrypt)})
     return NOT_HANDLED
 
@@ -66,8 +66,8 @@ def post(h, u, body, env, app):
             return h._json({"error": str(e)}, 409)
         except ValueError as e:
             return h._json({"error": str(e)}, 400)
-    if u.path.startswith("/api/agent/recipes/"):
-        action = u.path.removeprefix("/api/agent/recipes/")
+    if u.path.startswith("/api/recipes/"):
+        action = u.path.removeprefix("/api/recipes/")
         try:
             if action == "save":
                 import agent
