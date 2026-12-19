@@ -1003,6 +1003,7 @@ async function renderPrefsHealth() {
       ${Object.entries(h.components).map(([k, v]) => `<div class="row" style="justify-content:space-between"><span>${esc(k.replace(/_/g, " "))}</span>
         <span style="color:${/running|loaded|plugged in/.test(v) ? "var(--ok)" : /turned off|first use|battery/.test(v) ? "var(--muted)" : "var(--rec)"}">${esc(v)}${h.restarts[k] ? ` · restarted ${h.restarts[k]}×` : ""}</span></div>`).join("")}
       <div class="muted" style="margin-top:8px">Up ${Math.round(h.uptime / 60)} min · storage: ${Object.entries(h.storage_mb).map(([k, v]) => `${esc(k)} ${v >= 1000 ? (v / 1000).toFixed(1) + " GB" : v + " MB"}`).join(" · ")}</div>
+      ${h.first_word?.answers ? `<div class="muted" id="firstWordSpeed">${TH("First word: {median} s typical, {slowest} s slowest. {under} of {answers} recent answers started within {target} s.", {median:h.first_word.median_s, slowest:h.first_word.slowest_s, under:h.first_word.under_target, answers:h.first_word.answers, target:h.first_word.target_s})}</div>` : ""}
       ${h.recent_problems.length ? `<details style="margin-top:8px"><summary class="muted">Recent warnings (${h.recent_problems.length})</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(h.recent_problems.join("\n"))}</pre></details>` : ""}
       <div class="chat-detail-actions"><button class="btn" type="button" id="copyCapyDiagnostics">${TH("Copy diagnostics")}</button><span role="status"></span></div>
     </div>`;
