@@ -78,6 +78,89 @@ async function renderToolbox(host, revision) {
   };
   const coreRows = () => (state.core || []).filter(c => c.hotkey && c.hotkey !== "off")
     .map(c => `<li><span>${esc(c.name)}</span><kbd>${esc(c.label)}</kbd></li>`).join("");
+  // Move your setup: export to one file, import on another Mac or PC (app/toolboxsetup.py). `pending` holds a
+  // chosen file and its preview until Import or Cancel.
+  let pending = null;
+  const other = platform === "mac" ? "PC" : "Mac";
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const previewRows = p => {
+    const keys = p.shortcuts.changed.filter(c => c.keys).length, switches = p.shortcuts.changed.filter(c => "on" in c).length;
+    const snip = p.snippets.added + p.snippets.replaced, lay = p.layouts.added + p.layouts.replaced;
+    const shortcutText = keys || switches
+      ? [keys && count(keys, "shortcut", "shortcuts"), switches && count(switches, "tool switched", "tools switched")].filter(Boolean).join(", ")
+        + (p.cross ? (platform === "win" ? " (⌥ becomes Alt, ⌘ becomes Win)" : " (Alt becomes ⌥, Win becomes ⌘)") : "")
+      : "Already match";
+    const snipText = snip ? [p.snippets.added && `${p.snippets.added} new`, p.snippets.replaced && `${p.snippets.replaced} replace yours`].filter(Boolean).join(", ")
+      : "Already match";
+    const layText = lay ? `${count(lay, "layout", "layouts")}, ${count(p.layouts.windows, "window", "windows")}` : "None to bring over";
+    const skipped = p.shortcuts.skipped.map(s => `<li>${esc(s.name)}${s.label ? ` (${esc(s.label)})` : ""}: ${esc(s.reason)}</li>`).join("");
+    const missing = p.layouts.apps_missing.length
+      ? `<p class="muted">Left out of layouts: ${esc(p.layouts.apps_missing.join(", "))}, which Capy can’t match on this computer.</p>` : "";
+    const box = (part, title, text, any) => `<label class="toolbox-switch toolbox-part"><input type="checkbox" data-import-part="${part}" ${any ? "checked" : "disabled"}>
+      <span class="pref-copy"><b>${title}</b><span class="muted">${esc(text)}</span></span></label>`;
+    return `<div class="toolbox-import" role="group" aria-labelledby="toolboxImportTitle">
+      <p id="toolboxImportTitle"><b>${p.cross ? `From your ${p.from === "mac" ? "Mac" : "PC"}` : "From this kind of computer"}</b></p>
+      ${box("shortcuts", "Shortcuts", shortcutText, keys || switches)}
+      ${skipped ? `<details class="pref-sub"><summary>${count(p.shortcuts.skipped.length, "shortcut stays as it is", "shortcuts stay as they are")}</summary><ul>${skipped}</ul></details>` : ""}
+      ${box("snippets", "Snippets", snipText, snip)}
+      ${box("layouts", "Window layouts", layText, lay)}${missing}
+      ${p.cross && lay ? `<p class="muted">Layouts from another computer don’t restore on their own. Pick one in the saved list; windows go to your main display.</p>` : ""}
+      <div class="toolbox-import-actions"><button type="button" class="btn sm go" id="toolboxImportGo">Import</button>
+        <button type="button" class="btn sm" id="toolboxImportCancel">Cancel</button></div></div>`;
+  };
+  const moveSection = () => `<details class="pref-sub toolbox-move" ${pending ? "open" : ""}><summary>Move your setup to another Mac or PC</summary>
+      <p class="muted">Export your shortcuts, snippets and window layouts to one file, then import it in Capy on your ${other}.
+        Shortcuts are matched to the other keyboard, and nothing is replaced until you choose Import.</p>
+      <div class="toolbox-import-actions"><a class="btn sm" href="/api/toolbox/export" download id="toolboxExport">Export setup</a>
+        <button type="button" class="btn sm" id="toolboxImportPick">Import setup…</button>
+        <input type="file" id="toolboxImportFile" accept=".json,application/json" hidden></div>
+      ${pending ? previewRows(pending.preview) : ""}</details>`;
+  const importPost = async body => {
+    const r = await fetch("/api/toolbox/import", {method: "POST", headers: {"Content-Type": "application/json", "X-MyRecall": "1"},
+                                                  body: JSON.stringify(body)});
+    let data = null;
+    try { data = await r.json(); } catch { data = null; }
+    if (!data) throw new Error("Couldn’t read that setup. Try again.");
+    return data;
+  };
+  const chooseFile = async file => {
+    const status = host.querySelector("#toolboxStatus");
+    if (!file) return;
+    if (file.size > 30 * 1024 * 1024) { status.textContent = "That file is too big to be a Toolbox setup."; return; }
+    let setup;
+    try { setup = JSON.parse(await file.text()); }
+    catch { status.textContent = "That file isn’t a Capy Toolbox setup. Export one from Settings › Toolbox."; return; }
+    status.textContent = "Reading the setup…";
+    let result;
+    try { result = await importPost({setup}); }
+    catch (e) { result = {error: e.message}; }
+    if (revision !== navRevision) return;
+    if (result.error) { pending = null; draw(result.error); return; }
+    pending = {setup, preview: result.preview};
+    draw("");
+    host.querySelector("#toolboxImportGo")?.focus();
+  };
+  const runImport = async () => {
+    if (busy || !pending) return;
+    const parts = [...host.querySelectorAll("[data-import-part]:checked")].map(x => x.dataset.importPart);
+    if (!parts.length) { host.querySelector("#toolboxStatus").textContent = "Choose something to import."; return; }
+    busy = true;
+    const mine = ++saves;
+    host.querySelector("#toolboxStatus").textContent = "Importing…";
+    let result;
+    try { result = await importPost({setup: pending.setup, apply: true, parts}); }
+    catch (e) { result = {error: e.message}; }
+    if (revision !== navRevision) return;
+    busy = false;
+    if (result.error) { draw(result.error); return; }
+    pending = null;
+    state = result.toolbox;
+    failed = new Set(state.failed || []);
+    if (parts.includes("shortcuts")) await applied();
+    if (revision !== navRevision || mine !== saves) return;
+    draw(result.import.message);
+  };
+
   const draw = message => {
     const focused = document.activeElement?.dataset?.toolboxKey || document.activeElement?.dataset?.toolboxOn;
     host.innerHTML = `<p class="muted" id="toolboxHelp">Each tool stays out of the way until you press its shortcut.
@@ -85,6 +168,7 @@ async function renderToolbox(host, revision) {
       <div class="prefs toolbox-list">${state.tools.map(row).join("")}</div>
       <details class="pref-sub"><summary>Capy’s own shortcuts</summary><ul class="toolbox-core">${coreRows()}</ul>
         <p class="muted">Change these under Appearance &amp; shortcuts.</p></details>
+      ${moveSection()}
       <p class="muted toolbox-status" id="toolboxStatus" role="status">${esc(message || "")}</p>`;
     if (focused) host.querySelector(`[data-toolbox-key="${CSS.escape(focused)}"], [data-toolbox-on="${CSS.escape(focused)}"]`)?.focus();
     wire();
@@ -98,9 +182,11 @@ async function renderToolbox(host, revision) {
     bridge.addEventListener("message", listen);
     bridge.postMessage("reload-shortcuts");
   });
+  let saves = 0;  // a slow reply from an earlier save must not redraw over a newer one
   const save = async (change, what) => {
     if (busy) return;
     busy = true;
+    const mine = ++saves;
     host.querySelector("#toolboxStatus").textContent = "Saving…";
     let result;
     try { result = await api("/api/toolbox", {tools: change}); }
@@ -111,7 +197,7 @@ async function renderToolbox(host, revision) {
     state = result;
     failed = new Set(state.failed || []);
     const taken = await applied();
-    if (revision !== navRevision) return;
+    if (revision !== navRevision || mine !== saves) return;
     if (taken) {  // the Mac app names shortcuts another app holds as "toolbox.<tool>[.<shortcut>]"
       const ids = new Set(taken.filter(k => k.startsWith("toolbox.")).map(k => k.slice(8)));
       if (taken.includes("mac_clipboard_hotkey")) ids.add("clipboard");
@@ -131,6 +217,15 @@ async function renderToolbox(host, revision) {
     return sid ? `${t.name}: ${t.shortcuts.find(s => s.id === sid)?.title}` : t.name;
   };
   function wire() {
+    const file = host.querySelector("#toolboxImportFile");
+    host.querySelector("#toolboxImportPick").addEventListener("click", () => { file.value = ""; file.click(); });
+    file.addEventListener("change", () => chooseFile(file.files[0]));
+    host.querySelector("#toolboxImportGo")?.addEventListener("click", runImport);
+    host.querySelector("#toolboxImportCancel")?.addEventListener("click", () => {
+      pending = null;
+      draw("Nothing was imported.");
+      host.querySelector("#toolboxImportPick")?.focus();
+    });
     for (const input of host.querySelectorAll("[data-toolbox-on]")) {
       input.addEventListener("change", () => {
         const tool = state.tools.find(t => t.id === input.dataset.toolboxOn);
