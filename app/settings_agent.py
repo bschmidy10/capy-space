@@ -331,10 +331,6 @@ def _read(action):
         return None
 
 
-def state() -> dict:
-    return {name: _read(name) for name in _READERS}
-
-
 def _requested(action, value):
     if action in ("brightness", "volume"):
         if type(value) is int and 0 <= value <= 100:

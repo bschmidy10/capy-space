@@ -278,9 +278,6 @@ def get(h, c, u, qs, env, app):
         if u.path == "/api/settings/search":
             import settings_agent
             return h._json(settings_agent.search(env.cfg, qs.get("q", [""])[0][:300]))
-        if u.path == "/api/settings/state":
-            import settings_agent
-            return h._json(settings_agent.state())
         if u.path == "/api/health":
             return h._json(app.health(env.cfg))
         if u.path == "/api/backup/status":

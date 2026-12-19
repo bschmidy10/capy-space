@@ -298,6 +298,9 @@ class RouteTests(Store):
         self.assertEqual(self.get()[1]["promises"], [])
         self.assertEqual(self.post("/api/promises/000000000000/done")[0], 404)
         self.assertEqual(self.post(f"/api/promises/{self.pid}/explode")[0], 404)
+        # No screen offers these, so the server doesn't either.
+        self.assertEqual(self.post(f"/api/promises/{self.pid}/reopen")[0], 404)
+        self.assertEqual(self.post("/api/promises/clear")[0], 404)
         self.assertIs(self.post("/api/other"), promiseroutes.NOT_HANDLED)
 
     def test_add_error_is_shown(self):
