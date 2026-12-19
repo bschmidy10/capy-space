@@ -63,7 +63,7 @@ def parse_call(body) -> tuple[str, str, dict]:
     query = args.get("query")
     if not isinstance(query, str) or not query.strip() or len(query) > 300:
         raise ValueError("Give a search of 1 to 300 characters.")
-    out = {"query": " ".join(query.split())}
+    out: dict = {"query": " ".join(query.split())}
     limit = args.get("limit", 5)
     if type(limit) is not int or not 1 <= limit <= 10:
         raise ValueError("limit must be a whole number from 1 to 10.")
@@ -104,7 +104,7 @@ class Broker:
         self.lock = threading.Lock()
         self.pending: dict[str, Request] = {}
         self.digest = self._load_digest()
-        self._log = None  # loaded on first use (needs the data key)
+        self._log: list[dict] | None = None  # loaded on first use (needs the data key)
 
     # ------------------------------------------------------------------ the key
     @property
@@ -192,14 +192,14 @@ class Broker:
     # ------------------------------------------------------------------ the log
     def _entries(self) -> list[dict]:
         if self._log is None:
+            loaded: list[dict] = []
             try:
-                self._log = json.loads(self.decrypt(self._log_path.read_bytes()))
-                if not isinstance(self._log, list):
-                    self._log = []
-            except FileNotFoundError:
-                self._log = []
+                data = json.loads(self.decrypt(self._log_path.read_bytes()))
+                if isinstance(data, list):
+                    loaded = data
             except Exception:
-                self._log = []  # unreadable (another account's key, damaged): start a new log
+                pass  # missing, or unreadable (another account's key, damaged): start a new log
+            self._log = loaded
         return self._log
 
     def record(self, client, tool, args, decision, results=0):
