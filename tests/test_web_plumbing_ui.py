@@ -254,7 +254,7 @@ const overlay = ["polls", "mic"].includes(scenario);
       await el("#hubq").waitFor();
       await page.waitForFunction(() => window.capyRuntimePlatform === "macos");  // from /api/status
       await page.evaluate(() => showHome());
-      await page.waitForFunction(() => [...document.querySelectorAll("#compactMode option")].some(o => o.value === "settings"));
+      await page.waitForFunction(() => !!document.querySelector('#answerOptions [data-answer-mode="settings"]'));
       const drift = await page.evaluate(() => {
         const out = [];
         for (const b of document.querySelectorAll("#toolGroups [data-nav], #workspaceDestinations [data-launch]")) {
@@ -265,7 +265,7 @@ const overlay = ["polls", "mic"].includes(scenario);
         return out;
       });
       assert.deepEqual(drift, []);
-      const modes = await page.evaluate(() => [...document.querySelectorAll("#compactMode option")].map(o => o.textContent.trim()));
+      const modes = await page.evaluate(() => [...document.querySelectorAll("#answerOptions [data-answer-mode]")].map(o => o.textContent.trim()));
       assert.ok(modes.includes("Image Creator"), JSON.stringify(modes));
       assert.ok(!modes.includes("Create image") && !modes.includes("Settings"), JSON.stringify(modes));
       assert.ok(modes.includes("Mac settings"), JSON.stringify(modes));
