@@ -53,7 +53,9 @@ pieces glued together, so prefer `T("Couldn’t open {title}.", {title})` to `"C
 3. Run the tests (`python -m unittest tests.test_i18n`). They check that every translation keeps its placeholders.
 
 Capy picks the first language in the system's preferred languages that has a translation, and falls back to
-English. To try a language without changing your system, open Capy's window in a browser, run
+English. It takes the closest match: `pt-PT` reads `pt-BR` when there's no `pt-PT`, and `zh-CN` reads `zh-Hans`, but
+`zh-TW` never gets Simplified Chinese. On the Mac, also add the code to `CFBundleLocalizations` in
+`macos/Resources/Info.plist`: the app's web view only tells the page about languages the app lists there. To try a language without changing your system, open Capy's window in a browser, run
 `CapyI18n.choose("fr")` in the developer console and reload (`CapyI18n.choose("")` goes back to the system
 language).
 
@@ -67,12 +69,15 @@ wrapped in `T()` yet, and the padding shows where longer translations would over
 
 Done:
 
+- Translations of everything marked so far (308 messages) into German (`de`), Spanish (`es`), French (`fr`),
+  Japanese (`ja`), Brazilian Portuguese (`pt-BR`) and Simplified Chinese (`zh-Hans`). They were machine-assisted:
+  a native speaker's review is welcome, especially of the snippet and file-renaming help text.
 - The translation runtime (`app/web/i18n.js`), the message catalog and the bundling script, with tests
 - All of the shell in `index.html`: navigation, header, command palette, tool list, viewer controls
 - The shell scripts: `ui.js` (unlock sheet, workspace names, overlay controls), `toolsview.js` (Tools),
   `hub-voice.js`, `hub-web.js` and `shieldclient.js`
 
-Still in English (`--todo` counts about 1,400 strings, some of which aren't UI text):
+Still in English (`--todo` counts about 1,560 strings, some of which aren't UI text):
 
 - The rest of the web UI scripts, largest first: `settings.js`, `app.js`, `features.js`, `hub.js`,
   `capyshield.js`, `capyplugins.js`. Each can be converted on its own.
