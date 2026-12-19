@@ -174,6 +174,32 @@ const overlay = ["polls", "mic"].includes(scenario);
       await page.waitForFunction(() => !document.querySelector("#hubmic .spinner") && !document.querySelector("#hubmic").disabled);
       assert.equal(await el("#hubmic.rec").count(), 0);
       assert.deepEqual(dialogs, ["Microphone or speech model problem: no model"]);
+    } else if (scenario === "setting-cards") {
+      await el("#hubq").waitFor();
+      const said = await page.evaluate(() => [
+        ["mute", false], ["mute", true], ["wifi", true], ["bluetooth", false], ["dnd", "true"], ["power_mode", "balanced"],
+        ["power_mode", "custom"], ["volume", 40], ["theme", "light"], ["brightness", null],
+      ].map(([action, value]) => settingValueLabel(action, value)));
+      assert.deepEqual(said, ["Sound on", "Muted", "On", "Off", "On", "Balanced", "Custom", "40%", "Light", "Unknown"]);
+      // A card's receipt and Undo say what changed in words.
+      await page.evaluate(() => {
+        let state = false;
+        fixture.replies["/api/settings/apply"] = init => {
+          const before = state; state = JSON.parse(init.body).value;
+          return Response.json({before, after: state});
+        };
+        const box = document.createElement("div");
+        box.id = "cardFixture";
+        box.innerHTML = settingCard({action:"mute", title:"Mute", description:"Sound", uri:"x-apple.systempreferences:sound", suggest:true}, "fixture");
+        document.querySelector("#main").prepend(box);
+        wireSettingCards(box);
+      });
+      await el("#cardFixture .sapply").click();
+      await el("#cardFixture .sundo").waitFor();
+      assert.equal((await el("#cardFixture .sres").innerText()).replace(/\s+Undo$/, ""), "Changed from Sound on to Muted.");
+      await el("#cardFixture .sundo").click();
+      await page.waitForFunction(() => document.querySelector("#cardFixture .sres").textContent === "Back to Sound on.");
+      assert.match(await el("#cardFixture .sopen").textContent(), /^Open (Mac|Windows|Device) settings$/);
     } else if (scenario === "names") {
       await el("#hubq").waitFor();
       await page.waitForFunction(() => window.capyRuntimePlatform === "macos");  // from /api/status
@@ -254,6 +280,9 @@ class WebPlumbingTests(unittest.TestCase):
 
     def test_dictation_stops_when_leaving_or_hiding(self):
         self.exercise("mic")
+
+    def test_setting_cards_speak_in_words(self):
+        self.exercise("setting-cards")
 
     def test_destination_names_match_everywhere(self):
         self.exercise("names")

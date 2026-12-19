@@ -227,21 +227,33 @@ async function doSettings(q, msg) {
   renderConv();
 }
 
+// A setting's value as people say it: "Muted", "On", "Best performance", "40%". Never "true" or "best_performance".
+const SETTING_CHOICES = {
+  mute: [[true, "Muted"], [false, "Sound on"]],
+  bluetooth: [[true, "On"], [false, "Off"]], wifi: [[true, "On"], [false, "Off"]], dnd: [[true, "On"], [false, "Off"]],
+  theme: [["dark", "Dark"], ["light", "Light"]],
+};
+function settingValueLabel(action, value) {
+  if (action === "power_mode") return PWR_LABEL[value] || (value === "custom" ? T("Custom") : T("Unknown"));
+  if (action === "brightness" || action === "volume") return Number.isFinite(Number(value)) && value !== null && value !== "" ? `${Math.round(Number(value))}%` : T("Unknown");
+  const choice = SETTING_CHOICES[action]?.find(([x]) => x === value || String(x) === String(value));
+  if (choice) return T(choice[1]);
+  return value === null || value === undefined || value === "" ? T("Unknown") : String(value);
+}
+
 function settingCard(r, key) {
   let ctl = "";
   const v = r.suggest;
-  if (r.action === "theme") ctl = `<span class="seg">${["dark", "light"].map((t) => `<button type="button" data-val="${t}" class="${v === t ? "on" : ""}">${t === "dark" ? "Dark" : "Light"}</button>`).join("")}</span>`;
+  if (r.action === "theme") ctl = `<span class="seg">${["dark", "light"].map((t) => `<button type="button" data-val="${t}" class="${v === t ? "on" : ""}">${esc(settingValueLabel("theme", t))}</button>`).join("")}</span>`;
   else if (r.action === "power_mode") ctl = `<span class="seg">${Object.entries(PWR_LABEL).map(([m, l]) => `<button type="button" data-val="${m}" class="${v === m ? "on" : ""}">${l}</button>`).join("")}</span>`;
   else if (r.action === "brightness" || r.action === "volume") ctl = `<input type="range" min="0" max="100" value="${v ?? 50}" aria-label="${esc(r.title)}" class="sv"><b class="svn">${v ?? 50}%</b>`;
-  else if (["mute", "bluetooth", "wifi", "dnd"].includes(r.action)) {
-    const on = r.action === "mute" ? ["Muted", "Sound on"] : ["On", "Off"];
-    const vals = r.action === "mute" ? [true, false] : [true, false];
-    ctl = `<span class="seg">${vals.map((x, i) => `<button type="button" data-val="${x}" class="${v === x ? "on" : ""}">${on[i]}</button>`).join("")}</span>`;
+  else if (SETTING_CHOICES[r.action]) {
+    ctl = `<span class="seg">${[true, false].map((x) => `<button type="button" data-val="${x}" class="${v === x ? "on" : ""}">${esc(settingValueLabel(r.action, x))}</button>`).join("")}</span>`;
   }
   return `<div class="card setting" data-key="${key}" data-action="${r.action || ""}" data-uri="${esc(r.uri)}">
     <div class="meta"><div class="title">${esc(r.title)}</div><div class="snip">${esc(r.description)}</div>
     <div class="row">${ctl}${r.action ? `<button type="button" class="btn primary sapply">Apply</button>` : ""}
-      <button type="button" class="btn sopen">Open Settings page</button><span class="sres" role="status"></span></div></div></div>`;
+      <button type="button" class="btn sopen">${TH("Open {name}", {name: capyDestinationName("settings")})}</button><span class="sres" role="status"></span></div></div></div>`;
 }
 
 function wireSettingCards(root) {
@@ -267,7 +279,7 @@ function wireSettingCards(root) {
     open.onclick = async () => {
       open.disabled = true;
       try { await api("/api/settings/open", {uri: c.dataset.uri}); notice.textContent = ""; }
-      catch { notice.textContent = "Couldn’t open Settings. Try again."; }
+      catch { notice.textContent = T("Couldn’t open {name}. Try again.", {name: capyDestinationName("settings")}); }
       finally { open.disabled = false; }
     };
     apply?.addEventListener("click", async () => {
@@ -280,8 +292,8 @@ function wireSettingCards(root) {
       try {
         const result = await api("/api/settings/apply", {action, value});
         if (result.error) throw Error(result.error);
-        const say = x => esc(String(action === "power_mode" ? PWR_LABEL[x] || x : x));
-        res.innerHTML = `Applied: ${say(result.before)} → <b>${say(result.after)}</b> <button type="button" class="btn sundo">Undo</button>`;
+        const changed = {before: settingValueLabel(action, result.before), after: settingValueLabel(action, result.after)};
+        res.innerHTML = `${TH("Changed from {before} to {after}.", changed)} <button type="button" class="btn sundo">${TH("Undo")}</button>`;
         notice.textContent = "";
         const undo = res.querySelector(".sundo");
         undo.onclick = async () => {
@@ -291,7 +303,7 @@ function wireSettingCards(root) {
           try {
             const restored = await api("/api/settings/apply", {action, value: result.before});
             if (restored.error) throw Error(restored.error);
-            res.textContent = "Restored to " + String(restored.after) + ".";
+            res.textContent = T("Back to {value}.", {value: settingValueLabel(action, restored.after)});
             notice.textContent = "";
             apply.disabled = false;
             if (c.isConnected) apply.focus();
