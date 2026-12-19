@@ -120,8 +120,9 @@ const STATE = platform => ({platform, target_ms: 100, failed: [], clashes: [],
         s.clashes = [{id: "clipboard", label: "X", with: "Spotlight"}];
         window.reply = {...s, error: "⌘Space is already used by Spotlight. Choose other keys."}; });
       await page.focus('[data-toolbox-key="clipboard"]');
-      // (Not ⌘Space itself: on a macOS runner the system takes it before the page sees it.)
-      await page.keyboard.press("Control+Alt+Space");
+      // (Not ⌘Space or ⌃⌥Space: on a macOS runner the system takes those for Spotlight
+      // and input-source switching before the page sees them.)
+      await page.keyboard.press("Control+Alt+Y");
       await page.waitForFunction(() => /already used by Spotlight/.test(document.querySelector("#toolboxStatus").textContent));
       assert.equal(await page.inputValue('[data-toolbox-key="clipboard"]'), clipLabel);
       assert.match(await page.textContent('[data-tool="clipboard"]'), /also used by Spotlight/);
