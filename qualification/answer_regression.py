@@ -108,8 +108,10 @@ def ask(url: str, model: str, msgs: list, max_tokens: int = 240, timeout: float 
     parts = urllib.parse.urlsplit(url.rstrip("/") + "/chat/completions")
     conn = (http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection)(
         parts.hostname, parts.port, timeout=timeout)
+    # No prompt cache: reusing an earlier question's cached prefix changes the arithmetic slightly, and with it a
+    # temperature-0 answer, so the same model could pass one run and fail the next.
     body = json.dumps({"model": model, "messages": msgs, "temperature": 0, "seed": 7, "max_tokens": max_tokens,
-                       "stream": False})
+                       "stream": False, "cache_prompt": False})
     started = time.perf_counter()
     try:
         conn.request("POST", parts.path, body, {"Content-Type": "application/json"})

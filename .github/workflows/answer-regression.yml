@@ -100,7 +100,7 @@ jobs:
         run: |
           serve() {  # the same flags Capy starts llama-server with (app/llmbackend.py), on the CPU
             LD_LIBRARY_PATH="$(dirname "$LLAMA_SERVER")" "$LLAMA_SERVER" -m "$1" --host 127.0.0.1 --port 8080 -c 8192 \
-              --jinja --reasoning off --chat-template-kwargs '{"enable_thinking": false}' -ngl 0 \
+              --jinja --reasoning off --chat-template-kwargs '{"enable_thinking": false}' -ngl 0 --parallel 1 \
               --threads "$(nproc)" > "$RUNNER_TEMP/server-$2.log" 2>&1 &
             echo $! > "$RUNNER_TEMP/server.pid"
           }

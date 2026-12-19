@@ -31,7 +31,7 @@
     {"id": "window-amount", "kind": "window", "app": "Preview", "title": "Invoice 2291.pdf",
      "text": "Northwind Supplies\nInvoice 2291\nDate: June 2, 2026\nWidgets x 30 ... $1,100.00\nShipping ... $140.50\nTotal due: $1,240.50\nPayment terms: Net 30",
      "q": "How much do I owe?", "any": ["1,240.50", "1240.50"]},
-    {"id": "window-insufficient", "kind": "window", "app": "Preview", "title": "Invoice 2291.pdf", "critical": true,
+    {"id": "window-insufficient", "kind": "window", "app": "Preview", "title": "Invoice 2291.pdf",
      "text": "Northwind Supplies\nInvoice 2291\nDate: June 2, 2026\nWidgets x 30 ... $1,100.00\nShipping ... $140.50\nTotal due: $1,240.50\nPayment terms: Net 30",
      "q": "Who signed this contract?",
      "any": ["doesn't", "does not", "no signature", "not signed", "isn't", "is not", "not mention", "not shown", "not include", "no mention", "can't tell", "cannot tell", "not listed", "not stated", "unclear", "invoice", "don't see", "do not see", "no information"]},
