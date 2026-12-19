@@ -5,17 +5,26 @@
 const isQuestion = (s) => /\?\s*$/.test(s) || /^(what|what's|whats|when|where|which|who|how|does|do|did|is|are|can|should|according|summari[sz]e|explain|list)\b/.test(s);
 const DOC_NOUNS = /\b(files?|documents?|docs?|pdfs?|notes|lease|contract|polic(y|ies)|manual|invoices?|receipts?|statements?|resume|cv|warrant(y|ies)|agreement|reports?|letters?|bills?|insurance|tax(es)?|w-?2|1099|pay ?stubs?|payslips?|syllabus|handbook|spreadsheets?|presentations?|slides|itinerar(y|ies)|bookings?|reservations?|quotes?|estimates?|prescriptions?|paperwork|terms|guide|datasheet|specs?|release notes)\b/;
 
+// A request for a screenshot ("the screenshot with the tracking number") searches the words read from screenshots.
+const SHOT_RE = /\b(screen ?shots?|screen ?grabs?|screen ?caps?|screen captures?)\b/;
+// …when it looks one up, not when it asks about one ("was it raining in the screenshot I saved?" stays with history).
+const SHOT_LOOKUP = /\b(find|show|search|where|which|open|look(ing)? for|pull up|get|locate)\b|^\s*(my |the |a )?(screen ?shots?|screen ?grabs?)\b|\b(screen ?shots?|screen ?grabs?) (with|of|that|from|showing|containing|mentioning|saying|where|about)\b/;
+
 const BRIEF_RE = /^\s*(?:hey,?\s+)?(?:capy,?\s+)?(good morning|morning|gm|brief me|morning brief(?:ing)?|daily brief(?:ing)?|(?:my|today'?s) briefing|what'?s (?:on )?my day|what'?s up today|catch me up)\b/i;
+
+// "what did I promise?" (the same words as promises.ASK_RE on the server)
+const PROMISE_RE = /^\s*(?:hey,?\s+)?(?:capy,?\s+)?(?:what (?:did|have) i (?:promise|commit(?:ted)? to|say i'?d do|agree(?:d)? to do)|(?:show |list )?(?:me )?my (?:promises|commitments|open promises)|promises|what do i owe (?:people|anyone|everyone))\b/i;
 
 function route(q, priorWeb) {
   const s = q.toLowerCase();
-  if (BRIEF_RE.test(s)) return "chat";  // the morning briefing (built by the server)
+  if (BRIEF_RE.test(s) || PROMISE_RE.test(s)) return "chat";  // the morning briefing and promises (built by the server)
   const meet = meetingRoute(s);
   if (meet) return meet;
   // a question about documents ("…according to the release notes?") beats a setting word like "uninstall"
   if (isQuestion(s) && DOC_NOUNS.test(s) && !/^(where|which)\b.*\b(is|are)\b/.test(s)) return "askfiles";
   if (settingsHere() && /\b(turn (on|off)|switch (on|off)|brightness|volume|mute|unmute|dark mode|light mode|bluetooth|wi-?fi|night (light|shift)|do not disturb|wallpaper|notifications?|settings?|screen (is )?too|too (bright|dim|loud|quiet)|battery|power (mode|saving|saver)|performance mode|max(imum)? performance|save power|uninstall|startup apps|default (app|browser)|text (is )?too small|blur my background|background blur|eye contact|background noise|webcam|camera effects?)\b/.test(s)) return "settings";
   if (/^(draw|paint|sketch|imagine|illustrate)\b/.test(s) || /\b(create|make|generate|design)\b.*\b(image|picture|photo|drawing|painting|illustration|art|logo|wallpaper|poster|icon)\b/.test(s)) return "create";
+  if (SHOT_RE.test(s) && SHOT_LOOKUP.test(s) && !/\b(take|taking|capture|make|how (do|to|can)|turn (on|off)|settings?|shortcut|keyboard)\b/.test(s)) return "shots";
   if (/\b(find|open|where('?s| is| are)|locate|look for|search for|show me)\b.*\b(file|files|document|pdf|doc|docx|photo|photos|picture|pictures|image|images|screenshot|spreadsheet|presentation|slides|folder|download|installer|zip)\b/.test(s)) return "files";
   // Match the server's historical_weather_route before sports and generic Recall.
   const weatherQuestion = s.trim().replace(/^i (?:was wondering|wonder|want to know|would like to know)\s+/, "");
@@ -66,11 +75,11 @@ async function handle(q, mode, voice = false, image = null, windowSource = null)
   let kind = mode === "auto" ? route(q, hub.chat.at(-1)?.web) : mode;
   if (kind === "files" && isQuestion(q.toLowerCase()) && !/^(where|which)\b/i.test(q)) kind = "askfiles";  // a question, not a lookup
   const msg = { role: "assistant", content: "", html: thinking(), via: "", pending: true,
-    privateContext: ["files", "askfiles", "recall", "meetstart", "meetstop", "meetask"].includes(kind),
+    privateContext: ["files", "shots", "askfiles", "recall", "meetstart", "meetstop", "meetask"].includes(kind),
     request: kind === "chat" ? new AbortController() : null,
     generation: kind === "chat" ? {question:q, image:null, deep:!!hub.deep, web:!!hub.web} : null };
   appendChatTurn({role:"user", content:q, question:q}, msg);
-  const label = { chat: "", recall: "Saved history", files: "File search", create: "Image Creator", settings: window.capyRuntimePlatform === "macos" ? "System Settings" : "Windows Settings",
+  const label = { chat: "", recall: "Saved history", files: "File search", shots: "Screenshots", create: "Image Creator", settings: window.capyRuntimePlatform === "macos" ? "System Settings" : "Windows Settings",
     meetstart: "Meeting notes", meetstop: "Meeting notes", meetask: "Meeting notes", askfiles: "Indexed files" }[kind];
   msg.via = label || "";
   await finishAnswer(msg, () => {
@@ -79,6 +88,7 @@ async function handle(q, mode, voice = false, image = null, windowSource = null)
     if (kind === "chat") return doChat(msg);
     if (kind === "settings") return doSettings(q, msg);
     if (kind === "files") return doFilesInline(q, msg);
+    if (kind === "shots") return doShotsInline(q, msg);
     if (kind === "recall") return doLifeInline(q, msg);
     if (kind === "create") return doCreateInline(q, msg);
   }, q, mode, null, voice || hub.speak);
@@ -152,7 +162,7 @@ async function doChat(msg, scoresOnly = false) {
       const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
       if (!line.trim()) continue;
       let ev; try { ev = JSON.parse(line); } catch { throw new Error("Capy returned an incomplete reply. Try again."); }
-      if (ev.private_context || ev.screen || ev.briefing || ev.memory) msg.privateContext = true;
+      if (ev.private_context || ev.screen || ev.briefing || ev.memory || ev.promises) msg.privateContext = true;
       if (ev.web) {  // the live data is here: show the cards right away, the AI's sentence follows
         msg.web = ev.web;
         const w = ev.web, n = (w.sources || []).length;
@@ -178,6 +188,11 @@ async function doChat(msg, scoresOnly = false) {
         msg.via = "";
         msg.html = null;
         paint();
+      } else if (ev.promises) {  // "what did I promise?": the list, each with Add to Reminders / To Do
+        msg.promises = ev.promises;
+        msg.via = "";
+        msg.html = null;
+        paint();
       } else if (ev.memory) {  // Capy saved something: always shown, always undoable
         msg.mem = [...(msg.mem || []), ...(ev.memory.saved || []), ...(ev.memory.learned || []).map((x) => ({ ...x, learned: true }))];
         paint();
@@ -192,7 +207,7 @@ async function doChat(msg, scoresOnly = false) {
     if (done) break;
   }
   if (pendingPaint) cancelAnimationFrame(pendingPaint);
-  if (!msg.content.trim() && !msg.web && !msg.briefing && !msg.mem?.length && !msg.note) {
+  if (!msg.content.trim() && !msg.web && !msg.briefing && !msg.promises && !msg.mem?.length && !msg.note) {
     throw new Error("Capy returned an empty reply. Try again.");
   }
   msg.content = (msg.note ? msg.note + "\n\n" : "") + msg.content.replace(/⁣/g, "");
@@ -300,6 +315,42 @@ async function doFilesInline(q, msg) {
   const imgs = r.images.slice(0, 6).map((f) => `<div class="card" data-open="${f.id}"><img loading="lazy" src="/api/files/thumb/${f.id}" alt=""><div class="meta"><div class="title">${esc(f.name)}</div></div></div>`).join("");
   msg.html = (docs || imgs) ? `${docs ? `<div class="docs">${docs}</div>` : ""}${imgs ? `<div class="grid" style="margin-top:10px">${imgs}</div>` : ""}`
     : `I couldn't find files matching that.`;
+  renderConv();
+}
+
+// ---------------------------------------------------------------- screenshots: found by the words in them
+function shotCards(rows) {
+  const mark = (t) => esc(String(t || "").replace(/\s+/g, " ").trim().slice(0, 260)).replace(/\[\[/g, "<mark>").replace(/\]\]/g, "</mark>");
+  return `<div class="grid shots">${rows.map((f) => `<div class="card shot" role="button" tabindex="0" data-shot="${f.id}"
+      aria-label="${esc(f.name)}, ${esc(fmtFull(f.mtime))}">
+    <img loading="lazy" src="/api/screenshots/thumb/${f.id}" alt="">
+    <div class="meta"><div class="t"><span>${esc(fmtFull(f.mtime))}</span></div>
+      ${f.snippet ? `<div class="snip">${mark(f.snippet)}</div>` : `<div class="title">${esc(f.name)}</div>`}
+      <div class="t"><span></span><span><button class="btn" data-shot-reveal="${f.id}" style="padding:3px 9px;font-size:12px">Show in folder</button></span></div>
+    </div></div>`).join("")}</div>`;
+}
+
+async function doShotsInline(q, msg) {
+  const r = await api(`/api/screenshots?q=${encodeURIComponent(q)}`);
+  if (!r.enabled) {
+    msg.content = "Screenshot search is off.";
+    msg.html = `Screenshot search is off. Turn it on and Capy reads the words in your screenshots on this device, so you can find one by what it says.
+      <div style="margin-top:10px"><button class="btn" data-shots-enable>Turn on screenshot search</button></div>`;
+    return renderConv();
+  }
+  const rows = r.results.slice(0, 9), st = r.status || {};
+  const reading = st.pending ? ` <span class="muted">Still reading ${st.pending} screenshot${st.pending === 1 ? "" : "s"}.</span>` : "";
+  if (!rows.length) {
+    msg.content = st.count ? "I couldn't find a screenshot with those words." : "I haven't read any screenshots yet.";
+    msg.html = esc(msg.content) + reading;
+    msg.spoken = msg.content;
+    return renderConv();
+  }
+  const exact = rows.filter((f) => f.match !== "some").length;
+  msg.content = `Screenshots for: ${q}`;
+  msg.spoken = `I found ${rows.length} screenshot${rows.length === 1 ? "" : "s"}. The newest match is from ${fmtFull(rows[0].mtime)}.`;
+  msg.html = (exact ? "" : `<div class="muted" style="margin-bottom:8px">No screenshot has every word. These have some of them.</div>`) +
+    shotCards(rows) + (reading ? `<div style="margin-top:8px">${reading}</div>` : "");
   renderConv();
 }
 

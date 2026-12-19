@@ -33,6 +33,18 @@ out.ru = [1, 3, 5].map(n => run(`Tn(${n}, "{count} tool", "{count} tools")`));
 process.stdout.write(JSON.stringify(out));
 """
 
+# Which translation each system language list picks, with the bundled translations.js loaded.
+MATCH = r"""
+const fs = require("fs"), vm = require("vm");
+const [i18n, bundle, lists] = process.argv.slice(1);
+process.stdout.write(JSON.stringify(JSON.parse(lists).map(languages => {
+  const context = vm.createContext({localStorage: {getItem: () => null}, navigator: {languages}, Intl});
+  context.globalThis = context;
+  vm.runInContext(fs.readFileSync(i18n, "utf8") + "\n" + fs.readFileSync(bundle, "utf8"), context);
+  return vm.runInContext("[CapyI18n.lang, T('Pause history')]", context);
+})));
+"""
+
 PSEUDO_SHELL = r"""
 const {chromium} = require("playwright"), fs = require("fs"), path = require("path"), assert = require("assert");
 const [executablePath, web] = process.argv.slice(2);
@@ -139,6 +151,17 @@ class Runtime(unittest.TestCase):
         self.assertEqual((out["one"], out["many"]), ("1 outil", "5 outils"))
         self.assertEqual(out["html"], "Déverrouiller avec &lt;b&gt;")
         self.assertEqual(out["ru"], ["1 инструмент", "3 инструмента", "5 инструментов"])
+
+    def test_system_language_picks_the_closest_translation(self):
+        lists = [["de-DE"], ["pt-BR"], ["pt-PT"], ["zh-CN"], ["zh-Hans-CN"], ["zh-TW", "ja-JP"], ["ko-KR", "fr-CA"],
+                 ["en-GB", "de-DE"], ["ko-KR"]]
+        run = subprocess.run([NODE, "-e", MATCH, str(WEB / "i18n.js"), str(WEB / "translations.js"), json.dumps(lists)],
+                             capture_output=True, encoding="utf-8", timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        picked = [lang for lang, _ in json.loads(run.stdout)]
+        # pt-PT gets the Brazilian translation (closest there is); zh-TW skips Simplified Chinese for the next language.
+        self.assertEqual(picked, ["de", "pt-BR", "pt-BR", "zh-Hans", "zh-Hans", "ja", "fr", "en", "en"])
+        self.assertEqual(json.loads(run.stdout)[0][1], "Verlauf pausieren")
 
     def test_pseudo_language_marks_every_string(self):
         out = self.run_runtime("qps-ploc")

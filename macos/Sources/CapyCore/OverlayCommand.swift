@@ -15,6 +15,8 @@ public struct OverlayCommand: Equatable, Sendable {
         case companion
         case imageReady = "image-ready"
         case scoreFinal = "score-final"
+        /// Capy noticed something you promised ("I'll send the deck Friday", app/promises.py).
+        case promiseFound = "promise-found"
         case callPrompt = "callprompt"
         case callStarted = "callstarted"
         case callEnded = "callended"

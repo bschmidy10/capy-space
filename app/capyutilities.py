@@ -6,7 +6,7 @@ import threading
 
 ROUTE = re.compile(r"/api/utilities/(send|find|shield|plugins)/([a-z][a-z0-9-]{0,40})\Z")
 MODULES = {"send": "capysend", "find": "capyfind", "shield": "capyshield", "plugins": "capyplugins"}
-ASSETS = frozenset({"/capysend.js", "/capyfind.js", "/capyshield.js", "/shieldclient.js", "/shieldimage.js", "/capyplugins.js", "/scoreboard.js",
+ASSETS = frozenset({"/capysend.js", "/capyfind.js", "/capyshield.js", "/shieldclient.js", "/aiaccess.js", "/shieldimage.js", "/capyplugins.js", "/scoreboard.js",
                     "/filefix.js"})
 VIEW_IDS = ("capysend", "capyfind", "capyshield", "capyplugins", "filefix")
 _picker = threading.Lock()
@@ -95,6 +95,9 @@ def _handle(handler, path, ctx):
             elif tool == "shield" and action == "custom-redact":
                 from shieldredaction import draft
                 result = draft(body, ctx)
+            elif tool == "shield" and action.startswith("ai-"):
+                import aiaccess
+                result = aiaccess.manage(action, body, {"grant_id": ctx["grant_id"], "port": ctx["cfg"].get("web_port", 18200)})
             elif tool == "shield" and action in ("client-status", "client-key", "client-revoke"):
                 import shieldclient
                 result = shieldclient.ACCESS.manage(action, body)

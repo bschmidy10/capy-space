@@ -14,7 +14,13 @@ final class GlobalHotKey {
     private let action: () -> Void
 
     /// Nil when another app already owns the shortcut or Carbon refuses it.
-    init?(_ spec: HotkeySpec, action: @escaping () -> Void) {
+    convenience init?(_ spec: HotkeySpec, action: @escaping () -> Void) {
+        self.init(keyCode: spec.keyCode, modifiers: spec.modifiers, action: action)
+    }
+
+    /// A raw Carbon key code and modifier mask. The window switcher uses this for keys it holds only while it is
+    /// open, some with no modifier at all (Esc), which HotkeySpec rightly refuses for a standing shortcut.
+    init?(keyCode: UInt32, modifiers: UInt32, action: @escaping () -> Void) {
         self.action = action
         id = Self.nextID
         Self.nextID += 1
@@ -35,7 +41,7 @@ final class GlobalHotKey {
         }, 1, &eventType, context, &handlerRef)
         guard installed == noErr else { return nil }
         let hotKeyID = EventHotKeyID(signature: Self.signature, id: id)
-        let registered = RegisterEventHotKey(spec.keyCode, spec.modifiers, hotKeyID, GetApplicationEventTarget(), 0, &hotKeyRef)
+        let registered = RegisterEventHotKey(keyCode, modifiers, hotKeyID, GetApplicationEventTarget(), 0, &hotKeyRef)
         guard registered == noErr else {
             if let handlerRef { RemoveEventHandler(handlerRef) }
             handlerRef = nil

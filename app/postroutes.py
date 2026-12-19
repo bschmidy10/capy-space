@@ -21,6 +21,7 @@ import io
 import json
 import meetingroutes
 import moment
+import promiseroutes
 import os
 import re
 import secrets
@@ -328,6 +329,9 @@ def post(h, c, u, env, app):
         routed = meetingroutes.post(h, c, u, body, env, app)
         if routed is not meetingroutes.NOT_HANDLED:
             return routed
+        routed = promiseroutes.post(h, u, body, env, app)
+        if routed is not promiseroutes.NOT_HANDLED:
+            return routed
         if u.path in ("/api/captions/start", "/api/captions/stop") and sys.platform == "darwin":
             if u.path.endswith("start") and not env.cfg.get("livecaptions", True):
                 return h._json({"error": "Live Captions are turned off in Preferences."}, 409)
@@ -398,6 +402,17 @@ def post(h, c, u, env, app):
             if p.is_file():
                 capyplatform.reveal(str(p))
             return h._json({"ok": p.is_file()})
+        if u.path == "/api/screenshots/open":
+            import screenshots
+            path = screenshots.path_of(int(body.get("id", 0))) if screenshots.enabled(env.cfg) else None
+            if path and shieldpolicy.enabled():
+                if not body.get("reveal"):
+                    return h._json({"error": "Shield keeps the file inside Capy. Use Show in folder to locate a local file."}, 403)
+                shieldpolicy.require_local_path(path)
+            if not path or not os.path.exists(path):
+                return h._json({"error": "This screenshot was moved or deleted."}, 404)
+            (capyplatform.reveal if body.get("reveal") else capyplatform.open_path)(path)
+            return h._json({"ok": True})
         if u.path == "/api/files/open":
             fc = app.files_db()
             try:

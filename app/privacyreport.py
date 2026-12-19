@@ -164,10 +164,20 @@ def network(cfg: dict) -> dict:
     }
 
 
+def ai_apps() -> dict:
+    """Other AI apps' requests to search Capy's memory (aiaccess.py): who, what kind, when and your answer. The
+    search text stays in Capy Shield, which needs unlocking."""
+    import aiaccess
+    if aiaccess.BROKER is None:
+        return {"enabled": False, "requests": []}
+    return aiaccess.BROKER.summary()
+
+
 def summary(cfg: dict, *, root: Path, paused: bool, capture_available: bool, mac: bool) -> dict:
     return {
         "recording": recording(cfg, paused=paused, capture_available=capture_available, mac=mac),
         "excluded": exclusions(cfg),
         "storage": storage(root),
         "network": network(cfg),
+        "ai_apps": ai_apps(),
     }

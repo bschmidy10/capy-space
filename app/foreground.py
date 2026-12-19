@@ -12,7 +12,7 @@ _last = time.monotonic()
 _INTERACTIVE_READS = frozenset({
     "/api/search", "/api/files", "/api/files/passages", "/api/files/similar",
     "/api/life/sources", "/api/settings/search", "/api/briefing", "/api/rewind",
-    "/api/timeline", "/api/clips",
+    "/api/timeline", "/api/clips", "/api/screenshots",
 })
 
 

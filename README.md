@@ -15,7 +15,13 @@ with a Snapdragon X Elite. Reports from other machines are welcome.
 - **Chat with Capy**: a local model on the GPU (Metal on a Mac), the NPU (Snapdragon) or the CPU, with web lookups
   only for live questions (scores, news, weather), sending just the question
 - **Files**: find documents and photos by meaning ("the lease PDF", "beach sunset photo") and ask what's inside them
+- **Screenshots**: find a screenshot by the words in it ("the screenshot with the tracking number"). Capy reads new
+  screenshots on the device and leaves recognized secrets out of what it stores. On by default on Windows; on a Mac,
+  turn it on in Settings › Features & power (macOS asks once to let Capy read the Desktop)
 - **Meetings and captions**: local transcription and notes, with a "Take meeting notes?" prompt when a call starts
+- **Promises**: when you say "I'll send the deck Friday" on a call, or write it in a mail or chat window, Capy notices,
+  lists it in your morning briefing and under "what did I promise?", and offers to add it to Reminders (Mac) or To Do
+  (Windows). Nothing is added until you press Add
 - **"Do it for me"**: an agent that works your apps and asks before every change (details below)
 - **Power-aware**: background work slows down on battery; on a Mac, Capy's low-power mode turns on by itself on low
   battery or with macOS Low Power Mode
@@ -168,6 +174,25 @@ Shield allowed since Capy started.
 Screen history and local features keep working. Sports-score questions can fetch a fresh ESPN scoreboard with Shield
 on. ESPN receives league and date parameters, and Capy interprets your question locally. The optional Sports Scores
 subscriptions also use fixed league and date requests for the scoreboard view.
+
+### Let other AI apps search your memory
+
+Claude Desktop and other apps that support MCP can search your screen history, files and meeting notes through Capy.
+It's off until you turn it on in **Capy Shield › Let AI apps search your memory**: **Connect Claude Desktop** adds
+Capy to Claude Desktop's settings (quit and reopen Claude Desktop afterwards), and **Set up another app** shows the
+MCP settings to paste into Cursor, VS Code or any other MCP app.
+
+- Every search waits for you. Capy Shield opens with the app's name, what it wants to search and the exact search
+  text, and you press **Allow once** or **Deny**. No answer within 50 seconds counts as Deny.
+- Capy has to be unlocked to allow a search, and the search stops if Capy locks.
+- The tools only search and read: nothing can be changed, deleted, recorded or sent. Card numbers, IBANs, ID numbers,
+  keys and passwords are hidden from the results, and file results carry the name and page, not the full path.
+- Every request is logged with the app, what it searched, the search text and your answer. Capy Shield shows the full
+  list. The privacy dashboard shows it without the search text.
+- **Turn off** stops every app at once and removes Capy from Claude Desktop's settings.
+
+The MCP server is `app/capymcp.py` (standard library only). It runs when the other app starts it and only talks to
+Capy on 127.0.0.1 with a key that works for nothing else.
 
 ## Development
 
