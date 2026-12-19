@@ -1,0 +1,4 @@
+# File names (wildcards allowed) the Windows installer leaves out of app/: developer tools that nothing shipped imports.
+# tools/check_shipped_imports.py and tests/test_shipped_app.py fail if a shipped file imports one of these.
+# Do not list sim.py or sim_release_*.py: SIM (Self-Improvement Memory) runs in the app, and myrecall.py starts it.
+qualify_sim_replay.py
