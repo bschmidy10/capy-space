@@ -76,7 +76,8 @@ async function handle(q, mode, voice = false, image = null, windowSource = null)
   if (kind === "files" && isQuestion(q.toLowerCase()) && !/^(where|which)\b/i.test(q)) kind = "askfiles";  // a question, not a lookup
   const msg = { role: "assistant", content: "", html: thinking(), via: "", pending: true,
     privateContext: ["files", "shots", "askfiles", "recall", "meetstart", "meetstop", "meetask"].includes(kind),
-    request: kind === "chat" ? new AbortController() : null,
+    // Meeting and setting changes act on the device, so they run to the end; lookups and replies can be stopped.
+    request: ["chat", "askfiles", "files", "shots", "recall", "create"].includes(kind) ? new AbortController() : null,
     generation: kind === "chat" ? {question:q, image:null, deep:!!hub.deep, web:!!hub.web} : null };
   appendChatTurn({role:"user", content:q, question:q}, msg);
   const label = { chat: "", recall: "Saved history", files: "File search", shots: "Screenshots", create: "Image Creator", settings: window.capyRuntimePlatform === "macos" ? "System Settings" : "Windows Settings",
@@ -141,16 +142,12 @@ async function doChat(msg, scoresOnly = false) {
   const reader = r.body.getReader(), dec = new TextDecoder();
   let buf = "";
   msg.content = "";
-  const replyId = "m" + turn;
   let pendingPaint = 0;
-  const paint = () => {
+  const paint = () => {  // at most once a frame, through the normal render so the answer's buttons stay current
     if (pendingPaint) return;
     pendingPaint = requestAnimationFrame(() => {
       pendingPaint = 0;
-      if (signal?.aborted) return;
-      const el = document.getElementById(replyId);
-      if (el && hub.chat[turn] === msg) el.innerHTML = aiBody(msg);
-      updateChatDetails();
+      if (!signal?.aborted && hub.chat.includes(msg)) renderConv(msg);
     });
   };
   for (;;) {
@@ -197,8 +194,8 @@ async function doChat(msg, scoresOnly = false) {
         msg.mem = [...(msg.mem || []), ...(ev.memory.saved || []), ...(ev.memory.learned || []).map((x) => ({ ...x, learned: true }))];
         paint();
       } else if (ev.t != null) {
-        msg.content += ev.t;
-        const shown = msg.content.replace(/⁣/g, "");
+        msg.content += String(ev.t).replace(/\u2063/g, "");  // separators the model streams aren't part of the text
+        const shown = msg.content;
         if ((deep || research) && !shown.trim()) { if (!msg.web) { msg.html = thinking(); paint(); } continue; }
         msg.html = null;
         paint();
@@ -385,16 +382,16 @@ async function doAskFilesInline(q, msg) {
   if (workLabel(work)) msg.workLabel = workLabel(work);
   const reader = r.body.getReader(), dec = new TextDecoder();
   let text = "";
-  const cite = (s) => mdLite(s).replace(/\[(\d{1,2})\]/g, (m, n) => {
+  const cite = (s) => outsideCode(mdLite(s), text => text.replace(/\[(\d{1,2})\]/g, (m, n) => {
     const p = ps[+n - 1];
     return p ? `<button class="btn sm" type="button" data-file-citation="${+n - 1}" title="${esc(p.name)}${p.page ? " · page " + p.page : ""}">[${n}]</button>` : m;
-  });
+  }));
   for (;;) {
     const { value, done } = await reader.read(); if (done) break;
     text += dec.decode(value, { stream: true });
     msg.html = cite(text) + sourceList(ps);
-    const el = document.getElementById(`m${hub.chat.indexOf(msg)}`);
-    if (el) el.innerHTML = msg.html + `<div class="via">${esc(msg.via)}</div>`;
+    msg.content = text;
+    if (hub.chat.includes(msg)) renderConv(msg);
   }
   const used = new Set([...text.matchAll(/\[(\d{1,2})\]/g)].map((m) => +m[1]));
   msg.evidence = msg.fileCitations.filter((_, i) => used.has(i + 1));
@@ -422,7 +419,10 @@ async function doRecallInline(q, msg) {
 
 async function doCreateInline(q, msg) {
   const prompt = q.replace(/^(please\s+)?(draw|paint|sketch|imagine|illustrate|create|make|generate|design)\s+(me\s+)?(an?\s+)?(image|picture|photo|drawing|painting|illustration)?\s*(of\s+)?/i, "") || q;
+  const signal = msg.request?.signal;
   const job = await api("/api/create", { prompt, count: 1 });
+  if (signal?.aborted) return;
+  msg.imageJob = job.id;  // Stop cancels the job; New chat just stops watching it
   let state = job;
   while (state.status === "running" || state.status === "queued") {
     const queued = state.status === "queued" || state.phase === "queued";
@@ -430,6 +430,7 @@ async function doCreateInline(q, msg) {
     msg.html = `<span role="status"><span class="spinner"></span>${queued ? "Image queued…" : "Creating image…" + percent}</span>`;
     renderConv();
     await new Promise(resolve => setTimeout(resolve, 500));
+    if (signal?.aborted) return;
     try { state = await api(`/api/create/job/${encodeURIComponent(job.id)}`); }
     catch {
       msg.content = "Couldn’t check the image job. Open Create image to check its status.";

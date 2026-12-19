@@ -86,24 +86,37 @@ function citeLinks(html, src) {
     const s = src.find((x) => (x.n || 0) === +n) || src[+n - 1];
     return s ? `<a class="cite" ${sourceLink(s.url)} title="${esc(s.title)}">${n}</a>` : "";
   };
-  return html.replace(/\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]/g, (all, list) => {  // [2] and [1, 2, 4]
+  return outsideCode(html, text => text.replace(/\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]/g, (all, list) => {  // [2] and [1, 2, 4]
     const out = list.split(",").map((n) => link(n.trim())).join("");
     return out || all;
-  });
+  }));
+}
+
+// Apply a text change to rendered reply HTML, but not inside tags, code or links: "arr[1]" in a code block isn't a
+// citation.
+function outsideCode(html, change) {
+  let skip = 0;
+  return html.split(/(<[^>]*>)/).map(part => {
+    const tag = /^<(\/?)(pre|code|a)\b/i.exec(part);
+    if (tag) { skip = Math.max(0, skip + (tag[1] ? -1 : 1)); return part; }
+    return part.startsWith("<") || skip ? part : change(part);
+  }).join("");
 }
 
 function watchLive(msg) {  // live games refresh themselves every 30 s while the message is on screen
   if (msg.web?.kind === "scoreboard") return;
   const card = (msg.web?.cards || []).find((c) => c.type === "scores" && c.live && c.live.ids.length);
   if (!card || msg.liveTimer) return;
+  const stop = () => { clearInterval(msg.liveTimer); msg.liveTimer = null; };
   msg.liveTimer = setInterval(async () => {
-    const el = document.getElementById(`m${hub.chat.indexOf(msg)}`);
-    if (!el) { clearInterval(msg.liveTimer); msg.liveTimer = null; return; }
+    // A turn in another branch keeps its timer and refreshes again when it's back on screen.
+    if (!hub.chat.includes(msg) && !hub.branches.some(branch => branch.includes(msg))) return stop();
+    if (!conversationRows.get(msg)?.row.isConnected || document.hidden || document.body.classList.contains("overlay-hidden")) return;
     try {
       const r = await api(`/api/web/live?league=${encodeURIComponent(card.live.league)}&ids=${card.live.ids.join(",")}`);
       (r.games || []).forEach((g) => { const i = card.games.findIndex((x) => x.id === g.id); if (i >= 0) card.games[i] = g; });
-      if (!card.games.some((g) => g.state === "in" || g.state === "pre")) { clearInterval(msg.liveTimer); msg.liveTimer = null; }
-      el.innerHTML = aiBody(msg);
+      if (!card.games.some((g) => g.state === "in" || g.state === "pre")) stop();
+      if (hub.chat.includes(msg)) renderConv(msg);
     } catch { /* try again next time */ }
   }, 30000);
 }

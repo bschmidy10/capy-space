@@ -25,7 +25,7 @@ function mountWindowContext(composer) {
   function showSelection() {
     chip.hidden = actions.hidden = !selected;
     label.textContent = selected ? `${selected.app} · ${selected.title}` : "";
-    pickLabel.textContent = selected ? "Change window" : "Add current window";
+    pickLabel.textContent = pick.title = selected ? T("Change window") : T("Add current window");
     actions.querySelector('[data-context-kind="pdf"]').hidden = !selected || !/preview|acrobat|\.pdf\b/i.test(label.textContent);
     actions.querySelector('[data-context-kind="message"]').hidden = !selected || !/mail|message|slack|teams|outlook/i.test(label.textContent);
     updateDraftSourcePolicy();
@@ -105,6 +105,7 @@ function mountWindowContext(composer) {
       return;
     }
     hub.draft = composer.value = action.dataset.contextQuestion;
+    syncSendButton();
     composer.focus({preventScroll:true});
   };
   document.addEventListener("visibilitychange", () => { if (document.hidden) clear(); }, {signal});
@@ -175,7 +176,8 @@ function mountChatDetails() {
     panel.close();
     docked = false;
     reflect();
-    toggle.focus({preventScroll:true});
+    // Answer details opens from the ⋯ menu, which has closed by now: return focus to that menu's button.
+    $("#chatMore").focus({preventScroll:true});
   };
   toggle.addEventListener("click", () => panel.open ? close() : open());
   panel.addEventListener("close", reflect);
@@ -234,9 +236,9 @@ function mountChatDetails() {
       open();
       $("#chatDetailsTitle").focus({preventScroll:true});
     } else if (action === "copy" && answer.content?.trim()) {
-      let message = "Answer text copied.";
-      try { await navigator.clipboard.writeText(answer.content.trim()); }
-      catch { message = "Couldn’t copy the answer text."; }
+      let message = T("Answer text copied.");
+      try { await navigator.clipboard.writeText(answer.content.replace(/\u2063/g, "").trim()); }
+      catch { message = T("Couldn’t copy the answer text."); }
       if (row.isConnected) report(message);
     } else if (action === "regenerate" && answer.generation && !answer.generation.windowSource && !answer.pending && answer === hub.chat.at(-1)) {
       $("#hubq").focus({preventScroll:true});
@@ -444,7 +446,8 @@ function syncAnswerActions(message, row) {
   const label = sourceCount === 1 ? "1 source" : `${sourceCount} sources`;
   sourceButton.hidden = !sourceCount;
   if (sourceButton.textContent !== label) sourceButton.textContent = label;
-  action("copy").disabled = !message.content?.trim();
+  const copy = action("copy");
+  copy.hidden = !!message.pending || !message.content?.trim();
   action("export").disabled = !message.content || message.pending || hub.temporary;
   action("copy-markdown").disabled = !message.content || message.pending;
   action("notes").disabled = !message.content || message.pending;
@@ -479,8 +482,7 @@ function renderConv(changed = null, newQuestion = null) {
     home.classList.toggle("in-chat", inChat);
     chatDetailsState.get($("#chatDetails"))?.layout();
   }
-  const stop = $("#chatStop");
-  if (stop) stop.hidden = !hub.chat.some(message => message.request && !message.request.signal.aborted);
+  syncSendButton();
   const branches = $("#chatBranches");
   if (branches) {
     branches.hidden = hub.temporary || !hub.branches.length;
@@ -509,9 +511,9 @@ function renderConv(changed = null, newQuestion = null) {
           <div class="answer-tools">
             <button type="button" class="btn sm answer-sources" data-answer-action="sources" hidden></button>
             <output id="answerActionStatus${i}"></output>
-            <button type="button" class="btn sm" popovertarget="answerActions${i}" aria-label="Actions for answer ${Math.ceil(i / 2)}" title="Answer actions">•••</button>
+            <button type="button" class="btn sm answer-copy" data-answer-action="copy" aria-label="${TH("Copy answer {n}", {n: Math.ceil(i / 2)})}" title="${TH("Copy answer text")}" hidden>${icon("copy")}${TH("Copy")}</button>
+            <button type="button" class="btn sm" popovertarget="answerActions${i}" aria-label="Actions for answer ${Math.ceil(i / 2)}" title="Answer actions">${icon("more")}</button>
             <div class="answer-options answer-action-menu" id="answerActions${i}" popover="auto" role="group" aria-label="Answer actions">
-              <button type="button" data-answer-action="copy">Copy text</button>
               <button type="button" data-answer-action="sources">Inspect answer</button>
               <button type="button" data-answer-action="branch">Branch here</button>
               <button type="button" data-answer-action="copy-markdown">Copy as Markdown</button>
@@ -530,8 +532,9 @@ function renderConv(changed = null, newQuestion = null) {
       const menu = row.querySelector(".answer-action-menu");
       menu?.addEventListener("beforetoggle", event => {
         if (event.newState !== "open") return;
+        const answer = hub.chat[Number(row.dataset.turn)];
         menu.querySelector('[data-answer-action="branch"]').disabled =
-          !m.content || hub.temporary || hub.chat.some(item => item.pending);
+          !answer?.content || hub.temporary || hub.chat.some(item => item.pending);
         if (typeof exportTargets === "function") exportTargets().then(targets => {  // asked once, when a menu first opens
           menu.querySelector('[data-answer-action="notes"]').hidden = !targets.apple_notes;
         });
@@ -546,8 +549,16 @@ function renderConv(changed = null, newQuestion = null) {
   updateChatDetails();
 }
 
+// The end of a turn that didn't finish: stopped by the user, or failed partway with a way to retry.
+function turnEnding(m) {
+  if (m.error) return `<p class="reply-note" role="status">${esc(m.error)}</p>` +
+    `<button type="button" class="btn" data-reuse-turn="${hub.chat.indexOf(m)}">${TH("Edit and retry")}</button>`;
+  return m.stopped ? `<p class="reply-note">${TH("Reply stopped.")}</p>` : "";
+}
+
 function aiBody(m) {
-  const text = m.html || (m.web ? citeLinks(mdLite(m.content || ""), m.web.sources) : mdLite(m.content || ""));
+  const body = m.html || (m.web ? citeLinks(mdLite(m.content || ""), m.web.sources) : mdLite(m.content || ""));
+  const text = body + turnEnding(m);
   const fb = m.trace && !m.html ? `<span class="fb">${m.fb
     ? `<span role="status">Feedback saved</span><button type="button" data-fb="remove" data-tr="${esc(m.trace)}" title="Remove this feedback from Capy’s learning history">Remove feedback</button>`
     : `<button type="button" data-fb="good" data-tr="${esc(m.trace)}">Helpful</button><button type="button" data-fb="bad" data-tr="${esc(m.trace)}">Not helpful</button>`}${m.fbError ? `<span role="status">${esc(m.fbError)}</span>` : ""}</span>` : "";
@@ -660,6 +671,19 @@ document.addEventListener("click", async (e) => {  // 👍 / 👎 on an answer -
   } catch (e) {
     m.fbError = e.message || String(e);
   } finally { b.disabled = false; }
-  const el = document.getElementById(`m${hub.chat.indexOf(m)}`);
-  if (el) el.innerHTML = aiBody(m);
+  renderConv(m);
+});
+
+document.addEventListener("click", async event => {  // Copy on a code block in a reply
+  const button = event.target.closest("[data-copy-code]");
+  const code = button?.closest(".md-code")?.querySelector("pre code");
+  if (!code) return;
+  let copied = true;
+  try { await navigator.clipboard.writeText(code.textContent); }
+  catch { copied = false; }
+  button.textContent = copied ? T("Copied") : T("Couldn’t copy");
+  const announce = $("#chatAnnouncement");
+  if (announce) announce.textContent = copied ? T("Code copied.") : T("Couldn’t copy the code.");
+  clearTimeout(button.resetLabel);
+  button.resetLabel = setTimeout(() => { button.textContent = T("Copy"); }, 2000);
 });
