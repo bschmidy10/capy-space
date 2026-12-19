@@ -125,3 +125,5 @@ body.side-collapsed:not(.nav-drawer) #appNav .nav .nav-group-label {
   body.overlay #main .conversation-home:not(.in-chat) .chat-toolbar { margin-bottom: 0; }
   .ov-dash { margin-top: 16px; }
 }
+body.overlay #main .conversation-home:not(.in-chat) #homeRecent { margin-top: 6px; }
+body.overlay #main .conversation-home:not(.in-chat) #homeRecent + .ov-dash { margin-top: 12px; }

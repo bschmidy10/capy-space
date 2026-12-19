@@ -74,8 +74,9 @@ function mountOverlayDashboard(home, revision) {
       `<p class="ov-hint">Type a trigger in any app and Capy types the rest.</p>
        <ul class="ov-snips" aria-labelledby="ov-snips-title"><li class="ov-empty">Loading…</li></ul>`) +
     `<p class="ov-status sr-only" role="status" aria-live="polite"></p>`;
+  // After "Recent activity", which stays right under the composer where it always was.
   const anchor = home.querySelector("#homeRecent");
-  if (anchor) home.insertBefore(dash, anchor); else home.append(dash);
+  if (anchor) anchor.after(dash); else home.append(dash);
   const status = dash.querySelector(".ov-status");
   const say = text => { status.textContent = ""; requestAnimationFrame(() => { status.textContent = text; }); };
   let awake = false, captionsOn = false, meetingLive = false;
