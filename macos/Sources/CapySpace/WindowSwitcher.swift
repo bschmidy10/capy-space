@@ -50,6 +50,8 @@ final class WindowSwitcher: NSObject {
     /// Where the pointer was when the panel appeared: a tile that happens to be under it isn't "hovered" until the
     /// pointer moves, or the first press would select whatever is under the pointer.
     private var pointerAtShow = CGPoint.zero
+    /// The screen under the pointer when the switcher opened: the panel stays there.
+    private var openScreen: NSScreen?
 
     // MARK: Setup
 
@@ -93,19 +95,20 @@ final class WindowSwitcher: NSObject {
         let onScreen = Self.onScreenWindows()
         startWindow = SwitcherList.build(onScreen: onScreen, ownPID: own).first
         windows = SwitcherList.build(onScreen: onScreen, ownPID: own, scope: scope, includeOffScreen: false)
-        let screen = Self.screenUnderPointer()
-        let layout = SwitcherGrid.layout(count: max(windows.count, 1), available: Self.available(on: screen))
+        openScreen = Self.screenUnderPointer()
+        let available = Self.available(on: openScreen)
+        let layout = SwitcherGrid.layout(count: max(windows.count, 1), available: available)
         windows = Array(windows.prefix(layout.capacity))
         selection = SwitcherSelection(count: windows.count, backwards: backwards)
         isOpen = true
         showDue = false
         registerKeys()
         watchRelease()
-        gatherOffScreen(generation: generation, screen: screen)
+        gatherOffScreen(generation: generation, available: available)
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
                 self?.showDue = true
-                self?.show(on: screen)
+                self?.show()
             }
         }
         showWork = work
@@ -312,7 +315,7 @@ final class WindowSwitcher: NSObject {
 
     /// Minimized and hidden windows, and titles the window server kept back, read through Accessibility off the
     /// main thread. They join the list when they arrive (well inside the delay before the panel shows, usually).
-    private func gatherOffScreen(generation: Int, screen: NSScreen?) {
+    private func gatherOffScreen(generation: Int, available: CGSize) {
         let running = NSWorkspace.shared.runningApplications.filter {
             $0.activationPolicy == .regular && $0.processIdentifier != getpid()
         }
@@ -328,14 +331,14 @@ final class WindowSwitcher: NSObject {
                     let merged = SwitcherList.build(onScreen: self.windows, offScreen: found.offScreen, ownPID: getpid(),
                                                     scope: self.scope, includeOffScreen: includeOffScreen)
                     var list = SwitcherList.fillTitles(merged, from: found.titles)
-                    let layout = SwitcherGrid.layout(count: max(list.count, 1), available: Self.available(on: screen))
+                    let layout = SwitcherGrid.layout(count: max(list.count, 1), available: available)
                     list = Array(list.prefix(layout.capacity))
                     let hadNone = self.windows.isEmpty
                     self.windows = list
                     if list.isEmpty { self.close(); NSSound.beep(); return }
                     self.selection.update(count: list.count, keeping: hadNone ? 0 : list.firstIndex { $0.id == id })
                     self.relayout()
-                    if self.showDue, self.panel?.isVisible != true { self.show(on: screen) }
+                    if self.showDue, self.panel?.isVisible != true { self.show() }
                 }
             }
         }
@@ -354,7 +357,7 @@ final class WindowSwitcher: NSObject {
         return CGSize(width: visible.width * 0.9, height: visible.height * 0.8)
     }
 
-    private func show(on screen: NSScreen?) {
+    private func show() {
         guard isOpen else { return }
         if windows.isEmpty { return }  // the Accessibility pass may still bring some
         let panel = self.panel ?? SwitcherPanel()
@@ -370,7 +373,7 @@ final class WindowSwitcher: NSObject {
             self.selection.select(index)
             self.commit()
         }
-        panel.targetScreen = screen
+        panel.targetScreen = openScreen
         relayout()
         panel.orderFrontRegardless()
         selectionChanged()
@@ -451,7 +454,7 @@ final class SwitcherPanel: NSPanel {
     /// The screen the panel opens on (the one under the pointer).
     var targetScreen: NSScreen?
 
-    private let content = FlippedView()
+    private let content = SwitcherContentView()
     private let hint = NSTextField(labelWithString: "")
     private var tiles: [SwitcherTile] = []
 
@@ -643,6 +646,6 @@ final class SwitcherTile: NSView {
 }
 
 /// Top-left origin, so tile frames from SwitcherGrid go in as they are.
-final class FlippedView: NSView {
+private final class SwitcherContentView: NSView {
     override var isFlipped: Bool { true }
 }
