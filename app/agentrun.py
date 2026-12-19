@@ -244,7 +244,7 @@ class AgentRun:
                 self._finish("refused", "Web answers are off, so I couldn't verify that final score.")
                 return
             mem = self.ctx["memory"](self.task) if not self.goal and self.ctx.get("memory") else ""
-            messages = [{"role": "user", "content": f"Task: {self.task}" + mem}]
+            messages = [{"role": "user", "content": f"Task: {self.task}" + mem + str(self.ctx.get("recipe") or "")}]
             for _ in range(agent.MAX_STEPS):
                 if self.stopped:
                     break

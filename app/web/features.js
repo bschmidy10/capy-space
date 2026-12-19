@@ -359,8 +359,13 @@ function showClipboard(q = "", focus = null) {
           (list.querySelector('[aria-pressed="true"]') || query).focus({preventScroll:true});
         }
       }
-      setText(state, rows.length ? "" : linked ? T("This saved clip is no longer available.") :
-        query.value.trim() ? T("No matching clips.") : T("Your clipboard history is empty."));
+      if (!rows.length && !linked && !query.value.trim()) {
+        if (!state.querySelector(".empty-state")) state.replaceChildren(emptyState({scene:"clipboard",
+          title:T("Nothing copied yet"), text:T("Copy text, links or images in any app and Capy keeps them here, ready to search."),
+          action:T("Choose what Capy keeps"), run:() => find("[data-capture-settings]")?.click()}));
+      } else {
+        setText(state, rows.length ? "" : linked ? T("This saved clip is no longer available.") : T("No matching clips."));
+      }
       allowClear(!!rows.length || !!query.value || !!linked);
       find("[data-all]").hidden = !linked;
       setText(find("[data-list-title]"), linked ? T("Linked clip") : query.value.trim() ? T("Search results") : T("Saved clips"));
@@ -488,7 +493,7 @@ function showClipboard(q = "", focus = null) {
     if ("select" in d) select(row);
     if ("copy" in d || "primary" in d || "plain" in d) copy(row, "plain" in d);
     if ("pin" in d) change(row, "pin", {pinned:!row.pinned}, row.pinned ? T("Clip unpinned.") : T("Clip pinned."));
-    if ("del" in d) change(row, "delete", {}, T("Clip deleted."));
+    if ("del" in d) change(row, "delete", {}, T("Clip moved to Recently deleted."));
     if (CLIP_ACTS.some(([key]) => key === d.act)) runAction(row, d.act);
   });
   find("[data-typed] input").oninput = e => { find("[data-erase]").disabled = e.target.value !== "DELETE"; };
@@ -521,7 +526,7 @@ function showClipboard(q = "", focus = null) {
     } else if (atList && !e.ctrlKey && e.key === "Enter") {
       e.preventDefault(); if (!e.repeat) copy(onRow ? rows.find(r => r.id === +e.target.closest("li").dataset.clip) : current(), e.shiftKey);
     } else if (onRow && !e.ctrlKey && e.key === "Delete") {
-      e.preventDefault(); if (!e.repeat) change(current(), "delete", {}, T("Clip deleted."));
+      e.preventDefault(); if (!e.repeat) change(current(), "delete", {}, T("Clip moved to Recently deleted."));
     }
   });
   list.onfocusin = e => { if (e.target.matches("[data-select]")) select(rows.find(r => r.id === +e.target.closest("li").dataset.clip)); };
@@ -618,8 +623,11 @@ async function showAgent(task = "") {
     <form class="ask" id="agform" style="margin-top:14px"><textarea id="agq" rows="2" placeholder="e.g. Open Notepad and write a shopping list: eggs, milk, bread · Rename my newest screenshots by what's in them">${esc(task)}</textarea>
       <div class="askbar"><label class="muted" title="${TH("Use Inkling 2 Mini to plan each step")}"><input type="checkbox" id="agcareful"> ${TH("Use Deep Think for planning")}</label><span class="row">
       <button class="btn danger" type="button" id="agstop" hidden>${TH("Stop")}</button><button class="btn go" type="submit">${TH("Start")}</button></span></div></form>
-    <div id="agsteps" class="docs" style="margin-top:14px"></div></div>`;
-  const pane = $("#agsteps"), view = navRevision;
+    <section class="recipes" id="agrecipesBox" aria-labelledby="agrecipesTitle" style="margin-top:16px" hidden><h2 id="agrecipesTitle" style="font-size:16px;margin:0 0 4px">${TH("Saved recipes")}</h2>
+      <p class="muted">${TH("One click repeats a task that worked. Capy still asks before each change.")}</p>
+      <div id="agrecipes" class="docs"></div></section>
+    <div id="agsteps" class="docs" style="margin-top:14px"></div><div id="agsaveBox"></div></div>`;
+  const pane = $("#agsteps"), view = navRevision, recipeList = $("#agrecipes");
   const onPage = () => navRevision === view && $("#agsteps") === pane;
   const fastDelays = [0, 40, 120];
   let revision = 0, timer, posting, signature, displayedRun, displayedDecision, sentDecision;
@@ -648,10 +656,26 @@ async function showAgent(task = "") {
       : s.outcome ? `<div class="manswer" role="status">${s.outcome === "verified" ? "✓ " : ""}${esc(s.summary)}</div>`
       : !live && s.state !== "idle" ? `<div class="muted" role="status">${esc(s.steps.at(-1)?.result || s.state)}</div>` : "";
     pane.innerHTML = steps + card + tail;
+    // Kept out of #agsteps, so the run's conclusion stays the last thing in the step list.
+    const saveBox = $("#agsaveBox");
+    if (saveBox) saveBox.innerHTML = live ? "" : (s.outcome === "verified" && s.task ? `<form class="row recipe-save" id="agsave" style="margin-top:10px">
+          <label class="sr-only" for="agname">${TH("Recipe name")}</label>
+          <input id="agname" class="hkrec" style="flex:1;width:auto" maxlength="80" value="${esc(s.task.slice(0, 60))}">
+          <button class="btn" type="submit">${TH("Save as recipe")}</button><span class="muted" id="agsavemsg" role="status"></span></form>` : "");
     const decide = (approve, answer) => act("decide", { approve, answer, run_id: s.run_id, decision_id: p.id });
     $("#agyes")?.addEventListener("click", () => decide(true));
     $("#agskip")?.addEventListener("click", () => decide(false));
     $("#agno")?.addEventListener("click", () => act("stop", { run_id: s.run_id }));
+    $("#agsave")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const msg = $("#agsavemsg"), button = e.target.querySelector("button");
+      button.disabled = true;
+      try {
+        await api("/api/recipes/save", { run_id: s.run_id, name: $("#agname").value });
+        msg.textContent = T("Saved. Find it under Saved recipes.");
+        loadRecipes();
+      } catch (error) { reportError(error, msg); button.disabled = false; }
+    });
     const answer = $("#agans");
     $("#agsend")?.addEventListener("click", () => decide(true, answer.value));
     $("#agans")?.focus();
@@ -674,7 +698,8 @@ async function showAgent(task = "") {
 
   async function act(action, body) {
     if (!onPage() || (posting && !(posting === "decide" && action === "stop"))) return;
-    if (action !== "start" && (!body.run_id || body.run_id !== displayedRun)) return;
+    const fresh = action === "start" || action === "recipes/run";
+    if (!fresh && (!body.run_id || body.run_id !== displayedRun)) return;
     if (action === "decide" && (!body.decision_id || body.decision_id !== displayedDecision ||
         body.decision_id === sentDecision)) return;
     const version = ++revision;
@@ -682,8 +707,8 @@ async function showAgent(task = "") {
     posting = action;
     if (action === "decide") sentDecision = body.decision_id;
     try {
-      const s = await api("/api/agent/" + action, body);
-      if (action === "start" || s.run_id === body.run_id) present(s, version, 0);
+      const s = await api(action === "recipes/run" ? "/api/recipes/run" : "/api/agent/" + action, body);
+      if (fresh || s.run_id === body.run_id) present(s, version, 0);
       else await poll(version);
     } catch (error) {
       // Reconcile a lost reply or rejected decision without replaying the mutation.
@@ -693,6 +718,43 @@ async function showAgent(task = "") {
       throw error;
     } finally { if (version === revision) posting = undefined; }
   }
+  async function loadRecipes() {
+    let rows;
+    try { rows = (await api("/api/recipes")).recipes; } catch { return; }
+    if (!onPage()) return;
+    $("#agrecipesBox").hidden = !rows.length;
+    recipeList.innerHTML = rows.map((r) => `<div class="doc" data-recipe="${esc(r.id)}"><div class="icon">${icon("agent")}</div><div class="body">
+      <div class="name">${esc(r.name)}</div><div class="where">${esc(Tn(r.steps.length, "{count} step", "{count} steps"))}${r.runs ? " · " +
+        esc(Tn(r.runs, "run {count} time", "run {count} times")) : ""}</div><div class="snip">${esc(r.task)}</div></div>
+      <span class="row"><button class="btn go" type="button" data-run>${TH("Run")}</button>
+      <button class="btn" type="button" data-rename>${TH("Rename")}</button>
+      <button class="btn danger" type="button" data-remove aria-label="${esc(T("Delete recipe {name}", {name: r.name}))}">${TH("Delete")}</button></span></div>`).join("");
+  }
+  recipeList.addEventListener("click", async (e) => {
+    const b = e.target.closest("button"), row = e.target.closest("[data-recipe]");
+    if (!b || !row) return;
+    const id = row.dataset.recipe;
+    try {
+      if ("run" in b.dataset) return await act("recipes/run", { id, careful: $("#agcareful").checked });
+      if ("rename" in b.dataset) {
+        const name = row.querySelector(".name");
+        name.innerHTML = `<form class="row" data-rename-form><label class="sr-only" for="agrn">${TH("Recipe name")}</label>
+          <input id="agrn" class="hkrec" style="flex:1;width:auto" maxlength="80" value="${esc(name.textContent)}">
+          <button class="btn go">${TH("Save")}</button></form>`;
+        const form = name.querySelector("form");
+        form.addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          try { await api("/api/recipes/rename", { id, name: form.elements[0].value }); await loadRecipes(); }
+          catch (error) { showActionError(form.querySelector("button"), error); }
+        });
+        form.elements[0].select();
+        return;
+      }
+      if ("remove" in b.dataset) await api("/api/recipes/delete", { id });
+      await loadRecipes();
+    } catch (error) { showActionError(b, error); }
+  });
+  loadRecipes();
   await poll(revision);
 }
 

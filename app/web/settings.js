@@ -587,6 +587,9 @@ function renderMorePrefs(p, shortcuts) {
       <div class="pref" style="display:block" id="membox"><span class="spinner"></span></div>
     </div>
     </details>
+    <details class="pref-sub" id="prefs-browser"><summary>${TH("Browser extension")}</summary>
+    <div class="prefs"><div class="pref" style="display:block" id="browserbox"><span class="spinner"></span></div></div>
+    </details>
     <details class="pref-sub" id="prefs-briefings"><summary>${TH("Briefings & notifications")}</summary>
     <div class="prefs">
       ${tog("briefing_auto", T("Brief me the first time I open Capy each morning"), "Weather, your teams, headlines on your topics, what you worked on yesterday, your reminders and promises. Or just say “good morning” anytime")}
@@ -731,7 +734,7 @@ function renderMorePrefs(p, shortcuts) {
   devicePanel.addEventListener("toggle", mountDeviceChecks);
   if (document.readyState !== "complete") window.addEventListener("DOMContentLoaded", mountDeviceChecks, {once:true});
   const loaders = [
-    ["prefs-backup", "bkbox", renderBackup], ["prefs-memory", "membox", renderMemory],
+    ["prefs-backup", "bkbox", renderBackup], ["prefs-memory", "membox", renderMemory], ["prefs-browser", "browserbox", renderBrowserExtension],
     ["prefs-power", "pwrbox", renderPower], ["prefs-keepawake", "kabox", () => renderKeepAwake()], ["prefs-health", "prefsHealth", renderPrefsHealth],
     ["prefs-selfcheck", "scbox", renderSelfcheck], ["prefs-sim", "simbox", renderSim],
     ["prefs-dashboard", "privacyDash", renderPrivacyDashboard]
@@ -1279,6 +1282,54 @@ async function renderMemory() {
   $("#memclear").addEventListener("click", (e) => {
     if (confirm("Forget everything Capy remembers about you? This can't be undone."))
       change(e.currentTarget, "/api/memory/clear", {}, T("Couldn’t clear the memory. Try again."));
+  });
+}
+
+// ---------------------------------------------------------------- Browser extension (browserpages.py)
+// The Safari and Chrome extension sends the page you're reading when you press "Ask about this page". It proves itself
+// with a key made here; only the key's digest is saved, so the key shows once. A new key replaces the old one.
+async function renderBrowserExtension(shown = null) {
+  const box = $("#browserbox"); if (!box) return;
+  let s = shown;
+  if (!s) {
+    const r = await _fetch("/api/browser-extension/status", {method:"POST", headers:{"Content-Type":"application/json", "X-MyRecall":"1"}, body:"{}"}).catch(() => null);
+    if (!box.isConnected) return;
+    if (r?.status === 423) {
+      box.innerHTML = `<span class="muted">${TH("Unlock Capy to connect the browser extension.")}</span>
+        <button class="btn" type="button" id="browserunlock" style="margin-left:8px">${TH("Unlock")}</button>`;
+      $("#browserunlock").addEventListener("click", async () => { await requireUnlock().catch(() => {}); renderBrowserExtension(); });
+      return;
+    }
+    try { s = await r.json(); } catch { box.innerHTML = `<span class="muted">${TH("Couldn’t load the browser extension settings.")}</span>`; return; }
+  }
+  if (!box.isConnected) return;
+  box.innerHTML = `<p>${TH("Ask about the page you’re reading in Safari or Chrome. The extension sends the page’s text and address, not a screenshot, and only when you press “Ask about this page”. Pages stay in memory for 10 minutes and are never saved.")}</p>
+    <p class="muted" role="status" id="browserstate">${s.enabled ? TH("A browser is connected.") : TH("No browser is connected.")}</p>
+    ${s.key ? `<div class="pref" style="display:block"><label for="browserkey"><b>${TH("Connection key")}</b></label>
+      <p class="muted">${TH("Paste this into the extension’s settings in each browser. It shows only now. Anyone with it can send pages to Capy, so keep it private.")}</p>
+      <div class="row" style="gap:6px"><input id="browserkey" class="hkrec" style="flex:1;font-family:ui-monospace,monospace" readonly value="${esc(s.key)}">
+      <button class="btn" type="button" id="browsercopy">${TH("Copy")}</button></div>
+      <p class="muted">${TH("Port")}: ${esc(String(s.port))}</p></div>` : ""}
+    <div class="row" style="gap:6px;margin-top:8px">
+      <button class="btn${s.enabled ? "" : " primary"}" type="button" id="browserconnect">${s.enabled ? TH("Make a new key") : TH("Connect a browser")}</button>
+      ${s.enabled ? `<button class="btn" type="button" id="browseroff">${TH("Disconnect")}</button>` : ""}</div>
+    <p class="muted">${TH("To install the extension, follow the README in the browser-extension folder of the Capy Space source.")}</p>
+    <p class="muted" role="status" id="browsernote"></p>`;
+  const run = async (button, action) => {
+    if (button.disabled) return;
+    button.disabled = true;
+    try { await renderBrowserExtension(await api("/api/browser-extension/" + action, {})); }
+    catch (error) { button.disabled = false; reportError(error, $("#browsernote"), T("Couldn’t change the browser extension. Try again.")); }
+  };
+  $("#browserconnect").addEventListener("click", (e) => {
+    if (s.enabled && !confirm(T("Make a new key? Browsers connected with the current key stop working until you paste the new one.")))
+      return;
+    run(e.currentTarget, "connect");
+  });
+  $("#browseroff")?.addEventListener("click", (e) => run(e.currentTarget, "off"));
+  $("#browsercopy")?.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(s.key); $("#browsernote").textContent = T("Copied."); }
+    catch { $("#browserkey").select(); }
   });
 }
 

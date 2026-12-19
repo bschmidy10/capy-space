@@ -152,6 +152,91 @@ function capy(size = 40, state = "idle", orb = true) {
 }
 const thinking = (label = T("Preparing a reply…")) => `<span class="capythink">${capy(24, "thinking")}<span>${label}</span><i></i><i></i><i></i></span>`;
 
+// ---------------------------------------------------------------- Capy's mood
+// The Capy beside the brand name shows what Capy is doing: thinking while a reply is written, listening while the
+// microphone is open, asleep while screen history is paused and offline while the service doesn't answer. One mood
+// at a time, most important first. Reduce Motion keeps each mood as a still pose with its badge.
+const capyMoodState = {offline:false, listening:false, thinking:false, asleep:false};
+const CAPY_MOOD_ORDER = ["offline", "listening", "thinking", "asleep"];
+const CAPY_MOOD_BADGES = {
+  thinking: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="4" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="12" cy="8" r="1.5"/></svg>',
+  listening: '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6.5v3M8 4.5v7M12 6.5v3"/></svg>',
+  asleep: '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h6L5 11h6"/></svg>',
+  offline: '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>',
+};
+function capyMoodLabel(mood) {
+  return {thinking:T("Capy is thinking"), listening:T("Capy is listening"),
+    asleep:T("Capy is asleep while screen history is paused"), offline:T("Capy is offline")}[mood] || "";
+}
+function currentCapyMood() { return CAPY_MOOD_ORDER.find(mood => capyMoodState[mood]) || "idle"; }
+function renderCapyMood() {
+  const mood = currentCapyMood();
+  if (document.body.dataset.capyMood === mood) return;
+  document.body.dataset.capyMood = mood;
+  for (const holder of document.querySelectorAll(".brand-mood")) {
+    holder.dataset.mood = mood;
+    holder.querySelector(".capy").className = "capy " + (mood === "idle" ? "still" : mood);
+    holder.querySelector(".mood-badge").innerHTML = CAPY_MOOD_BADGES[mood] || "";
+  }
+  const home = document.querySelector(".brand-home"), label = capyMoodLabel(mood);
+  if (home) {
+    home.setAttribute("aria-label", label ? T("Capy Space home. {mood}", {mood:label}) : T("Capy Space home"));
+    home.title = label;
+  }
+}
+// setCapyMood("thinking", true): each source says only whether its own mood applies.
+function setCapyMood(mood, on) {
+  if (!(mood in capyMoodState) || capyMoodState[mood] === !!on) return;
+  capyMoodState[mood] = !!on;
+  renderCapyMood();
+}
+(() => {
+  const image = document.querySelector(".brand-home img");
+  if (typeof image?.replaceWith !== "function") return;  // no brand image (headless fixtures with a stand-in DOM)
+  const holder = document.createElement("span");
+  holder.className = "brand-mood";
+  holder.dataset.mood = "idle";
+  holder.innerHTML = capy(28, "still") + '<i class="mood-badge" aria-hidden="true"></i>';
+  image.replaceWith(holder);
+  renderCapyMood();
+})();
+
+// Opens Settings on one group and puts focus on one field there (opening the disclosure that holds it).
+async function openPrefsField(section, field) {
+  await showPrefs();
+  const prefs = main.querySelector("#preferences");
+  if (!prefs?.isConnected) return;
+  prefs.querySelector(`[data-section="${section}"]`)?.click();
+  const target = prefs.querySelector("#" + field);
+  const disclosure = target?.closest("details");
+  if (disclosure) disclosure.open = true;
+  target?.scrollIntoView({block:"center"});
+  target?.focus({preventScroll:true});
+}
+
+// ---------------------------------------------------------------- friendly empty states
+// An empty page gets a small Capy with the page's own prop, one line on what will appear, and one "try this" button.
+// emptyState({scene:"clipboard", title, text, action, run}) returns an element; `run` handles the button.
+function emptyState({scene, title, text, action = "", run = null}) {
+  const box = document.createElement("div");
+  box.className = "empty-state";
+  box.dataset.scene = scene;
+  box.innerHTML = `<span class="empty-art" aria-hidden="true">${capy(76, "still", false)}<span class="empty-prop">${icon(scene)}</span></span>
+    <h2 class="empty-title"></h2><p class="empty-text"></p>`;
+  box.querySelector(".empty-title").textContent = title;
+  box.querySelector(".empty-text").textContent = text;
+  if (action && run) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn empty-try";
+    button.innerHTML = icon("spark") + "<span></span>";
+    button.lastElementChild.textContent = action;
+    button.addEventListener("click", run);
+    box.append(button);
+  }
+  return box;
+}
+
 const icon = (k, cls = "") => `<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[k] || ""}</svg>`;
 // gradient chip colours for the home tiles
 const TILE_COLORS = {
@@ -238,7 +323,7 @@ const workspaceNames = {
   meetings:T("Meeting notes"), agent:T("Do it for me"), captions:T("Live captions"), talk:T("Voice conversation"),
   scoreboard:T("Sports scores"), capysend:T("Capy Send"), filefix:T("Quick file fixes"), camera:T("Camera effects"), edit:T("Image Editor"), upscale:T("Upscale"),
   recall:T("Ask about history"), settings:T("Device settings"), whatsnew:T("What's new"),
-  keepawake:T("Keep awake"), appcleaner:T("Uninstall apps"), timespent:T("Where my time went"),
+  keepawake:T("Keep awake"), appcleaner:T("Uninstall apps"), timespent:T("Where my time went"), recentlydeleted:T("Recently deleted"),
 };
 const otherDestinationNames = {context:T("Ask about a window"), clicktodo:T("Click to Do"), report:T("Report a problem")};
 // "Settings" alone is Capy's own; the computer's settings are named after the platform.
@@ -612,7 +697,7 @@ function openShellDestination(id, state = null) {
     tools: () => showTools(), timeline: () => state?.selected ? timeline(false, state.selected) : openTile("timeline"), recall: () => openTile("recall"), askfiles: () => openTile("askfiles"),
     files: () => openCapyUtility("files", state?.query || ""), meetings: () => showMeetings(state?.query || ""), clicktodo: () => openTile("clicktodo"),
     create: () => showCreate(), scoreboard: () => showScoreboard(),
-    keepawake: () => showKeepAwake(), appcleaner: () => showAppCleaner(), timespent: () => showTimeSpent(""),
+    keepawake: () => showKeepAwake(), appcleaner: () => showAppCleaner(), timespent: () => showTimeSpent(""), recentlydeleted: () => showRecentlyDeleted(""),
     captions: () => openTile("captions"), settings: () => openTile("settings"), camera: () => openTile("camera"),
     capyplugins: () => openTile("capyplugins"), capysend: () => openTile("capysend"), capyfind: () => openTile("capyfind"), capyshield: () => openTile("capyshield"),
     talk: () => showTalk(), prefs: () => showPrefs(), clipboard: () => showClipboard(state?.query || "", state?.selected), agent: () => showAgent(),
