@@ -623,6 +623,15 @@
 .utility-client dt { font-weight: 600; margin-top: 8px; }
 .utility-client dd { margin: 3px 0; user-select: all; }
 .utility-client input[data-key] { width: min(100%,38em); }
+.utility-client textarea[data-json] { width: 100%; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .85em; }
+.ai-pending:empty { display: none; }
+.ai-pending { display: grid; gap: 12px; margin: 12px 0; }
+.ai-request { box-shadow: inset 0 3px 0 var(--accent); }
+.ai-log { width: 100%; border-collapse: collapse; font-size: .86rem; margin: 4px 0 10px; }
+.ai-log th { text-align: left; font-weight: 600; color: var(--text2); padding: 4px 10px 4px 0; }
+.ai-log td { padding: 6px 10px 6px 0; border-top: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+.ai-request h2 { margin: 0 0 6px; font-size: 1.12rem; text-transform: none; color: var(--text); }
+.ai-request .ai-query { font-weight: 600; margin: 0 0 6px; overflow-wrap: anywhere; }
 .capytools [hidden] { display:none !important; }
 
   /* Home and tool surfaces share type, spacing and focus treatments. */
@@ -974,6 +983,7 @@
 <script src="/meetings.js"></script>
 <script src="/features.js"></script>
 <script src="/shieldclient.js"></script>
+<script src="/aiaccess.js"></script>
 <script src="/shieldimage.js"></script>
 <script src="/capysend.js"></script>
 <script src="/capyfind.js"></script>

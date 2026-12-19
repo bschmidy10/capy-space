@@ -169,6 +169,25 @@ Screen history and local features keep working. Sports-score questions can fetch
 on. ESPN receives league and date parameters, and Capy interprets your question locally. The optional Sports Scores
 subscriptions also use fixed league and date requests for the scoreboard view.
 
+### Let other AI apps search your memory
+
+Claude Desktop and other apps that support MCP can search your screen history, files and meeting notes through Capy.
+It's off until you turn it on in **Capy Shield › Let AI apps search your memory**: **Connect Claude Desktop** adds
+Capy to Claude Desktop's settings (quit and reopen Claude Desktop afterwards), and **Set up another app** shows the
+MCP settings to paste into Cursor, VS Code or any other MCP app.
+
+- Every search waits for you. Capy Shield opens with the app's name, what it wants to search and the exact search
+  text, and you press **Allow once** or **Deny**. No answer within 50 seconds counts as Deny.
+- Capy has to be unlocked to allow a search, and the search stops if Capy locks.
+- The tools only search and read: nothing can be changed, deleted, recorded or sent. Card numbers, IBANs, ID numbers,
+  keys and passwords are hidden from the results, and file results carry the name and page, not the full path.
+- Every request is logged with the app, what it searched, the search text and your answer. Capy Shield shows the full
+  list. The privacy dashboard shows it without the search text.
+- **Turn off** stops every app at once and removes Capy from Claude Desktop's settings.
+
+The MCP server is `app/capymcp.py` (standard library only). It runs when the other app starts it and only talks to
+Capy on 127.0.0.1 with a key that works for nothing else.
+
 ## Development
 
 - Python app: `app/`; web UI: `app/web/`; Windows native components (Rust): `native/` (`native\build.ps1`, then
