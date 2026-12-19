@@ -135,7 +135,7 @@ final class HubTileButton: HubControl {
                        ?? NSImage(systemSymbolName: MenuBarHub.fallbackSymbol, accessibilityDescription: nil))
         glyph.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
         label.stringValue = tile.title
-        label.font = .systemFont(ofSize: 11)
+        label.font = .systemFont(ofSize: CapyDesign.TextSize.caption)
         label.alignment = .center
         label.cell?.wraps = true
         label.cell?.truncatesLastVisibleLine = true
@@ -223,10 +223,10 @@ final class HubKeycap: NSView {
     init() {
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = 5
+        layer?.cornerRadius = CapyDesign.Radius.badge
         layer?.cornerCurve = .continuous
         layer?.borderWidth = 1
-        label.font = .systemFont(ofSize: 11, weight: .medium)
+        label.font = .systemFont(ofSize: CapyDesign.TextSize.caption, weight: .medium)
         label.textColor = hubQuietText
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
@@ -276,16 +276,16 @@ final class HubRowButton: HubControl {
         self.target = target
         self.action = action
         wantsLayer = true
-        layer?.cornerRadius = style == .field ? 10 : 8
+        layer?.cornerRadius = style == .field ? CapyDesign.Radius.field : CapyDesign.Radius.control
         layer?.cornerCurve = .continuous
-        focusRadius = layer?.cornerRadius ?? 10
+        focusRadius = layer?.cornerRadius ?? CapyDesign.Radius.field
         icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
         label.stringValue = title
-        label.font = .systemFont(ofSize: 13)
+        label.font = .systemFont(ofSize: CapyDesign.TextSize.label)
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        note.font = .systemFont(ofSize: 11)
+        note.font = .systemFont(ofSize: CapyDesign.TextSize.caption)
         note.textColor = hubQuietText
         for view in [icon, label, keycap, note] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -362,7 +362,7 @@ final class HubAskField: NSView {
     init() {
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = 10
+        layer?.cornerRadius = CapyDesign.Radius.field
         layer?.cornerCurve = .continuous
         layer?.borderWidth = 1
         translatesAutoresizingMaskIntoConstraints = false
@@ -373,7 +373,7 @@ final class HubAskField: NSView {
         textField.isBordered = false
         textField.drawsBackground = false
         textField.focusRingType = .none
-        textField.font = .systemFont(ofSize: 13)
+        textField.font = .systemFont(ofSize: CapyDesign.TextSize.label)
         textField.placeholderString = "Quick Ask or search clipboard…"
         textField.cell?.isScrollable = true
         textField.cell?.wraps = false
@@ -442,13 +442,13 @@ final class HubBanner: NSView {
     init() {
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = 10
+        layer?.cornerRadius = CapyDesign.Radius.field
         layer?.cornerCurve = .continuous
         translatesAutoresizingMaskIntoConstraints = false
         icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
         icon.setAccessibilityElement(false)
-        title.font = .systemFont(ofSize: 12, weight: .semibold)
-        detail.font = .systemFont(ofSize: 11)
+        title.font = .systemFont(ofSize: CapyDesign.TextSize.footnote, weight: .semibold)
+        detail.font = .systemFont(ofSize: CapyDesign.TextSize.caption)
         detail.textColor = hubQuietText
         for label in [title, detail] {
             label.preferredMaxLayoutWidth = 200
@@ -463,10 +463,10 @@ final class HubBanner: NSView {
         let text = NSStackView(views: [title, detail])
         text.orientation = .vertical
         text.alignment = .leading
-        text.spacing = 2
+        text.spacing = CapyDesign.Space.xxs
         let row = NSStackView(views: [icon, text, NSView(), button])
         row.alignment = .centerY
-        row.spacing = 8
+        row.spacing = CapyDesign.Space.md
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
         NSLayoutConstraint.activate([
@@ -543,7 +543,7 @@ func hubIconButton(_ symbol: String, label: String, target: AnyObject?, action: 
 func hubLinkButton(_ title: String, target: AnyObject?, action: Selector) -> NSButton {
     let button = NSButton(title: title, target: target, action: action)
     button.isBordered = false
-    button.font = .systemFont(ofSize: 11, weight: .medium)
+    button.font = .systemFont(ofSize: CapyDesign.TextSize.caption, weight: .medium)
     button.contentTintColor = .controlAccentColor
     return button
 }
@@ -552,7 +552,7 @@ func hubLinkButton(_ title: String, target: AnyObject?, action: Selector) -> NSB
 @MainActor
 func hubSectionLabel(_ text: String) -> NSTextField {
     let label = NSTextField(labelWithString: text)
-    label.font = .systemFont(ofSize: 11, weight: .semibold)
+    label.font = .systemFont(ofSize: CapyDesign.TextSize.caption, weight: .semibold)
     // Stronger than secondaryLabelColor, which is too faint on glass over a dark desktop.
     label.textColor = hubText(0.72)
     label.setAccessibilityRole(.staticText)
@@ -563,8 +563,8 @@ func hubSectionLabel(_ text: String) -> NSTextField {
 @MainActor
 func hubBrandLabel() -> NSTextField {
     let label = NSTextField(labelWithString: "Capy Space")
-    let base = NSFont.systemFont(ofSize: 14, weight: .semibold)
-    label.font = base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: 14) } ?? base
+    let base = NSFont.systemFont(ofSize: CapyDesign.TextSize.body, weight: .semibold)
+    label.font = base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: CapyDesign.TextSize.body) } ?? base
     return label
 }
 
