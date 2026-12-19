@@ -88,7 +88,7 @@ def _validate(body):
 
 
 def _validate_reference(ref):
-    if not isinstance(ref, dict) or ref.get("kind") not in ("clip", "file", "moment", "selection"):
+    if not isinstance(ref, dict) or ref.get("kind") not in ("clip", "file", "moment", "selection", "page"):
         raise Rejected(400, "Choose a clipboard item, file, or saved moment.")
     fields = {"kind", "id", "captured_at"} if ref["kind"] == "moment" else {"kind", "id"}
     if set(ref) != fields:
@@ -100,6 +100,9 @@ def _validate_reference(ref):
     elif ref["kind"] == "selection":
         if not isinstance(ref["id"], str) or not re.fullmatch(r"[0-9a-f]{32}", ref["id"]):
             raise Rejected(400, "Choose the selection again in macOS Services.")
+    elif ref["kind"] == "page":
+        if not isinstance(ref["id"], str) or not re.fullmatch(r"[0-9a-f]{32}", ref["id"]):
+            raise Rejected(400, "Send the page again from the browser extension.")
     elif type(ref["id"]) is not int or not 0 < ref["id"] < 2**63:
         raise Rejected(400, "Invalid attachment ID.")
     if ref["kind"] == "moment":
@@ -524,13 +527,55 @@ def _ask_selection(question, token, selections, grant_id, grant, chat):
     return {"answer": answer.strip()}
 
 
-def ask(body, *, data, frames, history, decrypt, grant, chat, compare=False, selections=None, grant_id=None):
+_PAGE_SYSTEM = (" The material is a web page the user sent from their browser: its title, address and text. When"
+                " selected_text is present, the user highlighted it on the page, so favour it, and use the page text"
+                " for context.")
+
+
+def _ask_page(question, token, pages, grant_id, grant, chat):
+    """A page from the browser extension (browserpages.py): its text, never pixels, from memory only."""
+    import browserpages
+
+    def current():
+        grant()
+        if pages is None or pages.open(token, grant_id) is None:
+            raise missing()
+        return True
+
+    page = pages.open(token, grant_id) if pages is not None else None
+    if page is None:
+        raise missing()
+    budget = LIMIT - len(page["selection"])
+    text, excerpt = browserpages.passages(page["text"], question, max(budget, LIMIT // 2))
+    material = {"kind": "web page", "title": page["title"], "url": page["url"], "text": text, "excerpt": excerpt}
+    if excerpt:
+        material["text_source"] = "the page's start and the passages that best match the question"
+    if page["selection"]:
+        material["selected_text"] = page["selection"]
+    prompt = json.dumps({"question": question, **material}, ensure_ascii=False)
+    current()
+    try:
+        answer = chat([{"role": "system", "content": _SYSTEM + _PAGE_SYSTEM}, {"role": "user", "content": prompt}],
+                      current)
+    finally:
+        current()
+    if not isinstance(answer, str) or not 0 < len(answer.strip()) <= 8000:
+        raise Rejected(503, "The local model could not produce an answer.")
+    return {"answer": answer.strip(), "excerpt": excerpt}
+
+
+def ask(body, *, data, frames, history, decrypt, grant, chat, compare=False, selections=None, grant_id=None,
+        pages=None):
     question, refs, plural = _validate(body)
     if compare and (len(refs) != 2 or refs[0]["kind"] != "file"):
         raise Rejected(400, "Select two files to compare.")
     grant()
     if refs[0]["kind"] == "selection":
         return _ask_selection(question, refs[0]["id"], selections, grant_id, grant, chat)
+    if refs[0]["kind"] == "page":
+        if compare:
+            raise Rejected(400, "Select two files to compare.")
+        return _ask_page(question, refs[0]["id"], pages, grant_id, grant, chat)
     checks, materials, images = [], [], []
     budget = LIMIT // len(refs)
     with ExitStack() as stack:

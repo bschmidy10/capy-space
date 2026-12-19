@@ -3644,6 +3644,17 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                                 selections=selections, device_checks=device_checks)
     import aiaccess
     aiaccess.configure(DATA, encrypt, decrypt)
+    import browserpages
+    env.pages = browserpages.configure(DATA)
+
+    def page_arrived(receipt, question):
+        """The browser extension sent a page: open Capy with it attached (hub-voice.js reads the inbox)."""
+        import hubwin
+        HUB_INBOX.append({"nav": "page", "page": receipt, "question": question, "t": time.time()})
+        del HUB_INBOX[:-10]
+        threading.Thread(target=hubwin.show_hub, args=(cfg, "home"), daemon=True).start()
+
+    page_ctx = {"grant_id": utilities["grant_id"], "deliver": page_arrived}
 
     def ai_prompt():
         """A request from another AI app is waiting: open Capy Shield, where you answer it."""
@@ -3668,6 +3679,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 return aiaccess.handle(self, "GET", ai_ctx)
             if self.path.startswith("/shield/v1/"):
                 return self._local_client("GET")
+            if self.path.startswith(browserpages.BASE + "/"):
+                return browserpages.handle(self, "GET", page_ctx)
             return self._get()
 
         def do_POST(self):
@@ -3675,7 +3688,12 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 return aiaccess.handle(self, "POST", ai_ctx)
             if self.path.startswith("/shield/v1/"):
                 return self._local_client("POST")
+            if self.path.startswith(browserpages.BASE + "/"):
+                return browserpages.handle(self, "POST", page_ctx)
             return self._post()
+
+        def do_OPTIONS(self):
+            return browserpages.preflight(self)
 
         def log_message(self, *a):
             pass

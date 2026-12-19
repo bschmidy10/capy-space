@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Ask Capy</title>
+  <link rel="stylesheet" href="ui.css">
+</head>
+<body class="popup">
+  <header><img src="icons/icon-32.png" alt="" width="20" height="20"><h1>Ask Capy</h1></header>
+  <section id="ask" hidden>
+    <p class="page"><b id="pageTitle"></b><span id="pageHost" class="muted"></span></p>
+    <form id="askForm">
+      <label for="question" class="sr">Your question (optional)</label>
+      <textarea id="question" rows="3" maxlength="1800" placeholder="Ask a question, or leave empty to open Capy with the page"></textarea>
+      <button type="submit" id="send" class="primary">Ask about this page</button>
+    </form>
+    <p class="muted small">Sends this page's text and address to Capy on this computer. No screenshot.</p>
+  </section>
+  <section id="connect" hidden>
+    <p>Connect to Capy Space. In Capy, open Settings › Answers &amp; memory › Browser extension, press <b>Connect a browser</b> and paste the key here.</p>
+    <form id="connectForm">
+      <label for="key">Connection key</label>
+      <input id="key" autocomplete="off" spellcheck="false" placeholder="capy-browser-…">
+      <button type="submit" class="primary">Connect</button>
+    </form>
+  </section>
+  <p id="status" role="status" aria-live="polite"></p>
+  <footer><a href="#" id="settings">Settings</a></footer>
+  <script src="capy.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -31,11 +31,13 @@ let clearLocalComposer = null;
 window.clearCapyAttachment = () => clearLocalComposer?.(T("Attachment cleared for privacy."));
 
 window.useInCapy = item => {
-  if (!item || !["clip", "file", "moment", "selection"].includes(item.kind) || document.hidden || document.querySelector(".lockov")) return false;
+  if (!item || !["clip", "file", "moment", "selection", "page"].includes(item.kind) || document.hidden || document.querySelector(".lockov")) return false;
   if (item.kind === "file") {
     if (typeof item.id !== "string" || !/^[1-9][0-9]{0,18}\.[0-9a-f]{64}$/.test(item.id)) return false;
   } else if (item.kind === "selection") {
     if (window.chrome?.webview?.platform !== "macos" || typeof item.id !== "string" || !/^[0-9a-f]{32}$/.test(item.id)) return false;
+  } else if (item.kind === "page") {  // from the browser extension (browserpages.py), through the hub inbox
+    if (typeof item.id !== "string" || !/^[0-9a-f]{32}$/.test(item.id)) return false;
   } else if (!Number.isSafeInteger(item.id) || item.id <= 0) return false;
   const attachment = {kind:item.kind, id:item.id};
   if (item.kind === "moment") {
@@ -44,15 +46,17 @@ window.useInCapy = item => {
   }
   const label = typeof item.label === "string" ? item.label.trim().slice(0, 140) : "";
   hub.navFrom = null;
-  const preview = item.kind === "selection" && typeof item.preview === "string" ? item.preview.slice(0, 600) : "";
-  showHome({attachment, label, preview});
+  const preview = ["selection", "page"].includes(item.kind) && typeof item.preview === "string" ? item.preview.slice(0, 600) : "";
+  const url = item.kind === "page" && typeof item.url === "string" && /^https?:\/\//.test(item.url) ? item.url.slice(0, 500) : "";
+  const question = item.kind === "page" && typeof item.question === "string" ? item.question.trim().slice(0, 1800) : "";
+  showHome({attachment, label, preview, url, question, selected:item.selection === true});
   return true;
 };
 
 function mountLocalComposer(item, revision, q, status) {
   const form = q.form, reply = $("#localItemReply"), chip = $("#localItemChip");
   const send = form.querySelector('[type="submit"]');
-  const type = {clip:T("Clipboard clip"), file:"File", moment:T("History moment"), selection:"Selection"}[item.attachment.kind];
+  const type = {clip:T("Clipboard clip"), file:"File", moment:T("History moment"), selection:"Selection", page:T("Web page")}[item.attachment.kind];
   const events = new AbortController(), signal = events.signal;
   const options = {mode:"same-origin", credentials:"same-origin", redirect:"error", cache:"no-store", signal};
   const bridge = window.chrome?.webview;
@@ -69,9 +73,11 @@ function mountLocalComposer(item, revision, q, status) {
     bridge?.removeEventListener?.("message", handoff);
     if (clearLocalComposer === clear) clearLocalComposer = null;
     if (item.attachment.kind === "selection") api("/api/attachments/discard-selection", {id:item.attachment.id}).catch(() => {});
+    if (item.attachment.kind === "page") api("/api/attachments/discard-page", {id:item.attachment.id}).catch(() => {});
     item = null;
     q.value = ""; chip.replaceChildren(); reply.replaceChildren(); reply.remove();
     $("#localSelectionPreview")?.remove();
+    document.querySelector(".local-page-url")?.remove();
     $("#draftSourcePolicy")?.remove();
     if (form.contains(status)) form.after(status);  // the status sits in the form: keep it, and its message, on screen
     form.reset(); form.remove();
@@ -102,7 +108,8 @@ function mountLocalComposer(item, revision, q, status) {
     clear();
     showHome(null, true);
   };
-  q.placeholder = "Ask about this " + ({clip:"clip", file:"file", moment:"moment", selection:"selection"})[item.attachment.kind] + "…";
+  q.placeholder = item.attachment.kind === "page" ? T("Ask about this page…")
+    : "Ask about this " + ({clip:"clip", file:"file", moment:"moment", selection:"selection"})[item.attachment.kind] + "…";
   let ready = false, asking = false;
   send.disabled = q.disabled = true;
   status.textContent = T("Checking access…");
@@ -116,6 +123,10 @@ function mountLocalComposer(item, revision, q, status) {
       send.disabled = q.disabled = false;
       status.textContent = "";
       q.focus();
+      if (item.question) {  // typed in the extension's popup: ask it now
+        q.value = item.question;
+        form.requestSubmit();
+      }
     } catch { if (current()) clear(T("Couldn’t verify access. Choose the item again.")); }
   })();
 
@@ -187,10 +198,12 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
       #localItemReply {position:relative;display:flex;flex-direction:column;gap:8px;max-height:min(40vh,26rem);overflow:auto}
       #localItemReply:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
       #localItemReply .msg {flex:none;margin:0;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+      .local-page-url {margin:-4px 0 8px;overflow-wrap:anywhere}
       #localSelectionPreview blockquote {max-height:8rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}
     </style>
-    ${localItem ? `<h1 class="chat-title">${localItem.attachment.kind === "selection" ? T("Ask about this selection") : T("Ask about a saved item")}</h1>
-      ${localItem.preview ? `<details id="localSelectionPreview"><summary>${TH("Selected text preview")}</summary><blockquote>${esc(localItem.preview)}</blockquote></details>` : ""}
+    ${localItem ? `<h1 class="chat-title">${{selection:T("Ask about this selection"), page:T("Ask about this page")}[localItem.attachment.kind] || T("Ask about a saved item")}</h1>
+      ${localItem.url ? `<p class="muted local-page-url">${esc(localItem.url)}</p>` : ""}
+      ${localItem.preview ? `<details id="localSelectionPreview"><summary>${localItem.attachment.kind === "page" && !localItem.selected ? TH("Page text preview") : TH("Selected text preview")}</summary><blockquote>${esc(localItem.preview)}</blockquote></details>` : ""}
       <div id="localItemReply" role="log" aria-label="${TH("Questions and answers about this item")}" aria-relevant="additions"></div>` : `
       <div class="chat-thread">
         <div class="chat-header"><h1 class="chat-title">${homeTitle(hub.mode)}</h1>
