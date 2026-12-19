@@ -182,7 +182,7 @@ DEFAULT_CONFIG = {
     "backup_folder": "",                  # where backups go (empty: Documents\MyRecall Backups)
     "model_updates": True,                # weekly: look for newer models (searches only; never downloads)
     "clipboard_media": False,             # retain copied formatting and file lists
-    "clipboard_images": False,            # retain copied images and screenshots
+    "clipboard_images": True,             # retain copied images, like Maccy (private apps and windows are still skipped)
     "clipboard_history": True,            # remember text you copy (not secrets, password managers or private windows)
     "wake_word": True,                    # say "Hey Capy" to start a voice conversation (offline Windows recognizer)
     "voice_name": "af_heart",             # Kokoro voice for spoken answers
