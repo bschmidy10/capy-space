@@ -28,7 +28,7 @@ with a Snapdragon X Elite. Reports from other machines are welcome.
 - **Capy Shield**: block general web requests and microphone or system-audio recording
 - **Screenshots** (⌃⌥S on a Mac, Ctrl+Alt+S on Windows): capture an area or a window, mark it up (arrows, boxes,
   highlights, blur, text, numbered steps), measure pixels, pick colors, copy the text in a shot, pin a shot above every
-  app, or capture a long page while it scrolls (⌃⌥R, Ctrl+Alt+R). Each shot is copied, saved to Pictures › Capy
+  app, or capture a long page while it scrolls (Ctrl+Alt+R; on a Mac, set a shortcut in Settings). Each shot is copied, saved to Pictures › Capy
   Screenshots and listed in Clipboard history
 
 ### "Do it for me" on each platform
@@ -82,7 +82,7 @@ Download `Capy-Space-macOS.dmg` from the [latest release](https://github.com/bsc
 open it and drag Capy Space to Applications. The app is signed and notarized by Apple, so it opens on first launch
 without a warning. Open Capy Space from Applications, then use the menu-bar icon or **⌥Space** to open it. The app
 lists the local chat, vision and search models with their sizes and offers to download them. Later updates arrive
-through **Check for Updates…** in the menu bar.
+through **Help › Check for updates…** in the menu-bar menu.
 
 macOS asks for each permission the first time a feature needs it: **Screen Recording** for screen history and
 meeting audio, **Accessibility** for "Do it for me" and reading window text, **Microphone** and **Speech
@@ -142,10 +142,11 @@ original working name). It asks before every download and shows its source and s
 
 **Mac**
 
-- **⌥Space** opens Capy over your screen, **⌃⌥Q** Click to Do, **⌃⌥V** the clipboard and **⌃⌥L** live captions; or
-  use the menu-bar icon. The mini bar can get its own shortcut in Settings › Shortcuts.
-- Tap **⌘** twice to ask about the window you're in
-- **Dock as Side Panel** in the menu keeps Capy as a narrow column beside your apps
+- **⌥Space** opens Capy over your screen (or brings it forward), **⌃⌥V** the clipboard and **⌃⌥S** a screenshot; or
+  use the menu-bar icon. Click to Do, Live captions, Quick Ask and Scrolling screenshot get shortcuts in Settings ›
+  Appearance & shortcuts.
+- Turn on **Double-tap ⌘** (ask about the window you're in) or **Hold ⌘ to talk** in the menu's Help › Keyboard shortcuts
+- **Show Capy Space as › Side panel** in the menu keeps Capy as a narrow column beside your apps
 - **Ask Capy about this** in the Services menu sends selected text or files to Capy, and Finder's Quick Actions
   summarize a file, ask about it or find similar files
 - Shortcuts and Siri can ask Capy, search your history or files, and summarize the clipboard

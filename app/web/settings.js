@@ -9,26 +9,26 @@ async function showPrefs() {
   const versionLabel = [appBuild?.version && `Version ${appBuild.version}`, appBuild?.build && `Build ${appBuild.build}`].filter(Boolean).join(" · ");
   main.innerHTML = `<section id="preferences" class="hub" aria-labelledby="prefsTitle">
     <div class="prefs-heading">
-      <h1 id="prefsTitle">Settings</h1>
+      <h1 id="prefsTitle">${TH("Settings")}</h1>
       <div class="prefs-heading-actions">
-      ${nativeMac ? `<div class="prefs-update"><button type="button" class="btn" id="prefUpdates">Check for Updates…</button>
+      ${nativeMac ? `<div class="prefs-update"><button type="button" class="btn" id="prefUpdates">${TH("Check for Updates…")}</button>
       ${versionLabel ? `<span class="prefs-build" id="prefAppVersion">${esc(versionLabel)}</span>` : ""}</div>` : ""}
       <button type="button" id="prefShield">
         <span class="shield-core" aria-hidden="true">${icon("capyshield")}</span>
-        <span class="shield-copy"><b>Capy Shield</b><small id="prefShieldState">Checking protection…</small></span>
+        <span class="shield-copy"><b>${TH("Capy Shield")}</b><small id="prefShieldState">${TH("Checking protection…")}</small></span>
         <span aria-hidden="true">›</span>
       </button>
       </div>
     </div>
-    <div class="pref-searchbar">${icon("search")}<input type="search" id="prefSearch" disabled aria-label="Search settings"
-      placeholder="Search settings" autocomplete="off" spellcheck="false">
-      <button type="button" class="btn" id="prefClearSearch" aria-label="Clear settings search" hidden>Clear</button></div>
+    <div class="pref-searchbar">${icon("search")}<input type="search" id="prefSearch" disabled aria-label="${TH("Search settings")}"
+      placeholder="${TH("Search settings")}" autocomplete="off" spellcheck="false">
+      <button type="button" class="btn" id="prefClearSearch" aria-label="${TH("Clear settings search")}" hidden>${TH("Clear")}</button></div>
     <div class="settings-layout">
-      <aside class="pref-directory" hidden aria-label="Settings directory">
-        <nav id="prefSections" aria-label="Settings sections"></nav>
-        <label class="pref-mobile-section">Section<select id="prefSectionSelect"><option value="" disabled hidden>Search results</option></select></label>
+      <aside class="pref-directory" hidden aria-label="${TH("Settings directory")}">
+        <nav id="prefSections" aria-label="${TH("Settings sections")}"></nav>
+        <label class="pref-mobile-section">${TH("Section")}<select id="prefSectionSelect"><option value="" disabled hidden>${TH("Search results")}</option></select></label>
       </aside>
-      <div id="prefGroups"><span class="muted" role="status">Loading preferences…</span></div>
+      <div id="prefGroups"><span class="muted" role="status">${TH("Loading preferences…")}</span></div>
     </div></section>`;
   if (typeof updatePrefsShield === "function") updatePrefsShield();
   $("#prefShield").onclick = showShieldSettings;
@@ -41,7 +41,7 @@ async function showPrefs() {
     }
   } catch {
     if (revision !== navRevision) return;
-    $("#prefGroups").innerHTML = `<p role="status">Preferences couldn’t be loaded.</p><button class="btn" id="prefsRetry">Try again</button>`;
+    $("#prefGroups").innerHTML = `<p role="status">${TH("Preferences couldn’t be loaded.")}</p><button class="btn" id="prefsRetry">${TH("Try again")}</button>`;
     $("#prefsRetry").onclick = showPrefs;
     return;
   }
@@ -49,27 +49,27 @@ async function showPrefs() {
   if (!p) {
     const mac = nativeMac ? await api("/api/hub/prefs").catch(() => null) : null;
     if (revision !== navRevision) return;
-    const check = `<div class="prefs"><div class="pref"><span>Check your global shortcut and double-tap Command.</span>
-      <button type="button" class="btn" id="prefShortcutKey">Check shortcuts…</button></div></div>`;
+    const check = `<div class="prefs"><div class="pref"><span>${TH("Check your global shortcut and double-tap Command.")}</span>
+      <button type="button" class="btn" id="prefShortcutKey">${TH("Check shortcuts…")}</button></div></div>`;
     const shortcuts = !nativeMac ? "" : mac?.platform === "macos" ? macShortcutEditor(mac) + check + windowSnapSection(true, mac)
-      : `<h3>Keyboard shortcuts</h3>${check}`;
+      : `<h3>${TH("Keyboard shortcuts")}</h3>${check}`;
     renderMorePrefs(settings, shortcuts);
     $("#prefShortcutKey")?.addEventListener("click", () => window.chrome.webview.postMessage("check-shortcuts"));
     if (mac?.platform === "macos") { wireMacShortcuts(mac, revision); wireWindowSnap(true, revision); }
     return;
   }
-  const rows = [["hub_hotkey", "Open Capy Space (this window)", true], ["clicktodo_hotkey", "Click to Do", false],
-    ["captions_hotkey", "Live captions", false], ["files_hotkey", "Files", false], ["clipboard_hotkey", "Clipboard picker", false], ["minibar_hotkey", "Launcher and Ask Capy (mini bar)", false],
-    ["screenshot_hotkey", "Screenshot", false], ["scrollshot_hotkey", "Scrolling screenshot", false]];
-  const shortcuts = `<h3>Keyboard shortcuts</h3>
-    <p class="muted" id="shortcutHelp">Focus a box, press your shortcut, then save. Delete turns off the Clipboard and Screenshot shortcuts.</p>
+  const rows = [["hub_hotkey", T("Open Capy Space (this window)"), true], ["clicktodo_hotkey", T("Click to Do"), false],
+    ["captions_hotkey", T("Live captions"), false], ["files_hotkey", "Files", false], ["clipboard_hotkey", T("Clipboard picker"), false], ["minibar_hotkey", T("Launcher and Ask Capy (mini bar)"), false],
+    ["screenshot_hotkey", "Screenshot", false], ["scrollshot_hotkey", T("Scrolling screenshot"), false]];
+  const shortcuts = `<h3>${TH("Keyboard shortcuts")}</h3>
+    <p class="muted" id="shortcutHelp">${TH("Focus a box, press your shortcut, then save. Delete turns off the Clipboard and Screenshot shortcuts.")}</p>
     ${(p.failed || []).length ? `<p class="pref-warning" role="status">Unavailable shortcuts: ${esc(p.failed.map(HOTKEY_LABEL).join(", "))}</p>` : ""}
     <div class="prefs">${rows.map(([k, label, copilot]) => `<div class="pref"><b>${label}</b>
-      ${copilot ? `<label><input type="radio" name="hubkey" value="copilot" ${p[k] === "copilot" ? "checked" : ""}> Copilot key</label>
+      ${copilot ? `<label><input type="radio" name="hubkey" value="copilot" ${p[k] === "copilot" ? "checked" : ""}> ${TH("Copilot key")}</label>
         <label><input type="radio" name="hubkey" value="custom" ${p[k] !== "copilot" ? "checked" : ""}> Custom:</label>` : ""}
       <input class="hkrec" ${copilot ? 'id="prefShortcutKey"' : ""} data-key="${k}" readonly aria-label="${esc(label)} shortcut" aria-describedby="shortcutHelp"
-        value="${esc(p[k] === "copilot" ? "" : HOTKEY_LABEL(p[k]))}" placeholder="Press keys…"></div>`).join("")}</div>
-    <div class="row"><button class="btn go" id="psave">Save shortcuts</button><span id="pmsg" class="muted" role="status"></span></div>
+        value="${esc(p[k] === "copilot" ? "" : HOTKEY_LABEL(p[k]))}" placeholder="${TH("Press keys…")}"></div>`).join("")}</div>
+    <div class="row"><button class="btn go" id="psave">${TH("Save shortcuts")}</button><span id="pmsg" class="muted" role="status"></span></div>
     ${windowSnapSection(false, p)}`;
   renderMorePrefs(settings, shortcuts);
   wireWindowSnap(false, revision);
@@ -90,14 +90,14 @@ async function showPrefs() {
     const needsKey = !copilot.checked && p.hub_hotkey === "copilot" && !shortcutInputs[0].dataset.combo;
     const dirty = !!Object.keys(shortcutChanges()).length;
     saveShortcuts.disabled = shortcutSaving || needsKey || !dirty;
-    if (!shortcutSaving) shortcutStatus.textContent = needsKey ? "Press a custom shortcut first."
-      : dirty ? "Unsaved shortcut changes." : "";
+    if (!shortcutSaving) shortcutStatus.textContent = needsKey ? T("Press a custom shortcut first.")
+      : dirty ? T("Unsaved shortcut changes.") : "";
   };
   main.querySelectorAll("input[name=hubkey]").forEach(radio => radio.onchange = shortcutEdited);
   for (const input of shortcutInputs) {
     const value = p[input.dataset.key];
     if (value && value !== "copilot") input.dataset.combo = value;
-    if (OFFABLE_HOTKEYS.includes(input.dataset.key)) input.title = "Press a shortcut, or Delete to turn it off.";
+    if (OFFABLE_HOTKEYS.includes(input.dataset.key)) input.title = T("Press a shortcut, or Delete to turn it off.");
   }
   shortcutEdited();
   shortcutInputs.forEach((inp) => {
@@ -110,7 +110,7 @@ async function showPrefs() {
       }
       e.preventDefault();
       const key = e.key === " " ? "space" : /^(?:[a-z0-9]|F\d{1,2})$/i.test(e.key) ? e.key.toLowerCase() : null;
-      if (!key || !(e.ctrlKey || e.altKey)) { $("#pmsg").textContent = "Use Ctrl or Alt plus a letter, number, F-key or Space."; return; }
+      if (!key || !(e.ctrlKey || e.altKey)) { $("#pmsg").textContent = T("Use Ctrl or Alt plus a letter, number, F-key or Space."); return; }
       const combo = [e.ctrlKey && "ctrl", e.altKey && "alt", e.shiftKey && "shift", key].filter(Boolean).join("+");
       inp.dataset.combo = combo; inp.value = HOTKEY_LABEL(combo);
       if (inp.dataset.key === "hub_hotkey") main.querySelector('input[name=hubkey][value=custom]').checked = true;
@@ -120,12 +120,12 @@ async function showPrefs() {
   saveShortcuts.addEventListener("click", async () => {
     if (saveShortcuts.disabled) return;
     const body = shortcutChanges();
-    shortcutStatus.textContent = "Saving shortcuts…";
+    shortcutStatus.textContent = T("Saving shortcuts…");
     shortcutSaving = saveShortcuts.disabled = true;
     let r;
     try { r = await api("/api/hub/prefs", body); }
     catch {
-      if (revision === navRevision) $("#pmsg").textContent = "Couldn’t save shortcuts. Try again.";
+      if (revision === navRevision) $("#pmsg").textContent = T("Couldn’t save shortcuts. Try again.");
       return;
     } finally { shortcutSaving = false; saveShortcuts.disabled = false; }
     if (revision !== navRevision) return;
@@ -134,7 +134,7 @@ async function showPrefs() {
     const newer = !saveShortcuts.disabled;
     const bad = (r.failed || []).map(HOTKEY_LABEL);
     $("#pmsg").innerHTML = (bad.length ? `<b style="color:var(--warn)">⚠ ${esc(bad.join(", "))} ${bad.length > 1 ? "are" : "is"} already used by another app - pick a different shortcut.</b><br>` : "") +
-      (newer ? "Saved. Newer shortcuts still need saving." : "Shortcuts saved.");
+      (newer ? "Saved. Newer shortcuts still need saving." : T("Shortcuts saved."));
   });
 }
 
@@ -143,9 +143,9 @@ async function showPrefs() {
 // and the app registers them again at once and reports any that another app already holds.
 // Windows shortcuts that Delete turns off (the others always open something).
 const OFFABLE_HOTKEYS = ["clipboard_hotkey", "screenshot_hotkey", "scrollshot_hotkey"];
-const MAC_SHORTCUTS = [["mac_hotkey", "Open Capy Space"], ["mac_minibar_hotkey", "Launcher and Ask Capy (mini bar)"],
-  ["mac_clipboard_hotkey", "Clipboard picker"], ["mac_captions_hotkey", "Live captions"], ["mac_clicktodo_hotkey", "Click to Do"],
-  ["mac_screenshot_hotkey", "Screenshot"], ["mac_scrollshot_hotkey", "Scrolling screenshot"]];
+const MAC_SHORTCUTS = [["mac_hotkey", T("Open Capy Space")], ["mac_minibar_hotkey", T("Launcher and Ask Capy (mini bar)")],
+  ["mac_clipboard_hotkey", T("Clipboard picker")], ["mac_captions_hotkey", T("Live captions")], ["mac_clicktodo_hotkey", T("Click to Do")],
+  ["mac_screenshot_hotkey", "Screenshot"], ["mac_scrollshot_hotkey", T("Scrolling screenshot")]];
 const MAC_KEY_GLYPH = {ctrl:"⌃", option:"⌥", shift:"⇧", cmd:"⌘"};
 function macShortcutLabel(combo) {
   if (!combo) return "";
@@ -166,15 +166,15 @@ function macComboFromEvent(e) {
   return [...mods, key].join("+");
 }
 function macShortcutEditor(prefs) {
-  return `<h3 id="macShortcutsTitle">Keyboard shortcuts</h3>
-    <p class="muted" id="macShortcutHelp">Click a shortcut and press the new keys. Delete turns it off.</p>
+  return `<h3 id="macShortcutsTitle">${TH("Keyboard shortcuts")}</h3>
+    <p class="muted" id="macShortcutHelp">${TH("Click a shortcut and press the new keys. Delete turns it off.")}</p>
     <div class="prefs shortcut-editor" role="group" aria-labelledby="macShortcutsTitle">
     ${MAC_SHORTCUTS.map(([key, label]) => `<div class="pref"><b id="label-${key}">${label}</b>
       <span class="shortcut-field"><input class="hkrec shortcut-recorder" data-mac-key="${key}" readonly
         aria-labelledby="label-${key}" aria-describedby="macShortcutHelp" value="${esc(macShortcutLabel(prefs[key]))}">
       <button type="button" class="btn sm shortcut-reset" data-reset="${key}" aria-label="Restore the default ${esc(label)} shortcut"
-        ${prefs[key] === prefs.defaults?.[key] ? "hidden" : ""}>Default</button></span></div>`).join("")}</div>
-    <div class="row"><button type="button" class="btn go" id="macShortcutSave" disabled>Save shortcuts</button>
+        ${prefs[key] === prefs.defaults?.[key] ? "hidden" : ""}>${TH("Default")}</button></span></div>`).join("")}</div>
+    <div class="row"><button type="button" class="btn go" id="macShortcutSave" disabled>${TH("Save shortcuts")}</button>
       <span id="macShortcutStatus" class="muted" role="status"></span></div>`;
 }
 function wireMacShortcuts(prefs, revision) {
@@ -195,7 +195,7 @@ function wireMacShortcuts(prefs, revision) {
     const dirty = Object.keys(changes()).length > 0;
     save.disabled = saving || !dirty || !!clash;
     if (!saving) status.textContent = clash ? `${label(clash[0])} uses the same keys as another shortcut.`
-      : dirty ? "Unsaved shortcut changes." : "";
+      : dirty ? T("Unsaved shortcut changes.") : "";
   };
   for (const input of inputs) {
     const key = input.dataset.macKey;
@@ -203,11 +203,11 @@ function wireMacShortcuts(prefs, revision) {
       if (["Tab", "Escape"].includes(e.key) || ["Control", "Alt", "Shift", "Meta"].includes(e.key)) return;
       e.preventDefault();
       if (["Delete", "Backspace"].includes(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        if (key === "mac_hotkey") { status.textContent = "Capy always needs a shortcut to open it."; return; }
+        if (key === "mac_hotkey") { status.textContent = T("Capy always needs a shortcut to open it."); return; }
         draft[key] = "off"; refresh(); return;
       }
       const combo = macComboFromEvent(e);
-      if (!combo) { status.textContent = "Use ⌘, ⌃ or ⌥ with a letter, number, F-key or Space."; return; }
+      if (!combo) { status.textContent = T("Use ⌘, ⌃ or ⌥ with a letter, number, F-key or Space."); return; }
       draft[key] = combo; refresh();
     });
   }
@@ -231,10 +231,10 @@ function wireMacShortcuts(prefs, revision) {
     if (save.disabled) return;
     const body = changes();
     saving = save.disabled = true;
-    status.textContent = "Saving shortcuts…";
+    status.textContent = T("Saving shortcuts…");
     let result;
     try { result = await api("/api/hub/prefs", body); }
-    catch { result = {error: "Couldn’t save shortcuts. Try again."}; }
+    catch { result = {error: T("Couldn’t save shortcuts. Try again.")}; }
     if (revision !== navRevision) return;
     if (result.error) {
       saving = false; refresh(); status.textContent = result.error; return;
@@ -247,7 +247,7 @@ function wireMacShortcuts(prefs, revision) {
     refresh();
     status.textContent = failed.length
       ? `Another app already uses the keys for ${failed.map(key => MAC_SHORTCUTS.find(([k]) => k === key)?.[1] || key).join(" and ")}. Pick different keys.`
-      : "Shortcuts saved.";
+      : T("Shortcuts saved.");
   });
   refresh();
 }
@@ -261,24 +261,24 @@ function windowSnapSection(mac, prefs) {
     <span id="help-${key}" class="muted">${desc}</span></span>
     <input type="checkbox" data-snap-opt="${key}" aria-labelledby="label-${key}" aria-describedby="help-${key}"
       ${prefs?.[key] === false ? "" : "checked"}></label>`;
-  return `<h3 id="winSnapTitle">${mac ? "Window snapping" : "Window layouts"}</h3>
+  return `<h3 id="winSnapTitle">${mac ? T("Window snapping") : T("Window layouts")}</h3>
     <p class="muted" id="winSnapHelp">${mac
-      ? "Press ⌃⌥ with an arrow to snap the front window to half the screen. ⌃⌥U, I, J and K snap corners, ⌃⌥D, F and G snap thirds, ⌃⌥Return fills the screen, and ⌃⌥Delete puts it back. Change the keys in Toolbox."
-      : "Windows Snap arranges your windows (Windows key with an arrow, or drag to an edge). Capy remembers where they were for each set of monitors."}</p>
+      ? T("Press ⌃⌥ with an arrow to snap the front window to half the screen. ⌃⌥U, I, J and K snap corners, ⌃⌥D, F and G snap thirds, ⌃⌥Return fills the screen, and ⌃⌥Delete puts it back. Change the keys in Toolbox.")
+      : T("Windows Snap arranges your windows (Windows key with an arrow, or drag to an edge). Capy remembers where they were for each set of monitors.")}</p>
     <div class="prefs" role="group" aria-labelledby="winSnapTitle" aria-describedby="winSnapHelp">
-      ${mac ? opt("mac_window_drag_snap", "Snap by dragging to a screen edge", "Drag a window by its title bar to an edge for a half, a corner for a quarter, the top to fill the screen.") : ""}
-      ${opt("window_layouts_autorestore", "Put windows back when displays change", "When you plug in a set of displays with a saved layout, its windows go back where they were.")}
+      ${mac ? opt("mac_window_drag_snap", T("Snap by dragging to a screen edge"), T("Drag a window by its title bar to an edge for a half, a corner for a quarter, the top to fill the screen.")) : ""}
+      ${opt("window_layouts_autorestore", T("Put windows back when displays change"), T("When you plug in a set of displays with a saved layout, its windows go back where they were."))}
     </div>
-    ${mac ? `<h3 id="winSwitchTitle">Window switcher</h3>
-    <p class="muted" id="winSwitchHelp">Hold ⌥ and press Tab to see every window, then let go to switch. While it’s open, ⌥⇧← and ⌥⇧→ snap the chosen window to a half and ⌥S puts it beside the window you started from. Change the keys or turn it off in Toolbox.</p>
+    ${mac ? `<h3 id="winSwitchTitle">${TH("Window switcher")}</h3>
+    <p class="muted" id="winSwitchHelp">${TH("Hold ⌥ and press Tab to see every window, then let go to switch. While it’s open, ⌥⇧← and ⌥⇧→ snap the chosen window to a half and ⌥S puts it beside the window you started from. Change the keys or turn it off in Toolbox.")}</p>
     <div class="prefs" role="group" aria-labelledby="winSwitchTitle" aria-describedby="winSwitchHelp">
-      ${opt("mac_switcher_previews", "Show window previews", "Each window’s picture instead of its app icon. Needs Screen Recording for Capy Space.")}
-      ${opt("mac_switcher_offscreen", "Include minimized and hidden windows", "They come after the windows on screen.")}
+      ${opt("mac_switcher_previews", T("Show window previews"), T("Each window’s picture instead of its app icon. Needs Screen Recording for Capy Space."))}
+      ${opt("mac_switcher_offscreen", T("Include minimized and hidden windows"), T("They come after the windows on screen."))}
     </div>` : ""}
-    <details class="pref-sub" id="snapLayoutsBox"><summary>Saved window layouts</summary>
-      <div class="prefs"><div class="pref"><span class="pref-copy"><b>This set of displays</b><span class="muted" id="snapDisplays">One layout per set of displays.</span></span>
-        <button type="button" class="btn" id="snapSaveLayout">Save layout for these displays</button></div></div>
-      <ul class="prefs snap-layouts" id="snapLayouts" aria-label="Saved window layouts"><li class="muted">Loading…</li></ul>
+    <details class="pref-sub" id="snapLayoutsBox"><summary>${TH("Saved window layouts")}</summary>
+      <div class="prefs"><div class="pref"><span class="pref-copy"><b>${TH("This set of displays")}</b><span class="muted" id="snapDisplays">${TH("One layout per set of displays.")}</span></span>
+        <button type="button" class="btn" id="snapSaveLayout">${TH("Save layout for these displays")}</button></div></div>
+      <ul class="prefs snap-layouts" id="snapLayouts" aria-label="${TH("Saved window layouts")}"><li class="muted">${TH("Loading…")}</li></ul>
     </details>
     <p id="snapStatus" class="muted" role="status"></p>`;
 }
@@ -295,10 +295,10 @@ function wireWindowSnap(mac, revision) {
     const layouts = Array.isArray(r.layouts) ? r.layouts : [];
     list.innerHTML = layouts.length ? layouts.map(l => `<li class="pref"><span class="pref-copy"><b>${esc(l.name)}${l.current ? " (connected now)" : ""}</b>
         <span class="muted">${esc(l.summary)}${l.saved ? ` · saved ${esc(new Date(l.saved).toLocaleString())}` : ""}</span></span>
-        <span class="row"><button type="button" class="btn sm" data-layout-restore="${esc(l.id)}" aria-label="Restore ${esc(l.name)}">Restore</button>
-        <button type="button" class="btn sm" data-layout-delete="${esc(l.id)}" aria-label="Remove ${esc(l.name)}">Remove</button></span></li>`).join("")
-      : `<li class="muted">No saved layouts yet. Arrange your windows, then save.</li>`;
-    if (mac && r.accessibility === false) status.textContent = "Allow Accessibility for Capy Space in System Settings so it can move windows.";
+        <span class="row"><button type="button" class="btn sm" data-layout-restore="${esc(l.id)}" aria-label="Restore ${esc(l.name)}">${TH("Restore")}</button>
+        <button type="button" class="btn sm" data-layout-delete="${esc(l.id)}" aria-label="Remove ${esc(l.name)}">${TH("Remove")}</button></span></li>`).join("")
+      : `<li class="muted">${TH("No saved layouts yet. Arrange your windows, then save.")}</li>`;
+    if (mac && r.accessibility === false) status.textContent = T("Allow Accessibility for Capy Space in System Settings so it can move windows.");
     else if (r.message) status.textContent = r.message;
     else if (r.error) status.textContent = r.error;
   };
@@ -317,21 +317,21 @@ function wireWindowSnap(mac, revision) {
     const send = async (body, busy) => {
       status.textContent = busy || "";
       try { render(await api("/api/windows/layouts", body)); }
-      catch { status.textContent = "Couldn’t reach Capy. Try again."; }
+      catch { status.textContent = T("Couldn’t reach Capy. Try again."); }
     };
     ask = (command, busy) => {
       const [, action, id] = command.split(":");
       send({action, id}, busy);
     };
-    load = () => api("/api/windows/layouts").then(render).catch(() => { status.textContent = "Window layouts couldn’t be loaded."; });
+    load = () => api("/api/windows/layouts").then(render).catch(() => { status.textContent = T("Window layouts couldn’t be loaded."); });
   }
   // The list loads when it's opened, so Settings itself opens without asking the app or the server for it.
   const box = $("#snapLayoutsBox");
   box.addEventListener("toggle", () => { if (box.open && !box.dataset.loaded) { box.dataset.loaded = "1"; load(); } });
-  saveBtn.addEventListener("click", () => ask("window-layouts:save", "Saving where your windows are…"));
+  saveBtn.addEventListener("click", () => ask("window-layouts:save", T("Saving where your windows are…")));
   list.addEventListener("click", e => {
     const restore = e.target.closest("[data-layout-restore]"), remove = e.target.closest("[data-layout-delete]");
-    if (restore) ask(`window-layouts:restore:${restore.dataset.layoutRestore}`, "Moving windows…");
+    if (restore) ask(`window-layouts:restore:${restore.dataset.layoutRestore}`, T("Moving windows…"));
     if (remove) ask(`window-layouts:delete:${remove.dataset.layoutDelete}`);
   });
   for (const input of main.querySelectorAll("[data-snap-opt]")) {
@@ -343,7 +343,7 @@ function wireWindowSnap(mac, revision) {
         input.checked = r[input.dataset.snapOpt] !== false;
         status.textContent = "Saved.";
         if (mac) bridge?.postMessage("reload-shortcuts");  // the app reads the new switches from config.json
-      } catch { input.checked = !input.checked; status.textContent = "Couldn’t save. Try again."; }
+      } catch { input.checked = !input.checked; status.textContent = T("Couldn’t save. Try again."); }
       finally { input.disabled = false; }
     });
   }
@@ -403,7 +403,7 @@ function wirePreferenceNavigation(box) {
       index(title, control, group, key + " " + help + " " + (aliases[key] || "") + (control.dataset.key ? " keyboard shortcut hotkey" : ""));
     }
   }
-  index("Capy Shield", workspace.querySelector("#prefShield"), null, "protection privacy");
+  index(T("Capy Shield"), workspace.querySelector("#prefShield"), null, "protection privacy");
   const setVisibleGroup = () => {
     for (const group of groups) group.hidden = !results.hidden || group !== active;
     for (const button of nav.querySelectorAll("button")) {
@@ -492,224 +492,224 @@ function renderMorePrefs(p, shortcuts) {
   const windows = p.platform ? p.platform === "windows" : !mac;
   const nativeMac = window.chrome?.webview?.platform === "macos";
   box.innerHTML = `
-    <section class="pref-group" id="prefs-privacy" data-icon="lock" aria-labelledby="prefs-privacy-title" hidden><h2 id="prefs-privacy-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("lock")}</span>Privacy &amp; recording</h2>
+    <section class="pref-group" id="prefs-privacy" data-icon="lock" aria-labelledby="prefs-privacy-title" hidden><h2 id="prefs-privacy-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("lock")}</span>${TH("Privacy & recording")}</h2>
     <div class="pref-body">
-    <details class="pref-sub" id="prefs-dashboard"><summary>Privacy dashboard</summary>
-    <div class="prefs" id="privacyDash"><span class="muted" role="status">Loading…</span></div>
+    <details class="pref-sub" id="prefs-dashboard"><summary>${TH("Privacy dashboard")}</summary>
+    <div class="prefs" id="privacyDash"><span class="muted" role="status">${TH("Loading…")}</span></div>
     </details>
-    ${nativeMac ? `<div class="prefs"><div class="pref"><div class="pref-copy"><b>Permissions checkup</b><span class="muted">See which Mac permissions Capy has, what each one is for, and open the right System Settings pane.</span></div>
-      <button type="button" class="btn" id="prefPermissions">Check permissions…</button></div></div>` : ""}
-    <h3>Device lock</h3><div class="prefs">
-      ${tog("lock_with_hello", mac ? "Lock with Touch ID or Mac password" : "Lock with Windows Hello",
-        mac ? "Authenticate once to view protected history and files. Capy pauses access while your Mac is locked."
-          : "Ask for your face, fingerprint or PIN before showing screen history, meeting notes or answers from your files")}
-      <div class="pref"><label for="helloDuration"><b>Stay unlocked</b></label>
+    ${nativeMac ? `<div class="prefs"><div class="pref"><div class="pref-copy"><b>${TH("Permissions checkup")}</b><span class="muted">${TH("See which Mac permissions Capy has, what each one is for, and open the right System Settings pane.")}</span></div>
+      <button type="button" class="btn" id="prefPermissions">${TH("Check permissions…")}</button></div></div>` : ""}
+    <h3>${TH("Device lock")}</h3><div class="prefs">
+      ${tog("lock_with_hello", mac ? T("Lock with Touch ID or Mac password") : T("Lock with Windows Hello"),
+        mac ? T("Authenticate once to view protected history and files. Capy pauses access while your Mac is locked.")
+          : T("Ask for your face, fingerprint or PIN before showing screen history, meeting notes or answers from your files"))}
+      <div class="pref"><label for="helloDuration"><b>${TH("Stay unlocked")}</b></label>
         <select id="helloDuration" class="hkrec">
-          <option value="session" ${p.lock_minutes > 0 ? "" : "selected"}>${mac ? "Until Capy quits or you sign out" : "Until Windows locks or restarts"}</option>
-          <option value="timed" ${p.lock_minutes > 0 ? "selected" : ""}>For a set time</option>
+          <option value="session" ${p.lock_minutes > 0 ? "" : "selected"}>${mac ? T("Until Capy quits or you sign out") : T("Until Windows locks or restarts")}</option>
+          <option value="timed" ${p.lock_minutes > 0 ? "selected" : ""}>${TH("For a set time")}</option>
         </select>
         <label id="helloTimed" ${p.lock_minutes > 0 ? "" : "hidden"}><input type="number" id="helloMinutes" min="1" max="240"
-          value="${p.lock_minutes > 0 ? p.lock_minutes : 15}" aria-label="Unlock duration in minutes" class="hkrec" style="width:80px"> minutes</label></div>
+          value="${p.lock_minutes > 0 ? p.lock_minutes : 15}" aria-label="${TH("Unlock duration in minutes")}" class="hkrec" style="width:80px"> minutes</label></div>
     </div>
-    <h3>Screen history</h3><div class="prefs">
-      <div class="pref"><label for="pref-retention_days"><b>Keep screen history for</b></label><span class="pref-measure"><input type="number" id="pref-retention_days" data-pk="retention_days" min="1" max="3650" value="${p.retention_days}" class="hkrec" style="width:80px"> days</span></div>
-      <div class="pref app-rules-pref"><div class="pref-copy"><b id="app-rules-title">Keep some apps for a different time</b><span class="muted">For example Slack for 7 days and Safari for 90. A website like slack.com works in any browser. You can also check an app more or less often.</span></div>
+    <h3>${TH("Screen history")}</h3><div class="prefs">
+      <div class="pref"><label for="pref-retention_days"><b>${TH("Keep screen history for")}</b></label><span class="pref-measure"><input type="number" id="pref-retention_days" data-pk="retention_days" min="1" max="3650" value="${p.retention_days}" class="hkrec" style="width:80px"> days</span></div>
+      <div class="pref app-rules-pref"><div class="pref-copy"><b id="app-rules-title">${TH("Keep some apps for a different time")}</b><span class="muted">${TH("For example Slack for 7 days and Safari for 90. A website like slack.com works in any browser. You can also check an app more or less often.")}</span></div>
         <textarea id="pref-app-history" data-pk="app_history_rules" data-list="1" hidden aria-hidden="true" tabindex="-1">${lines(p.app_history_rules)}</textarea>
         <div class="app-rules" role="group" aria-labelledby="app-rules-title"><div class="app-rules-list"></div>
           <datalist id="app-rules-apps"></datalist>
-          <button type="button" class="btn sm app-rule-add">Add app or website</button></div></div>
-      <div class="pref"><label for="pref-history_max_gb"><span class="pref-copy"><b>Limit screen history to</b><span class="muted">The oldest snapshots are removed first. 0 means no limit.</span></span></label><span class="pref-measure"><input type="number" id="pref-history_max_gb" data-pk="history_max_gb" min="0" max="10000" value="${p.history_max_gb ?? 20}" class="hkrec" style="width:80px"> GB</span></div>
-      <div class="pref"><label for="pref-history_compact_days"><span class="pref-copy"><b>Shrink snapshots older than</b><span class="muted">Saves them smaller while plugged in. Text and search stay the same. 0 turns this off.</span></span></label><span class="pref-measure"><input type="number" id="pref-history_compact_days" data-pk="history_compact_days" min="0" max="3650" value="${p.history_compact_days ?? 7}" class="hkrec" style="width:80px"> days</span></div>
-      ${tog("exclude_private", "Skip private browsing", mac ? "Skip private windows and browser windows whose privacy mode Capy can’t verify." : "Skip InPrivate, Incognito, and private browsing windows.")}
-      ${tog("redact_secrets", "Blank out secrets", "Cover card numbers, IBANs, ID numbers, API keys and passwords in snapshots before they're saved")}
+          <button type="button" class="btn sm app-rule-add">${TH("Add app or website")}</button></div></div>
+      <div class="pref"><label for="pref-history_max_gb"><span class="pref-copy"><b>${TH("Limit screen history to")}</b><span class="muted">${TH("The oldest snapshots are removed first. 0 means no limit.")}</span></span></label><span class="pref-measure"><input type="number" id="pref-history_max_gb" data-pk="history_max_gb" min="0" max="10000" value="${p.history_max_gb ?? 20}" class="hkrec" style="width:80px"> GB</span></div>
+      <div class="pref"><label for="pref-history_compact_days"><span class="pref-copy"><b>${TH("Shrink snapshots older than")}</b><span class="muted">${TH("Saves them smaller while plugged in. Text and search stay the same. 0 turns this off.")}</span></span></label><span class="pref-measure"><input type="number" id="pref-history_compact_days" data-pk="history_compact_days" min="0" max="3650" value="${p.history_compact_days ?? 7}" class="hkrec" style="width:80px"> days</span></div>
+      ${tog("exclude_private", T("Skip private browsing"), mac ? T("Skip private windows and browser windows whose privacy mode Capy can’t verify.") : T("Skip InPrivate, Incognito, and private browsing windows."))}
+      ${tog("redact_secrets", T("Blank out secrets"), "Cover card numbers, IBANs, ID numbers, API keys and passwords in snapshots before they're saved")}
     </div>
     <div class="prefs">
-      ${tog("screen_aware", "Allow window context", "Include a verified window in a local answer. Recording exclusions apply.")}
+      ${tog("screen_aware", T("Allow window context"), T("Include a verified window in a local answer. Recording exclusions apply."))}
     </div>
-    <details class="pref-sub" id="prefs-capture-advanced"><summary>Advanced capture</summary>
+    <details class="pref-sub" id="prefs-capture-advanced"><summary>${TH("Advanced capture")}</summary>
     <div class="prefs">
-      <div class="pref"><label for="pref-interval_seconds"><b>Check the screen every</b></label><span class="pref-measure"><input type="number" id="pref-interval_seconds" data-pk="interval_seconds" min="1" max="60" value="${p.interval_seconds}" class="hkrec" style="width:80px"> seconds</span></div>
-      <div class="pref"><label for="pref-idle_pause_seconds"><b>Pause after no activity for</b></label><span class="pref-measure"><input type="number" id="pref-idle_pause_seconds" data-pk="idle_pause_seconds" min="30" max="7200" value="${p.idle_pause_seconds}" class="hkrec" style="width:90px"> seconds</span></div>
+      <div class="pref"><label for="pref-interval_seconds"><b>${TH("Check the screen every")}</b></label><span class="pref-measure"><input type="number" id="pref-interval_seconds" data-pk="interval_seconds" min="1" max="60" value="${p.interval_seconds}" class="hkrec" style="width:80px"> seconds</span></div>
+      <div class="pref"><label for="pref-idle_pause_seconds"><b>${TH("Pause after no activity for")}</b></label><span class="pref-measure"><input type="number" id="pref-idle_pause_seconds" data-pk="idle_pause_seconds" min="30" max="7200" value="${p.idle_pause_seconds}" class="hkrec" style="width:90px"> seconds</span></div>
     </div>
     </details>
-    <details class="pref-sub" id="prefs-exclusions"><summary>Recording exclusions</summary>
-    <div class="prefs"><div class="pref" style="align-items:flex-start"><label for="pref-exclude_processes"><b>Never record these apps<br><span class="muted" style="font-weight:400">One app name per line</span></b></label>
+    <details class="pref-sub" id="prefs-exclusions"><summary>${TH("Recording exclusions")}</summary>
+    <div class="prefs"><div class="pref" style="align-items:flex-start"><label for="pref-exclude_processes"><b>${TH("Never record these apps")}<br><span class="muted" style="font-weight:400">${TH("One app name per line")}</span></b></label>
         <textarea id="pref-exclude_processes" data-pk="exclude_processes" data-list="1" rows="5" class="hkrec" style="width:340px">${lines(p.exclude_processes)}</textarea></div>
-      <div class="pref" style="align-items:flex-start"><label for="pref-exclude_title_keywords"><b>Never record windows whose title contains<br><span class="muted" style="font-weight:400">one per line, e.g. your bank's name</span></b></label>
+      <div class="pref" style="align-items:flex-start"><label for="pref-exclude_title_keywords"><b>${TH("Never record windows whose title contains")}<br><span class="muted" style="font-weight:400">one per line, e.g. your bank's name</span></b></label>
         <textarea id="pref-exclude_title_keywords" data-pk="exclude_title_keywords" data-list="1" rows="5" class="hkrec" style="width:340px">${lines(p.exclude_title_keywords)}</textarea></div>
-      <div class="pref" style="align-items:flex-start"><label for="pref-exclude_sites"><b>Never record these websites<br><span class="muted" style="font-weight:400">one per line, e.g. mybank.com (includes its subdomains)</span></b></label>
+      <div class="pref" style="align-items:flex-start"><label for="pref-exclude_sites"><b>${TH("Never record these websites")}<br><span class="muted" style="font-weight:400">one per line, e.g. mybank.com (includes its subdomains)</span></b></label>
         <textarea id="pref-exclude_sites" data-pk="exclude_sites" data-list="1" rows="4" class="hkrec" style="width:340px" placeholder="mybank.com&#10;mail.google.com">${lines(p.exclude_sites)}</textarea></div></div>
     </details>
-    <details class="pref-sub" id="prefs-backup"><summary>Backup &amp; restore</summary>
+    <details class="pref-sub" id="prefs-backup"><summary>${TH("Backup & restore")}</summary>
     <div class="prefs" id="bkbox"></div>
     </details>
-    <details class="pref-sub" id="prefs-delete"><summary>Delete history</summary>
-    <div class="prefs"><div class="pref"><b>Delete all screen history</b>
-      <span class="muted" style="flex:1">Removes every snapshot and its text. Your files, creations and settings stay.</span>
-      <input class="hkrec" id="pdelc" aria-label="Type DELETE to confirm" placeholder="type DELETE" style="width:130px"><button class="btn danger" id="pdel">Delete all</button></div></div>
+    <details class="pref-sub" id="prefs-delete"><summary>${TH("Delete history")}</summary>
+    <div class="prefs"><div class="pref"><b>${TH("Delete all screen history")}</b>
+      <span class="muted" style="flex:1">${TH("Removes every snapshot and its text. Your files, creations and settings stay.")}</span>
+      <input class="hkrec" id="pdelc" aria-label="${TH("Type DELETE to confirm")}" placeholder="type DELETE" style="width:130px"><button class="btn danger" id="pdel">${TH("Delete all")}</button></div></div>
     </details>
     </div></section>
-    <section class="pref-group" id="prefs-toolbox" data-icon="tools" aria-labelledby="prefs-toolbox-title" hidden><h2 id="prefs-toolbox-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("tools")}</span>Toolbox</h2>
-    <div class="pref-body" id="toolboxBox"><span class="muted" role="status">Loading tools…</span></div></section>
-    <section class="pref-group" id="prefs-appearance" data-icon="screen" aria-labelledby="prefs-appearance-title" hidden><h2 id="prefs-appearance-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("screen")}</span>Appearance &amp; shortcuts</h2>
+    <section class="pref-group" id="prefs-toolbox" data-icon="tools" aria-labelledby="prefs-toolbox-title" hidden><h2 id="prefs-toolbox-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("tools")}</span>${TH("Toolbox")}</h2>
+    <div class="pref-body" id="toolboxBox"><span class="muted" role="status">${TH("Loading tools…")}</span></div></section>
+    <section class="pref-group" id="prefs-appearance" data-icon="screen" aria-labelledby="prefs-appearance-title" hidden><h2 id="prefs-appearance-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("screen")}</span>${TH("Appearance & shortcuts")}</h2>
     <div class="pref-body">
     <div class="prefs">
-      <div class="pref"><div class="pref-copy"><label for="pref-theme"><b>Theme</b></label><span class="muted" style="flex:1">Automatic follows your system appearance</span></div>
+      <div class="pref"><div class="pref-copy"><label for="pref-theme"><b>${TH("Theme")}</b></label><span class="muted" style="flex:1">${TH("Automatic follows your system appearance")}</span></div>
         <select id="pref-theme" data-pk="theme" class="hkrec" style="width:200px">${[["auto", "Automatic"], ["dark", "Dark"], ["light", "Light"]].map(([v, l]) => `<option value="${v}" ${(p.theme || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-      <div class="pref"><div class="pref-copy"><label for="pref-hub_style"><b>Window mode</b></label><span class="muted" style="flex:1">${windows ? "Hold your Capy shortcut to switch Active Overlay on or off." : (p.hub_styles || []).includes("active") ? "Full-screen glass, a resizable window, or Active Overlay, a small Capy that follows your pointer and answers about the window under it." : "Choose a full-screen overlay or a resizable window."}</span></div>
-        <select id="pref-hub_style" data-pk="hub_style" data-applied="${esc(p.hub_style || "overlay")}" class="hkrec" style="width:200px">${[["overlay", "Full-screen glass"], ["active", "Active Overlay"], ["window", "Window"]].filter(([v]) => !p.hub_styles || p.hub_styles.includes(v)).map(([v, l]) => `<option value="${v}" ${(p.hub_style || "overlay") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <div class="pref"><div class="pref-copy"><label for="pref-hub_style"><b>${TH("Window mode")}</b></label><span class="muted" style="flex:1">${windows ? T("Hold your Capy shortcut to switch Active Overlay on or off.") : (p.hub_styles || []).includes("active") ? "Full-screen glass, a resizable window, or Active Overlay, a small Capy that follows your pointer and answers about the window under it." : T("Choose a full-screen overlay or a resizable window.")}</span></div>
+        <select id="pref-hub_style" data-pk="hub_style" data-applied="${esc(p.hub_style || "overlay")}" class="hkrec" style="width:200px">${[["overlay", "Full-screen glass"], ["active", T("Active Overlay")], ["window", "Window"]].filter(([v]) => !p.hub_styles || p.hub_styles.includes(v)).map(([v, l]) => `<option value="${v}" ${(p.hub_style || "overlay") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
     </div>
     ${shortcuts}
     </div></section>
-    <section class="pref-group" id="prefs-answers" data-icon="brain" aria-labelledby="prefs-answers-title" hidden><h2 id="prefs-answers-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("brain")}</span>Answers &amp; memory</h2>
+    <section class="pref-group" id="prefs-answers" data-icon="brain" aria-labelledby="prefs-answers-title" hidden><h2 id="prefs-answers-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("brain")}</span>${TH("Answers & memory")}</h2>
     <div class="pref-body">
-    <details class="pref-sub" id="prefs-web"><summary>Web answers</summary>
+    <details class="pref-sub" id="prefs-web"><summary>${TH("Web answers")}</summary>
     <div class="prefs">
-      ${tog("web_auto", "Go online for live questions", "When Shield permits, Capy sends your question or lookup terms to a web service.")}
-      <div class="pref"><div class="pref-copy"><label for="pref-web_home_city"><b>Home city</b></label><span class="muted" style="flex:1">For weather when you don't name a place</span></div>
+      ${tog("web_auto", T("Go online for live questions"), T("When Shield permits, Capy sends your question or lookup terms to a web service."))}
+      <div class="pref"><div class="pref-copy"><label for="pref-web_home_city"><b>${TH("Home city")}</b></label><span class="muted" style="flex:1">${TH("For weather when you don't name a place")}</span></div>
         <input id="pref-web_home_city" data-pk="web_home_city" class="hkrec" style="width:220px" placeholder="e.g. Chicago, IL" value="${esc(p.web_home_city || "")}"></div>
-      <div class="pref"><div class="pref-copy"><label for="pref-web_units"><b>Units</b></label><span class="muted" style="flex:1">Weather temperature and wind</span></div>
+      <div class="pref"><div class="pref-copy"><label for="pref-web_units"><b>${TH("Units")}</b></label><span class="muted" style="flex:1">${TH("Weather temperature and wind")}</span></div>
         <select id="pref-web_units" data-pk="web_units" class="hkrec" style="width:200px">${[["us", "°F, mph"], ["metric", "°C, km/h"]].map(([v, l]) => `<option value="${v}" ${(p.web_units || "us") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-      <div class="pref" style="align-items:flex-start"><label for="pref-web_teams"><b>Teams you follow<br><span class="muted" style="font-weight:400">one per line, e.g. Lakers; kept fresh so answers are instant</span></b></label>
+      <div class="pref" style="align-items:flex-start"><label for="pref-web_teams"><b>${TH("Teams you follow")}<br><span class="muted" style="font-weight:400">one per line, e.g. Lakers; kept fresh so answers are instant</span></b></label>
         <textarea id="pref-web_teams" data-pk="web_teams" data-list="1" rows="3" class="hkrec" style="width:340px">${lines(p.web_teams)}</textarea></div>
-      <div class="pref" style="align-items:flex-start"><label for="pref-web_topics"><b>News topics you follow<br><span class="muted" style="font-weight:400">one per line, e.g. NASA, AI chips</span></b></label>
+      <div class="pref" style="align-items:flex-start"><label for="pref-web_topics"><b>${TH("News topics you follow")}<br><span class="muted" style="font-weight:400">one per line, e.g. NASA, AI chips</span></b></label>
         <textarea id="pref-web_topics" data-pk="web_topics" data-list="1" rows="3" class="hkrec" style="width:340px">${lines(p.web_topics)}</textarea></div>
-      <div class="pref"><div class="pref-copy"><label for="pref-web_brave_key"><b>Brave Search API key</b></label><span class="muted" style="flex:1">Optional key for general web searches.</span></div>
+      <div class="pref"><div class="pref-copy"><label for="pref-web_brave_key"><b>${TH("Brave Search API key")}</b></label><span class="muted" style="flex:1">${TH("Optional key for general web searches.")}</span></div>
         <input id="pref-web_brave_key" data-pk="web_brave_key" type="password" class="hkrec" style="width:220px" autocomplete="off" value="${esc(p.web_brave_key || "")}"></div>
-      <div class="pref"><div class="pref-copy"><b>Web cache</b><span class="muted" style="flex:1">Cached pages and places used by web answers.</span></div>
-        <button class="btn" type="button" id="webclear">Clear web cache</button><span role="status" id="webclearStatus"></span></div>
+      <div class="pref"><div class="pref-copy"><b>${TH("Web cache")}</b><span class="muted" style="flex:1">${TH("Cached pages and places used by web answers.")}</span></div>
+        <button class="btn" type="button" id="webclear">${TH("Clear web cache")}</button><span role="status" id="webclearStatus"></span></div>
     </div>
     </details>
-    <details class="pref-sub" id="prefs-memory"><summary>Capy’s memory</summary>
+    <details class="pref-sub" id="prefs-memory"><summary>${TH("Capy’s memory")}</summary>
     <div class="prefs">
-      ${tog("capy_memory", "Remember what I tell Capy", "Say “remember that…” or “forget…”. Saved memories are encrypted on this device.")}
-      ${tog("capy_learn", "Let Capy note things from our chats", "Capy can save personal details you mention. Each note appears with Undo. Health, money and passwords are excluded.")}
+      ${tog("capy_memory", T("Remember what I tell Capy"), T("Say “remember that…” or “forget…”. Saved memories are encrypted on this device."))}
+      ${tog("capy_learn", T("Let Capy note things from our chats"), T("Capy can save personal details you mention. Each note appears with Undo. Health, money and passwords are excluded."))}
       <div class="pref" style="display:block" id="membox"><span class="spinner"></span></div>
     </div>
     </details>
-    <details class="pref-sub" id="prefs-briefings"><summary>Briefings &amp; notifications</summary>
+    <details class="pref-sub" id="prefs-briefings"><summary>${TH("Briefings & notifications")}</summary>
     <div class="prefs">
-      ${tog("briefing_auto", "Brief me the first time I open Capy each morning", "Weather, your teams, headlines on your topics, what you worked on yesterday, your reminders and promises. Or just say “good morning” anytime")}
-      <div class="pref"><div class="pref-copy"><label for="pref-briefing_time"><b>Briefing ready at</b></label><span class="muted" style="flex:1">A gentle toast at this time when you’re at your device. Leave blank to turn it off.</span></div>
+      ${tog("briefing_auto", T("Brief me the first time I open Capy each morning"), "Weather, your teams, headlines on your topics, what you worked on yesterday, your reminders and promises. Or just say “good morning” anytime")}
+      <div class="pref"><div class="pref-copy"><label for="pref-briefing_time"><b>${TH("Briefing ready at")}</b></label><span class="muted" style="flex:1">${TH("A gentle toast at this time when you’re at your device. Leave blank to turn it off.")}</span></div>
         <input id="pref-briefing_time" data-pk="briefing_time" class="hkrec" style="width:120px" placeholder="07:30" value="${esc(p.briefing_time ?? "07:30")}"></div>
-      ${mac ? tog("activity_images", "Image ready notifications", "Show a private macOS notification when an image job finishes.")
-          + tog("activity_quiet_hours", "Quiet hours", "Mute image and followed-game notifications between 10 p.m. and 7 a.m. local time.")
+      ${mac ? tog("activity_images", T("Image ready notifications"), T("Show a private macOS notification when an image job finishes."))
+          + tog("activity_quiet_hours", T("Quiet hours"), T("Mute image and followed-game notifications between 10 p.m. and 7 a.m. local time."))
         : tog("nudges", "Nudges", "A toast when your team's game is about to start or ends, and when rain is coming at home. Quiet during Do not disturb, presentations and full screen")}
-      ${tog("promises", "Keep track of my promises", `When you say “I’ll send the deck Friday”, Capy offers to add it to ${mac ? "Reminders" : "To Do"} and lists it in your briefing. Ask “what did I promise?” anytime. Nothing is added until you press Add`)}
-      ${tog("promises_meetings", "…from meetings", "Your own lines and the action items assigned to you in meeting notes")}
-      ${tog("promises_screen", "…from mail and chat on screen", "Lines like “I’ll get back to you tomorrow” that Capy reads in mail and chat windows saved to your history. Capy can’t always tell who wrote them, so it only offers")}
-      ${tog("promises_notify", "…and tell me when one turns up", "At most one notification every 20 minutes")}
+      ${tog("promises", T("Keep track of my promises"), `When you say “I’ll send the deck Friday”, Capy offers to add it to ${mac ? "Reminders" : T("To Do")} and lists it in your briefing. Ask “what did I promise?” anytime. Nothing is added until you press Add`)}
+      ${tog("promises_meetings", "…from meetings", T("Your own lines and the action items assigned to you in meeting notes"))}
+      ${tog("promises_screen", "…from mail and chat on screen", T("Lines like “I’ll get back to you tomorrow” that Capy reads in mail and chat windows saved to your history. Capy can’t always tell who wrote them, so it only offers"))}
+      ${tog("promises_notify", "…and tell me when one turns up", T("At most one notification every 20 minutes"))}
     </div>
     <div class="prefs">
-      ${tog("dnd", "Do not disturb", "Mute Capy Space notifications.")}
+      ${tog("dnd", T("Do not disturb"), T("Mute Capy Space notifications."))}
     </div>
     </details>
     </div></section>
-    <section class="pref-group" id="prefs-voice" data-icon="mic" aria-labelledby="prefs-voice-title" hidden><h2 id="prefs-voice-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("mic")}</span>Voice &amp; meetings</h2>
+    <section class="pref-group" id="prefs-voice" data-icon="mic" aria-labelledby="prefs-voice-title" hidden><h2 id="prefs-voice-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("mic")}</span>${TH("Voice & meetings")}</h2>
     <div class="pref-body">
-    <h3>Voice</h3><div class="prefs">
-      ${p.voice_pack_available !== false ? `<div class="pref"><div class="pref-copy"><label for="pref-voice_name"><b>Spoken answers voice</b></label><span class="muted" style="flex:1">On-device voice for spoken answers</span></div>
-        <select id="pref-voice_name" data-pk="voice_name" class="hkrec" style="width:220px">${[["af_heart", "Heart (US, warm)"], ["af_bella", "Bella (US)"], ["af_nicole", "Nicole (US, soft)"], ["am_michael", "Michael (US)"], ["am_fenrir", "Fenrir (US, deep)"], ["bf_emma", "Emma (UK)"], ["bm_george", "George (UK)"]].map(([v, l]) => `<option value="${v}" ${(p.voice_name || "af_heart") === v ? "selected" : ""}>${l}</option>`).join("")}</select>
-        <button class="btn" type="button" id="vtest">Test voice</button><span role="status" id="vtestStatus"></span></div>`
-        : mac ? `<p class="muted">Spoken answers use the Mac’s system voice. For a natural on-device voice, download it from Media setup in the Capy Space menu (about 354 MB).</p>` : ""}
-      ${tog("wake_word", "“Hey Capy” wake word", mac ? "Uses the Mac’s on-device speech recognizer while listening."
-        : "Say “Hey Capy” (or “Hey Recall”) to start a voice conversation using the offline recognizer. Off in energy saver.")}
+    <h3>${TH("Voice")}</h3><div class="prefs">
+      ${p.voice_pack_available !== false ? `<div class="pref"><div class="pref-copy"><label for="pref-voice_name"><b>${TH("Spoken answers voice")}</b></label><span class="muted" style="flex:1">${TH("On-device voice for spoken answers")}</span></div>
+        <select id="pref-voice_name" data-pk="voice_name" class="hkrec" style="width:220px">${[["af_heart", T("Heart (US, warm)")], ["af_bella", T("Bella (US)")], ["af_nicole", T("Nicole (US, soft)")], ["am_michael", T("Michael (US)")], ["am_fenrir", T("Fenrir (US, deep)")], ["bf_emma", T("Emma (UK)")], ["bm_george", T("George (UK)")]].map(([v, l]) => `<option value="${v}" ${(p.voice_name || "af_heart") === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+        <button class="btn" type="button" id="vtest">${TH("Test voice")}</button><span role="status" id="vtestStatus"></span></div>`
+        : mac ? `<p class="muted">${TH("Spoken answers use the Mac’s system voice. For a natural on-device voice, download it from Media setup in the Capy Space menu (about 354 MB).")}</p>` : ""}
+      ${tog("wake_word", "“Hey Capy” wake word", mac ? T("Uses the Mac’s on-device speech recognizer while listening.")
+        : T("Say “Hey Capy” (or “Hey Recall”) to start a voice conversation using the offline recognizer. Off in energy saver."))}
     </div>
-    <h3>Meeting notes</h3><div class="prefs">
+    <h3>${TH("Meeting notes")}</h3><div class="prefs">
       ${windows || mac ? `
-      <div class="pref"><div class="pref-copy"><label for="pref-meetings_detect"><b>When a call starts</b></label><span class="muted" style="flex:1">${mac ? "Zoom, Teams, FaceTime, Meet in a browser, Slack…" : "Teams, Zoom, Meet in a browser, Slack, Discord…"} start using the microphone</span></div>
+      <div class="pref"><div class="pref-copy"><label for="pref-meetings_detect"><b>${TH("When a call starts")}</b></label><span class="muted" style="flex:1">${mac ? "Zoom, Teams, FaceTime, Meet in a browser, Slack…" : "Teams, Zoom, Meet in a browser, Slack, Discord…"} start using the microphone</span></div>
         <select id="pref-meetings_detect" data-pk="meetings_detect" class="hkrec" style="width:250px">
-          ${[["ask", "Ask: “Take meeting notes?”"], ["auto", "Start notes automatically"], ["off", "Do nothing"]].map(([v, l]) => `<option value="${v}" ${p.meetings_detect === v ? "selected" : ""}>${l}</option>`).join("")}
+          ${[["ask", "Ask: “Take meeting notes?”"], ["auto", T("Start notes automatically")], ["off", T("Do nothing")]].map(([v, l]) => `<option value="${v}" ${p.meetings_detect === v ? "selected" : ""}>${l}</option>`).join("")}
         </select></div>
-      ${tog("meetings_detect_browsers", "Also ask for browser calls", `Google Meet, web Teams… in ${mac ? "Safari, Chrome or Firefox" : "Edge, Chrome or Firefox"}. Off by default because browsers also use the microphone for dictation`)}
-      ${tog("meetings_autostop", "Stop when the call ends", "Notes started for a call stop by themselves once the app lets go of the microphone (manual recordings never stop by themselves)")}
-      <div class="pref" style="align-items:flex-start"><label for="pref-meetings_detect_ignore"><b>Never ask for these apps<br><span class="muted" style="font-weight:400">one per line, e.g. Chrome, Discord</span></b></label>
+      ${tog("meetings_detect_browsers", T("Also ask for browser calls"), `Google Meet, web Teams… in ${mac ? "Safari, Chrome or Firefox" : "Edge, Chrome or Firefox"}. Off by default because browsers also use the microphone for dictation`)}
+      ${tog("meetings_autostop", T("Stop when the call ends"), T("Notes started for a call stop by themselves once the app lets go of the microphone (manual recordings never stop by themselves)"))}
+      <div class="pref" style="align-items:flex-start"><label for="pref-meetings_detect_ignore"><b>${TH("Never ask for these apps")}<br><span class="muted" style="font-weight:400">one per line, e.g. Chrome, Discord</span></b></label>
         <textarea id="pref-meetings_detect_ignore" data-pk="meetings_detect_ignore" data-list="1" rows="3" class="hkrec" style="width:340px">${lines(p.meetings_detect_ignore)}</textarea></div>`
       : '<div class="pref">Start recording from Meeting notes. Choose the microphone, system audio, or both.</div>'}
-      ${windows || mac ? tog("meetings_calendar", "Use my calendar", mac ? "Names notes after the Calendar event on at the time and lists who was invited. macOS asks for Calendar access the first time. Read on this Mac only"
-        : "Names notes after the Outlook meeting on at the time and lists who was invited, when classic Outlook is open. Read on this PC only") : ""}
-      ${tog("meetings_speakers", "Tell speakers apart", "Labels each voice in the transcript (Speaker 1, Speaker 2…) and names them when the meeting makes it clear. Voice prints stay in memory during the meeting and are never saved")}
+      ${windows || mac ? tog("meetings_calendar", T("Use my calendar"), mac ? T("Names notes after the Calendar event on at the time and lists who was invited. macOS asks for Calendar access the first time. Read on this Mac only")
+        : T("Names notes after the Outlook meeting on at the time and lists who was invited, when classic Outlook is open. Read on this PC only")) : ""}
+      ${tog("meetings_speakers", T("Tell speakers apart"), T("Labels each voice in the transcript (Speaker 1, Speaker 2…) and names them when the meeting makes it clear. Voice prints stay in memory during the meeting and are never saved"))}
     </div>
     </div></section>
-    <section class="pref-group" id="prefs-features" data-icon="capyplugins" aria-labelledby="prefs-features-title" hidden><h2 id="prefs-features-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("capyplugins")}</span>Features &amp; power</h2>
+    <section class="pref-group" id="prefs-features" data-icon="capyplugins" aria-labelledby="prefs-features-title" hidden><h2 id="prefs-features-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("capyplugins")}</span>${TH("Features & power")}</h2>
     <div class="pref-body">
     <div class="prefs">
-      ${windows ? tog("clicktodo", "Click to Do", "Hotkey overlay to act on anything on screen") : ""}
-      ${tog("livecaptions", "Live captions", "Caption and translate audio")}
-      ${tog("fileindex", "File search indexing", "Index documents and images in your folders")}
-      ${tog("screenshot_search", "Screenshot search", `Read the words in your screenshots on this device, so asking for “the screenshot with…” finds them. Recognized secrets are left out.${mac ? " macOS asks once to let Capy read the Desktop." : ""}`)}
-      ${tog("clipboard_history", "Clipboard history", "Save copied text on this device. Capy skips excluded apps, private windows, and recognized secrets.")}
-      ${tog("clipboard_auto_paste", "Paste when selecting in the Clipboard picker", "Paste into the app you opened the picker from. When off, Enter copies and Alt+Enter pastes.")}
-      ${windows || mac ? tog("clipboard_images", "Save copied images", "Save copied images in Clipboard history. Images may contain private details.") : ""}
-      ${windows || mac ? tog("clipboard_media", "Save formatting and file lists", "Keep supported text formatting and the paths of copied files in Clipboard history.") : ""}
+      ${windows ? tog("clicktodo", T("Click to Do"), T("Hotkey overlay to act on anything on screen")) : ""}
+      ${tog("livecaptions", T("Live captions"), T("Caption and translate audio"))}
+      ${tog("fileindex", T("File search indexing"), T("Index documents and images in your folders"))}
+      ${tog("screenshot_search", T("Screenshot search"), `Read the words in your screenshots on this device, so asking for “the screenshot with…” finds them. Recognized secrets are left out.${mac ? " macOS asks once to let Capy read the Desktop." : ""}`)}
+      ${tog("clipboard_history", T("Clipboard history"), T("Save copied text on this device. Capy skips excluded apps, private windows, and recognized secrets."))}
+      ${tog("clipboard_auto_paste", T("Paste when selecting in the Clipboard picker"), T("Paste into the app you opened the picker from. When off, Enter copies and Alt+Enter pastes."))}
+      ${windows || mac ? tog("clipboard_images", T("Save copied images"), T("Save copied images in Clipboard history. Images may contain private details.")) : ""}
+      ${windows || mac ? tog("clipboard_media", T("Save formatting and file lists"), T("Keep supported text formatting and the paths of copied files in Clipboard history.")) : ""}
       ${windows || mac ? tog("screenshots", "Screenshots", `Capture an area or window (${mac ? "⌃⌥S" : "Ctrl+Alt+S"}) or a scrolling page (${mac ? "⌃⌥R" : "Ctrl+Alt+R"}), then mark it up, copy its text or pin it on top. Capy's own windows are left out.`) : ""}
-      ${windows || mac ? tog("screenshot_save", "Save screenshots as files", "Also save each screenshot as a PNG in the folder below.") : ""}
-      ${windows || mac ? tog("screenshot_history", "List screenshots in Clipboard history", "Keep each screenshot in Clipboard history, even when saving copied images is off.") : ""}
-      ${windows || mac ? `<div class="pref"><label for="pref-screenshot_folder"><b>Screenshots folder<br><span class="muted" style="font-weight:400">Empty uses Pictures › Capy Screenshots.</span></b></label>
+      ${windows || mac ? tog("screenshot_save", T("Save screenshots as files"), T("Also save each screenshot as a PNG in the folder below.")) : ""}
+      ${windows || mac ? tog("screenshot_history", T("List screenshots in Clipboard history"), T("Keep each screenshot in Clipboard history, even when saving copied images is off.")) : ""}
+      ${windows || mac ? `<div class="pref"><label for="pref-screenshot_folder"><b>${TH("Screenshots folder")}<br><span class="muted" style="font-weight:400">${TH("Empty uses Pictures › Capy Screenshots.")}</span></b></label>
         <input id="pref-screenshot_folder" data-pk="screenshot_folder" class="hkrec" style="width:340px" value="${esc(p.screenshot_folder || "")}" placeholder="Pictures/Capy Screenshots"></div>` : ""}
-      <div class="pref" style="align-items:flex-start"><label for="pref-files_roots"><b>Folders to index<br><span class="muted" style="font-weight:400">${mac ? "One full folder path per line. An empty list indexes no folders." : "One per line. Leave empty to use the default folders."}</span></b></label>
+      <div class="pref" style="align-items:flex-start"><label for="pref-files_roots"><b>${TH("Folders to index")}<br><span class="muted" style="font-weight:400">${mac ? T("One full folder path per line. An empty list indexes no folders.") : T("One per line. Leave empty to use the default folders.")}</span></b></label>
         <textarea id="pref-files_roots" data-pk="files_roots" data-list="1" rows="4" class="hkrec" style="width:340px" placeholder="${esc((p.files_roots_effective || []).join("\n"))}">${lines(p.files_roots)}</textarea></div>
     </div>
-    <h3>Battery</h3><div class="prefs">
-      ${tog("power_save", "Save battery", "On battery: file indexing and image descriptions wait for the charger, screen history checks half as often, and the search index catches up in small batches")}
-      ${tog("power_pause_history_on_saver", "Pause screen history in energy saver", "Pause snapshots in Energy Saver or when the battery is low.")}
-      <div class="pref"><label for="pref-power_low_percent"><b>Treat the battery as low at</b></label><span class="pref-measure"><input type="number" id="pref-power_low_percent" data-pk="power_low_percent" min="5" max="60" value="${p.power_low_percent ?? 20}" class="hkrec" style="width:80px"> %</span></div>
-      ${mac ? `<div class="pref"><label for="pref-low_power"><b>Low-power mode<br><span class="muted" style="font-weight:400">Pauses screen history, indexing and photo descriptions, and answers with the smaller model if it's installed. Automatic turns it on with macOS Low Power Mode or a low battery.</span></b></label>
+    <h3>${TH("Battery")}</h3><div class="prefs">
+      ${tog("power_save", T("Save battery"), T("On battery: file indexing and image descriptions wait for the charger, screen history checks half as often, and the search index catches up in small batches"))}
+      ${tog("power_pause_history_on_saver", T("Pause screen history in energy saver"), T("Pause snapshots in Energy Saver or when the battery is low."))}
+      <div class="pref"><label for="pref-power_low_percent"><b>${TH("Treat the battery as low at")}</b></label><span class="pref-measure"><input type="number" id="pref-power_low_percent" data-pk="power_low_percent" min="5" max="60" value="${p.power_low_percent ?? 20}" class="hkrec" style="width:80px"> %</span></div>
+      ${mac ? `<div class="pref"><label for="pref-low_power"><b>${TH("Low-power mode")}<br><span class="muted" style="font-weight:400">${TH("Pauses screen history, indexing and photo descriptions, and answers with the smaller model if it's installed. Automatic turns it on with macOS Low Power Mode or a low battery.")}</span></b></label>
         <select id="pref-low_power" data-pk="low_power" class="hkrec" style="width:200px">${[["auto", "Automatic"], ["on", "On"], ["off", "Off"]].map(([v, l]) => `<option value="${v}" ${(p.low_power || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>` : ""}
     </div>
-    <details class="pref-sub" id="prefs-keepawake"><summary>Keep awake</summary>
+    <details class="pref-sub" id="prefs-keepawake"><summary>${TH("Keep awake")}</summary>
     <div class="prefs" id="kabox"><div class="pref"><span class="spinner"></span></div></div>
     </details>
-    ${windows ? `<details class="pref-sub" id="prefs-power"><summary>Windows power modes</summary>
+    ${windows ? `<details class="pref-sub" id="prefs-power"><summary>${TH("Windows power modes")}</summary>
     <div class="prefs" id="pwrbox"><div class="pref"><span class="spinner"></span></div></div>
     </details>` : ""}
     </div></section>
-    <section class="pref-group" id="prefs-advanced" data-icon="settings" aria-labelledby="prefs-advanced-title" hidden><h2 id="prefs-advanced-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("settings")}</span>Advanced &amp; diagnostics</h2>
+    <section class="pref-group" id="prefs-advanced" data-icon="settings" aria-labelledby="prefs-advanced-title" hidden><h2 id="prefs-advanced-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("settings")}</span>${TH("Advanced & diagnostics")}</h2>
     <div class="pref-body">
-    ${nativeMac ? `<details class="pref-sub" id="prefs-support"><summary>Help &amp; removal</summary><div class="prefs">
-      <div class="pref"><div class="pref-copy"><b>Report a problem</b><span class="muted">Saves Capy’s logs and basic Mac details in one zip on your Desktop, with keys, tokens, passwords and email addresses removed. Nothing is sent; you choose where it goes.</span></div>
-        <button type="button" class="btn" id="prefReportProblem">Report a problem…</button></div>
-      <div class="pref"><div class="pref-copy"><b>Beta updates</b><span class="muted">Get test builds before everyone else. Choose it from the Capy Space menu under Advanced › Setup.</span></div></div>
-      <div class="pref"><div class="pref-copy"><b>Remove Capy Space from this Mac</b><span class="muted">Deletes your history, notes, models and settings, the data key in Keychain and the login item, then lists the permissions to turn off.</span></div>
-        <button type="button" class="btn danger" id="prefRemoveCapy">Remove Capy Space…</button></div>
+    ${nativeMac ? `<details class="pref-sub" id="prefs-support"><summary>${TH("Help & removal")}</summary><div class="prefs">
+      <div class="pref"><div class="pref-copy"><b>${TH("Report a problem")}</b><span class="muted">${TH("Saves Capy’s logs and basic Mac details in one zip on your Desktop, with keys, tokens, passwords and email addresses removed. Nothing is sent; you choose where it goes.")}</span></div>
+        <button type="button" class="btn" id="prefReportProblem">${TH("Report a problem…")}</button></div>
+      <div class="pref"><div class="pref-copy"><b>${TH("Beta updates")}</b><span class="muted">${TH("Get test builds before everyone else. Choose it from the Capy Space menu under Help.")}</span></div></div>
+      <div class="pref"><div class="pref-copy"><b>${TH("Remove Capy Space from this Mac")}</b><span class="muted">${TH("Deletes your history, notes, models and settings, the data key in Keychain and the login item, then lists the permissions to turn off.")}</span></div>
+        <button type="button" class="btn danger" id="prefRemoveCapy">${TH("Remove Capy Space…")}</button></div>
     </div></details>` : ""}
-    <details class="pref-sub" id="prefs-devicechecks"><summary>Device checks</summary>
-      <div id="deviceChecks"><p class="muted">Device checks are unavailable.</p></div></details>
-    <details class="pref-sub" id="prefs-health"><summary>Health</summary>
+    <details class="pref-sub" id="prefs-devicechecks"><summary>${TH("Device checks")}</summary>
+      <div id="deviceChecks"><p class="muted">${TH("Device checks are unavailable.")}</p></div></details>
+    <details class="pref-sub" id="prefs-health"><summary>${TH("Health")}</summary>
     <div class="prefs" id="prefsHealth"></div>
     </details>
-    <details class="pref-sub" id="prefs-selfcheck"><summary>Self-check</summary>
+    <details class="pref-sub" id="prefs-selfcheck"><summary>${TH("Self-check")}</summary>
     <div class="prefs" id="scbox"></div>
     </details>
-    <details class="pref-sub"><summary>Local model tuning</summary><div class="prefs">
-      ${p.smart_model_installed ? tog("llm_smart", "Use the smarter chat model", `${esc(p.smart_model_name || "The smarter model")} gives better answers than the standard model and uses more memory while loaded. It switches on the next question.`)
+    <details class="pref-sub"><summary>${TH("Local model tuning")}</summary><div class="prefs">
+      ${p.smart_model_installed ? tog("llm_smart", T("Use the smarter chat model"), `${esc(p.smart_model_name || T("The smarter model"))} gives better answers than the standard model and uses more memory while loaded. It switches on the next question.`)
         + (p.smart_model_upgrade ? `<p class="muted">${esc(p.smart_model_upgrade)} answers better than Gemma 4 12B and writes faster. Download it from Media setup in the Capy Space menu.</p>` : "")
         : p.smart_model_supported ? `<p class="muted">This Mac has enough memory for a smarter chat model, ${esc(p.smart_model_name || "")}. Download it from Media setup in the Capy Space menu.</p>` : ""}
-      ${p.deep_model_supported && !p.review_model_available ? `<p class="muted">This Mac has enough memory for deep think, Inkling 2 Mini (about 18.7 GB), which reasons through hard questions when you say “think hard”. Download it from Media setup in the Capy Space menu.</p>` : ""}
-      <div class="pref"><label for="pref-llm_context_tokens"><b>Conversation context</b></label>
+      ${p.deep_model_supported && !p.review_model_available ? `<p class="muted">${TH("This Mac has enough memory for deep think, Inkling 2 Mini (about 18.7 GB), which reasons through hard questions when you say “think hard”. Download it from Media setup in the Capy Space menu.")}</p>` : ""}
+      <div class="pref"><label for="pref-llm_context_tokens"><b>${TH("Conversation context")}</b></label>
         <span class="pref-measure"><input id="pref-llm_context_tokens" data-pk="llm_context_tokens" type="number" min="4096" max="32768" value="${p.llm_context_tokens ?? 8192}" class="hkrec"> tokens</span></div>
-      <div class="pref"><label for="pref-llm_threads"><b>CPU threads</b></label>
+      <div class="pref"><label for="pref-llm_threads"><b>${TH("CPU threads")}</b></label>
         <input id="pref-llm_threads" data-pk="llm_threads" type="number" min="0" max="128" value="${p.llm_threads ?? 0}" class="hkrec"></div>
-      <p class="muted">Use 0 for automatic CPU threads. Changes take effect after the Capy service restarts.</p>
+      <p class="muted">${TH("Use 0 for automatic CPU threads. Changes take effect after the Capy service restarts.")}</p>
     </div></details>
     <details class="pref-sub" id="prefs-sim"><summary>Self-improvement (SIM)</summary>
     <div class="prefs">
-      ${tog("sim_auto", "Improve answers by itself", "While plugged in and idle, Capy tests changes that could improve its answers.")}
-      ${p.review_model_available !== false ? `<div class="pref"><label for="pref-sim_proposer"><b>Review method</b></label>
-        <select id="pref-sim_proposer" data-pk="sim_proposer" class="hkrec" style="width:230px">${[["hybrid", "Draft and review"], ["gemma", "Chat model"], ["inkling", "Review model"]].map(([v, l]) => `<option value="${v}" ${(p.sim_proposer || "hybrid") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>` : ""}
-      <div class="pref"><div class="pref-copy"><label for="pref-sim_mode"><b>Keeping fixes</b></label><span class="muted" style="flex:1">Automatic applies fixes that pass quality and privacy checks. Suggest only waits for your approval.</span></div>
-        <select id="pref-sim_mode" data-pk="sim_mode" class="hkrec" style="width:230px">${[["auto", "Automatic"], ["suggest", "Suggest only (I approve)"]].map(([v, l]) => `<option value="${v}" ${(p.sim_mode || "suggest") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      ${tog("sim_auto", T("Improve answers by itself"), T("While plugged in and idle, Capy tests changes that could improve its answers."))}
+      ${p.review_model_available !== false ? `<div class="pref"><label for="pref-sim_proposer"><b>${TH("Review method")}</b></label>
+        <select id="pref-sim_proposer" data-pk="sim_proposer" class="hkrec" style="width:230px">${[["hybrid", T("Draft and review")], ["gemma", T("Chat model")], ["inkling", T("Review model")]].map(([v, l]) => `<option value="${v}" ${(p.sim_proposer || "hybrid") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>` : ""}
+      <div class="pref"><div class="pref-copy"><label for="pref-sim_mode"><b>${TH("Keeping fixes")}</b></label><span class="muted" style="flex:1">${TH("Automatic applies fixes that pass quality and privacy checks. Suggest only waits for your approval.")}</span></div>
+        <select id="pref-sim_mode" data-pk="sim_mode" class="hkrec" style="width:230px">${[["auto", "Automatic"], ["suggest", T("Suggest only (I approve)")]].map(([v, l]) => `<option value="${v}" ${(p.sim_mode || "suggest") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       <div class="pref" style="display:block" id="simbox"><span class="spinner"></span></div>
     </div>
     </details>
     </div></section>
     <section id="prefResults" aria-labelledby="prefResultTitle" hidden>
-      <div class="pref-results-heading"><h2 id="prefResultTitle">Search results</h2><span role="status"></span></div>
-      <div class="pref-matches"></div><p class="pref-empty" hidden>Try a different setting name.</p>
+      <div class="pref-results-heading"><h2 id="prefResultTitle">${TH("Search results")}</h2><span role="status"></span></div>
+      <div class="pref-matches"></div><p class="pref-empty" hidden>${TH("Try a different setting name.")}</p>
     </section>
     <div class="pref-actions" hidden><span id="pmsg2" role="status"></span>
-      <button type="button" class="btn" id="prefDiscard">Discard edits</button>
-      <button type="button" class="btn go" id="psave2">Apply preferences</button></div>`;
+      <button type="button" class="btn" id="prefDiscard">${TH("Discard edits")}</button>
+      <button type="button" class="btn go" id="psave2">${TH("Apply preferences")}</button></div>`;
   const devicePanel = box.querySelector("#prefs-devicechecks");
   function mountDeviceChecks() {
     if (!devicePanel.open || !devicePanel.isConnected || !window.mountDeviceChecks) return;
@@ -750,7 +750,7 @@ function renderMorePrefs(p, shortcuts) {
       catch {
         loaded = false;
         const content = panel.querySelector("#" + contentId);
-        content.textContent = "Couldn’t load this section. Close and reopen it to retry.";
+        content.textContent = T("Couldn’t load this section. Close and reopen it to retry.");
       }
     });
   }
@@ -768,8 +768,8 @@ function renderMorePrefs(p, shortcuts) {
     const status = box.querySelector("#webclearStatus");
     clearCache.disabled = true;
     status.textContent = "Clearing…";
-    try { await api("/api/web/clear", {}); status.textContent = "Cache cleared."; }
-    catch { status.textContent = "Couldn’t clear the cache. Try again."; }
+    try { await api("/api/web/clear", {}); status.textContent = T("Cache cleared."); }
+    catch { status.textContent = T("Couldn’t clear the cache. Try again."); }
     finally { clearCache.disabled = false; }
   };
   const testVoice = box.querySelector("#vtest");
@@ -777,7 +777,7 @@ function renderMorePrefs(p, shortcuts) {
     const status = box.querySelector("#vtestStatus");
     const voice = box.querySelector("#pref-voice_name").value;
     testVoice.disabled = true;
-    status.textContent = "Preparing sample…";
+    status.textContent = T("Preparing sample…");
     let url;
     try {
       const response = await fetch("/api/tts", {method:"POST", headers:{"Content-Type":"application/json", "X-MyRecall":"1"},
@@ -792,7 +792,7 @@ function renderMorePrefs(p, shortcuts) {
       status.textContent = "";
     } catch {
       if (url) URL.revokeObjectURL(url);
-      status.textContent = "Couldn’t play the sample. Try again.";
+      status.textContent = T("Couldn’t play the sample. Try again.");
     } finally { testVoice.disabled = false; if (!testVoice.checkVisibility()) status.textContent = ""; }
   });
   wireAppRules(box, p);
@@ -845,20 +845,20 @@ function renderMorePrefs(p, shortcuts) {
     minutes.required = helloDuration.value === "timed";
     $("#helloTimed").hidden = !minutes.required;
     box.closest("#preferences").querySelector("#prefSearch").focus();
-    updateActions("Edits discarded.");
+    updateActions(T("Edits discarded."));
   };
   save.addEventListener("click", async () => {
     if (save.disabled) return;
     minutes.required = helloDuration.value === "timed";
     const invalid = minutes.required && !minutes.validity.valid ? minutes : inputs.find(el => !el.validity.valid);
     if (invalid) {
-      updateActions("Check the highlighted setting before applying.", "error");
+      updateActions(T("Check the highlighted setting before applying."), "error");
       revealPreference(invalid);
       invalid.reportValidity();
       return;
     }
     const body = changes();
-    if (!Object.keys(body).length) { message.textContent = "Nothing changed."; return; }
+    if (!Object.keys(body).length) { message.textContent = T("Nothing changed."); return; }
     saving = true;
     updateActions();
     try {
@@ -882,20 +882,20 @@ function renderMorePrefs(p, shortcuts) {
       const hasEdits = Object.keys(changes()).length > 0;
       saving = false;
       updateActions(hasEdits ? "Saved. Your newer edits still need to be applied."
-        : r.changed.length ? "Preferences applied." : "Nothing changed.", hasEdits ? "dirty" : "saved");
+        : r.changed.length ? T("Preferences applied.") : T("Nothing changed."), hasEdits ? "dirty" : "saved");
       if (!hasEdits && r.changed.includes("hub_style") && r.hub_style === "active" && typeof OVERLAY !== "undefined" && OVERLAY) {
         window.chrome.webview.postMessage("hide");
       }
     } catch (error) {
       if (!box.isConnected) return;
       saving = false;
-      const reason = /Windows Hello|unlock|locked/i.test(error.message) ? "Unlock Capy to apply preferences." : "Couldn’t save preferences.";
+      const reason = /Windows Hello|unlock|locked/i.test(error.message) ? T("Unlock Capy to apply preferences.") : T("Couldn’t save preferences.");
       updateActions(reason + " Your edits are ready to try again.", "error");
     }
   });
   $("#pdel").addEventListener("click", async () => {
-    if ($("#pdelc").value !== "DELETE") return alert("Type DELETE in the box to confirm.");
-    if (!confirm("Permanently delete ALL screen history? This cannot be undone.")) return;
+    if ($("#pdelc").value !== "DELETE") return alert(T("Type DELETE in the box to confirm."));
+    if (!confirm(T("Permanently delete ALL screen history? This cannot be undone."))) return;
     const r = await api("/api/history/delete_all", { confirm: "DELETE" });
     alert(`Deleted ${r.deleted} snapshots.`);
   });
@@ -932,40 +932,40 @@ async function renderPrivacyDashboard() {
   const requests = net.requests || [];
   const ai = d.ai_apps || {enabled: false, requests: []}, aiRows = ai.requests || [];
   el.innerHTML = `<div class="privacy-dashboard">
-    <h3>What Capy records now</h3>
+    <h3>${TH("What Capy records now")}</h3>
     <ul class="privacy-list">${d.recording.map(row => `<li><span class="pref-copy"><b>${esc(row.label)}</b><span class="muted">${esc(row.detail)}</span></span>${onOff(row.on)}</li>`).join("")}</ul>
-    <h3>Never recorded</h3>
+    <h3>${TH("Never recorded")}</h3>
     <ul class="privacy-list">
-      <li><span class="pref-copy"><b>Private browsing windows</b><span class="muted">Skipped before anything is saved.</span></span>${onOff(ex.private_windows)}</li>
-      <li><span class="pref-copy"><b>Secrets in snapshots</b><span class="muted">Card numbers, IBANs, ID numbers, keys and passwords are covered before saving.</span></span>${onOff(ex.redact_secrets)}</li>
-      <li><span class="pref-copy"><b>Apps</b>${chips(ex.apps, "No apps excluded.")}</span></li>
-      <li><span class="pref-copy"><b>Window titles containing</b>${chips(ex.titles, "No title words excluded.")}</span></li>
-      <li><span class="pref-copy"><b>Websites</b>${chips(ex.sites, "No websites excluded.")}</span></li>
+      <li><span class="pref-copy"><b>${TH("Private browsing windows")}</b><span class="muted">${TH("Skipped before anything is saved.")}</span></span>${onOff(ex.private_windows)}</li>
+      <li><span class="pref-copy"><b>${TH("Secrets in snapshots")}</b><span class="muted">${TH("Card numbers, IBANs, ID numbers, keys and passwords are covered before saving.")}</span></span>${onOff(ex.redact_secrets)}</li>
+      <li><span class="pref-copy"><b>${TH("Apps")}</b>${chips(ex.apps, T("No apps excluded."))}</span></li>
+      <li><span class="pref-copy"><b>${TH("Window titles containing")}</b>${chips(ex.titles, T("No title words excluded."))}</span></li>
+      <li><span class="pref-copy"><b>${TH("Websites")}</b>${chips(ex.sites, T("No websites excluded."))}</span></li>
     </ul>
-    <div class="row"><button type="button" class="btn sm" id="privacyEditExclusions">Edit exclusions</button></div>
-    <h3>Disk use</h3>
+    <div class="row"><button type="button" class="btn sm" id="privacyEditExclusions">${TH("Edit exclusions")}</button></div>
+    <h3>${TH("Disk use")}</h3>
     <p class="muted">${formatBytes(d.storage.total)} in all, in <span class="privacy-path">${esc(d.storage.folder)}</span>.</p>
     <ul class="privacy-list privacy-disk">${parts.map(part => `<li><span class="privacy-disk-label">${esc(part.label)}</span>
       <span class="privacy-bar" aria-hidden="true"><span style="width:${Math.max(2, Math.round(part.bytes / largest * 100))}%"></span></span>
-      <span class="privacy-disk-size">${formatBytes(part.bytes)}</span></li>`).join("") || `<li class="muted">Nothing saved yet.</li>`}</ul>
-    <h3>Web requests Shield allowed</h3>
-    <p class="muted">${net.shield ? "Capy Shield is on: only the fixed requests listed below can leave this computer." : "Capy Shield is off: web answers and other features may go online."}
+      <span class="privacy-disk-size">${formatBytes(part.bytes)}</span></li>`).join("") || `<li class="muted">${TH("Nothing saved yet.")}</li>`}</ul>
+    <h3>${TH("Web requests Shield allowed")}</h3>
+    <p class="muted">${net.shield ? T("Capy Shield is on: only the fixed requests listed below can leave this computer.") : T("Capy Shield is off: web answers and other features may go online.")}
       Since ${esc(privacyTime(net.since))}, these are every connection beyond this computer made by Capy’s service. Host names only; what was sent isn’t kept.
       Model downloads you start from Media setup aren’t included.</p>
-    ${requests.length ? `<table class="privacy-requests"><thead><tr><th scope="col">Host</th><th scope="col">Why it was allowed</th><th scope="col">Times</th><th scope="col">Last</th></tr></thead>
+    ${requests.length ? `<table class="privacy-requests"><thead><tr><th scope="col">${TH("Host")}</th><th scope="col">${TH("Why it was allowed")}</th><th scope="col">${TH("Times")}</th><th scope="col">${TH("Last")}</th></tr></thead>
       <tbody>${requests.map(r => `<tr><td>${esc(r.host)}${r.port && r.port !== 443 ? `:${r.port}` : ""}</td><td>${esc(r.reason)}</td><td>${r.count}</td><td>${esc(privacyTime(r.last))}</td></tr>`).join("")}</tbody></table>
       ${requests.length >= net.limit ? `<p class="muted">Showing the latest ${net.limit}.</p>` : ""}`
       : `<p class="privacy-empty">No web requests since ${esc(privacyTime(net.since))}.</p>`}
-    <h3>AI apps that asked to search your memory</h3>
+    <h3>${TH("AI apps that asked to search your memory")}</h3>
     <p class="muted">${ai.enabled ? "AI app access is on. Each request waits for your Allow or Deny in Capy Shield." : "AI app access is off. Other AI apps can’t search Capy."}
       The latest 50 requests are listed. Search text is shown only in Capy Shield.</p>
-    ${aiRows.length ? `<table class="privacy-requests"><thead><tr><th scope="col">App</th><th scope="col">Searched</th><th scope="col">Your answer</th><th scope="col">Results</th><th scope="col">When</th></tr></thead>
+    ${aiRows.length ? `<table class="privacy-requests"><thead><tr><th scope="col">${TH("App")}</th><th scope="col">${TH("Searched")}</th><th scope="col">${TH("Your answer")}</th><th scope="col">${TH("Results")}</th><th scope="col">${TH("When")}</th></tr></thead>
       <tbody>${aiRows.map(r => `<tr><td>${esc(r.client)}</td><td>${esc(r.what)}</td><td>${esc(aiAccessDecision(r.decision))}</td><td>${r.decision === "allowed" ? r.results : "–"}</td><td>${esc(privacyTime(r.ts))}</td></tr>`).join("")}</tbody></table>`
-      : `<p class="privacy-empty">No AI app has asked yet.</p>`}
-    <div class="row"><button type="button" class="btn sm" id="privacyRefresh">Refresh</button></div>
+      : `<p class="privacy-empty">${TH("No AI app has asked yet.")}</p>`}
+    <div class="row"><button type="button" class="btn sm" id="privacyRefresh">${TH("Refresh")}</button></div>
   </div>`;
   $("#privacyRefresh").onclick = () => renderPrivacyDashboard().catch(() => {
-    if (el.isConnected) el.textContent = "Couldn’t load the privacy dashboard. Close and reopen it to retry.";
+    if (el.isConnected) el.textContent = T("Couldn’t load the privacy dashboard. Close and reopen it to retry.");
   });
   $("#privacyEditExclusions").onclick = () => {
     const panel = $("#prefs-exclusions");
@@ -993,7 +993,7 @@ async function renderPrefsHealth() {
         <span style="color:${/running|loaded|plugged in/.test(v) ? "var(--ok)" : /turned off|first use|battery/.test(v) ? "var(--muted)" : "var(--rec)"}">${esc(v)}${h.restarts[k] ? ` · restarted ${h.restarts[k]}×` : ""}</span></div>`).join("")}
       <div class="muted" style="margin-top:8px">Up ${Math.round(h.uptime / 60)} min · storage: ${Object.entries(h.storage_mb).map(([k, v]) => `${esc(k)} ${v >= 1000 ? (v / 1000).toFixed(1) + " GB" : v + " MB"}`).join(" · ")}</div>
       ${h.recent_problems.length ? `<details style="margin-top:8px"><summary class="muted">Recent warnings (${h.recent_problems.length})</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(h.recent_problems.join("\n"))}</pre></details>` : ""}
-      <div class="chat-detail-actions"><button class="btn" type="button" id="copyCapyDiagnostics">Copy diagnostics</button><span role="status"></span></div>
+      <div class="chat-detail-actions"><button class="btn" type="button" id="copyCapyDiagnostics">${TH("Copy diagnostics")}</button><span role="status"></span></div>
     </div>`;
   const copy = $("#copyCapyDiagnostics");
   copy.onclick = async () => {
@@ -1004,23 +1004,23 @@ async function renderPrefsHealth() {
     };
     try {
       await navigator.clipboard.writeText(JSON.stringify(snapshot, null, 2));
-      copy.nextElementSibling.textContent = "Diagnostics copied.";
+      copy.nextElementSibling.textContent = T("Diagnostics copied.");
     } catch {
-      copy.nextElementSibling.textContent = "Couldn’t copy diagnostics.";
+      copy.nextElementSibling.textContent = T("Couldn’t copy diagnostics.");
     }
   };
 }
 
 // ---------------------------------------------------------------- power modes (whole-PC limits; only Apply changes Windows)
 const PWR_ORDER = ["windows", "performance", "balanced", "efficiency", "saver", "custom"];
-const PWR_LABEL = { windows: "Windows default", performance: "Max performance", balanced: "Balanced", efficiency: "Battery efficiency", saver: "Max battery saver" };
+const PWR_LABEL = { windows: T("Windows default"), performance: T("Max performance"), balanced: "Balanced", efficiency: T("Battery efficiency"), saver: T("Max battery saver") };
 const PWR_KNOBS = [
   ["cpu_max", "Max CPU", 20, 100, 5, (v) => `${v}%`],
   ["freq_cap", "CPU speed cap", 0, 3400, 100, (v) => (+v ? `${(v / 1000).toFixed(1)} GHz` : "no cap")],
   ["epp", "Leaning", 0, 100, 5, (v) => (v <= 20 ? "performance" : v >= 80 ? "efficiency" : v < 45 ? "a bit faster" : v > 60 ? "a bit thriftier" : "even")],
-  ["boost", "Turbo boost", 0, 2, 1, (v) => ["off", "on", "aggressive"][v]],
-  ["cores", "Active cores", 25, 100, 5, (v) => `${v}%`],
-  ["saver_at", "Energy saver from", 0, 100, 5, (v) => (+v ? `${v}% battery` : "never")],
+  ["boost", T("Turbo boost"), 0, 2, 1, (v) => ["off", "on", "aggressive"][v]],
+  ["cores", T("Active cores"), 25, 100, 5, (v) => `${v}%`],
+  ["saver_at", T("Energy saver from"), 0, 100, 5, (v) => (+v ? `${v}% battery` : "never")],
 ];
 async function renderPower(keep, status) {
   const el = $("#pwrbox"); if (!el) return;
@@ -1034,34 +1034,34 @@ async function renderPower(keep, status) {
   const sel = keep?.mode || r.mode, b = r.battery || {};
   const custom = keep?.custom || r.custom || {ac:{}, dc:{}};
   const hrs = (m) => (m >= 90 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`);
-  const live = [b.percent != null ? `🔋 ${b.percent}%` : "No battery", b.ac ? (b.charge_w ? `charging at ${b.charge_w} W` : "plugged in") : "on battery",
+  const live = [b.percent != null ? `🔋 ${b.percent}%` : T("No battery"), b.ac ? (b.charge_w ? `charging at ${b.charge_w} W` : "plugged in") : "on battery",
     b.draw_w ? `PC drawing <b>${b.draw_w} W</b>` : "", b.minutes_left ? `about ${hrs(b.minutes_left)} left` : "",
     b.full_wh ? `battery holds ${b.full_wh} Wh` : "",
-    r.engine === "llamacpp" ? "Capy's model: on the CPU (plugged in: fastest)" : `Capy's model: on the NPU (${esc((r.npu_running || r.npu).replace(/_/g, " "))})`].filter(Boolean).join(" · ");
+    r.engine === "llamacpp" ? T("Capy's model: on the CPU (plugged in: fastest)") : `Capy's model: on the NPU (${esc((r.npu_running || r.npu).replace(/_/g, " "))})`].filter(Boolean).join(" · ");
   const knob = (side, [k, label, lo, hi, step, fmt]) => {
     const v = custom[side][k] ?? 0, mx = k === "freq_cap" ? Math.max(hi, r.max_mhz || hi) : hi;
     return `<label class="power-knob"><span>${label}</span><b class="pkv" aria-hidden="true">${fmt(v)}</b>
-      <input type="range" aria-label="${side === "ac" ? "Plugged in" : "On battery"} · ${label}" aria-valuetext="${fmt(v)}" min="${lo}" max="${mx}" step="${step}" value="${v}" data-side="${side}" data-k="${k}"></label>`;
+      <input type="range" aria-label="${side === "ac" ? T("Plugged in") : T("On battery")} · ${label}" aria-valuetext="${fmt(v)}" min="${lo}" max="${mx}" step="${step}" value="${v}" data-side="${side}" data-k="${k}"></label>`;
   };
-  const about = sel === "windows" ? "Capy leaves your Windows power plan and power mode alone." : sel === "custom"
-    ? "Your own limits for plugged in and on battery." : r.presets[sel].about;
+  const about = sel === "windows" ? T("Capy leaves your Windows power plan and power mode alone.") : sel === "custom"
+    ? T("Your own limits for plugged in and on battery.") : r.presets[sel].about;
   el.innerHTML = `<div class="pref" style="display:block">
     <div class="muted" style="margin-bottom:10px">${live}${r.loop ? ` · <span style="color:var(--capy-orange)">${esc(r.loop)}</span>` : ""}</div>
-    <span class="seg" id="pwseg">${PWR_ORDER.map((m) => `<button type="button" data-m="${m}" aria-pressed="${m === sel}" class="${m === sel ? "on" : ""}">${m === "windows" ? "Windows default" : m === "custom" ? "Custom" : esc(r.presets[m].label)}</button>`).join("")}</span>
+    <span class="seg" id="pwseg">${PWR_ORDER.map((m) => `<button type="button" data-m="${m}" aria-pressed="${m === sel}" class="${m === sel ? "on" : ""}">${m === "windows" ? T("Windows default") : m === "custom" ? "Custom" : esc(r.presets[m].label)}</button>`).join("")}</span>
     <div class="muted" style="margin:8px 0 4px">${esc(about)}${r.effective !== r.mode && r.mode === sel ? ` <b>Right now: ${esc(r.presets[r.effective]?.label || r.effective)} (battery is low).</b>` : ""}</div>
     ${sel === "custom" ? `<div class="power-limits">
-      <div><b>Plugged in</b>${PWR_KNOBS.map((k) => knob("ac", k)).join("")}</div>
-      <div><b>On battery</b>${PWR_KNOBS.map((k) => knob("dc", k)).join("")}</div></div>
+      <div><b>${TH("Plugged in")}</b>${PWR_KNOBS.map((k) => knob("ac", k)).join("")}</div>
+      <div><b>${TH("On battery")}</b>${PWR_KNOBS.map((k) => knob("dc", k)).join("")}</div></div>
       <div class="row" style="margin-top:8px"><label for="pwnpu">Capy's NPU</label><select id="pwnpu" class="hkrec" style="width:230px">${r.npu_modes.map((m) => `<option value="${m}" ${custom.npu === m ? "selected" : ""}>${m.replace(/_/g, " ")}${m === "burst" ? " (fastest)" : m === "low_power_saver" ? " (coolest)" : ""}</option>`).join("")}</select></div>` : ""}
     ${sel !== "windows" ? `<div class="row" style="margin-top:12px;gap:8px"><label for="pwbud">Battery power budget (W)</label>
         <input type="number" required id="pwbud" min="0" max="80" step="0.5" value="${keep?.budget_w ?? r.budget_w}" class="hkrec" style="width:80px"> W
         <span class="muted" style="flex:1">0 = off. On battery Capy watches the real power draw and lowers the CPU speed cap until the whole PC stays under this (about 5-8 W is light use on this laptop). On battery this laptop itself allows full power for only 2-4 minutes, then holds heavy work to about 10-11 W, so a budget above that only shapes short bursts. Plugged in, the fixed caps apply</span></div>
       <label class="row" style="margin-top:8px;gap:8px"><input type="checkbox" id="pwstep" ${(keep?.step_down ?? r.step_down) ? "checked" : ""}> Step down as the battery drains:
-        Battery efficiency below <input type="number" required aria-label="Battery efficiency threshold, percent" id="pwlow" min="10" max="80" value="${keep?.step_low ?? r.step_low}" class="hkrec" style="width:64px">%,
-        Max battery saver below <input type="number" required aria-label="Battery saver threshold, percent" id="pwcrit" min="5" max="60" value="${keep?.step_critical ?? r.step_critical}" class="hkrec" style="width:64px">%</label>` : ""}
-    <div class="row" style="margin-top:12px"><button class="btn primary" id="pwapply">Apply</button>
+        Battery efficiency below <input type="number" required aria-label="${TH("Battery efficiency threshold, percent")}" id="pwlow" min="10" max="80" value="${keep?.step_low ?? r.step_low}" class="hkrec" style="width:64px">%,
+        Max battery saver below <input type="number" required aria-label="${TH("Battery saver threshold, percent")}" id="pwcrit" min="5" max="60" value="${keep?.step_critical ?? r.step_critical}" class="hkrec" style="width:64px">%</label>` : ""}
+    <div class="row" style="margin-top:12px"><button class="btn primary" id="pwapply">${TH("Apply")}</button>
       <span class="muted" role="status" id="pwmsg">${sel === r.mode ? (r.mode === "windows" ? "" : `Active${r.plan_is_capy ? " (Capy’s Windows power plan)" : " - but another power plan is selected in Windows now"}.`)
-        : "Nothing changes until you press Apply. Windows default puts your own plan back."}</span></div></div>`;
+        : T("Nothing changes until you press Apply. Windows default puts your own plan back.")}</span></div></div>`;
   const state = () => ({
     mode: el.querySelector("#pwseg .on").dataset.m, custom: JSON.parse(JSON.stringify(custom)),
     budget_w: +(el.querySelector("#pwbud")?.value ?? r.budget_w), step_down: el.querySelector("#pwstep")?.checked ?? r.step_down,
@@ -1097,7 +1097,7 @@ async function renderPower(keep, status) {
       const m2 = el.querySelector("#pwmsg");
       if (!m2 || !m2.isConnected) return;
       const prev = res.before.mode;
-      m2.innerHTML = `Applied${s.mode === "windows" ? ": your own power plan is back" : ""}. <button type="button" class="btn" id="pwundo">Restore previous mode</button>`;
+      m2.innerHTML = `Applied${s.mode === "windows" ? ": your own power plan is back" : ""}. <button type="button" class="btn" id="pwundo">${TH("Restore previous mode")}</button>`;
       const restore = m2.querySelector("#pwundo");
       restore.onclick = async () => {
         const buttons = [...el.querySelectorAll("button, input, select")];
@@ -1118,15 +1118,15 @@ async function renderPower(keep, status) {
 // ---------------------------------------------------------------- Explorer right-click: Find similar files
 async function showSimilar(path) {
   setNav("files");
-  main.innerHTML = `<div class="hub"><div class="empty"><span class="spinner"></span>Finding files like this one…</div></div>`;
+  main.innerHTML = `<div class="hub"><div class="empty"><span class="spinner"></span>${TH("Finding files like this one…")}</div></div>`;
   const r = await api(`/api/files/similar?path=${encodeURIComponent(path)}`);
   const docs = r.files.map((f) => `<div class="doc"><div class="icon ${f.kind}">${KIND[f.kind] || "FILE"}</div><div class="body">` +
     `<div class="name" data-open="${f.id}">${esc(f.name)}</div><div class="where">${esc(f.folder)}</div></div>` +
-    `<div class="acts"><button class="btn" data-open="${f.id}">Open</button><button class="btn" data-reveal="${f.id}">Show in folder</button></div></div>`).join("");
+    `<div class="acts"><button class="btn" data-open="${f.id}">${TH("Open")}</button><button class="btn" data-reveal="${f.id}">${TH("Show in folder")}</button></div></div>`).join("");
   const imgs = r.images.map((f) => `<div class="card" data-open="${f.id}"><img loading="lazy" src="/api/files/thumb/${f.id}" alt=""><div class="meta"><div class="title">${esc(f.name)}</div></div></div>`).join("");
   main.innerHTML = `<div class="hub"><h1 style="font-size:24px;margin:10px 0 4px">Files like ${esc(r.name)}</h1>
     ${docs ? `<div class="docs" style="margin-top:16px">${docs}</div>` : ""}${imgs ? `<div class="grid" style="margin-top:16px">${imgs}</div>` : ""}
-    ${!docs && !imgs ? `<div class="empty">Nothing similar found in your indexed folders.</div>` : ""}</div>`;
+    ${!docs && !imgs ? `<div class="empty">${TH("Nothing similar found in your indexed folders.")}</div>` : ""}</div>`;
 }
 
 // ---------------------------------------------------------------- self-check + model updates
@@ -1139,21 +1139,42 @@ async function renderSelfcheck() {
   const showModelCatalog = (prefs.platform || window.capyRuntimePlatform || "windows") === "windows";
   const dot = { ok: "var(--ok)", warn: "var(--warn)", fail: "var(--rec)" };
   el.innerHTML = `<div class="pref" style="display:block">
-    <div class="row" style="justify-content:space-between"><span>${L ? `Last run ${ago(L.time)}: <b style="color:var(--ok)">${L.summary.ok} OK</b>${L.summary.warn ? ` · <b style="color:var(--warn)">${L.summary.warn} to look at</b>` : ""}${L.summary.fail ? ` · <b style="color:var(--rec)">${L.summary.fail} failed</b>` : ""}` : "Not run yet"}
+    <div class="row" style="justify-content:space-between"><span>${L ? `Last run ${ago(L.time)}: <b style="color:var(--ok)">${L.summary.ok} OK</b>${L.summary.warn ? ` · <b style="color:var(--warn)">${L.summary.warn} to look at</b>` : ""}${L.summary.fail ? ` · <b style="color:var(--rec)">${L.summary.fail} failed</b>` : ""}` : T("Not run yet")}
       <span class="muted"> · runs weekly when plugged in and you're away</span></span>
-      <button class="btn" id="scrun" ${r.running ? "disabled" : ""}>${r.running ? `<span class="spinner"></span>Checking…` : "Run now"}</button></div>
+      <button class="btn" id="scrun" ${r.running ? "disabled" : ""}>${r.running ? `<span class="spinner"></span>Checking…` : T("Run now")}</button></div>
     ${L ? `<div style="margin-top:10px;display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:4px 18px">${L.results.map((x) =>
       `<div class="row" style="gap:8px;flex-wrap:nowrap"><span style="width:8px;height:8px;border-radius:50%;background:${dot[x.status]};flex:none"></span><span style="flex:none">${esc(x.name)}</span><span class="muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(x.detail)}">${esc(x.detail)}</span></div>`).join("")}</div>` : ""}
-    ${showModelCatalog ? `<div style="margin-top:12px"><b>Newer models</b> <span class="muted">${M ? `checked ${ago(M.time)}` : "not checked yet"} · searches only, nothing is downloaded</span>
+    ${showModelCatalog ? `<div style="margin-top:12px"><b>${TH("Newer models")}</b> <span class="muted">${M ? `checked ${ago(M.time)}` : "not checked yet"} · searches only, nothing is downloaded</span>
       ${M && M.suggestions && M.suggestions.length ? `<ul style="margin:6px 0 0;padding-left:18px">${M.suggestions.map((s) =>
         `<li>${esc(s.name)} <span class="muted">· ${esc(s.why)} · ${esc(s.source)}</span></li>`).join("")}</ul>`
-        : `<div class="muted" style="margin-top:4px">${M ? "You're up to date." : ""}</div>`}</div>
-    <label class="row" style="margin-top:8px;color:var(--muted)"><input type="checkbox" id="scmodels" ${prefs.model_updates !== false ? "checked" : ""}> Look for newer models during the weekly check</label>` : ""}</div>`;
-  $("#scrun").addEventListener("click", async () => {
-    await api("/api/selfcheck/run", {}); renderSelfcheck();
-    const t = setInterval(async () => { const s = await api("/api/selfcheck"); if (!s.running) { clearInterval(t); renderSelfcheck(); } }, 2000);
+        : `<div class="muted" style="margin-top:4px">${M ? T("You're up to date.") : ""}</div>`}</div>
+    <label class="row" style="margin-top:8px;color:var(--muted)"><input type="checkbox" id="scmodels" ${prefs.model_updates !== false ? "checked" : ""}> ${TH("Look for newer models during the weekly check")}</label>` : ""}</div>`;
+  $("#scrun").addEventListener("click", async (e) => {
+    const button = e.currentTarget;
+    if (button.disabled) return;
+    button.disabled = true;
+    try { await api("/api/selfcheck/run", {}); }
+    catch (error) { button.disabled = false; return showActionError(button, error, T("Couldn’t start the check. Try again.")); }
+    watchSelfcheck();
+    renderSelfcheck();
   });
-  $("#scmodels")?.addEventListener("change", (e) => api("/api/prefs/all", { model_updates: e.target.checked }));
+  $("#scmodels")?.addEventListener("change", (e) => api("/api/prefs/all", { model_updates: e.target.checked })
+    .catch(error => { e.target.checked = !e.target.checked; showActionError(e.target.closest("label"), error, T("Couldn’t save that. Try again.")); }));
+  if (r.running) watchSelfcheck();
+}
+
+// One poll at a time while a self-check runs, however often Run now is pressed; it ends with the check or the page.
+let selfcheckWatch = null;
+function watchSelfcheck() {
+  if (selfcheckWatch) return;
+  selfcheckWatch = schedulePoll(async () => {
+    if (!$("#scbox")?.isConnected) { selfcheckWatch = null; return false; }
+    const s = await api("/api/selfcheck");
+    if (s.running) return;
+    selfcheckWatch = null;
+    renderSelfcheck();
+    return false;
+  }, 2000);
 }
 
 // ---------------------------------------------------------------- encrypted backup & restore
@@ -1167,49 +1188,53 @@ async function renderBackup() {
   el.innerHTML = `<div class="pref" style="display:block">
     <div class="muted" style="margin-bottom:10px">Saves screen history, meeting notes and settings into one file, encrypted with a passphrase you choose (AES-256),
       You can restore it after reinstalling Capy Space or moving to a new device. Keep the passphrase safe: without it the backup can't be opened by anyone, including you.</div>
-    <div class="row"><b style="min-width:120px">Save to</b><code style="flex:1;overflow:hidden;text-overflow:ellipsis">${esc(r.folder)}</code><button class="btn" id="bkfolder">Change…</button></div>
-    <div class="row" style="margin-top:8px"><b style="min-width:120px">Passphrase</b>
+    <div class="row"><b style="min-width:120px">${TH("Save to")}</b><code style="flex:1;overflow:hidden;text-overflow:ellipsis">${esc(r.folder)}</code><button class="btn" id="bkfolder">${TH("Change…")}</button></div>
+    <div class="row" style="margin-top:8px"><b style="min-width:120px">${TH("Passphrase")}</b>
       <input type="password" id="bkpw" class="hkrec" style="width:220px" placeholder="at least 8 characters" autocomplete="new-password">
       <input type="password" id="bkpw2" class="hkrec" style="width:220px" placeholder="type it again" autocomplete="new-password">
-      <button class="btn go" id="bkgo" ${busy ? "disabled" : ""}>Back up now</button></div>
-    <div id="bkmsg" class="muted" style="margin-top:8px">${busy ? `<span class="spinner"></span>${esc(j.kind === "restore" ? "Restoring" : "Backing up")}: ${esc(j.phase || "")} ${j.total ? `${j.done}/${j.total}` : ""}`
+      <button class="btn go" id="bkgo" ${busy ? "disabled" : ""}>${TH("Back up now")}</button></div>
+    <div id="bkmsg" class="muted" style="margin-top:8px">${busy ? `<span class="spinner"></span>${esc(j.kind === "restore" ? "Restoring" : T("Backing up"))}: ${esc(j.phase || "")} ${j.total ? `${j.done}/${j.total}` : ""}`
       : j.state === "done" ? (j.kind === "restore" ? `Restored: ${j.added} added, ${j.skipped} already here.` : `Saved ${esc(j.path?.split(/[\\/]/).pop() || "")} (${mb(j.size || 0)}).`)
       : j.state === "error" ? `<span style="color:var(--rec)">${esc(j.error)}</span>` : ""}</div>
-    ${r.backups.length ? `<div style="margin-top:12px"><b>Backups in this folder</b>${r.backups.slice(0, 6).map((b) => `<div class="row" style="margin-top:6px">
+    ${r.backups.length ? `<div style="margin-top:12px"><b>${TH("Backups in this folder")}</b>${r.backups.slice(0, 6).map((b) => `<div class="row" style="margin-top:6px">
       <span style="flex:1">${esc(new Date(b.created * 1000).toLocaleString())} · ${b.counts.snapshots ?? 0} snapshots, ${b.counts.meetings ?? 0} meetings · ${mb(b.size)}</span>
-      <button class="btn" data-bkshow="${esc(b.path)}">Show</button><button class="btn" data-bkrestore="${esc(b.path)}">Restore…</button></div>`).join("")}</div>` : ""}
-    <div class="row" style="margin-top:12px"><button class="btn" id="bkpick">Restore from another file…</button>
-      <span class="muted">Existing history stays in place. The restore prompt lets you choose whether to replace current settings.</span></div></div>`;
+      <button class="btn" data-bkshow="${esc(b.path)}">${TH("Show")}</button><button class="btn" data-bkrestore="${esc(b.path)}">${TH("Restore…")}</button></div>`).join("")}</div>` : ""}
+    <div class="row" style="margin-top:12px"><button class="btn" id="bkpick">${TH("Restore from another file…")}</button>
+      <span class="muted">${TH("Existing history stays in place. The restore prompt lets you choose whether to replace current settings.")}</span></div></div>`;
   const poll = () => {
-    const timer = setInterval(async () => {
-      if (!el.isConnected) { clearInterval(timer); return; }
+    schedulePoll(async () => {
+      if (!el.isConnected) return false;
       const s = await api("/api/backup/status");
-      if (!el.isConnected) { clearInterval(timer); return; }
+      if (!el.isConnected) return false;
       if (s.job.state !== "running") {
-        clearInterval(timer);
         renderBackup();
         if ($("#prefs-selfcheck")?.open && !$("#prefs-advanced")?.hidden) renderSelfcheck();
-      } else {
-        el.querySelector("#bkmsg").innerHTML = `<span class="spinner"></span>${s.job.kind === "restore" ? "Restoring" : "Backing up"}: ${esc(s.job.phase || "")} ${s.job.total ? `${s.job.done}/${s.job.total}` : ""}`;
+        return false;
       }
+      el.querySelector("#bkmsg").innerHTML = `<span class="spinner"></span>${s.job.kind === "restore" ? "Restoring" : T("Backing up")}: ${esc(s.job.phase || "")} ${s.job.total ? `${s.job.done}/${s.job.total}` : ""}`;
     }, 800);
   };
-  $("#bkfolder").addEventListener("click", async () => { const x = await api("/api/backup/browse", { mode: "folder" }); if (x.path) renderBackup(); });
+  const backupFailed = error => { if ($("#bkmsg")) $("#bkmsg").textContent = error.message; };
+  $("#bkfolder").addEventListener("click", async () => {
+    try { const x = await api("/api/backup/browse", { mode: "folder" }); if (x.path) renderBackup(); } catch (error) { backupFailed(error); }
+  });
   $("#bkgo").addEventListener("click", async () => {
     const pw = $("#bkpw").value, pw2 = $("#bkpw2").value;
-    if (pw.length < 8) return ($("#bkmsg").textContent = "Use a passphrase of at least 8 characters.");
+    if (pw.length < 8) return ($("#bkmsg").textContent = T("Use a passphrase of at least 8 characters."));
     if (pw !== pw2) return ($("#bkmsg").textContent = "The two passphrases don't match.");
     try { await api("/api/backup/create", { passphrase: pw }); $("#bkpw").value = $("#bkpw2").value = ""; poll(); }
     catch (e) { $("#bkmsg").textContent = e.message; }
   });
   const restore = async (path) => {
     const pw = prompt(`Passphrase for ${path.split(/[\\/]/).pop()}:`); if (!pw) return;
-    const settings = confirm("Also restore the settings saved in this backup? (OK = yes, Cancel = keep this device’s settings)");
+    const settings = confirm(T("Also restore the settings saved in this backup? (OK = yes, Cancel = keep this device’s settings)"));
     try { await api("/api/backup/restore", { path, passphrase: pw, settings }); poll(); } catch (e) { $("#bkmsg").textContent = e.message; }
   };
   el.querySelectorAll("[data-bkrestore]").forEach((b) => b.addEventListener("click", () => restore(b.dataset.bkrestore)));
-  el.querySelectorAll("[data-bkshow]").forEach((b) => b.addEventListener("click", () => api("/api/backup/reveal", { path: b.dataset.bkshow })));
-  $("#bkpick").addEventListener("click", async () => { const x = await api("/api/backup/browse", { mode: "file" }); if (x.path) restore(x.path); });
+  el.querySelectorAll("[data-bkshow]").forEach((b) => b.addEventListener("click", () => api("/api/backup/reveal", { path: b.dataset.bkshow }).catch(backupFailed)));
+  $("#bkpick").addEventListener("click", async () => {
+    try { const x = await api("/api/backup/browse", { mode: "file" }); if (x.path) restore(x.path); } catch (error) { backupFailed(error); }
+  });
   if (busy) poll();
 }
 
@@ -1219,26 +1244,41 @@ async function renderMemory() {
   const r = await _fetch("/api/memory", { headers: { "X-MyRecall": "1" } }).catch(() => null);  // raw: no unlock prompt
   if (!box.isConnected) return;
   if (r && r.status === 423) {
-    box.innerHTML = `<span class="muted">Capy's memory is locked with the rest of your personal data.</span>
-      <button class="btn" type="button" id="memunlock" style="margin-left:8px">Unlock to view</button>`;
+    box.innerHTML = `<span class="muted">${TH("Capy's memory is locked with the rest of your personal data.")}</span>
+      <button class="btn" type="button" id="memunlock" style="margin-left:8px">${TH("Unlock to view")}</button>`;
     $("#memunlock").addEventListener("click", async () => { await requireUnlock().catch(() => {}); renderMemory(); });
     return;
   }
-  let s; try { s = await r.json(); } catch { box.innerHTML = `<span class="muted">Couldn't load the memory.</span>`; return; }
+  let s; try { s = await r.json(); } catch { box.innerHTML = `<span class="muted">${TH("Couldn't load the memory.")}</span>`; return; }
   const p = s.profile || {};
   if (!box.isConnected) return;
   const prof = [p.name && `Name: ${p.name}`, p.city && `Home: ${p.city}`, p.teams?.length && `Teams: ${p.teams.join(", ")}`].filter(Boolean);
   box.innerHTML = `${prof.length ? `<div class="memprof">${prof.map(esc).join(" · ")}</div>` : ""}
     <div class="memlist">${s.items.map((i) => `<div class="memrow"><span>${esc(i.text)}</span>
       <span class="muted">${i.source === "learned" ? "noted from a chat" : "you told me"} · ${new Date(i.updated * 1000).toLocaleDateString()}</span>
-      <button class="btn" type="button" data-memdel="${esc(i.id)}" title="Forget this">✕</button></div>`).join("") ||
-      `<div class="muted">Nothing yet. Try telling Capy “remember that I prefer metric units” or “my team is the Lakers”.</div>`}</div>
-    <div class="row" style="gap:6px;margin-top:8px"><input id="memadd" class="hkrec" style="flex:1" placeholder="Add something for Capy to remember…">
-      <button class="btn" type="button" id="memaddbtn">Remember</button>
-      <button class="btn danger" type="button" id="memclear" ${s.items.length || prof.length ? "" : "disabled"}>Forget everything</button></div>`;
-  box.querySelectorAll("[data-memdel]").forEach((b) => b.addEventListener("click", async () => { await api("/api/memory/delete", { id: b.dataset.memdel }); renderMemory(); }));
-  $("#memaddbtn").addEventListener("click", async () => { const t = $("#memadd").value.trim(); if (t) { await api("/api/memory/add", { text: t }); renderMemory(); } });
-  $("#memclear").addEventListener("click", async () => { if (confirm("Forget everything Capy remembers about you? This can't be undone.")) { await api("/api/memory/clear", {}); renderMemory(); } });
+      <button class="btn" type="button" data-memdel="${esc(i.id)}" title="${TH("Forget this")}">✕</button></div>`).join("") ||
+      `<div class="muted">${TH("Nothing yet. Try telling Capy “remember that I prefer metric units” or “my team is the Lakers”.")}</div>`}</div>
+    <div class="row" style="gap:6px;margin-top:8px"><input id="memadd" class="hkrec" style="flex:1" placeholder="${TH("Add something for Capy to remember…")}">
+      <button class="btn" type="button" id="memaddbtn">${TH("Remember")}</button>
+      <button class="btn danger" type="button" id="memclear" ${s.items.length || prof.length ? "" : "disabled"}>${TH("Forget everything")}</button></div>
+    <div class="muted" role="status" id="memstatus"></div>`;
+  // Every change re-reads the list; a refused one (locked, server error) says why instead of doing nothing.
+  const change = async (button, path, body, fallback) => {
+    if (button.disabled) return;
+    button.disabled = true;
+    try { await api(path, body); await renderMemory(); }
+    catch (error) { button.disabled = false; reportError(error, $("#memstatus"), fallback); }
+  };
+  box.querySelectorAll("[data-memdel]").forEach((b) => b.addEventListener("click", () =>
+    change(b, "/api/memory/delete", { id: b.dataset.memdel }, T("Couldn’t forget that. Try again."))));
+  $("#memaddbtn").addEventListener("click", (e) => {
+    const t = $("#memadd").value.trim();
+    if (t) change(e.currentTarget, "/api/memory/add", { text: t }, T("Couldn’t remember that. Try again."));
+  });
+  $("#memclear").addEventListener("click", (e) => {
+    if (confirm("Forget everything Capy remembers about you? This can't be undone."))
+      change(e.currentTarget, "/api/memory/clear", {}, T("Couldn’t clear the memory. Try again."));
+  });
 }
 
 // ---------------------------------------------------------------- Self-Improvement Memory (Preferences)
@@ -1248,8 +1288,8 @@ async function renderSim() {
   const r = await _fetch("/api/sim/status", { headers: { "X-MyRecall": "1" } }).catch(() => null);  // raw fetch: no unlock prompt just for opening Preferences
   if (!box.isConnected) return;
   if (r && r.status === 423) {
-    box.innerHTML = `<span class="muted">The self-improvement record includes your questions, so it's locked.</span>
-      <button class="btn" type="button" id="simunlock" style="margin-left:8px">Unlock to view</button>`;
+    box.innerHTML = `<span class="muted">${TH("The self-improvement record includes your questions, so it's locked.")}</span>
+      <button class="btn" type="button" id="simunlock" style="margin-left:8px">${TH("Unlock to view")}</button>`;
     $("#simunlock").addEventListener("click", async () => { await requireUnlock().catch(() => {}); renderSim(); });
     return;
   }
@@ -1257,31 +1297,31 @@ async function renderSim() {
   const last = s.rounds.filter((r) => r.round).slice(-1)[0];
   if (!box.isConnected) return;
   box.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
-      <span>Harness <b>v${s.version}</b> · ${s.rounds.filter((r) => r.round).length} round(s)${last ? ` · last ${esc(last.date)}: evolve ${esc(last.base)}${last.heldout ? `, held-out ${esc(last.heldout)}` : ""}` : ""}
+      <span>${TH("Harness")} <b>v${s.version}</b> · ${s.rounds.filter((r) => r.round).length} round(s)${last ? ` · last ${esc(last.date)}: evolve ${esc(last.base)}${last.heldout ? `, held-out ${esc(last.heldout)}` : ""}` : ""}
         · ${s.pending_reports} 👎 waiting · ${s.user_tests} test(s) made from your 👎 · ${esc(s.suite)}</span>
-      <span class="row" style="gap:6px"><button class="btn go" type="button" id="simrun" ${s.running ? "disabled" : ""}>${s.running ? "Running…" : "Run a round now"}</button>
-        <button class="btn" type="button" id="simrevert" ${s.version ? "" : "disabled"}>Undo last change</button></span></div>
+      <span class="row" style="gap:6px"><button class="btn go" type="button" id="simrun" ${s.running ? "disabled" : ""}>${s.running ? "Running…" : T("Run a round now")}</button>
+        <button class="btn" type="button" id="simrevert" ${s.version ? "" : "disabled"}>${TH("Undo last change")}</button></span></div>
     ${s.running ? `<div class="muted" style="margin-top:6px"><span class="spinner"></span>${esc(s.phase)}</div>` : ""}
     ${s.error ? `<div class="muted" style="margin-top:6px;color:var(--rec)">Last round failed: ${esc(s.error)}</div>` : ""}
-    ${s.pending ? `<div class="simpend"><b>A fix is waiting for your approval</b> (round ${s.pending.round}, evolve ${esc(s.pending.base)} → ${esc(s.pending.entry.passed)}, held-out ${esc(s.pending.heldout || "")})
+    ${s.pending ? `<div class="simpend"><b>${TH("A fix is waiting for your approval")}</b> (round ${s.pending.round}, evolve ${esc(s.pending.base)} → ${esc(s.pending.entry.passed)}, held-out ${esc(s.pending.heldout || "")})
       <div>${esc(s.pending.entry.what)}</div><code>${esc(JSON.stringify(s.pending.entry.edits))}</code>
-      <div class="row" style="gap:6px;margin-top:6px"><button class="btn go" type="button" id="simapprove">Approve</button><button class="btn" type="button" id="simreject">Reject</button></div></div>` : ""}
-    ${s.reports?.length ? `<details style="margin-top:8px"><summary>Recent feedback</summary>
+      <div class="row" style="gap:6px;margin-top:6px"><button class="btn go" type="button" id="simapprove">${TH("Approve")}</button><button class="btn" type="button" id="simreject">${TH("Reject")}</button></div></div>` : ""}
+    ${s.reports?.length ? `<details style="margin-top:8px"><summary>${TH("Recent feedback")}</summary>
       ${s.reports.filter(x => x.source_id || x.id).map(x => `<div class="pref"><span>${esc((x.q || x.note || "Feedback").slice(0, 140))}</span>
-        <button type="button" class="btn" data-drop-report="${esc(x.source_id || x.id)}">Remove from learning</button></div>`).join("")}
+        <button type="button" class="btn" data-drop-report="${esc(x.source_id || x.id)}">${TH("Remove from learning")}</button></div>`).join("")}
       <span class="muted" role="status" id="reportStatus"></span></details>` : ""}
     <details style="margin-top:8px" ${s.problems.length ? "open" : ""}><summary class="muted">Memory: ${s.problems.length} problem(s) diagnosed</summary>
       ${s.problems.map((p) => `<div class="simp"><b>${esc(p.id)}</b> ${esc(p.name)} <span class="muted">(opened round ${p.opened_round})</span>
         ${p.attempts.map((a) => `<div class="sima">round ${a.round} · ${esc(a.policy)} · ${esc(a.what)}<br>
-          <span class="muted">predicted ${a.predicted.length}: fixed ${esc(a.fixed.join(", ") || "none")}${a.missed.length ? ` · missed ${esc(a.missed.join(", "))}` : ""} · evolve ${a.passed}/${a.total}</span></div>`).join("")}</div>`).join("") || `<div class="muted">Empty until the first round finds something to fix.</div>`}</details>
-    <details style="margin-top:6px"><summary class="muted">Rounds</summary>${s.rounds.slice().reverse().map((r) => `<div class="sima">${esc(r.date)} · ${r.round ? `round ${r.round}: evolve ${esc(r.base || "")} → ` : ""}${esc(r.event || r.selected_what || "no candidate beat the current harness")}
-      ${(r.candidates || []).length ? `<br><span class="muted">${r.candidates.map((c) => `${esc(c.sample || "")} ${esc(c.problem)} = ${esc(String(c.passed))}${c.screen ? ` (${esc(c.screen)})` : ""}${c.gates_ok === false ? " (broke a privacy gate)" : ""}`).join(" · ")}</span>` : ""}</div>`).join("") || `<div class="muted">None yet.</div>`}</details>`;
+          <span class="muted">predicted ${a.predicted.length}: fixed ${esc(a.fixed.join(", ") || "none")}${a.missed.length ? ` · missed ${esc(a.missed.join(", "))}` : ""} · evolve ${a.passed}/${a.total}</span></div>`).join("")}</div>`).join("") || `<div class="muted">${TH("Empty until the first round finds something to fix.")}</div>`}</details>
+    <details style="margin-top:6px"><summary class="muted">${TH("Rounds")}</summary>${s.rounds.slice().reverse().map((r) => `<div class="sima">${esc(r.date)} · ${r.round ? `round ${r.round}: evolve ${esc(r.base || "")} → ` : ""}${esc(r.event || r.selected_what || "no candidate beat the current harness")}
+      ${(r.candidates || []).length ? `<br><span class="muted">${r.candidates.map((c) => `${esc(c.sample || "")} ${esc(c.problem)} = ${esc(String(c.passed))}${c.screen ? ` (${esc(c.screen)})` : ""}${c.gates_ok === false ? " (broke a privacy gate)" : ""}`).join(" · ")}</span>` : ""}</div>`).join("") || `<div class="muted">${TH("None yet.")}</div>`}</details>`;
   box.querySelectorAll("[data-drop-report]").forEach(b => b.addEventListener("click", async () => {
-    if (!confirm("Remove this answer and its feedback from Capy’s learning data?")) return;
+    if (!confirm(T("Remove this answer and its feedback from Capy’s learning data?"))) return;
     b.disabled = true;
     try {
       const r = await api("/api/sim/feedback/remove", {trace: b.dataset.dropReport});
-      if (!r.ok) throw Error(r.error || "The feedback could not be removed.");
+      if (!r.ok) throw Error(r.error || T("The feedback could not be removed."));
       hub.chat.filter(m => m.trace === b.dataset.dropReport).forEach(m => { m.trace = null; m.fb = null; });
       await renderSim();
     } catch (e) {
@@ -1289,10 +1329,15 @@ async function renderSim() {
       b.disabled = false;
     }
   }));
-  $("#simapprove")?.addEventListener("click", async () => { await api("/api/sim/approve", {}); renderSim(); });
-  $("#simreject")?.addEventListener("click", async () => { const note = prompt("Why not? (optional - SIM remembers this)"); if (note === null) return; await api("/api/sim/reject", { note }); renderSim(); });
-  $("#simrun")?.addEventListener("click", async () => { await api("/api/sim/run", {}); setTimeout(renderSim, 800); });
-  $("#simrevert")?.addEventListener("click", async () => { if (confirm("Undo the last harness change? (Its record stays in the memory.)")) { await api("/api/sim/revert", {}); renderSim(); } });
+  const simAction = async (button, path, body, after = renderSim) => {
+    button.disabled = true;
+    try { await api(path, body); after(); }
+    catch (error) { button.disabled = false; showActionError(button, error, T("That didn’t work. Try again.")); }
+  };
+  $("#simapprove")?.addEventListener("click", (e) => simAction(e.currentTarget, "/api/sim/approve", {}));
+  $("#simreject")?.addEventListener("click", (e) => { const note = prompt(T("Why not? (optional - SIM remembers this)")); if (note === null) return; simAction(e.currentTarget, "/api/sim/reject", { note }); });
+  $("#simrun")?.addEventListener("click", (e) => simAction(e.currentTarget, "/api/sim/run", {}, () => setTimeout(renderSim, 800)));
+  $("#simrevert")?.addEventListener("click", (e) => { if (confirm(T("Undo the last harness change? (Its record stays in the memory.)"))) simAction(e.currentTarget, "/api/sim/revert", {}); });
   if (s.running) setTimeout(() => { if (document.body.contains(box)) renderSim(); }, 3000);
 }
 
@@ -1310,15 +1355,15 @@ function wireAppRules(box, p) {
   const row = ([app = "", seconds = "", days = ""] = []) => {
     const item = document.createElement("div");
     item.className = "app-rule";
-    item.innerHTML = `<input class="hkrec" data-rule="app" list="app-rules-apps" maxlength="120" aria-label="App name" placeholder="App or website">
-      <label class="pref-measure">keep <input class="hkrec" data-rule="days" type="number" min="1" max="3650" aria-label="Days to keep"> days</label>
-      <label class="pref-measure">check every <input class="hkrec" data-rule="seconds" type="number" min="1" max="60" aria-label="Seconds between checks"
-        placeholder="${Number(p.interval_seconds) || 3}" title="Leave blank to use the usual interval"> s</label>
-      <button type="button" class="btn sm app-rule-remove" aria-label="Remove rule">Remove</button>`;
+    item.innerHTML = `<input class="hkrec" data-rule="app" list="app-rules-apps" maxlength="120" aria-label="${TH("App name")}" placeholder="${TH("App or website")}">
+      <label class="pref-measure">keep <input class="hkrec" data-rule="days" type="number" min="1" max="3650" aria-label="${TH("Days to keep")}"> days</label>
+      <label class="pref-measure">check every <input class="hkrec" data-rule="seconds" type="number" min="1" max="60" aria-label="${TH("Seconds between checks")}"
+        placeholder="${Number(p.interval_seconds) || 3}" title="${TH("Leave blank to use the usual interval")}"> s</label>
+      <button type="button" class="btn sm app-rule-remove" aria-label="${TH("Remove rule")}">${TH("Remove")}</button>`;
     const name = item.querySelector('[data-rule="app"]'), every = item.querySelector('[data-rule="seconds"]'),
       keep = item.querySelector('[data-rule="days"]');
     name.value = app; every.value = seconds; keep.value = days;
-    item.querySelector(".app-rule-remove").setAttribute("aria-label", "Remove rule" + (app ? " for " + app : ""));
+    item.querySelector(".app-rule-remove").setAttribute("aria-label", T("Remove rule") + (app ? " for " + app : ""));
     return item;
   };
   const render = () => {
@@ -1330,7 +1375,7 @@ function wireAppRules(box, p) {
     // The check interval is optional; a row needs a name and a number of days.
     const incomplete = rows.some(([name, every, keep]) => (name.value.trim() || every.value || keep.value) &&
       !(name.value.trim() && keep.value && every.validity.valid && keep.validity.valid));
-    store.setCustomValidity(incomplete ? "Finish or remove the incomplete app rule." : "");
+    store.setCustomValidity(incomplete ? T("Finish or remove the incomplete app rule.") : "");
     store.value = rows.filter(([name]) => name.value.trim())
       .map(([name, every, keep]) => `${name.value.replace(/[|\r\n]/g, " ").trim()} |${every.value ? ` ${every.value} ` : " "}| ${keep.value}`).join("\n");
     store.dispatchEvent(new Event("input", {bubbles:true}));

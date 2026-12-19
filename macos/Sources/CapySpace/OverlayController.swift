@@ -74,8 +74,16 @@ final class OverlayController: NSObject {
     private(set) var isShown = false
     private(set) var isReady = false
     private var awaitingReveal = false
-    /// A view asked for before the page was ready, and when: it opens once loaded, unless that's over 30 s later.
-    private var pending: (view: String, at: Date, imageJob: String?)?
+    /// Counts shows and hides, so a show's late "delivered" callback can't reveal the panel for a newer show (which
+    /// would flash the previous page for a frame).
+    private var showGeneration = 0
+    /// The page Capy last opened: the shortcut for the same page hides the hub, another page switches to it.
+    private var currentView: String?
+    /// When the web content process last ended, so a page that keeps crashing doesn't keep popping back up.
+    private var crashTimes: [Date] = []
+    /// A view asked for before the page was ready, and when: it opens once loaded, unless that's over 30 s later (or
+    /// a few seconds, once Capy has said it isn't ready: `explained`).
+    private var pending: (view: String, at: Date, imageJob: String?, explained: Bool)?
     private var warmShowStarted: DispatchTime?
     private var measuringComposer = false
     private var mainResponseOK = false
@@ -132,6 +140,11 @@ final class OverlayController: NSObject {
     /// On screen and in front: the overlay, the side panel (it floats over other apps), or the window while Capy is
     /// the active app.
     var isOnScreen: Bool { isShown && panel.isVisible && (!workspace || NSApp.isActive) }
+    /// On screen and taking the keyboard: the only time the Capy shortcut hides it.
+    var isFocused: Bool { isOnScreen && NSApp.isActive && panel.isKeyWindow }
+    /// The full-screen overlay sits just below the Dock and the menu bar, so when either is set to hide itself, it
+    /// still slides in over Capy (the system's visible frame leaves them out when they stay put).
+    private static let overlayLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) - 1)
 
     /// Reload the hub now (the server restarted), instead of waiting for the next retry.
     func reload() {
@@ -173,7 +186,7 @@ final class OverlayController: NSObject {
 
         panel.title = "Capy Space"
         panel.isFloatingPanel = true
-        panel.level = .statusBar
+        panel.level = Self.overlayLevel
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
@@ -218,11 +231,25 @@ final class OverlayController: NSObject {
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(accessibilityDisplayChanged),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(otherAppActivated(_:)),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil)
     }
 
-    /// Reduce Transparency turned on or off: the docked panel swaps between Liquid Glass and the solid material.
+    /// Reduce Transparency (or Increase Contrast, which turns it on) changed: the docked panel swaps between Liquid
+    /// Glass and the solid material, and the page switches its own translucent tints for solid ones.
     @objc private func accessibilityDisplayChanged() {
         if isSidePanel { installSurface() }
+        sendAppearance()
+    }
+
+    /// A show that macOS didn't let take the keyboard (the wake word, a reply arriving later) never made Capy the
+    /// active app, so `appDidResignActive` can't fire. Treat another app coming forward as clicking away.
+    @objc private func otherAppActivated(_ note: Notification) {
+        let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        guard presentation == .overlay, isShown, !awaitingReveal, !NSApp.isActive,
+              app?.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        hide(restoreFocus: false)
     }
 
     // MARK: Startup
@@ -285,8 +312,18 @@ final class OverlayController: NSObject {
 
     // MARK: Commands (the same verbs as the Windows host: show [view], hide, toggle)
 
-    func toggle(view: String = "home") {
-        isShown ? hide(restoreFocus: true) : show(view: view)
+    /// "Bring Capy to me" (OverlayToggle): hides Capy only when it's on screen and has the keyboard. Otherwise it
+    /// comes forward, and a page other than the one showing opens instead. Nil is the Capy shortcut itself, which
+    /// leaves the page as it was.
+    func toggle(view: String? = nil) {
+        switch OverlayToggle.decide(requested: view, shown: isShown, onScreen: isOnScreen, focused: isFocused,
+                                    currentView: currentView) {
+        case .show(let page): show(view: page)
+        case .focus:
+            if presentation == .overlay { fitPanel() }  // to the display with the pointer
+            focus()
+        case .hide: hide(restoreFocus: true)
+        }
     }
 
     func toggleWorkspace() {
@@ -321,7 +358,7 @@ final class OverlayController: NSObject {
         glass.material = window || docked ? .sidebar : .hudWindow
         glass.state = window || docked ? .followsWindowActiveState : .active
         titlebarDrag.isHidden = !window
-        panel.level = window ? .normal : docked ? .floating : .statusBar
+        panel.level = window ? .normal : docked ? .floating : Self.overlayLevel
         panel.isFloatingPanel = !window
         panel.hasShadow = !(presentation == .overlay)
         panel.collectionBehavior = window ? [.managed, .fullScreenPrimary]
@@ -428,12 +465,9 @@ final class OverlayController: NSObject {
     private func fitPanel() {
         guard let screen = currentScreen() else { return }
         if workspace {
-            let bounds = screen.visibleFrame
-            var frame = workspaceFrame ?? bounds.insetBy(dx: bounds.width * 0.14, dy: bounds.height * 0.12)
-            frame.size.width = min(frame.width, bounds.width)
-            frame.size.height = min(frame.height, bounds.height)
-            frame.origin.x = max(bounds.minX, min(frame.minX, bounds.maxX - frame.width))
-            frame.origin.y = max(bounds.minY, min(frame.minY, bounds.maxY - frame.height))
+            // A window stays on the display where it was left; only a first window follows the pointer.
+            let frame = OverlayLayout.windowFrame(saved: workspaceFrame, visibleFrames: NSScreen.screens.map(\.visibleFrame),
+                                                  pointerVisibleFrame: screen.visibleFrame)
             panel.setFrame(frame, display: false)
         } else if isSidePanel {
             fitSidePanel(to: screen)
@@ -459,18 +493,21 @@ final class OverlayController: NSObject {
         closeQuickLook()
         if view != "home" { selection = nil }
         guard isReady, hub.isHubPage(webView.url?.absoluteString) else {
-            pending = (view, Date(), imageJob)
+            let explain = !webView.isLoading && lastLoadError != nil
+            pending = (view, Date(), imageJob, explain)
             if webView.isLoading { return }  // opens when the load in progress finishes
-            if lastLoadError != nil { explainUnavailable() }
+            if explain { explainUnavailable() }
             load()  // try now instead of waiting for the next retry
             return
         }
-        var message = ["type": "show", "view": view]
+        currentView = view
+        var message = ["type": "show", "view": view, "presentation": presentationName]
         if view == "create", let imageJob, imageJob.range(of: #"^[0-9a-f]{12}$"#, options: .regularExpression) != nil {
             message["job"] = imageJob
         }
         if isShown {  // already up: just switch page
             measuringComposer = false
+            if presentation == .overlay { fitPanel() }  // follow the pointer to another display
             post(message) { [weak self] in self?.deliverSelection() }
             focus()
             return
@@ -482,10 +519,13 @@ final class OverlayController: NSObject {
         fitPanel()
         isShown = true
         awaitingReveal = true
+        showGeneration += 1
+        let generation = showGeneration
         // The page tints the native blur and switches to a solid background with Reduce Transparency.
         message["bg"] = "native"
         post(message) { [weak self] in
-            self?.reveal("delivered")
+            guard let self, self.showGeneration == generation else { return }  // hidden, or shown again, since
+            self.reveal("delivered")
         }
         revealTimer?.invalidate()
         revealTimer = Timer.scheduledTimer(withTimeInterval: 0.16, repeats: false) { [weak self] _ in
@@ -502,6 +542,8 @@ final class OverlayController: NSObject {
         guard isShown else { return }
         isShown = false
         awaitingReveal = false
+        showGeneration += 1
+        currentView = nil
         revealTimer?.invalidate()
         if workspace { workspaceFrame = panel.frame }
         panel.orderOut(nil)
@@ -509,7 +551,8 @@ final class OverlayController: NSObject {
         onVisibilityChange?()
         if restoreFocus, NSApp.isActive {  // never leave the keyboard with an invisible window
             if let previousApp, !previousApp.isTerminated {
-                previousApp.activate(options: [])
+                NSApp.yieldActivation(to: previousApp)
+                previousApp.activate()
             } else {
                 NSApp.hide(nil)
             }
@@ -530,8 +573,13 @@ final class OverlayController: NSObject {
         }
     }
 
+    /// Brings the panel forward with the keyboard. macOS 14 activation is cooperative: a show from a key press gets
+    /// it at once; a show from elsewhere (the wake word, a reply that arrives later) may not, and then the panel is
+    /// still the key window as soon as Capy is activated (a click on it), and `otherAppActivated` hides it if
+    /// another app comes forward instead.
     private func focus() {
-        NSApp.activate(ignoringOtherApps: true)
+        if panel.isMiniaturized { panel.deminiaturize(nil) }
+        NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(webView)
     }
@@ -579,8 +627,27 @@ final class OverlayController: NSObject {
         return hex
     }
 
+    /// The page to reopen after the page reloads under the user: the one they were on, except the window-context
+    /// chooser, which would attach whichever window is in front by then.
+    private var resumeView: String {
+        guard let currentView, currentView != "context" else { return "home" }
+        return currentView
+    }
+
+    /// How the page is presented, so it knows what Esc should do (only the full-screen overlay closes on Esc).
+    private var presentationName: String {
+        switch presentation {
+        case .overlay: return "overlay"
+        case .window: return "window"
+        case .sidePanel: return "side-panel"
+        }
+    }
+
     private func sendAppearance() {
-        var message: [String: Any] = ["type": "appearance", "window": workspace, "panel": isSidePanel]
+        // Reduce Transparency: WebKit doesn't report it to the page (prefers-reduced-transparency), so say it here.
+        var message: [String: Any] = ["type": "appearance", "window": workspace, "panel": isSidePanel,
+                                      "presentation": presentationName,
+                                      "reduceTransparency": NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency]
         if let light = accentHex(.aqua), let dark = accentHex(.darkAqua) {
             message["accent"] = ["light": light, "dark": dark]
         }
@@ -627,9 +694,9 @@ final class OverlayController: NSObject {
         let alert = NSAlert()
         alert.messageText = "Capy Space isn't ready yet"
         alert.informativeText = (lastLoadError ?? "The local service isn't answering.")
-            + "\n\nIt opens as soon as the service on port \(hub.port) is running."
+            + "\n\nTry again in a moment, once the service on port \(hub.port) is running."
         alert.addButton(withTitle: "OK")
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         alert.runModal()
     }
 
@@ -734,7 +801,7 @@ extension OverlayController: WKNavigationDelegate {
         isReady = false
         mainResponseOK = false
         if isShown {  // the page is reloading under the user: hide, and come back once it's loaded
-            pending = ("home", Date(), nil)
+            pending = (resumeView, Date(), nil, false)
             hide(restoreFocus: false)
         }
     }
@@ -753,7 +820,9 @@ extension OverlayController: WKNavigationDelegate {
         sendAppearance()
         if let request = pending {
             pending = nil
-            if Date().timeIntervalSince(request.at) < 30 { show(view: request.view, imageJob: request.imageJob) }
+            if OverlayToggle.pendingShowIsFresh(age: Date().timeIntervalSince(request.at), explained: request.explained) {
+                show(view: request.view, imageJob: request.imageJob)
+            }
         }
     }
 
@@ -767,11 +836,20 @@ extension OverlayController: WKNavigationDelegate {
         scheduleRetry()
     }
 
+    /// The page's process ended (a crash, or macOS reclaiming memory): load it again, and if it was open, open it
+    /// again on the same page. A page that keeps crashing stays closed and reloads with the usual back-off.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        log("web content process ended; reloading")
-        if isShown { hide(restoreFocus: true) }
-        isReady = false
-        load()
+        let now = Date()
+        crashTimes = crashTimes.filter { now.timeIntervalSince($0) < 60 } + [now]
+        let repeated = crashTimes.count > 2
+        log(repeated ? "web content process ended again; reloading without reopening" : "web content process ended; reloading")
+        let view = resumeView
+        let wasShown = isShown
+        isReady = false  // nothing to post to: the page is gone
+        onAnswer?(.ended)  // the page that was answering is gone, so its answer-end never comes
+        if wasShown { hide(restoreFocus: true) }
+        if wasShown && !repeated { pending = (view, now, nil, false) }
+        if repeated { scheduleRetry() } else { load() }
     }
 }
 

@@ -14,9 +14,9 @@ public struct HubTile: Equatable, Sendable {
     }
 
     public let id: String
-    /// The short name under the icon ("Screenshot").
+    /// The name under the icon: the tool's canonical name ("Scrolling screenshot"), on up to two lines.
     public let title: String
-    /// The tool's full name ("Scrolling screenshot") and what it does, for the tooltip and VoiceOver.
+    /// The name the menu's Tools list, the tooltip and VoiceOver use (the same as `title` for every tool today).
     public let name: String
     public let summary: String
     /// An SF Symbols name.
@@ -73,20 +73,23 @@ public enum MenuBarHub {
     ]
     public static let fallbackSymbol = "wrench.and.screwdriver"
 
-    /// Tools used too rarely for the grid: they stay in the menu's All Tools list.
-    /// The window switcher is held-key driven (⌥Tab), so a tile would mostly take room from tools you click.
-    public static let menuOnly: Set<String> = ["app-uninstaller", "switcher"]
+    /// Tiles used too rarely for the grid: they stay in the menu's Tools list. The window switcher is held-key driven
+    /// (⌥Tab), so a tile would mostly take room from tools you click; screen history has its own switch row in the
+    /// popover, so a tile for it would show it twice.
+    public static let menuOnly: Set<String> = ["app-uninstaller", "switcher", "history"]
 
-    /// Short names that fit under a 74 pt tile. Anything else uses its own name.
-    public static let shortTitles: [String: String] = [
-        "scrollshot": "Scrolling",
+    /// One name per destination, the same in the hub, the menu and the web app (DESIGN.md: Naming). The Toolbox's own
+    /// name is used for a tool that isn't listed.
+    public static let canonicalNames: [String: String] = [
         "snippets": "Snippets",
-        "snap": "Windows",
-        "switcher": "Switcher",
-        "filefix": "File fixes",
+        "screenshot": "Screenshot",
+        "scrollshot": "Scrolling screenshot",
+        "snap": "Window layouts",
+        "switcher": "Window switcher",
+        "filefix": "Quick file fixes",
         "dropshelf": "Drop shelf",
         "keep-awake": "Keep awake",
-        "app-uninstaller": "Uninstall app",
+        "app-uninstaller": "Uninstall apps",
     ]
 
     /// The tools in app/toolbox_tools at the time of writing, with their default shortcuts: what the grid shows
@@ -128,10 +131,10 @@ public enum MenuBarHub {
             let order = (row["order"] as? NSNumber)?.intValue ?? last
             last = order
             guard row["on"] as? Bool != false, !shownElsewhere.contains(id), seen.insert(id).inserted else { return nil }
-            let name = (row["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? id
+            let name = canonicalNames[id] ?? (row["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? id
             let label = row["label"] as? String ?? ""
             let summary = row["summary"] as? String ?? ""
-            return HubTile(id: id, title: shortTitles[id] ?? name, name: name, summary: summary,
+            return HubTile(id: id, title: name, name: name, summary: summary,
                            symbol: symbols[id] ?? fallbackSymbol, shortcut: label == "Off" ? "" : label,
                            page: row["page"] as? String ?? "", action: .tool(id), order: order)
         }
@@ -146,25 +149,26 @@ public enum MenuBarHub {
                                  summary: "Act on anything on screen: copy text, look it up, summarize or ask.",
                                  symbol: "cursorarrow.rays", shortcut: clickToDo.description, action: .clickToDo, order: 20))
         }
-        tiles.append(HubTile(id: "captions", title: "Captions", name: "Live Captions",
+        tiles.append(HubTile(id: "captions", title: "Live captions",
                              summary: "Caption and translate any audio playing on this Mac.",
                              symbol: "captions.bubble", shortcut: captions?.description ?? "", action: .captions, order: 45))
-        tiles.append(HubTile(id: "meetings", title: "Meetings", name: "Meeting notes",
+        tiles.append(HubTile(id: "meetings", title: "Meeting notes",
                              summary: "Take notes from a call, and read the ones you took.",
                              symbol: "waveform", page: "meetings", action: .meetings, order: 50))
-        tiles.append(HubTile(id: "history", title: "History", name: "Screen history",
+        tiles.append(HubTile(id: "history", title: "Screen history",
                              summary: "Scroll back through what was on your screen.",
                              symbol: "clock.arrow.circlepath", page: "timeline", action: .history, order: 55))
-        tiles.append(HubTile(id: "create", title: "Images", name: "Image Creator",
+        tiles.append(HubTile(id: "create", title: "Image Creator",
                              summary: "Make or edit a picture from a description, on this Mac.",
                              symbol: "photo.on.rectangle", page: "create", action: .images, order: 58))
         return tiles
     }
 
     /// Core tiles and tool tiles together, by order (ties keep core first, then the Toolbox's order). The grid
-    /// leaves out `menuOnly` tools; the menu's All Tools list passes `includeMenuOnly`.
-    public static func tiles(tools rows: [[String: Any]], core: [HubTile], includeMenuOnly: Bool = false) -> [HubTile] {
+    /// leaves out `menuOnly` tiles; the menu's Tools list passes `includeMenuOnly`.
+    public static func tiles(tools rows: [[String: Any]], core allCore: [HubTile], includeMenuOnly: Bool = false) -> [HubTile] {
         let tools = toolTiles(rows).filter { includeMenuOnly || !menuOnly.contains($0.id) }
+        let core = allCore.filter { includeMenuOnly || !menuOnly.contains($0.id) }
         let all = core.enumerated().map { (0, $0.offset, $0.element) }
             + tools.enumerated().map { (1, $0.offset, $0.element) }
         return all.sorted { ($0.2.order, $0.0, $0.1) < ($1.2.order, $1.0, $1.1) }.map(\.2)

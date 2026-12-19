@@ -30,6 +30,13 @@ async function exercise(page) {
   await page.evaluate(({failRead, mac, rules}) => {
     window.$ = selector => document.querySelector(selector);
     window.main = document.querySelector("main");
+    // Shell helpers from ui.js and app.js, which this fixture doesn't load.
+    window.capyDestinationName = id => ({home:"Ask Capy", timeline:"Screen history", files:"Files", create:"Image Creator",
+      meetings:"Meeting notes", talk:"Voice conversation", settings:"Device settings"})[id] || "";
+    window.capyOnScreen = () => !document.hidden;
+    window.schedulePoll = (task, ms) => { const timer = setInterval(task, ms); return {stop: () => clearInterval(timer), now() {}}; };
+    window.showActionError = (control, error, fallback) => control?.after(String(error?.message || fallback));
+    window.reportError = (error, target, fallback) => { if (target) target.textContent = error?.message || fallback; };
     window.navRevision = 0;
     window.setNav = () => ++window.navRevision;
     window.showShieldSettings = () => { window.openedShield = true; };
@@ -431,7 +438,7 @@ class PreferencesBrowserTests(unittest.TestCase):
         cls.runtime.setUpClass()
 
     def exercise(self, fragment="", fail_read=False, case="", shot=""):
-        hub = ("hub.js", "hub-voice.js", "hub-conversation.js", "hub-web.js", "hub-routing.js")
+        hub = ("markdown.js", "hub.js", "hub-voice.js", "hub-conversation.js", "hub-web.js", "hub-routing.js")
         config = dict(self.runtime.config, scripts=[str(plugins_ui.WEB / name) for name in hub], settingsScript=str(plugins_ui.WEB / "settings.js"), i18nScript=str(plugins_ui.WEB / "i18n.js"),
                       fragment=fragment, failRead=fail_read, case=case, shot=shot,
                       deviceScript=str(plugins_ui.WEB / "devicechecks.js"),

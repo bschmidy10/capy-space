@@ -78,6 +78,7 @@ async function main() {
     document: {querySelector: select, querySelectorAll: () => [], getElementById: (id) => element("#"+id),
       createElement: () => element("#sheet"), body: element("body"), documentElement: {dataset:{}}, addEventListener() {}},
     localStorage: {}, location: {search:""}, navigator:{platform:"Win32"}, URLSearchParams, TextDecoder,
+    MutationObserver: class { observe() {} disconnect() {} },
     fetch: transport, addEventListener() {},
     setNav() {}, setTimeout: (f) => setTimeout(f, 1), clearTimeout,
     requestAnimationFrame: (paint) => setTimeout(() => paint(now()), 1), cancelAnimationFrame: clearTimeout,
@@ -98,10 +99,11 @@ async function main() {
   };
   load("i18n.js"); // T() for UI text
   load("app.js", "function card("); // core DOM helpers and real api(); omit timeline startup
+  run("schedulePoll = () => ({stop() {}, now() {}})"); // polls never advance on the frozen clock, like setInterval
   load("ui.js", "function setNav("); // includes the real 423 / Windows Hello overlay
   run('const KIND = {text:"TXT"}');
   load("settings.js");
-  for (const name of ["hub.js", "hub-voice.js", "hub-conversation.js", "hub-web.js", "hub-routing.js"]) load(name);
+  for (const name of ["markdown.js", "hub.js", "hub-voice.js", "hub-conversation.js", "hub-web.js", "hub-routing.js"]) load(name);
   load("meetings.js"); load("features.js");
   if (init.routeQuestions) {
     context.questions = init.routeQuestions;

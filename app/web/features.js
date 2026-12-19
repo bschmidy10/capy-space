@@ -1,7 +1,7 @@
 "use strict";
 // Saved history, clipboard, meetings, voice, and help views.
 const TYPE_ICON = { screen: "timeline", file: "files", meeting: "meetings", clip: "clipboard" };
-const TYPE_NAME = { screen: "On screen", file: "File", meeting: "Meeting", clip: "Copied" };
+const TYPE_NAME = { screen: T("On screen"), file: "File", meeting: "Meeting", clip: "Copied" };
 const when = (ts) => new Date(ts * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 // ---------------------------------------------------------------- Ask my life
@@ -27,7 +27,7 @@ async function doLifeInline(q, msg) {
   const used = new Set([...text.matchAll(/\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]/g)].flatMap((m) => m[1].split(/\s*,\s*/).map(Number)));
   msg.evidence = src.filter((_, i) => used.has(i + 1));
   msg.content = text; msg.spoken = text.replace(/\[\d+\]/g, "");
-  msg.html = cite(text.trim()) + (used.size ? `<div class="muted" style="margin-top:10px;font-size:12.5px">Sources</div>` + list(used) : "");
+  msg.html = cite(text.trim()) + (used.size ? `<div class="muted" style="margin-top:10px;font-size:12.5px">${TH("Sources")}</div>` + list(used) : "");
   renderConv();
 }
 document.addEventListener("click", (e) => {  // open a cited source: snapshot, file, meeting or clip
@@ -45,15 +45,15 @@ async function openLifeSource(s) {
     if ((await api("/api/lock/status")).locked !== false || revision !== navRevision || $("#capySourcePassage")) return;
     const dialog = document.createElement("dialog");
     dialog.id = "capySourcePassage";
-    dialog.setAttribute("aria-label", "Cited file passage");
-    dialog.innerHTML = `<h2>${esc(s.label || "Cited passage")}</h2>
-      <p class="muted">${s.page ? `Page ${s.page} · ` : ""}${s.ts ? `Indexed file modified ${esc(fmtFull(s.ts))}` : "Indexed passage"}</p>
+    dialog.setAttribute("aria-label", T("Cited file passage"));
+    dialog.innerHTML = `<h2>${esc(s.label || T("Cited passage"))}</h2>
+      <p class="muted">${s.page ? `Page ${s.page} · ` : ""}${s.ts ? `Indexed file modified ${esc(fmtFull(s.ts))}` : T("Indexed passage")}</p>
       <blockquote style="white-space:pre-wrap;overflow-wrap:anywhere;max-width:65ch">${esc(s.text)}</blockquote>
-      <p role="status"></p><button class="btn" data-open-passage>Open file</button> <button class="btn" data-close-passage>Close</button>`;
+      <p role="status"></p><button class="btn" data-open-passage>${TH("Open file")}</button> <button class="btn" data-close-passage>${TH("Close")}</button>`;
     dialog.querySelector("[data-close-passage]").onclick = () => dialog.close();
     dialog.querySelector("[data-open-passage]").onclick = async () => {
       try { await api("/api/files/open", {id:s.id, page:s.page || 0, ...(s.ts ? {mtime:s.ts} : {})}); }
-      catch { if (dialog.isConnected) dialog.querySelector("[role=status]").textContent = "This file may have changed since the passage was indexed."; }
+      catch { if (dialog.isConnected) dialog.querySelector("[role=status]").textContent = T("This file may have changed since the passage was indexed."); }
     };
     dialog.addEventListener("close", () => dialog.remove(), {once:true});
     document.body.append(dialog); showShellDialog(dialog);
@@ -69,8 +69,8 @@ document.addEventListener("keydown", e => {
 });
 
 // ---------------------------------------------------------------- AI clipboard
-const CLIP_ACTS = [["summarize", "Summarize"], ["rewrite", "Rewrite"], ["fix", "Fix grammar"], ["translate", "Translate"],
-  ["table", "Make a table"], ["explain", "Explain"], ["reply", "Draft reply"]];
+const CLIP_ACTS = [["summarize", "Summarize"], ["rewrite", "Rewrite"], ["fix", T("Fix grammar")], ["translate", "Translate"],
+  ["table", T("Make a table")], ["explain", "Explain"], ["reply", T("Draft reply")]];
 
 window.hideClipboard = () => main.querySelector(".clipboard-workspace")?.dispatchEvent(new Event("clipboard-lock"));
 
@@ -78,27 +78,27 @@ function showClipboard(q = "", focus = null) {
   setNav("clipboard");
   const revision = navRevision, pageSize = 30;
   main.innerHTML = `<section class="clipboard-workspace" aria-labelledby="cltitle">
-    <div class="cl-heading"><h1 id="cltitle">Clipboard</h1><details class="cl-manage"><summary>Manage</summary><div class="cl-menu">
-      <button data-skip>Ignore next copy</button><button data-clear disabled>Clear unpinned…</button>
-      <button data-clear-all disabled>Clear including pins…</button></div></details></div>
-    <label class="cl-search">${icon("search")}<input id="clq" type="search" aria-label="Search clipboard"
-      placeholder="Search clipboard" autocomplete="off" spellcheck="false"><kbd aria-hidden="true">Ctrl F</kbd></label>
+    <div class="cl-heading"><h1 id="cltitle">${TH("Clipboard")}</h1><details class="cl-manage"><summary>${TH("Manage")}</summary><div class="cl-menu">
+      <button data-skip>${TH("Ignore next copy")}</button><button data-clear disabled>${TH("Clear unpinned…")}</button>
+      <button data-clear-all disabled>${TH("Clear including pins…")}</button></div></details></div>
+    <label class="cl-search">${icon("search")}<input id="clq" type="search" aria-label="${TH("Search clipboard")}"
+      placeholder="${TH("Search clipboard")}" autocomplete="off" spellcheck="false"><kbd aria-hidden="true">Ctrl F</kbd></label>
     <div class="cl-capture" hidden><span role="status" data-capture-message></span>
-      <button type="button" class="btn sm" data-capture-settings>Clipboard settings</button></div>
+      <button type="button" class="btn sm" data-capture-settings>${TH("Clipboard settings")}</button></div>
     <div class="cl-layout">
-      <section class="cl-library" aria-label="Saved clips">
-        <div class="cl-bar"><h2 data-list-title>Saved clips</h2><button class="btn sm" data-all hidden>All clips</button></div>
-        <div id="clstate" role="status"></div><ul id="cllist" aria-label="Clipboard items"></ul>
-        <div class="cl-pager" hidden><button class="btn sm" data-prev>Previous</button><span data-range></span><button class="btn sm" data-next>Next</button></div>
+      <section class="cl-library" aria-label="${TH("Saved clips")}">
+        <div class="cl-bar"><h2 data-list-title>${TH("Saved clips")}</h2><button class="btn sm" data-all hidden>${TH("All clips")}</button></div>
+        <div id="clstate" role="status"></div><ul id="cllist" aria-label="${TH("Clipboard items")}"></ul>
+        <div class="cl-pager" hidden><button class="btn sm" data-prev>${TH("Previous")}</button><span data-range></span><button class="btn sm" data-next>${TH("Next")}</button></div>
       </section>
-      <section class="cl-preview" aria-label="Selected clip preview"><div class="cl-bar"><h2>Preview</h2><span data-kind></span></div>
+      <section class="cl-preview" aria-label="${TH("Selected clip preview")}"><div class="cl-bar"><h2>${TH("Preview")}</h2><span data-kind></span></div>
         <div data-preview></div></section>
     </div>
-    <div class="cl-footer"><span><kbd>↑</kbd> <kbd>↓</kbd> Select</span><span><kbd>Enter</kbd> Copy</span>
-      <span><kbd>Ctrl 1–9</kbd> Quick copy</span><span role="status" data-notice></span></div>
+    <div class="cl-footer"><span><kbd>↑</kbd> <kbd>↓</kbd> ${TH("Select")}</span><span><kbd>${TH("Enter")}</kbd> ${TH("Copy")}</span>
+      <span><kbd>Ctrl 1–9</kbd> ${TH("Quick copy")}</span><span role="status" data-notice></span></div>
     <dialog data-confirm aria-labelledby="clconfirm"><h2 id="clconfirm"></h2><p data-warning></p>
-      <label data-typed hidden>Type DELETE to confirm<input autocomplete="off" spellcheck="false"></label>
-      <div class="cl-buttons"><button class="btn" data-cancel autofocus>Cancel</button><button class="btn danger" data-erase>Clear unpinned</button></div></dialog>
+      <label data-typed hidden>${TH("Type DELETE to confirm")}<input autocomplete="off" spellcheck="false"></label>
+      <div class="cl-buttons"><button class="btn" data-cancel autofocus>${TH("Cancel")}</button><button class="btn danger" data-erase>${TH("Clear unpinned")}</button></div></dialog>
   </section>`;
   const root = main.firstElementChild, find = selector => root.querySelector(selector);
   const query = find("#clq"), list = find("#cllist"), preview = find("[data-preview]"), state = find("#clstate");
@@ -117,7 +117,7 @@ function showClipboard(q = "", focus = null) {
     body:JSON.stringify(body), signal});
   const path = (row, action) => `/api/clips/${row.id}/${action}`;
   const image = row => row.kind === "image";
-  const label = row => ({image:"Image", files:"Files", rich:"Formatted text", text:"Plain text"})[row.kind] || "Text";
+  const label = row => ({image:"Image", files:"Files", rich:T("Formatted text"), text:T("Plain text")})[row.kind] || "Text";
   function attachmentLabel(row) {
     if (!image(row)) return row.app || label(row);
     // Saved bitmaps carry a generated size label. Other image descriptions stay in the preview.
@@ -140,16 +140,16 @@ function showClipboard(q = "", focus = null) {
       return;
     }
     let text;
-    if (!capture.history) text = "Clipboard history is off. Turn it on in Clipboard settings and apply the change.";
-    else if (capture.paused) text = "Capture is paused. Choose Resume history in the navigation menu to save new copies.";
-    else if (!capture.listening) text = "The clipboard listener is unavailable. Restart Capy Space, then copy again.";
+    if (!capture.history) text = T("Clipboard history is off. Turn it on in Clipboard settings and apply the change.");
+    else if (capture.paused) text = T("Capture is paused. Choose Resume history in the navigation menu to save new copies.");
+    else if (!capture.listening) text = T("The clipboard listener is unavailable. Restart Capy Space, then copy again.");
     else if (typeof capture.reason === "string" && capture.reason.trim()) {
       text = capture.reason.trim();
       if (/skip|privacy|sensitive/i.test(text)) text += " Try copying plain text from an allowed app.";
     } else if (capture.media) {
-      text = capture.images ? "Saving text, images, formatting, and file lists." : "Saving text, formatting, and file lists. Image capture is off.";
+      text = capture.images ? T("Saving text, images, formatting, and file lists.") : T("Saving text, formatting, and file lists. Image capture is off.");
     } else {
-      text = capture.images ? "Saving text and images." : "Saving plain text only.";
+      text = capture.images ? T("Saving text and images.") : T("Saving plain text only.");
     }
     setText(message, text);
     panel.hidden = false;
@@ -188,7 +188,7 @@ function showClipboard(q = "", focus = null) {
     query.value = "";
     offset = 0;
     find("[data-all]").hidden = true;
-    find("[data-list-title]").textContent = "Saved clips";
+    find("[data-list-title]").textContent = T("Saved clips");
     if (locked) {
       state.innerHTML = '<p>Clipboard history is locked. Unlock Capy Space to view your saved clips.</p><button class="btn" data-unlock>Unlock clipboard</button>';
       query.disabled = true;
@@ -203,7 +203,7 @@ function showClipboard(q = "", focus = null) {
   }
   function checkResponse(response) {
     if (response.status === 423) lock();
-    if (!response.ok) throw Error("Clipboard request failed");
+    if (!response.ok) throw Error(T("Clipboard request failed"));
   }
   async function loadImage(row, signal) {
     const box = find("[data-image]");
@@ -216,18 +216,18 @@ function showClipboard(q = "", focus = null) {
       if (!visible() || signal.aborted) return;
       imageUrl = URL.createObjectURL(blob);
       const img = document.createElement("img");
-      img.alt = row.text || "Saved clipboard image";
-      img.onerror = () => { if (!signal.aborted) box.textContent = "Image preview unavailable."; };
+      img.alt = row.text || T("Saved clipboard image");
+      img.onerror = () => { if (!signal.aborted) box.textContent = T("Image preview unavailable."); };
       img.src = imageUrl;
       box.replaceChildren(img);
-    } catch { if (!signal.aborted && visible()) box.textContent = "Image preview unavailable."; }
+    } catch { if (!signal.aborted && visible()) box.textContent = T("Image preview unavailable."); }
   }
   function renderPreview() {
     const row = current();
     const kindLabel = row ? label(row) + pinHint(row) + (offPage ? " · Outside this page" : "") : "";
     if (row && shown && row.id === shown.id && row.text === shown.text && row.kind === shown.kind) {
       if (row.ts !== shown.ts) setText(preview.querySelector(".cl-meta time"), when(row.ts));
-      if (row.app !== shown.app) setText(preview.querySelector(".cl-meta strong"), row.app || "Unknown app");
+      if (row.app !== shown.app) setText(preview.querySelector(".cl-meta strong"), row.app || T("Unknown app"));
       shown = row;
       setText(find("[data-kind]"), kindLabel);
       const pin = find("[data-pin]");
@@ -238,16 +238,16 @@ function showClipboard(q = "", focus = null) {
     if (!row) return;
     detail = new AbortController(); shown = row;
     find("[data-kind]").textContent = kindLabel;
-    preview.innerHTML = `<div class="cl-meta"><strong>${esc(row.app || "Unknown app")}</strong><time>${esc(when(row.ts))}</time></div>
+    preview.innerHTML = `<div class="cl-meta"><strong>${esc(row.app || T("Unknown app"))}</strong><time>${esc(when(row.ts))}</time></div>
       ${image(row) ? '<div data-image>Loading image…</div>' : '<pre class="cliptext" tabindex="0" aria-label="Clip content"></pre>'}
-      <div class="cl-buttons"><button class="btn go" data-primary>${({text:"Copy text", rich:"Copy with formatting", files:"Copy files", image:"Copy image"})[row.kind] || "Copy clip"}</button>
-        ${row.kind !== "text" ? `<button class="btn" data-plain>${({rich:"Copy as plain text", files:"Copy full paths as text", image:"Copy description as text"})[row.kind] || "Copy as plain text"}</button>` : ""}
-        <button class="btn" data-use-capy>Use in Capy</button>
-        <button class="btn" aria-keyshortcuts="Alt+P" title="Pin or unpin (Alt+P)" data-pin>${row.pinned ? "Unpin" : "Pin"}</button><button class="btn" aria-keyshortcuts="Alt+Delete" title="Delete this clip (Alt+Delete)" data-del>Delete</button></div>
-      ${row.kind === "text" && row.text ? `<details class="cl-actions"><summary>AI actions</summary><div class="cl-action-body">
+      <div class="cl-buttons"><button class="btn go" data-primary>${({text:T("Copy text"), rich:T("Copy with formatting"), files:T("Copy files"), image:T("Copy image")})[row.kind] || T("Copy clip")}</button>
+        ${row.kind !== "text" ? `<button class="btn" data-plain>${({rich:T("Copy as plain text"), files:T("Copy full paths as text"), image:T("Copy description as text")})[row.kind] || T("Copy as plain text")}</button>` : ""}
+        <button class="btn" data-use-capy>${TH("Use in Capy")}</button>
+        <button class="btn" aria-keyshortcuts="Alt+P" title="${TH("Pin or unpin (Alt+P)")}" data-pin>${row.pinned ? "Unpin" : "Pin"}</button><button class="btn" aria-keyshortcuts="Alt+Delete" title="${TH("Delete this clip (Alt+Delete)")}" data-del>${TH("Delete")}</button></div>
+      ${row.kind === "text" && row.text ? `<details class="cl-actions"><summary>${TH("AI actions")}</summary><div class="cl-action-body">
         ${CLIP_ACTS.map(([a,l]) => `<button class="btn sm" data-act="${a}">${l}</button>`).join("")}
-        <label>Translate to <select id="cllang">${["English","Spanish","French","German","Italian","Portuguese","Japanese","Chinese","Korean"].map(l => `<option>${l}</option>`).join("")}</select></label>
-        </div></details><div class="clipout" aria-label="Action result"></div>` : ""}`;
+        <label>${TH("Translate to")} <select id="cllang">${["English","Spanish","French","German","Italian","Portuguese","Japanese","Chinese","Korean"].map(l => `<option>${l}</option>`).join("")}</select></label>
+        </div></details><div class="clipout" aria-label="${TH("Action result")}"></div>` : ""}`;
     if (image(row)) loadImage(row, detail.signal);
     else find(".cliptext").textContent = row.text;
   }
@@ -296,7 +296,7 @@ function showClipboard(q = "", focus = null) {
       }
       const sample = row.text.replace(/\s+/g, " ").trim().slice(0, 120);
       setText(li.querySelector("strong"), sample || label(row));
-      setText(li.querySelector("small"), (row.pinned ? "Pinned · " : "") + (row.app || "Unknown app") + " · " + when(row.ts));
+      setText(li.querySelector("small"), (row.pinned ? "Pinned · " : "") + (row.app || T("Unknown app")) + " · " + when(row.ts));
       li.querySelector("[data-select]").setAttribute("aria-pressed", String(row.id === selected));
       li.querySelector("[data-copy]").setAttribute("aria-label", "Copy " + (image(row) ? "image" : sample.slice(0,45) || "clip"));
       const key = li.querySelector("kbd");
@@ -358,11 +358,11 @@ function showClipboard(q = "", focus = null) {
           (list.querySelector('[aria-pressed="true"]') || query).focus({preventScroll:true});
         }
       }
-      setText(state, rows.length ? "" : linked ? "This saved clip is no longer available." :
-        query.value.trim() ? "No matching clips." : "Your clipboard history is empty.");
+      setText(state, rows.length ? "" : linked ? T("This saved clip is no longer available.") :
+        query.value.trim() ? T("No matching clips.") : T("Your clipboard history is empty."));
       allowClear(!!rows.length || !!query.value || !!linked);
       find("[data-all]").hidden = !linked;
-      setText(find("[data-list-title]"), linked ? "Linked clip" : query.value.trim() ? "Search results" : "Saved clips");
+      setText(find("[data-list-title]"), linked ? T("Linked clip") : query.value.trim() ? T("Search results") : T("Saved clips"));
       find(".cl-pager").hidden = !offset && !more;
       find("[data-prev]").disabled = !offset;
       find("[data-next]").disabled = !more;
@@ -380,11 +380,11 @@ function showClipboard(q = "", focus = null) {
   function startPage(delay = 0) {
     reset();
     if (clearedFilter) {
-      state.textContent = "Search again or choose All clips.";
+      state.textContent = T("Search again or choose All clips.");
       find("[data-all]").hidden = false;
       return;
     }
-    state.textContent = "Loading clips…";
+    state.textContent = T("Loading clips…");
     if (delay) timer = setTimeout(load, delay); else load();
   }
   async function change(row, action, body, success) {
@@ -399,12 +399,12 @@ function showClipboard(q = "", focus = null) {
       if (result.error || result.ok === false) throw Error();
       if (["pin", "delete", "clear"].includes(action)) await load();
       if (visible() && !request.signal.aborted) notice.textContent = success;
-    } catch { if (visible() && !request.signal.aborted) notice.textContent = "Couldn’t complete that action. Try again."; }
+    } catch { if (visible() && !request.signal.aborted) notice.textContent = T("Couldn’t complete that action. Try again."); }
     finally { if (write === request) write = null; }
   }
   function copy(row, plain = false) {
     if (!row) return;
-    const format = plain ? ({files:"Full file paths as plain text", image:"Image description as plain text"})[row.kind] || "Plain text" : label(row);
+    const format = plain ? ({files:T("Full file paths as plain text"), image:T("Image description as plain text")})[row.kind] || "Plain text" : label(row);
     change(row, "copy", {plain}, format + " from " + (row.app || "unknown app") + " copied to the clipboard.");
   }
   async function runAction(row, action) {
@@ -419,13 +419,13 @@ function showClipboard(q = "", focus = null) {
       const answer = await readToolAnswer(response, text => { if (visible() && !request.signal.aborted) result.textContent = text; });
       if (!visible() || request.signal.aborted) return;
       const button = document.createElement("button");
-      button.className = "btn sm go"; button.textContent = "Copy result"; out.append(button);
+      button.className = "btn sm go"; button.textContent = T("Copy result"); out.append(button);
       button.onclick = () => {
         if (!request.signal.aborted && current()?.id === row.id) {
-          return change(row, "copy-result", {text:answer.trim()}, "Transformed text copied to the clipboard.");
+          return change(row, "copy-result", {text:answer.trim()}, T("Transformed text copied to the clipboard."));
         }
       };
-    } catch { if (visible() && !request.signal.aborted) out.textContent = "Couldn’t finish this action. Try again."; }
+    } catch { if (visible() && !request.signal.aborted) out.textContent = T("Couldn’t finish this action. Try again."); }
   }
 
   root.addEventListener("click", async event => {
@@ -456,18 +456,18 @@ function showClipboard(q = "", focus = null) {
     if ("skip" in d) {
       find(".cl-manage").open = false;
       find(".cl-manage summary").focus();
-      return change(null, "skip-next", {}, "The next copy will be skipped.");
+      return change(null, "skip-next", {}, T("The next copy will be skipped."));
     }
     if ("clear" in d || "clearAll" in d) {
       const all = "clearAll" in d;
       find(".cl-manage").open = false;
-      find("#clconfirm").textContent = all ? "Delete all clips, including pins?" : "Clear unpinned clips?";
-      find("[data-warning]").textContent = all ? "Every saved clip and pin will be permanently deleted." :
-        "This permanently deletes all unpinned clips, including clips outside this search. Pinned clips stay in history.";
+      find("#clconfirm").textContent = all ? T("Delete all clips, including pins?") : T("Clear unpinned clips?");
+      find("[data-warning]").textContent = all ? T("Every saved clip and pin will be permanently deleted.") :
+        T("This permanently deletes all unpinned clips, including clips outside this search. Pinned clips stay in history.");
       find("[data-typed]").hidden = !all;
       find("[data-typed] input").value = "";
       find("[data-erase]").disabled = all;
-      find("[data-erase]").textContent = all ? "Delete all clips" : "Clear unpinned";
+      find("[data-erase]").textContent = all ? T("Delete all clips") : T("Clear unpinned");
       if (!confirm.open) showShellDialog(confirm);
       return;
     }
@@ -477,7 +477,7 @@ function showClipboard(q = "", focus = null) {
       confirm.close();
       find(".cl-manage summary").focus();
       if ("erase" in d) change(null, "clear", all ? {confirm:"DELETE"} : {confirm:"DELETE", keep_pinned:true},
-        all ? "All clips cleared." : "Unpinned clips cleared.");
+        all ? T("All clips cleared.") : T("Unpinned clips cleared."));
       return;
     }
     const li = button.closest("[data-clip]");
@@ -486,8 +486,8 @@ function showClipboard(q = "", focus = null) {
     if ("useCapy" in d) return window.useInCapy({kind:"clip", id:row.id, label:attachmentLabel(row)});
     if ("select" in d) select(row);
     if ("copy" in d || "primary" in d || "plain" in d) copy(row, "plain" in d);
-    if ("pin" in d) change(row, "pin", {pinned:!row.pinned}, row.pinned ? "Clip unpinned." : "Clip pinned.");
-    if ("del" in d) change(row, "delete", {}, "Clip deleted.");
+    if ("pin" in d) change(row, "pin", {pinned:!row.pinned}, row.pinned ? T("Clip unpinned.") : T("Clip pinned."));
+    if ("del" in d) change(row, "delete", {}, T("Clip deleted."));
     if (CLIP_ACTS.some(([key]) => key === d.act)) runAction(row, d.act);
   });
   find("[data-typed] input").oninput = e => { find("[data-erase]").disabled = e.target.value !== "DELETE"; };
@@ -520,7 +520,7 @@ function showClipboard(q = "", focus = null) {
     } else if (atList && !e.ctrlKey && e.key === "Enter") {
       e.preventDefault(); if (!e.repeat) copy(onRow ? rows.find(r => r.id === +e.target.closest("li").dataset.clip) : current(), e.shiftKey);
     } else if (onRow && !e.ctrlKey && e.key === "Delete") {
-      e.preventDefault(); if (!e.repeat) change(current(), "delete", {}, "Clip deleted.");
+      e.preventDefault(); if (!e.repeat) change(current(), "delete", {}, T("Clip deleted."));
     }
   });
   list.onfocusin = e => { if (e.target.matches("[data-select]")) select(rows.find(r => r.id === +e.target.closest("li").dataset.clip)); };
@@ -553,14 +553,14 @@ function showClipboard(q = "", focus = null) {
 }
 
 // ---------------------------------------------------------------- live voice conversation
-const TALK_STATE = { listening: "Listening…", thinking: "Thinking…", speaking: "Speaking (just talk to interrupt)", off: "Conversation ended" };
+const TALK_STATE = { listening: "Listening…", thinking: "Thinking…", speaking: T("Speaking (just talk to interrupt)"), off: T("Conversation ended") };
 async function showTalk(alreadyStarted = false) {
   setNav("talk");
   main.innerHTML = `<div class="hub talk"><div class="orb" id="orb"><div class="orbcore" id="tcapy">${capy(92, "listening", false)}</div></div>
-    <h1 id="tstate" style="font-size:22px;text-align:center;margin:6px 0 2px">Starting…</h1>
-    <p class="muted" style="text-align:center">Say “stop” or “goodbye” to end the conversation.</p>
+    <h1 id="tstate" style="font-size:22px;text-align:center;margin:6px 0 2px">${TH("Starting…")}</h1>
+    <p class="muted" style="text-align:center">${TH("Say “stop” or “goodbye” to end the conversation.")}</p>
     <div id="tturns" class="tturns"></div>
-    <div class="row" style="justify-content:center;margin-top:14px"><button class="btn danger" id="tend">End conversation</button><button class="btn" id="tback">Back to chat</button></div></div>`;
+    <div class="row" style="justify-content:center;margin-top:14px"><button class="btn danger" id="tend">${TH("End conversation")}</button><button class="btn" id="tback">${TH("Back to chat")}</button></div></div>`;
   const orb = $("#orb"), end = $("#tend"), back = $("#tback"), label = $("#tstate");
   let active = true;
   const stop = async leave => {
@@ -570,9 +570,9 @@ async function showTalk(alreadyStarted = false) {
       if (!orb.isConnected) return;
       active = false;
       if (leave) return showHome();
-      end.textContent = "Start again";
+      end.textContent = T("Start again");
       label.textContent = TALK_STATE.off;
-    } catch { label.textContent = "Couldn’t stop the conversation. Try again."; }
+    } catch { label.textContent = T("Couldn’t stop the conversation. Try again."); }
     finally { end.disabled = back.disabled = false; }
   };
   end.onclick = () => active ? stop(false) : showTalk();
@@ -581,7 +581,7 @@ async function showTalk(alreadyStarted = false) {
     end.disabled = back.disabled = true;
     try { await api("/api/convo/start", {}); }
     catch {
-      active = false; end.textContent = "Try again"; label.textContent = "Couldn’t start the conversation.";
+      active = false; end.textContent = T("Try again"); label.textContent = T("Couldn’t start the conversation.");
       return;
     } finally { end.disabled = back.disabled = false; }
   }
@@ -594,11 +594,11 @@ async function showTalk(alreadyStarted = false) {
     if (!orb.isConnected || !active) return;
     orb.className = "orb " + s.state; orb.style.setProperty("--lv", s.level);
     const cp = $("#tcapy .capy"); if (cp) cp.className = "capy " + ({ listening: "listening", thinking: "thinking", speaking: "speaking" }[s.state] || "still");
-    $("#tstate").textContent = s.pending ? "Waiting for your yes or no…" : TALK_STATE[s.state] || s.state;
+    $("#tstate").textContent = s.pending ? T("Waiting for your yes or no…") : TALK_STATE[s.state] || s.state;
     $("#tturns").innerHTML = s.turns.filter((t) => t.text).map((t) => `<div class="msg ${t.who === "you" ? "me" : "ai"}">${esc(t.text)}</div>`).join("") +
       (s.partial ? `<div class="msg me" style="opacity:.6">${esc(s.partial)}…</div>` : "");
     $("#tturns").lastElementChild?.scrollIntoView({ block: "nearest" });
-    if (!s.active) { active = false; end.textContent = "Start again"; return; }
+    if (!s.active) { active = false; end.textContent = T("Start again"); return; }
     setTimeout(tick, 300);
   };
   tick();
@@ -610,13 +610,13 @@ const STEP_ICON = { list_windows: "screen", read_window: "screen", focus_window:
   rename_file: "files", move_file: "files", search_history: "timeline", ask_user: "chat", done: "whatsnew" };
 async function showAgent(task = "") {
   setNav("agent");
-  main.innerHTML = `<div class="hub"><h1 style="font-size:24px;margin:10px 0 4px">Do it for me</h1>
+  main.innerHTML = `<div class="hub"><h1 style="font-size:24px;margin:10px 0 4px">${TH("Do it for me")}</h1>
     <p class="muted">Describe a task. Capy can inspect your apps to plan the steps. Anything that
-      changes something (opening, clicking, typing, renaming) waits for your <b>Approve</b>. It never types passwords or card numbers, never presses Esc,
+      changes something (opening, clicking, typing, renaming) waits for your <b>${TH("Approve")}</b>. It never types passwords or card numbers, never presses Esc,
       and stops after 30 steps.</p>
     <form class="ask" id="agform" style="margin-top:14px"><textarea id="agq" rows="2" placeholder="e.g. Open Notepad and write a shopping list: eggs, milk, bread · Rename my newest screenshots by what's in them">${esc(task)}</textarea>
-      <div class="askbar"><label class="muted" title="Use Inkling 2 Mini to plan each step"><input type="checkbox" id="agcareful"> Use Deep Think for planning</label><span class="row">
-      <button class="btn danger" type="button" id="agstop" hidden>Stop</button><button class="btn go" type="submit">Start</button></span></div></form>
+      <div class="askbar"><label class="muted" title="${TH("Use Inkling 2 Mini to plan each step")}"><input type="checkbox" id="agcareful"> ${TH("Use Deep Think for planning")}</label><span class="row">
+      <button class="btn danger" type="button" id="agstop" hidden>${TH("Stop")}</button><button class="btn go" type="submit">${TH("Start")}</button></span></div></form>
     <div id="agsteps" class="docs" style="margin-top:14px"></div></div>`;
   const pane = $("#agsteps"), view = navRevision;
   const onPage = () => navRevision === view && $("#agsteps") === pane;
@@ -640,10 +640,10 @@ async function showAgent(task = "") {
       <span class="chip ${st.status === "failed" || st.status === "blocked" ? "err" : st.status === "skipped" ? "busy" : ""}">${esc(st.status || "…")}</span></div>`).join("");
     const p = s.pending;
     const card = !p ? "" : p.kind === "question"
-      ? `<div class="mrec on"><b>${esc(p.question)}</b><div class="row" style="margin-top:8px"><input id="agans" class="hkrec" style="flex:1;width:auto"><button class="btn go" id="agsend">Answer</button><button class="btn" id="agno">Stop</button></div></div>`
+      ? `<div class="mrec on"><b>${esc(p.question)}</b><div class="row" style="margin-top:8px"><input id="agans" class="hkrec" style="flex:1;width:auto"><button class="btn go" id="agsend">${TH("Answer")}</button><button class="btn" id="agno">${TH("Stop")}</button></div></div>`
       : `<div class="mrec on"><div class="muted" style="font-size:12px">Step ${s.steps.length} · ${esc(p.thought || "")}</div><b style="font-size:16px">${esc(p.describe)}</b>
-         <div class="row" style="margin-top:10px"><button class="btn go" id="agyes">Approve</button><button class="btn" id="agskip">Skip</button><button class="btn danger" id="agno">Stop task</button></div></div>`;
-    const tail = live && !p ? `<div class="muted"><span class="spinner"></span>${s.state === "acting" ? "Running the approved step…" : "Planning the next step…"}</div>`
+         <div class="row" style="margin-top:10px"><button class="btn go" id="agyes">${TH("Approve")}</button><button class="btn" id="agskip">${TH("Skip")}</button><button class="btn danger" id="agno">${TH("Stop task")}</button></div></div>`;
+    const tail = live && !p ? `<div class="muted"><span class="spinner"></span>${s.state === "acting" ? T("Running the approved step…") : T("Planning the next step…")}</div>`
       : s.outcome ? `<div class="manswer" role="status">${s.outcome === "verified" ? "✓ " : ""}${esc(s.summary)}</div>`
       : !live && s.state !== "idle" ? `<div class="muted" role="status">${esc(s.steps.at(-1)?.result || s.state)}</div>` : "";
     pane.innerHTML = steps + card + tail;
@@ -698,17 +698,17 @@ async function showAgent(task = "") {
 // ---------------------------------------------------------------- onboarding tour + what's new
 const UPDATE_KEY = "workspace-navigation";
 const RECENT_UPDATES = [
-  ["Navigation", ["Find a page or tool from the Go to menu. Use back and forward to revisit workspaces."]],
-  ["Window context", ["Review the current window’s name and choose Use window before sending a question."]],
-  ["Image Creator on Mac", ["Image generation retries on CPU when Metal can’t start."]],
+  ["Navigation", [T("Find a page or tool from the Go to menu. Use back and forward to revisit workspaces.")]],
+  [T("Window context"), [T("Review the current window’s name and choose Use window before sending a question.")]],
+  [T("Image Creator on Mac"), [T("Image generation retries on CPU when Metal can’t start.")]],
 ];
 const TOUR = [
-  ["Navigate Capy Space", "Use the sidebar or open Go to to find a page or tool.", null],
-  ["Ask Capy", "Type a question or use the microphone to dictate. Select Window to add an open window as a source.", () => showHome()],
-  ["Screen history", "Search saved snapshots or use Rewind to revisit a moment.", () => openTile("timeline")],
-  ["Meeting notes", "Start a recording to create a transcript, summary, and action items.", () => showMeetings()],
-  ["Clipboard", "Search or pin clips. Select a clip and press Enter to copy it.", () => showClipboard()],
-  ["Privacy controls", "Review device unlock, capture exclusions, and backups in Settings.", () => showPrefs()],
+  [T("Navigate Capy Space"), T("Use the sidebar or open Go to to find a page or tool."), null],
+  [T("Ask Capy"), T("Type a question or use the microphone to dictate. Select Window to add an open window as a source."), () => showHome()],
+  [T("Screen history"), T("Search saved snapshots or use Rewind to revisit a moment."), () => openTile("timeline")],
+  [T("Meeting notes"), T("Start a recording to create a transcript, summary, and action items."), () => showMeetings()],
+  ["Clipboard", T("Search or pin clips. Select a clip and press Enter to copy it."), () => showClipboard()],
+  [T("Privacy controls"), T("Review device unlock, capture exclusions, and backups in Settings."), () => showPrefs()],
 ];
 function startTour(i = 0) {
   if (document.querySelector(".tour-dialog")) return;
@@ -743,9 +743,9 @@ function startTour(i = 0) {
 }
 function showWhatsNew() {
   setNav("whatsnew"); localStorage.mrSeen = UPDATE_KEY; $("#wnBtn")?.classList.remove("dot-new");
-  main.innerHTML = `<div class="hub"><h1 style="font-size:24px;margin:10px 0 14px">What's new</h1>${RECENT_UPDATES.map(([v, items]) =>
+  main.innerHTML = `<div class="hub"><h1 style="font-size:24px;margin:10px 0 14px">${TH("What's new")}</h1>${RECENT_UPDATES.map(([v, items]) =>
     `<div class="pref" style="display:block;margin-bottom:10px"><b>${esc(v)}</b><ul style="margin:6px 0 0;padding-left:18px;line-height:1.7">${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("")}
-    <button class="btn go" id="wntour">Take the tour</button></div>`;
+    <button class="btn go" id="wntour">${TH("Take the tour")}</button></div>`;
   $("#wntour").addEventListener("click", () => startTour(0));
 }
 function showReport() {
@@ -775,7 +775,7 @@ function showReport() {
       close.focus();
     } catch {
       save.disabled = false;
-      feedback.textContent = "Couldn’t save the report. Try again.";
+      feedback.textContent = T("Couldn’t save the report. Try again.");
     }
   };
   showShellDialog(dialog);

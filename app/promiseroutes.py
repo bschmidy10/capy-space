@@ -23,10 +23,7 @@ def post(h, u, body, env, app):
         return NOT_HANDLED
     if app.LOCK.locked(env.cfg):
         return h._json({"locked": True}, 423)
-    if u.path == "/api/promises/clear":
-        promises.clear()
-        return h._json({"ok": True})
-    m = re.fullmatch(r"/api/promises/([0-9a-f]{12})/(add|done|dismiss|reopen)", u.path)
+    m = re.fullmatch(r"/api/promises/([0-9a-f]{12})/(add|done|dismiss)", u.path)
     if not m:
         return h._send(404, b"not found", "text/plain")
     pid, act = m.groups()
@@ -37,5 +34,5 @@ def post(h, u, body, env, app):
             return h._json(promises.add_to_tasks(pid))
         except RuntimeError as exc:
             return h._json({"error": str(exc)}, 409)
-    status = {"done": "done", "dismiss": "dismissed", "reopen": "new"}[act]
+    status = {"done": "done", "dismiss": "dismissed"}[act]
     return h._json({"ok": True, "promise": promises.public(promises.set_status(pid, status))})

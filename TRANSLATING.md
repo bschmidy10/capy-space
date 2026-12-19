@@ -69,18 +69,21 @@ wrapped in `T()` yet, and the padding shows where longer translations would over
 
 Done:
 
-- Translations of everything marked so far (308 messages) into German (`de`), Spanish (`es`), French (`fr`),
-  Japanese (`ja`), Brazilian Portuguese (`pt-BR`) and Simplified Chinese (`zh-Hans`). They were machine-assisted:
-  a native speaker's review is welcome, especially of the snippet and file-renaming help text.
+- Translations of the shell and the Ask Capy chat (599 of about 1,260 messages) into German (`de`), Spanish (`es`),
+  French (`fr`), Japanese (`ja`), Brazilian Portuguese (`pt-BR`) and Simplified Chinese (`zh-Hans`). They were
+  machine-assisted: a native speaker's review is welcome, especially of the snippet and file-renaming help text.
 - The translation runtime (`app/web/i18n.js`), the message catalog and the bundling script, with tests
 - All of the shell in `index.html`: navigation, header, command palette, tool list, viewer controls
 - The shell scripts: `ui.js` (unlock sheet, workspace names, overlay controls), `toolsview.js` (Tools),
   `hub-voice.js`, `hub-web.js` and `shieldclient.js`
+- Ask Capy: `hub.js`, `hub-conversation.js` and `hub-routing.js`, marked and translated
 
-Still in English (`--todo` counts about 1,560 strings, some of which aren't UI text):
+Still in English (`--todo` counts about 570 strings, some of which aren't UI text):
 
-- The rest of the web UI scripts, largest first: `settings.js`, `app.js`, `features.js`, `hub.js`,
-  `capyshield.js`, `capyplugins.js`. Each can be converted on its own.
+- Marked for translation but not translated yet: `settings.js`, `features.js`, `capyshield.js`, `meetings.js`,
+  `app.js` and `app-status.js` (`--status` shows how many messages each language still lacks)
+- Not marked yet, largest first: `capyplugins.js`, `app-images.js`, `capyfind.js`, `capysend.js`, `scoreboard.js`,
+  `shieldimage.js`, `keepawake.js`. Each can be converted on its own.
 - Messages the Python server sends to the UI (errors and statuses in `app/*.py`)
 - The Mac app's own text in `macos/Sources` (menu bar, permission prompts, setup): Swift's String Catalogs
   (`Localizable.xcstrings` with `String(localized:)`) are the native route

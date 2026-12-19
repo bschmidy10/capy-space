@@ -3,7 +3,7 @@ import CapyCore
 import Foundation
 import Sparkle
 
-/// Points Sparkle at the beta feed while Get Beta Updates is on (Advanced › Setup). The beta feed lists the newest
+/// Points Sparkle at the beta feed while Get beta updates is on (Help in the menu-bar menu). The beta feed lists the newest
 /// beta and the newest regular release, so people on beta get regular releases too. Without the setting, or in a
 /// build without a beta feed, Sparkle keeps SUFeedURL, the regular feed.
 @MainActor

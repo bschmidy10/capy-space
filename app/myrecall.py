@@ -231,7 +231,13 @@ DEFAULT_CONFIG = {
         "Bitwarden", "1Password", "KeePass", "MyRecall", *DISPLAY_NAMES,
     ],
 }
+# Mac installs from before shipped seven global shortcuts on; new ones ship three (MAC_HOTKEY_DEFAULTS). An upgraded
+# install keeps the shortcuts it had: the first load writes their old defaults to config.json, unless already chosen.
+MAC_SHORTCUT_DEFAULTS_KEY = "mac_shortcut_defaults"
+MAC_LEGACY_HOTKEYS = {"mac_minibar_hotkey": "ctrl+option+space", "mac_captions_hotkey": "ctrl+option+l",
+                      "mac_clicktodo_hotkey": "ctrl+option+q", "mac_scrollshot_hotkey": "ctrl+option+r"}
 if sys.platform == "darwin":
+    DEFAULT_CONFIG[MAC_SHORTCUT_DEFAULTS_KEY] = 2  # a new config.json: the three-shortcut defaults
     DEFAULT_CONFIG["wake_word"] = False  # opt-in on a Mac: it keeps the microphone (and its menu-bar light) on
     # Off until asked for on a Mac: reading the Desktop, where macOS saves screenshots, needs a privacy prompt.
     DEFAULT_CONFIG.update(clipboard_history=False, fileindex=False, files_roots=[], screenshot_search=False)
@@ -272,6 +278,8 @@ def load_config() -> dict:
                 if not isinstance(value, list) or any(not isinstance(entry, str) for entry in value):
                     raise ValueError(f"Invalid privacy setting: {key}")
         cfg.update(saved)
+        if sys.platform == "darwin":
+            _keep_legacy_mac_shortcuts(cfg, saved)
         if "clipboard_images" not in saved:
             # Older installations had one opt-in for all non-text formats.
             cfg["clipboard_images"] = saved.get("clipboard_media", False) is True
@@ -280,6 +288,25 @@ def load_config() -> dict:
         cfg.update(clipboard_history=False, screen_aware=False, fileindex=False, screenshot_search=False, wake_word=False,
                    meetings_detect="off", activity_images=False, activity_games=[], config_recovery_required=True)
     return cfg
+
+
+def legacy_mac_shortcuts(saved: dict) -> dict:
+    """What an install from before the three-shortcut defaults writes to config.json to keep its shortcuts: the old
+    default of each one it never chose, and the marker that says it's done. Empty for a new or already-kept config."""
+    if MAC_SHORTCUT_DEFAULTS_KEY in saved:
+        return {}
+    return {**{k: v for k, v in MAC_LEGACY_HOTKEYS.items() if k not in saved}, MAC_SHORTCUT_DEFAULTS_KEY: 2}
+
+
+def _keep_legacy_mac_shortcuts(cfg: dict, saved: dict) -> None:
+    kept = legacy_mac_shortcuts(saved)
+    if not kept:
+        return
+    cfg.update(kept)
+    try:
+        _persist_prefs(cfg, kept)
+    except (OSError, ValueError) as error:  # still applies for this run; written next time
+        log.warning("couldn't keep the Mac shortcuts in config.json: %s", error)
 
 
 class State:
@@ -808,6 +835,16 @@ def screen_history_status(cfg, state: State, newest: float | None) -> dict:
     else:
         mode = "on" if state.last_capture else "waiting"
     return {"paused": paused, "capture_available": available, "capture_state": mode, "last_saved": newest}
+
+
+def menubar_state(cfg, state: State) -> dict:
+    """What the Mac menu-bar icon shows (hubmac.watch_menubar pushes it as it changes)."""
+    history = screen_history_status(cfg, state, None)
+    with meetings.REC.lock:
+        recording = bool(meetings.REC.current)
+    return {"history": "paused" if history["paused"] else "on",
+            "permission": "missing" if history["capture_state"] == "permission" else "granted",
+            "notes": "on" if recording else "off"}
 
 
 def _request_mac_permissions():
@@ -2429,12 +2466,13 @@ def helper_alive(name: str) -> bool:
 HOTKEY_KEYS = ("hub_hotkey", "clicktodo_hotkey", "captions_hotkey", "files_hotkey", "minibar_hotkey", "clipboard_hotkey",
                "screenshot_hotkey", "scrollshot_hotkey")
 # The Mac app registers its own shortcuts from these keys (see macos/Sources/CapyCore/HotkeySpec.swift, which holds the
-# same defaults). Settings saves them here and then asks the app to register them again. The mini bar is the
-# launcher now (apps, files, math, tools), so it has its own shortcut next to ⌥Space for the overlay.
+# same defaults). Settings saves them here and then asks the app to register them again. A new install has three on:
+# ⌥Space for Capy, ⌃⌥V for the clipboard and ⌃⌥S for screenshots. The rest are a Settings choice (the launcher's old
+# ⌃⌥Space is macOS's own "Select next source in Input menu").
 MAC_HOTKEY_DEFAULTS = {"mac_hotkey": "option+space", "mac_clipboard_hotkey": "ctrl+option+v",
-                       "mac_minibar_hotkey": "ctrl+option+space", "mac_captions_hotkey": "ctrl+option+l",
-                       "mac_clicktodo_hotkey": "ctrl+option+q", "mac_screenshot_hotkey": "ctrl+option+s",
-                       "mac_scrollshot_hotkey": "ctrl+option+r"}
+                       "mac_minibar_hotkey": "off", "mac_captions_hotkey": "off",
+                       "mac_clicktodo_hotkey": "off", "mac_screenshot_hotkey": "ctrl+option+s",
+                       "mac_scrollshot_hotkey": "off"}
 _MAC_HOTKEY = re.compile(r"((cmd|ctrl|option|shift)\+){0,4}([a-z0-9]|f\d{1,2}|space|[-=\[\];',./`\\])")
 
 
@@ -4001,6 +4039,8 @@ def main():
         import hubmac
         meetings.configure(cfg, encrypt, decrypt, DATA, ensure_llm, prompt=hubmac.call_prompt,
                            quiet=lambda: quiet(cfg), notify=hubmac.call_notice)
+        threading.Thread(target=hubmac.watch_menubar, args=(stop, lambda: menubar_state(cfg, state)),
+                         name="menubar-push", daemon=True).start()
     else:
         meetings.configure(cfg, encrypt, decrypt, DATA, ensure_llm,
                            prompt=lambda app: trigger_helper("clicktodo", "callprompt " + app), quiet=lambda: quiet(cfg))

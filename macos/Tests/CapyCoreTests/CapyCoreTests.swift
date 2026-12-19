@@ -113,17 +113,18 @@ final class HotkeySpecTests: XCTestCase {
     }
 
     func testCaptionsHotkeyConfig() {
-        XCTAssertEqual(HotkeySpec.captionsFromConfig(data: nil)?.description, "⌃⌥L")
+        XCTAssertNil(HotkeySpec.captionsFromConfig(data: nil))  // opt-in: a new install ships three shortcuts
+        XCTAssertEqual(HotkeySpec.captionsFromConfig(data: Data(#"{"mac_captions_hotkey": "ctrl+option+l"}"#.utf8))?.description, "⌃⌥L")
         XCTAssertNil(HotkeySpec.captionsFromConfig(data: Data(#"{"mac_captions_hotkey": "off"}"#.utf8)))
         XCTAssertEqual(HotkeySpec.captionsFromConfig(data: Data(#"{"mac_captions_hotkey": "cmd+shift+l"}"#.utf8))?.description, "⇧⌘L")
     }
 
     func testMinibarHotkeyConfig() {
-        XCTAssertEqual(HotkeySpec.minibarFromConfig(data: nil)?.description, "⌃⌥Space")  // the launcher's default
+        XCTAssertNil(HotkeySpec.minibarFromConfig(data: nil))  // off by default: ⌃⌥Space is macOS's input-source switch
         XCTAssertEqual(HotkeySpec.minibarFromConfig(data: Data(#"{"mac_minibar_hotkey": "ctrl+option+a"}"#.utf8))?.description, "⌃⌥A")
         XCTAssertNil(HotkeySpec.minibarFromConfig(data: Data(#"{"mac_minibar_hotkey": "off"}"#.utf8)))
         XCTAssertEqual(HotkeySpec.minibarFromConfig(data: Data(#"{"mac_minibar_hotkey": "cmd+shift+a"}"#.utf8))?.description, "⇧⌘A")
-        XCTAssertEqual(HotkeySpec.minibarFromConfig(data: Data(#"{"mac_minibar_hotkey": "a"}"#.utf8))?.description, "⌃⌥Space")
+        XCTAssertNil(HotkeySpec.minibarFromConfig(data: Data(#"{"mac_minibar_hotkey": "a"}"#.utf8)))  // invalid: the default
         XCTAssertNil(HotkeySpec.minibarFromConfig(data: Data(#"{"toolbox": {"launcher": {"on": false}}}"#.utf8)))
     }
 
@@ -170,6 +171,19 @@ final class HotkeySpecTests: XCTestCase {
         XCTAssertNil(OverlayCommand("callprompt Zoöm"))
         XCTAssertNil(OverlayCommand("callprompt " + String(repeating: "a", count: 41)))
         XCTAssertNil(OverlayCommand("show Zoom"))
+    }
+
+    func testMenuBarStateCommands() {
+        XCTAssertEqual(OverlayCommand("history paused\n"), OverlayCommand(verb: .history, state: "paused"))
+        XCTAssertEqual(OverlayCommand("permission missing")?.state, "missing")
+        XCTAssertEqual(OverlayCommand("notes on"), OverlayCommand(verb: .notes, state: "on"))
+        XCTAssertEqual(OverlayCommand("service stopping")?.verb, .service)
+        XCTAssertNil(OverlayCommand("history"))
+        XCTAssertNil(OverlayCommand("notes maybe"))
+        XCTAssertNil(OverlayCommand("history on extra"))
+        XCTAssertNil(OverlayCommand("service home"))
+        XCTAssertNil(OverlayCommand("show history"))
+        XCTAssertNil(OverlayCommand("show")?.state)
     }
 }
 

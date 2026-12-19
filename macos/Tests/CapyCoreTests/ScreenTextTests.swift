@@ -49,7 +49,8 @@ final class ScreenTextTests: XCTestCase {
     }
 
     func testClickToDoHotkey() {
-        XCTAssertEqual(HotkeySpec.clickToDoFromConfig(data: nil)?.description, "⌃⌥Q")
+        XCTAssertNil(HotkeySpec.clickToDoFromConfig(data: nil))  // opt-in
+        XCTAssertEqual(HotkeySpec.clickToDoFromConfig(data: Data(#"{"mac_clicktodo_hotkey": "ctrl+option+q"}"#.utf8))?.description, "⌃⌥Q")
         XCTAssertNil(HotkeySpec.clickToDoFromConfig(data: Data(#"{"clicktodo": false}"#.utf8)))
         XCTAssertNil(HotkeySpec.clickToDoFromConfig(data: Data(#"{"mac_clicktodo_hotkey": "off"}"#.utf8)))
         XCTAssertEqual(HotkeySpec.clickToDoFromConfig(data: Data(#"{"mac_clicktodo_hotkey": "cmd+shift+2"}"#.utf8))?.description, "⇧⌘2")

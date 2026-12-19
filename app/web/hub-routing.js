@@ -47,14 +47,14 @@ function route(q, priorWeb) {
 
 async function handle(q, mode, voice = false, image = null, windowSource = null) {
   if (windowSource) {
-    const msg = {role:"assistant", content:"", html:thinking(), via:"Current window", pending:true,
+    const msg = {role:"assistant", content:"", html:thinking(), via:T("Current window"), pending:true,
       privateContext:true, windowContext:true, request:new AbortController(),
       generation:{question:q, image:null, windowSource, web:false, deep:false}};
     appendChatTurn({role:"user", content:q, question:q, privateContext:true, windowContext:true}, msg);
     return finishAnswer(msg, () => doChat(msg), q, "chat", null, false);
   }
   if (hub.temporary) {
-    const question = q || "Describe this image.";
+    const question = q || T("Describe this image.");
     const msg = {role:"assistant", content:"", html:thinking(), pending:true, privateContext:true,
       request:new AbortController(), generation:{question, image, temporary:true, web:false, deep:!!hub.deep}};
     appendChatTurn({role:"user", content:question, image, privateContext:true}, msg);
@@ -62,7 +62,7 @@ async function handle(q, mode, voice = false, image = null, windowSource = null)
   }
   const shield = /^(?:open\s+)?capy\s+shield\s*(?::\s*([\s\S]*))?$/i.exec(q.trim());
   if (shield) return openCapyUtility("capyshield", shield[1] || "", image);
-  if (image) return handleVision(q || "Describe this image.", image);
+  if (image) return handleVision(q || T("Describe this image."), image);
   if (mode === "auto") {
     if (/^(?:(?:open|show) (?:the )?(?:private scoreboard|scoreboard|sports scores(?: plugin)?)|(?:set up|enable|configure) sports scores)[.!]?$/i.test(q.trim())) {
       return showScoreboard();
@@ -76,11 +76,12 @@ async function handle(q, mode, voice = false, image = null, windowSource = null)
   if (kind === "files" && isQuestion(q.toLowerCase()) && !/^(where|which)\b/i.test(q)) kind = "askfiles";  // a question, not a lookup
   const msg = { role: "assistant", content: "", html: thinking(), via: "", pending: true,
     privateContext: ["files", "shots", "askfiles", "recall", "meetstart", "meetstop", "meetask"].includes(kind),
-    request: kind === "chat" ? new AbortController() : null,
+    // Meeting and setting changes act on the device, so they run to the end; lookups and replies can be stopped.
+    request: ["chat", "askfiles", "files", "shots", "recall", "create"].includes(kind) ? new AbortController() : null,
     generation: kind === "chat" ? {question:q, image:null, deep:!!hub.deep, web:!!hub.web} : null };
   appendChatTurn({role:"user", content:q, question:q}, msg);
-  const label = { chat: "", recall: "Saved history", files: "File search", shots: "Screenshots", create: "Image Creator", settings: window.capyRuntimePlatform === "macos" ? "System Settings" : "Windows Settings",
-    meetstart: "Meeting notes", meetstop: "Meeting notes", meetask: "Meeting notes", askfiles: "Indexed files" }[kind];
+  const label = { chat: "", recall: T("Saved history"), files: T("File search"), shots: "Screenshots", create: capyDestinationName("create"), settings: capyDestinationName("settings"),
+    meetstart: T("Meeting notes"), meetstop: T("Meeting notes"), meetask: T("Meeting notes"), askfiles: T("Indexed files") }[kind];
   msg.via = label || "";
   await finishAnswer(msg, () => {
     if (kind.startsWith("meet")) return doMeetingInline(kind, q, msg);
@@ -102,7 +103,7 @@ async function restartChatAnswer(answer, scoresOnly = false) {
   const index = hub.chat.indexOf(answer);
   if (index < 0) return;
   const {question, image} = answer.generation;
-  clearInterval(answer.liveTimer);
+  stopLive(answer);
   const next = {role:"assistant", content:"", html:thinking(), via:answer.via, pinned:answer.pinned,
     privateContext:answer.privateContext, generation:answer.generation, pending:true, request:new AbortController()};
   hub.chat[index] = next;
@@ -126,7 +127,7 @@ async function doChat(msg, scoresOnly = false) {
   const web = msg.generation?.web ?? !!hub.web;
   const deep = !!((msg.generation?.deep ?? hub.deep) || /\b(think (hard|carefully|deeply|it through)|deep think|step by step|take your time|prove|derive)\b/i.test(lastQ));
   const research = !msg.generation?.temporary && (/^\s*(deep research|research|investigate|dig into|do (some )?research on)\b/i.test(lastQ) || (deep && web));
-  if (deep && !research) { msg.via = "Deep think"; msg.html = `<span class="spinner"></span>Preparing the model…`; renderConv(); }
+  if (deep && !research) { msg.via = T("Deep think"); msg.html = `<span class="spinner"></span>Preparing the model…`; renderConv(); }
   if (research) { msg.html = `<span class="spinner"></span>Searching the web…`; renderConv(); }
   const previousReply = hub.chat[hub.chat.indexOf(msg) - 2];
   const previousTurn = previousReply?.role === "assistant" ? previousReply.web?.turn : null;
@@ -136,21 +137,17 @@ async function doChat(msg, scoresOnly = false) {
       ...(msg.generation?.windowSource ? {window_source:msg.generation.windowSource} : {}),
       fresh: turn === 1 }) });
   if (signal?.aborted) return;
-  if (!r.ok) throw new Error(r.status === 423 ? "Unlock Capy and try again." : `Capy couldn’t load the answer (HTTP ${r.status}).`);
-  if (!r.body) throw new Error("Capy returned an empty reply. Try again.");
+  if (!r.ok) throw new Error(r.status === 423 ? T("Unlock Capy and try again.") : `Capy couldn’t load the answer (HTTP ${r.status}).`);
+  if (!r.body) throw new Error(T("Capy returned an empty reply. Try again."));
   const reader = r.body.getReader(), dec = new TextDecoder();
   let buf = "";
   msg.content = "";
-  const replyId = "m" + turn;
   let pendingPaint = 0;
-  const paint = () => {
+  const paint = () => {  // at most once a frame, through the normal render so the answer's buttons stay current
     if (pendingPaint) return;
     pendingPaint = requestAnimationFrame(() => {
       pendingPaint = 0;
-      if (signal?.aborted) return;
-      const el = document.getElementById(replyId);
-      if (el && hub.chat[turn] === msg) el.innerHTML = aiBody(msg);
-      updateChatDetails();
+      if (!signal?.aborted && hub.chat.includes(msg)) renderConv(msg);
     });
   };
   for (;;) {
@@ -161,12 +158,12 @@ async function doChat(msg, scoresOnly = false) {
     while ((nl = buf.indexOf("\n")) >= 0) {
       const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
       if (!line.trim()) continue;
-      let ev; try { ev = JSON.parse(line); } catch { throw new Error("Capy returned an incomplete reply. Try again."); }
+      let ev; try { ev = JSON.parse(line); } catch { throw new Error(T("Capy returned an incomplete reply. Try again.")); }
       if (ev.private_context || ev.screen || ev.briefing || ev.memory || ev.promises) msg.privateContext = true;
       if (ev.web) {  // the live data is here: show the cards right away, the AI's sentence follows
         msg.web = ev.web;
         const w = ev.web, n = (w.sources || []).length;
-        msg.via = w.kind === "scoreboard" ? "Scores from ESPN" : w.research ? "Web research" : WEB_LABEL[w.kind] || "Web";
+        msg.via = w.kind === "scoreboard" ? "Scores from ESPN" : w.research ? T("Web research") : WEB_LABEL[w.kind] || "Web";
         msg.html = w.research ? `<span class="spinner"></span>Writing the report from ${n} sources…` : null;
         paint(); watchLive(msg);
       } else if (ev.model_work || ev.grounding) {
@@ -180,7 +177,7 @@ async function doChat(msg, scoresOnly = false) {
       } else if (ev.screen) {  // 👀 Capy read the window you were using
         msg.screen = ev.screen;
         msg.via = "";
-        msg.html = thinking("Reading the selected window…");
+        msg.html = thinking(T("Reading the selected window…"));
         paint();
         msg.html = null;
       } else if (ev.briefing) {  // ☀️ the morning briefing's data arrives first; Capy's opener streams after it
@@ -197,8 +194,8 @@ async function doChat(msg, scoresOnly = false) {
         msg.mem = [...(msg.mem || []), ...(ev.memory.saved || []), ...(ev.memory.learned || []).map((x) => ({ ...x, learned: true }))];
         paint();
       } else if (ev.t != null) {
-        msg.content += ev.t;
-        const shown = msg.content.replace(/⁣/g, "");
+        msg.content += String(ev.t).replace(/\u2063/g, "");  // separators the model streams aren't part of the text
+        const shown = msg.content;
         if ((deep || research) && !shown.trim()) { if (!msg.web) { msg.html = thinking(); paint(); } continue; }
         msg.html = null;
         paint();
@@ -208,7 +205,7 @@ async function doChat(msg, scoresOnly = false) {
   }
   if (pendingPaint) cancelAnimationFrame(pendingPaint);
   if (!msg.content.trim() && !msg.web && !msg.briefing && !msg.promises && !msg.mem?.length && !msg.note) {
-    throw new Error("Capy returned an empty reply. Try again.");
+    throw new Error(T("Capy returned an empty reply. Try again."));
   }
   msg.content = (msg.note ? msg.note + "\n\n" : "") + msg.content.replace(/⁣/g, "");
   msg.html = null;
@@ -222,26 +219,38 @@ async function doSettings(q, msg) {
   msg.content = `Settings for: ${q}`;
   msg.spoken = top.length ? `Here's the ${top[0].title} setting.${top[0].action ? " Press Apply to change it." : ""}` : "I couldn't find a matching setting.";
   msg.settingCards = !!top.length;
-  msg.html = !top.length ? "No matching setting found. Try a setting name such as brightness or volume." : `<div>Here's what matches <i>${esc(q)}</i>. Nothing changes until you press <b>Apply</b>.</div>` +
+  msg.html = !top.length ? T("No matching setting found. Try a setting name such as brightness or volume.") : `<div>${TH("Here’s what matches “{query}”. Nothing changes until you press Apply.", {query: q})}</div>` +
     top.map((r, i) => settingCard(r, `${hub.chat.indexOf(msg)}-${i}`)).join("");
   renderConv();
+}
+
+// A setting's value as people say it: "Muted", "On", "Best performance", "40%". Never "true" or "best_performance".
+const SETTING_CHOICES = {
+  mute: [[true, "Muted"], [false, T("Sound on")]],
+  bluetooth: [[true, "On"], [false, "Off"]], wifi: [[true, "On"], [false, "Off"]], dnd: [[true, "On"], [false, "Off"]],
+  theme: [["dark", "Dark"], ["light", "Light"]],
+};
+function settingValueLabel(action, value) {
+  if (action === "power_mode") return PWR_LABEL[value] || (value === "custom" ? T("Custom") : T("Unknown"));
+  if (action === "brightness" || action === "volume") return Number.isFinite(Number(value)) && value !== null && value !== "" ? `${Math.round(Number(value))}%` : T("Unknown");
+  const choice = SETTING_CHOICES[action]?.find(([x]) => x === value || String(x) === String(value));
+  if (choice) return T(choice[1]);
+  return value === null || value === undefined || value === "" ? T("Unknown") : String(value);
 }
 
 function settingCard(r, key) {
   let ctl = "";
   const v = r.suggest;
-  if (r.action === "theme") ctl = `<span class="seg">${["dark", "light"].map((t) => `<button type="button" data-val="${t}" class="${v === t ? "on" : ""}">${t === "dark" ? "Dark" : "Light"}</button>`).join("")}</span>`;
+  if (r.action === "theme") ctl = `<span class="seg">${["dark", "light"].map((t) => `<button type="button" data-val="${t}" class="${v === t ? "on" : ""}">${esc(settingValueLabel("theme", t))}</button>`).join("")}</span>`;
   else if (r.action === "power_mode") ctl = `<span class="seg">${Object.entries(PWR_LABEL).map(([m, l]) => `<button type="button" data-val="${m}" class="${v === m ? "on" : ""}">${l}</button>`).join("")}</span>`;
   else if (r.action === "brightness" || r.action === "volume") ctl = `<input type="range" min="0" max="100" value="${v ?? 50}" aria-label="${esc(r.title)}" class="sv"><b class="svn">${v ?? 50}%</b>`;
-  else if (["mute", "bluetooth", "wifi", "dnd"].includes(r.action)) {
-    const on = r.action === "mute" ? ["Muted", "Sound on"] : ["On", "Off"];
-    const vals = r.action === "mute" ? [true, false] : [true, false];
-    ctl = `<span class="seg">${vals.map((x, i) => `<button type="button" data-val="${x}" class="${v === x ? "on" : ""}">${on[i]}</button>`).join("")}</span>`;
+  else if (SETTING_CHOICES[r.action]) {
+    ctl = `<span class="seg">${[true, false].map((x) => `<button type="button" data-val="${x}" class="${v === x ? "on" : ""}">${esc(settingValueLabel(r.action, x))}</button>`).join("")}</span>`;
   }
   return `<div class="card setting" data-key="${key}" data-action="${r.action || ""}" data-uri="${esc(r.uri)}">
     <div class="meta"><div class="title">${esc(r.title)}</div><div class="snip">${esc(r.description)}</div>
-    <div class="row">${ctl}${r.action ? `<button type="button" class="btn primary sapply">Apply</button>` : ""}
-      <button type="button" class="btn sopen">Open Settings page</button><span class="sres" role="status"></span></div></div></div>`;
+    <div class="row">${ctl}${r.action ? `<button type="button" class="btn primary sapply">${TH("Apply")}</button>` : ""}
+      <button type="button" class="btn sopen">${TH("Open {name}", {name: capyDestinationName("settings")})}</button><span class="sres" role="status"></span></div></div></div>`;
 }
 
 function wireSettingCards(root) {
@@ -267,7 +276,7 @@ function wireSettingCards(root) {
     open.onclick = async () => {
       open.disabled = true;
       try { await api("/api/settings/open", {uri: c.dataset.uri}); notice.textContent = ""; }
-      catch { notice.textContent = "Couldn’t open Settings. Try again."; }
+      catch { notice.textContent = T("Couldn’t open {name}. Try again.", {name: capyDestinationName("settings")}); }
       finally { open.disabled = false; }
     };
     apply?.addEventListener("click", async () => {
@@ -280,8 +289,8 @@ function wireSettingCards(root) {
       try {
         const result = await api("/api/settings/apply", {action, value});
         if (result.error) throw Error(result.error);
-        const say = x => esc(String(action === "power_mode" ? PWR_LABEL[x] || x : x));
-        res.innerHTML = `Applied: ${say(result.before)} → <b>${say(result.after)}</b> <button type="button" class="btn sundo">Undo</button>`;
+        const changed = {before: settingValueLabel(action, result.before), after: settingValueLabel(action, result.after)};
+        res.innerHTML = `${TH("Changed from {before} to {after}.", changed)} <button type="button" class="btn sundo">${TH("Undo")}</button>`;
         notice.textContent = "";
         const undo = res.querySelector(".sundo");
         undo.onclick = async () => {
@@ -291,11 +300,11 @@ function wireSettingCards(root) {
           try {
             const restored = await api("/api/settings/apply", {action, value: result.before});
             if (restored.error) throw Error(restored.error);
-            res.textContent = "Restored to " + String(restored.after) + ".";
+            res.textContent = T("Back to {value}.", {value: settingValueLabel(action, restored.after)});
             notice.textContent = "";
             apply.disabled = false;
             if (c.isConnected) apply.focus();
-          } catch { notice.textContent = "Couldn’t undo the change. Try Undo again."; }
+          } catch { notice.textContent = T("Couldn’t undo the change. Try Undo again."); }
           finally { controls.forEach(el => el.disabled = false); undo.disabled = false; sync(); }
         };
       } catch (e) { notice.textContent = "Couldn’t change the setting. " + e.message; }
@@ -311,7 +320,7 @@ async function doFilesInline(q, msg) {
   msg.spoken = nFound ? `I found ${Math.min(r.files.length, 5) + Math.min(r.images.length, 6)} matches. The top one is ${(r.files[0] || r.images[0]).name.replace(/[_-]+/g, " ").replace(/\.\w+$/, "")}.` : "I couldn't find matching files.";
   const docs = r.files.slice(0, 5).map((f) => `<div class="doc"><div class="icon ${f.kind}">${KIND[f.kind] || "FILE"}</div><div class="body">
       <div class="name" data-open="${f.id}">${esc(f.name)}</div><div class="where">${esc(f.folder)}</div></div>
-      <div class="acts"><button class="btn" data-open="${f.id}">Open</button><button class="btn" data-reveal="${f.id}">Show in folder</button></div></div>`).join("");
+      <div class="acts"><button class="btn" data-open="${f.id}">${TH("Open")}</button><button class="btn" data-reveal="${f.id}">${TH("Show in folder")}</button></div></div>`).join("");
   const imgs = r.images.slice(0, 6).map((f) => `<div class="card" data-open="${f.id}"><img loading="lazy" src="/api/files/thumb/${f.id}" alt=""><div class="meta"><div class="title">${esc(f.name)}</div></div></div>`).join("");
   msg.html = (docs || imgs) ? `${docs ? `<div class="docs">${docs}</div>` : ""}${imgs ? `<div class="grid" style="margin-top:10px">${imgs}</div>` : ""}`
     : `I couldn't find files matching that.`;
@@ -326,16 +335,16 @@ function shotCards(rows) {
     <img loading="lazy" src="/api/screenshots/thumb/${f.id}" alt="">
     <div class="meta"><div class="t"><span>${esc(fmtFull(f.mtime))}</span></div>
       ${f.snippet ? `<div class="snip">${mark(f.snippet)}</div>` : `<div class="title">${esc(f.name)}</div>`}
-      <div class="t"><span></span><span><button class="btn" data-shot-reveal="${f.id}" style="padding:3px 9px;font-size:12px">Show in folder</button></span></div>
+      <div class="t"><span></span><span><button class="btn" data-shot-reveal="${f.id}" style="padding:3px 9px;font-size:12px">${TH("Show in folder")}</button></span></div>
     </div></div>`).join("")}</div>`;
 }
 
 async function doShotsInline(q, msg) {
   const r = await api(`/api/screenshots?q=${encodeURIComponent(q)}`);
   if (!r.enabled) {
-    msg.content = "Screenshot search is off.";
+    msg.content = T("Screenshot search is off.");
     msg.html = `Screenshot search is off. Turn it on and Capy reads the words in your screenshots on this device, so you can find one by what it says.
-      <div style="margin-top:10px"><button class="btn" data-shots-enable>Turn on screenshot search</button></div>`;
+      <div style="margin-top:10px"><button class="btn" data-shots-enable>${TH("Turn on screenshot search")}</button></div>`;
     return renderConv();
   }
   const rows = r.results.slice(0, 9), st = r.status || {};
@@ -349,7 +358,7 @@ async function doShotsInline(q, msg) {
   const exact = rows.filter((f) => f.match !== "some").length;
   msg.content = `Screenshots for: ${q}`;
   msg.spoken = `I found ${rows.length} screenshot${rows.length === 1 ? "" : "s"}. The newest match is from ${fmtFull(rows[0].mtime)}.`;
-  msg.html = (exact ? "" : `<div class="muted" style="margin-bottom:8px">No screenshot has every word. These have some of them.</div>`) +
+  msg.html = (exact ? "" : `<div class="muted" style="margin-bottom:8px">${TH("No screenshot has every word. These have some of them.")}</div>`) +
     shotCards(rows) + (reading ? `<div style="margin-top:8px">${reading}</div>` : "");
   renderConv();
 }
@@ -361,15 +370,15 @@ function sourceList(ps, only) {
     `<div class="icon ${p.kind}">${KIND[p.kind] || "FILE"}</div><div class="body">` +
     `<div class="name">[${i + 1}] ${esc(p.name)}${p.page ? ` · page ${p.page}` : ""}</div>` +
     `<div class="where">${esc(p.folder)}${p.mtime ? ` · Indexed file modified ${esc(fmtFull(p.mtime))}` : ""}</div><div class="snip">${snip(p.text)}</div></div>` +
-    `<div class="acts"><button class="btn" data-file-citation="${i}">View passage</button>` +
-    `<button class="btn" data-reveal="${p.file_id}">Show in folder</button></div></div>`).join("")}</div>`;
+    `<div class="acts"><button class="btn" data-file-citation="${i}">${TH("View passage")}</button>` +
+    `<button class="btn" data-reveal="${p.file_id}">${TH("Show in folder")}</button></div></div>`).join("")}</div>`;
 }
 
 async function doAskFilesInline(q, msg) {
   const {passages: ps, receipt} = await api(`/api/files/passages?q=${encodeURIComponent(q)}`);
   if (!ps.length) {
     msg.content = "I couldn't find anything about that in your indexed files.";
-    msg.html = esc(msg.content) + ` <span class="muted">Indexed folders are set in Preferences & privacy.</span>`;
+    msg.html = esc(msg.content) + ` <span class="muted">${TH("Indexed folders are set in Preferences & privacy.")}</span>`;
     return renderConv();
   }
   const nFiles = new Set(ps.map((p) => p.file_id)).size;
@@ -378,30 +387,30 @@ async function doAskFilesInline(q, msg) {
   renderConv();
   const r = await fetch("/api/files/answer", { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" },
     body: JSON.stringify({q, receipt, deep:!!hub.deep}), signal:msg.request?.signal });
-  if (r.status === 423) { msg.html = msg.content = "Your files are locked. Unlock Capy to ask about them."; return renderConv(); }
-  if (r.status === 409) throw new Error("The cited passages expired. Ask again to refresh them.");
+  if (r.status === 423) { msg.html = msg.content = T("Your files are locked. Unlock Capy to ask about them."); return renderConv(); }
+  if (r.status === 409) throw new Error(T("The cited passages expired. Ask again to refresh them."));
   if (!r.ok) throw new Error("File answer failed (" + r.status + ")");
   const work = JSON.parse(r.headers?.get("X-Grounding") || "{}").work?.at(-1);
   if (workLabel(work)) msg.workLabel = workLabel(work);
   const reader = r.body.getReader(), dec = new TextDecoder();
   let text = "";
-  const cite = (s) => mdLite(s).replace(/\[(\d{1,2})\]/g, (m, n) => {
+  const cite = (s) => outsideCode(mdLite(s), text => text.replace(/\[(\d{1,2})\]/g, (m, n) => {
     const p = ps[+n - 1];
     return p ? `<button class="btn sm" type="button" data-file-citation="${+n - 1}" title="${esc(p.name)}${p.page ? " · page " + p.page : ""}">[${n}]</button>` : m;
-  });
+  }));
   for (;;) {
     const { value, done } = await reader.read(); if (done) break;
     text += dec.decode(value, { stream: true });
     msg.html = cite(text) + sourceList(ps);
-    const el = document.getElementById(`m${hub.chat.indexOf(msg)}`);
-    if (el) el.innerHTML = msg.html + `<div class="via">${esc(msg.via)}</div>`;
+    msg.content = text;
+    if (hub.chat.includes(msg)) renderConv(msg);
   }
   const used = new Set([...text.matchAll(/\[(\d{1,2})\]/g)].map((m) => +m[1]));
   msg.evidence = msg.fileCitations.filter((_, i) => used.has(i + 1));
   msg.content = text;
   msg.spoken = text.replace(/\[\d+\]/g, "");
-  msg.html = cite(text.trim()) + (used.size ? `<div class="muted" style="margin-top:10px;font-size:12.5px">Sources</div>` + sourceList(ps, used)
-    : `<details style="margin-top:8px"><summary class="muted">Closest passages</summary>${sourceList(ps)}</details>`);
+  msg.html = cite(text.trim()) + (used.size ? `<div class="muted" style="margin-top:10px;font-size:12.5px">${TH("Sources")}</div>` + sourceList(ps, used)
+    : `<details style="margin-top:8px"><summary class="muted">${TH("Closest passages")}</summary>${sourceList(ps)}</details>`);
   renderConv();
 }
 
@@ -422,17 +431,21 @@ async function doRecallInline(q, msg) {
 
 async function doCreateInline(q, msg) {
   const prompt = q.replace(/^(please\s+)?(draw|paint|sketch|imagine|illustrate|create|make|generate|design)\s+(me\s+)?(an?\s+)?(image|picture|photo|drawing|painting|illustration)?\s*(of\s+)?/i, "") || q;
+  const signal = msg.request?.signal;
   const job = await api("/api/create", { prompt, count: 1 });
+  if (signal?.aborted) return;
+  msg.imageJob = job.id;  // Stop cancels the job; New chat just stops watching it
   let state = job;
   while (state.status === "running" || state.status === "queued") {
     const queued = state.status === "queued" || state.phase === "queued";
     const percent = Number.isFinite(state.progress) ? " " + Math.round(state.progress * 100) + "%" : "";
-    msg.html = `<span role="status"><span class="spinner"></span>${queued ? "Image queued…" : "Creating image…" + percent}</span>`;
+    msg.html = `<span role="status"><span class="spinner"></span>${queued ? T("Image queued…") : T("Creating image…") + percent}</span>`;
     renderConv();
     await new Promise(resolve => setTimeout(resolve, 500));
+    if (signal?.aborted) return;
     try { state = await api(`/api/create/job/${encodeURIComponent(job.id)}`); }
     catch {
-      msg.content = "Couldn’t check the image job. Open Create image to check its status.";
+      msg.content = T("Couldn’t check the image job. Open Image Creator to check its status.");
       msg.spoken = msg.content; msg.html = null;
       return renderConv();
     }
@@ -440,11 +453,11 @@ async function doCreateInline(q, msg) {
   const cards = (state.images || []).map(im => genCard({...im, prompt})).join("");
   if (state.status === "done" && cards) {
     msg.content = `Image: ${prompt}`;
-    msg.spoken = "Here’s your image.";
+    msg.spoken = T("Here’s your image.");
     msg.html = `<div class="grid gen">${cards}</div>`;
   } else {
-    msg.content = state.status === "cancelled" ? "Image creation cancelled."
-      : "Couldn’t create the image." + (state.error ? " " + state.error : " You can try again.");
+    msg.content = state.status === "cancelled" ? T("Image creation cancelled.")
+      : T("Couldn’t create the image.") + (state.error ? " " + state.error : " You can try again.");
     msg.spoken = msg.content;
     msg.html = cards ? `<p>${esc(msg.content)}</p><div class="grid gen">${cards}</div>` : null;
   }

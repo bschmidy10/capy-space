@@ -63,6 +63,42 @@ def call_notice(event: str, app: str) -> bool:
     return _send(f"call{event} {app}")
 
 
+# What the menu-bar icon shows, pushed as it changes so the icon never waits for a menu to open: "history on|paused",
+# "permission granted|missing" (Screen Recording), "notes on|off" (meeting notes, from any source: the web Meeting
+# notes page, a call prompt, a Shortcut) and "service ready|stopping". Fixed words only, never content.
+MENUBAR_WORDS = {"history": ("on", "paused"), "permission": ("granted", "missing"), "notes": ("on", "off"),
+                 "service": ("ready", "stopping")}
+
+
+def menubar_changes(sent: dict, now: dict) -> list[str]:
+    """The commands that bring the app from `sent` (what it last took) to `now`, in a fixed order."""
+    out = []
+    for key, words in MENUBAR_WORDS.items():
+        word = now.get(key)
+        if word in words and sent.get(key) != word:
+            out.append(f"{key} {word}")
+    return out
+
+
+def watch_menubar(stop, read, interval: float = 1.5) -> None:
+    """Pushes the menu-bar state whenever it changes, until `stop` is set; then says the service is stopping, so the
+    icon dims at once and drops an answer that will never finish. `read()` returns {"history": "on", ...}. A command
+    the app didn't take (it isn't listening yet) is sent again on the next round."""
+    sent: dict = {}
+    while True:
+        try:
+            now = {**read(), "service": "ready"}
+        except Exception:  # a busy or half-started server: try again next round
+            now = {}
+        for command in menubar_changes(sent, now):
+            if _send(command):
+                key, _, word = command.partition(" ")
+                sent[key] = word
+        if stop.wait(interval):
+            break
+    _send("service stopping")
+
+
 def overlay_cmd(cmd: str, cfg: dict | None = None) -> bool:
     """show [view] | toggle [view] | hide | quit | captions | companion | dock. Starts the app for show/toggle/captions when it isn't
     running. True once the app took the command."""

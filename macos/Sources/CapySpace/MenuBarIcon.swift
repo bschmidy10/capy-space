@@ -1,13 +1,16 @@
 import AppKit
 import CapyCore
 
-/// The menu-bar icon as a quiet live status: Capy with one small badge when something is going on in the background.
-/// A reply that finished after Ask Capy closed (accent dot; clicking the icon opens it), a reply still being written or
-/// Click to Do reading the screen (accent ring), meeting notes being taken (red dot), and screen history paused (grey
-/// dot, orange when Screen Recording access is missing). The tooltip and VoiceOver label say which.
+/// The menu-bar icon as a quiet live status: Capy as a one-color template image (it follows the menu bar's tint and
+/// dims with it), with one small badge when something is going on in the background. Meeting notes being taken (red
+/// dot, the cue that audio is recorded, so it wins over everything but Click to Do's few seconds), a reply that
+/// finished after Ask Capy closed (accent dot; the popover offers it), a reply still being written or Click to Do
+/// reading the screen (accent ring), Screen Recording access missing (orange dot) and screen history paused (grey
+/// dot). While the service is starting or down the icon is dimmed. The tooltip and VoiceOver label say which.
 ///
-/// Cost: the badge is drawn only when the state changes; nothing animates. The one timer checks every 15 seconds that
-/// meeting notes are still running, and only while the notes badge is on.
+/// Cost: the badge is drawn only when the state changes; nothing animates. The server pushes every change over the
+/// control socket (hubmac.watch_menubar); the one timer checks every 15 seconds that meeting notes are still running,
+/// and only while the notes badge is on.
 @MainActor
 final class MenuBarIcon {
     private static let size = NSSize(width: 18, height: 18)
@@ -18,16 +21,20 @@ final class MenuBarIcon {
     var askOnScreen: (() -> Bool)?
     /// Asks the server whether meeting notes are still being taken.
     var checkRecording: ((@escaping (Bool) -> Void) -> Void)?
+    /// The state changed (the popover's "Reply ready" row follows it).
+    var onChange: (() -> Void)?
 
     private(set) var model = MenuBarActivityModel()
-    /// Starts as the normal icon, like before the service has answered; the starting icon shows once it is known to be down.
-    private var serviceUp = true
-    private var shown: (up: Bool, activity: MenuBarActivity?)?
+    private var shown: MenuBarActivityModel?
     private var notesTimer: Timer?
+
+    /// The reply waiting to be read, for the popover's "Reply ready" row; nil when there is none.
+    var readyPreview: String? { model.readyPreview }
 
     // MARK: Events
 
-    func serviceChanged(up: Bool) { serviceUp = up; render() }
+    /// Starts as the normal icon, like before the service has answered; launch passes `.starting`.
+    func serviceChanged(_ state: MenuBarServiceState) { model.serviceChanged(state); render() }
 
     func answerStarted() {
         model.answer = .streaming
@@ -50,7 +57,8 @@ final class MenuBarIcon {
         render()
     }
 
-    /// A click on the icon while a reply is waiting: clears the badge and says so, so the click can open Ask Capy.
+    /// The popover's "Reply ready — Open" row was used: clears the badge and says whether there was a reply.
+    @discardableResult
     func takeReadyAnswer() -> Bool {
         guard case .ready = model.answer else { return false }
         model.answer = .none
@@ -72,59 +80,80 @@ final class MenuBarIcon {
     // MARK: Drawing
 
     private func render(force: Bool = false) {
-        let activity = model.current
         updateNotesCheck()
+        let changed = shown != model
+        if changed { onChange?() }
         guard let button else { return }
-        if !force, let shown, shown.up == serviceUp, shown.activity == activity { return }
-        shown = (serviceUp, activity)
+        if !force, !changed { return }
+        shown = model
 
-        let base = Bundle.main.image(forResource: serviceUp ? "tray-normal" : "tray-starting")
-        base?.size = Self.size
+        let activity = model.current
+        let base = Self.baseImage()
+        let dimmed = model.service != .up
         if let activity {
-            button.image = Self.badged(base, activity)
-            button.toolTip = "Capy Space — " + activity.summary
-            button.setAccessibilityLabel("Capy Space, " + activity.summary)
+            button.image = Self.badged(base, activity, dimmed: dimmed)
+            button.appearsDisabled = false  // the badge keeps its color; the drawing dims Capy itself
         } else {
-            button.image = base ?? NSImage(systemSymbolName: "pawprint.fill", accessibilityDescription: "Capy Space")
-            button.toolTip = "Capy Space"
-            button.setAccessibilityLabel("Capy Space")
+            button.image = base
+            button.appearsDisabled = dimmed
         }
+        button.toolTip = model.tooltip
+        button.setAccessibilityLabel(model.accessibilityLabel)
     }
 
-    /// Capy with a badge in the lower right, cut out of the icon so it reads on any menu bar. Drawn at display time,
-    /// so the accent and grey follow the menu bar's appearance and the system accent color.
-    private static func badged(_ base: NSImage?, _ activity: MenuBarActivity) -> NSImage {
+    /// Capy as a template image (tools/menubar_template.py), or a paw print if the resource is missing.
+    private static func baseImage() -> NSImage {
+        let image = Bundle.main.image(forResource: "menubar-template")
+            ?? NSImage(systemSymbolName: "pawprint.fill", accessibilityDescription: nil) ?? NSImage(size: size)
+        image.size = size
+        image.isTemplate = true
+        image.accessibilityDescription = "Capy Space"
+        return image
+    }
+
+    /// Capy in the menu bar's text color with a badge in the lower right, cut out of the icon so it reads on any menu
+    /// bar. Drawn at display time, so Capy, the accent and grey follow the menu bar's appearance and the system accent.
+    private static func badged(_ base: NSImage, _ activity: MenuBarActivity, dimmed: Bool) -> NSImage {
         let image = NSImage(size: size, flipped: false) { rect in
-            base?.draw(in: rect)
+            guard let context = NSGraphicsContext.current else { return false }
+            // The template's shape in the menu bar's label color (a template drawn by hand is plain black).
+            context.saveGraphicsState()
+            context.cgContext.beginTransparencyLayer(auxiliaryInfo: nil)
+            base.draw(in: rect, from: .zero, operation: .sourceOver, fraction: dimmed ? 0.45 : 1)
+            NSColor.labelColor.setFill()
+            rect.fill(using: .sourceIn)
+            context.cgContext.endTransparencyLayer()
+            context.restoreGraphicsState()
+
             let dot = NSRect(x: rect.maxX - badge, y: rect.minY, width: badge, height: badge)
-            guard let context = NSGraphicsContext.current else { return true }
             // A clear ring around the badge, so it doesn't blur into Capy.
             context.saveGraphicsState()
             context.compositingOperation = .clear
             NSBezierPath(ovalIn: dot.insetBy(dx: -1.5, dy: -1.5)).fill()
             context.restoreGraphicsState()
-            switch activity {
-            case .answering, .clickToDo:
+            switch activity.tone {
+            case .accentRing:
                 NSColor.controlAccentColor.setStroke()
                 let ring = NSBezierPath(ovalIn: dot.insetBy(dx: 0.9, dy: 0.9))
                 ring.lineWidth = 1.6
                 ring.stroke()
-            case .answerReady:
+            case .accent:
                 NSColor.controlAccentColor.setFill()
                 NSBezierPath(ovalIn: dot).fill()
-            case .notes:
+            case .recording:
                 NSColor.systemRed.setFill()
                 NSBezierPath(ovalIn: dot).fill()
-            case .needsPermission:
+            case .warning:
                 NSColor.systemOrange.setFill()
                 NSBezierPath(ovalIn: dot).fill()
-            case .paused:
+            case .quiet:
                 NSColor.secondaryLabelColor.setFill()
                 NSBezierPath(ovalIn: dot).fill()
             }
             return true
         }
         image.isTemplate = false
+        image.accessibilityDescription = "Capy Space"
         return image
     }
 

@@ -826,7 +826,6 @@
     <nav class="nav" aria-label="App settings">
       <button type="button" data-nav="prefs" data-icon="prefs"><span class="lbl">Settings</span></button>
     </nav>
-    <button type="button" id="toolPickerBtn" data-icon="search" aria-haspopup="dialog" aria-controls="toolPicker"><span class="lbl">Go to page or tool</span></button>
   </div>
 </aside>
 <div class="content">
@@ -854,10 +853,10 @@
     <button type="button" class="btn command-trigger" id="commandTrigger" aria-controls="toolPicker" aria-haspopup="dialog" aria-label="Find a page or tool" title="Find a page or tool">
       <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><span>Go to</span><kbd>⇧⌘K</kbd>
     </button>
+    <button type="button" class="pill privacy-pill" id="status" popovertarget="sessionControls" aria-label="Privacy controls" title="Privacy controls"><span class="privacy-shield" data-privacy-shield aria-hidden="true"></span><span class="dot"></span><span>…</span></button>
+    <div popover="auto" id="sessionControls" role="group" aria-label="Privacy controls">
     <button type="button" class="shield-indicator" id="shieldIndicator" aria-label="Capy Shield status" title="Check Capy Shield">
       <span data-shield-icon aria-hidden="true">…</span><span data-shield-label>Checking Shield</span></button>
-    <button type="button" class="pill" id="status" popovertarget="sessionControls" aria-label="Screen history controls" title="Screen history controls"><span class="dot"></span><span>…</span></button>
-    <div popover="auto" id="sessionControls" role="group" aria-label="Screen history controls">
     <div class="capture-summary">
       <p id="captureDetail" hidden></p>
       <p id="lastSavedCapture" hidden></p>
@@ -928,14 +927,14 @@
 <button data-description="Find answers in saved history, files, meetings, and clips." data-keywords="ask my life" data-nav="recall" data-icon="recall"><span class="lbl">Ask about history</span></button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="mic"></span>Voice and meetings</summary><div class="nav">
 <button data-description="Record, transcribe and review meetings." data-keywords="record call transcription notes" data-nav="meetings" data-icon="meetings"><span class="lbl">Meeting notes</span></button>
 <button data-description="Toggle captions for live audio." data-keywords="translate audio subtitles" data-nav="captions" data-icon="captions"><span class="lbl">Live captions</span></button>
-<button data-description="Have a voice conversation with Capy." data-nav="talk" data-icon="talk">Talk to Capy</button>
+<button data-description="Have a voice conversation with Capy." data-keywords="talk to capy speak hands-free" data-nav="talk" data-icon="talk">Voice conversation</button>
 <button data-description="Open your reminders and morning briefing." data-tool-id="morning-briefing" data-prompt="Morning briefing" data-icon="timeline">Morning briefing</button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="create"></span>Photos and images</summary><div class="nav">
-<button data-description="Turn a text prompt into an image." data-nav="create" id="createBtn" data-icon="create"><span class="lbl">Create image</span></button>
-<button data-description="Remove a background, edit a photo or upscale it to a higher resolution." data-keywords="photo picture image erase background upscale enlarge resolution" data-nav="edit" id="editBtn" data-icon="edit"><span class="lbl">Edit photo</span></button>
+<button data-description="Turn a text prompt into an image." data-keywords="create image generate draw picture art" data-nav="create" id="createBtn" data-icon="create"><span class="lbl">Image Creator</span></button>
+<button data-description="Remove a background, edit a photo or upscale it to a higher resolution." data-keywords="edit photo picture image erase background upscale enlarge resolution" data-nav="edit" id="editBtn" data-icon="edit"><span class="lbl">Image Editor</span></button>
 <button data-description="Open the Windows camera settings." data-nav="camera" data-icon="camera" data-windows-only hidden><span class="lbl">Camera effects</span></button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="clicktodo"></span>Desktop actions</summary><div class="nav">
 <button data-description="Review and approve steps for a desktop task." data-keywords="automate control desktop" data-nav="agent" data-icon="agent"><span class="lbl">Do it for me</span></button>
 <button data-description="Choose something on screen to act on." data-nav="clicktodo" data-icon="clicktodo" data-desktop-only hidden><span class="lbl">Click to Do</span></button>
-<button data-description="Find a Windows setting by describing it." data-nav="settings" data-icon="settings" data-windows-only hidden><span class="lbl">Change Windows settings</span></button>
+<button data-description="Find a Windows setting by describing it." data-keywords="change windows settings device" data-nav="settings" data-icon="settings" data-windows-only hidden><span class="lbl">Windows settings</span></button>
 <button data-description="Stop the computer sleeping for a while, or while you download, call or present." data-keywords="amphetamine caffeine caffeinate sleep awake insomnia presenting zoom download" data-nav="keepawake" data-icon="awake"><span class="lbl">Keep awake</span></button>
 <button data-description="Remove an app and the files it left behind, with undo." data-keywords="appcleaner uninstall remove delete leftovers cleanup" data-nav="appcleaner" data-icon="trash" data-mac-only hidden><span class="lbl">Uninstall apps</span></button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="capyplugins"></span>Extensions</summary><div class="nav">
 <button data-description="Browse optional tasks and integrations." data-nav="capyplugins" data-icon="capyplugins">Plugins</button>
@@ -986,6 +985,7 @@
 <script src="/app-status.js"></script>
 <script src="/settings.js"></script>
 <script src="/toolbox.js"></script>
+<script src="/markdown.js"></script>
 <script src="/hub.js"></script>
 <script src="/overlay-home.js"></script>
 <script src="/hub-voice.js"></script>

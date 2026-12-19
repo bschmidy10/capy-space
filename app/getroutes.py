@@ -278,9 +278,6 @@ def get(h, c, u, qs, env, app):
         if u.path == "/api/settings/search":
             import settings_agent
             return h._json(settings_agent.search(env.cfg, qs.get("q", [""])[0][:300]))
-        if u.path == "/api/settings/state":
-            import settings_agent
-            return h._json(settings_agent.state())
         if u.path == "/api/health":
             return h._json(app.health(env.cfg))
         if u.path == "/api/backup/status":
@@ -440,7 +437,7 @@ def get(h, c, u, qs, env, app):
         if u.path in ("/app.js", "/app-images.js", "/app-status.js", "/settings.js", "/hub.js", "/hub-voice.js",
                      "/hub-conversation.js", "/hub-web.js", "/hub-routing.js", "/meetings.js", "/i18n.js", "/translations.js",
                      "/ui.js", "/features.js", "/toolsview.js", "/devicechecks.js", "/snippets.js", "/keepawake.js",
-                     "/appcleaner.js", "/toolbox.js", "/timespent.js", "/overlay-home.js") or u.path in capyutilities.ASSETS:
+                     "/appcleaner.js", "/toolbox.js", "/timespent.js", "/markdown.js", "/overlay-home.js") or u.path in capyutilities.ASSETS:
             return h._send(200, (app.WEB_DIR / u.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
         if u.path in ("/icon-192.png", "/favicon-32.png", "/favicon.ico"):
             p = app.WEB_DIR / ("favicon-32.png" if u.path == "/favicon.ico" else u.path[1:])

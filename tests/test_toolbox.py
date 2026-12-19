@@ -93,12 +93,16 @@ class ToolboxTest(unittest.TestCase):
         for change, needle in (({"test-demo": {"hotkey": "ctrl+option+v"}}, "Clipboard"),
                                ({"test-demo": {"hotkey": "option+space"}}, "Open Capy Space"),
                                ({"test-demo": {"hotkey": "cmd+space"}}, "Spotlight"),
-                               ({"test-demo": {"hotkey": "ctrl+option+q"}}, "Click to Do"),
                                ({"test-demo": {"hotkey": "nope+q"}}, "can’t be used")):
             with self.subTest(change=change):
                 result = toolbox.save(cfg, {"tools": change}, MAC, persist)
                 self.assertIn(needle, result["error"])
                 self.assertEqual(cfg, {})
+        # A core shortcut that's off by default (Click to Do) clashes once it's chosen.
+        chosen = {"mac_clicktodo_hotkey": "ctrl+option+q"}
+        result = toolbox.save(chosen, {"tools": {"test-demo": {"hotkey": "ctrl+option+q"}}}, MAC, persist)
+        self.assertIn("Click to Do", result["error"])
+        self.assertEqual(chosen, {"mac_clicktodo_hotkey": "ctrl+option+q"})
         # Two tools swapping into each other's keys in one save is checked as a whole.
         result = toolbox.save(cfg, {"tools": {"test-snap": {"on": True, "shortcuts": {"left": "ctrl+option+d"}}}}, MAC, persist)
         self.assertIn("Demo", result["error"])

@@ -4,8 +4,8 @@
 
 const KA_TIMES = [[0, "Until I turn it off"], [30, "30 minutes"], [60, "1 hour"], [120, "2 hours"], [300, "5 hours"], [480, "8 hours"]];
 
-function toolboxError(e) {  // api() throws the reply's body: show its {"error"} when there is one
-  try { return JSON.parse(e.message).error || "try again."; } catch { return e.message || "try again."; }
+function toolboxError(e) {  // api() errors carry the server's {"error"} as their message
+  return e.message || "try again.";
 }
 
 function keepAwakeSummary(r) {

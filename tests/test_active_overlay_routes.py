@@ -15,6 +15,7 @@ import activemode
 import myrecall as mr
 
 
+@unittest.skipUnless(sys.platform in ("win32", "darwin"), "the Active Overlay runs on Windows and macOS")
 class CompanionRoutes(unittest.TestCase):
     def setUp(self):
         self.cfg = {"hub_style": "active", "screen_aware": True}

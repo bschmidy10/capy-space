@@ -109,7 +109,7 @@ const cfg = JSON.parse(fs.readFileSync(0,"utf8"));
       await get("[data-utility-locked] button").press("Enter");
       await page.getByRole("heading",{name:"Ask your files"}).waitFor();
       assert.equal(await get("#hubq").inputValue(),question);
-      assert.equal(await get("#compactMode").inputValue(),"files");
+      assert.equal(await get("#compactMode").getAttribute("data-mode"),"files");
       assert.equal(await get("#localItemChip").count(),0);
       assert.deepEqual(contentCalls(),[]);
       await get("#hubq").press("Enter");

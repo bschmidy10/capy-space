@@ -86,24 +86,37 @@ function citeLinks(html, src) {
     const s = src.find((x) => (x.n || 0) === +n) || src[+n - 1];
     return s ? `<a class="cite" ${sourceLink(s.url)} title="${esc(s.title)}">${n}</a>` : "";
   };
-  return html.replace(/\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]/g, (all, list) => {  // [2] and [1, 2, 4]
+  return outsideCode(html, text => text.replace(/\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]/g, (all, list) => {  // [2] and [1, 2, 4]
     const out = list.split(",").map((n) => link(n.trim())).join("");
     return out || all;
-  });
+  }));
 }
 
-function watchLive(msg) {  // live games refresh themselves every 30 s while the message is on screen
+// Apply a text change to rendered reply HTML, but not inside tags, code or links: "arr[1]" in a code block isn't a
+// citation.
+function outsideCode(html, change) {
+  let skip = 0;
+  return html.split(/(<[^>]*>)/).map(part => {
+    const tag = /^<(\/?)(pre|code|a)\b/i.exec(part);
+    if (tag) { skip = Math.max(0, skip + (tag[1] ? -1 : 1)); return part; }
+    return part.startsWith("<") || skip ? part : change(part);
+  }).join("");
+}
+
+// Live games refresh themselves every 30 s while their answer is on screen. The poll pauses while Capy is hidden and
+// while the answer sits in another branch or off the page, and it ends once the answer is gone from every branch.
+function stopLive(msg) { msg?.liveTimer?.stop?.(); if (msg) msg.liveTimer = null; }
+function watchLive(msg) {
   if (msg.web?.kind === "scoreboard") return;
   const card = (msg.web?.cards || []).find((c) => c.type === "scores" && c.live && c.live.ids.length);
   if (!card || msg.liveTimer) return;
-  msg.liveTimer = setInterval(async () => {
-    const el = document.getElementById(`m${hub.chat.indexOf(msg)}`);
-    if (!el) { clearInterval(msg.liveTimer); msg.liveTimer = null; return; }
-    try {
-      const r = await api(`/api/web/live?league=${encodeURIComponent(card.live.league)}&ids=${card.live.ids.join(",")}`);
-      (r.games || []).forEach((g) => { const i = card.games.findIndex((x) => x.id === g.id); if (i >= 0) card.games[i] = g; });
-      if (!card.games.some((g) => g.state === "in" || g.state === "pre")) { clearInterval(msg.liveTimer); msg.liveTimer = null; }
-      el.innerHTML = aiBody(msg);
-    } catch { /* try again next time */ }
+  msg.liveTimer = schedulePoll(async () => {
+    // A turn in another branch keeps its poll and refreshes again when it's back on screen.
+    if (!hub.chat.includes(msg) && !hub.branches.some((branch) => branch.includes(msg))) { msg.liveTimer = null; return false; }
+    if (!conversationRows.get(msg)?.row.isConnected) return;  // another branch or page: wait
+    const r = await api(`/api/web/live?league=${encodeURIComponent(card.live.league)}&ids=${card.live.ids.join(",")}`);
+    (r.games || []).forEach((g) => { const i = card.games.findIndex((x) => x.id === g.id); if (i >= 0) card.games[i] = g; });
+    if (hub.chat.includes(msg)) renderConv(msg);
+    if (!card.games.some((g) => g.state === "in" || g.state === "pre")) { msg.liveTimer = null; return false; }
   }, 30000);
 }

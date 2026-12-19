@@ -90,7 +90,7 @@ final class LauncherRowView: NSView {
     }
 }
 
-/// The mini bar on the Mac: a launcher and ask box that floats over any app (⌃⌥Space by default, `mac_minibar_hotkey`),
+/// Quick Ask, the mini bar on the Mac: a launcher and ask box that floats over any app (⌃⌥Space by default, `mac_minibar_hotkey`),
 /// the counterpart of app/minibar.py's Tk bar on Windows. As you type it lists apps, files, math and unit or currency
 /// answers, clipboard history and every Toolbox command (GET /api/launcher, app/launcher.py); ↑↓ pick, Enter runs,
 /// ⌘1 to ⌘9 run a row straight away, and the last row is always Ask Capy. Answers stream from the server's /api/quick, follow-ups keep the
@@ -166,7 +166,7 @@ final class MiniBarPanel: NSObject, NSWindowDelegate, NSTextFieldDelegate {
                               styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         super.init()
 
-        panel.title = "Capy Space Ask"
+        panel.title = "Quick Ask"
         panel.isFloatingPanel = true
         panel.level = .statusBar
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
@@ -286,6 +286,15 @@ final class MiniBarPanel: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     }
 
     func show() { show(file: nil, ask: nil) }
+
+    /// Opens with `text` already typed (the menu-bar hub's field), showing what the launcher has for it, so Enter
+    /// runs the top row or asks.
+    func show(typed text: String) {
+        show()
+        entry.stringValue = text
+        entry.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+        search()
+    }
 
     /// Opens with a file attached (Finder's Quick Actions); `ask` sends that question straight away, and the box
     /// stays free for follow-ups about the same file.
