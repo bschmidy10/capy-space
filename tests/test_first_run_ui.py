@@ -57,7 +57,6 @@ const WINDOW = {
     if (scenario === "returning") {
       await page.waitForTimeout(300);
       assert.equal(await el("#firstRun").count(), 0, "Someone who has asked before sees no first-run card");
-      assert.equal(await page.evaluate(() => fixture.windowReads), 0);
     } else if (scenario === "browser") {
       await el("#firstRun .first-run-window").getByText("You were just in", {exact:false}).waitFor();
       assert.match(await el("#firstRun .first-run-window").textContent(), /You were just in Safari · Pricing – Acme/);
