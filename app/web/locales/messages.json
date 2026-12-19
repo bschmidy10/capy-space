@@ -31,6 +31,11 @@
     "aiaccess.js"
    ]
   },
+  "A notification when your Day in review is ready: what you worked on, meetings, promises and where the time went. Only on days you’re at your device": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Access changed. Unlock Capy and choose the item again.": {
    "where": [
     "hub.js"
@@ -56,6 +61,11 @@
     "settings.js"
    ]
   },
+  "active on this computer": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Active Overlay": {
    "where": [
     "settings.js"
@@ -68,7 +78,8 @@
   },
   "Add": {
    "where": [
-    "filefix.js"
+    "filefix.js",
+    "organize.js"
    ]
   },
   "Add app or website": {
@@ -87,6 +98,11 @@
     "hub-conversation.js"
    ]
   },
+  "Add saved chats, files, screenshots, clips or meeting notes. Capy keeps a link to each one, not a copy.": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Add something for Capy to remember…": {
    "where": [
     "settings.js"
@@ -97,15 +113,41 @@
     "aiaccess.js"
    ]
   },
+  "Add to project": {
+   "where": [
+    "index.html",
+    "organize.js"
+   ]
+  },
   "Add to {app}": {
    "where": [
     "hub-conversation.js"
+   ]
+  },
+  "Add to {name}": {
+   "where": [
+    "organize.js"
+   ]
+  },
+  "Added": {
+   "where": [
+    "organize.js"
    ]
   },
   "Added to Apple Notes, in the Capy Space folder.": {
    "where": [
     "hub-conversation.js",
     "meetings.js"
+   ]
+  },
+  "Added {date}": {
+   "where": [
+    "organize.js"
+   ]
+  },
+  "Added.": {
+   "where": [
+    "organize.js"
    ]
   },
   "Advanced & diagnostics": {
@@ -161,6 +203,11 @@
   "All clips, including pins": {
    "where": [
     "settings.js"
+   ]
+  },
+  "All projects": {
+   "where": [
+    "organize.js"
    ]
   },
   "All screen history": {
@@ -284,6 +331,11 @@
     "app.js"
    ]
   },
+  "Answered from {count} items in this project, on this computer.": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Answers & memory": {
    "where": [
     "settings.js"
@@ -378,7 +430,8 @@
   "Ask": {
    "where": [
     "index.html",
-    "meetings.js"
+    "meetings.js",
+    "organize.js"
    ]
   },
   "Ask about a saved item": {
@@ -431,6 +484,16 @@
   "Ask about this page…": {
    "where": [
     "hub.js"
+   ]
+  },
+  "Ask about this project": {
+   "where": [
+    "organize.js"
+   ]
+  },
+  "Ask about this project…": {
+   "where": [
+    "organize.js"
    ]
   },
   "Ask about this selection": {
@@ -886,6 +949,11 @@
     "app.js"
    ]
   },
+  "Capy Space is locked. Unlock it to see this page.": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Capy's memory is locked with the rest of your personal data.": {
    "where": [
     "settings.js"
@@ -1307,6 +1375,7 @@
   },
   "Clip": {
    "where": [
+    "organize.js",
     "recentlydeleted.js"
    ]
   },
@@ -1376,6 +1445,7 @@
   },
   "Clips": {
    "where": [
+    "organize.js",
     "recentlydeleted.js"
    ]
   },
@@ -1960,6 +2030,11 @@
     "settings.js"
    ]
   },
+  "Create and add": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Create client key": {
    "where": [
     "shieldclient.js"
@@ -1968,6 +2043,11 @@
   "Create image": {
    "where": [
     "toolsview.js"
+   ]
+  },
+  "Create project": {
+   "where": [
+    "organize.js"
    ]
   },
   "Created image": {
@@ -2013,6 +2093,23 @@
   "Date": {
    "where": [
     "snippets.js"
+   ]
+  },
+  "Day": {
+   "where": [
+    "organize.js"
+   ]
+  },
+  "Day in review": {
+   "where": [
+    "index.html",
+    "organize.js",
+    "ui.js"
+   ]
+  },
+  "Day in review is built from your screen history, meeting notes and promises on this computer.": {
+   "where": [
+    "organize.js"
    ]
   },
   "Days to keep": {
@@ -2095,6 +2192,11 @@
     "recentlydeleted.js"
    ]
   },
+  "Delete project…": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Delete recent…": {
    "where": [
     "index.html"
@@ -2128,6 +2230,11 @@
   "Delete {name} now": {
    "where": [
     "recentlydeleted.js"
+   ]
+  },
+  "Delete “{name}”? The chats, files and other things in it stay where they are.": {
+   "where": [
+    "organize.js"
    ]
   },
   "Deleted for good.": {
@@ -2271,7 +2378,8 @@
   },
   "Done": {
    "where": [
-    "hub-conversation.js"
+    "hub-conversation.js",
+    "organize.js"
    ]
   },
   "Done.": {
@@ -2376,6 +2484,11 @@
     "settings.js"
    ]
   },
+  "Empty": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Empty answer": {
    "where": [
     "app.js"
@@ -2409,6 +2522,11 @@
   "End Temporary chat to use a window.": {
    "where": [
     "hub-conversation.js"
+   ]
+  },
+  "End-of-day recap": {
+   "where": [
+    "settings.js"
    ]
   },
   "Endpoint": {
@@ -2449,6 +2567,11 @@
   "Every snapshot and its text will be permanently deleted, including any in Recently deleted. This can’t be undone.": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Everyone from your meeting notes. Open someone to see your meetings with them, what you promised each other and messages that mention them.": {
+   "where": [
+    "organize.js"
    ]
   },
   "Exact image prepared for this provider": {
@@ -2538,7 +2661,8 @@
   },
   "File": {
    "where": [
-    "hub-conversation.js"
+    "hub-conversation.js",
+    "organize.js"
    ]
   },
   "FILE": {
@@ -2570,6 +2694,7 @@
    "where": [
     "filefix.js",
     "index.html",
+    "organize.js",
     "ui.js"
    ]
   },
@@ -2638,6 +2763,11 @@
     "features.js"
    ]
   },
+  "Find a person": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Find a quote": {
    "where": [
     "hub.js"
@@ -2671,6 +2801,11 @@
   "Find one short, relevant quote from this document.": {
    "where": [
     "hub.js"
+   ]
+  },
+  "Find or look up a person…": {
+   "where": [
+    "organize.js"
    ]
   },
   "Find, pin, and reuse copied items.": {
@@ -2788,6 +2923,11 @@
     "hub-voice.js"
    ]
   },
+  "From {start} to {end}": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Full file paths as plain text": {
    "where": [
     "features.js"
@@ -2826,6 +2966,16 @@
   "Goes with questions about this window": {
    "where": [
     "hub-conversation.js"
+   ]
+  },
+  "Group chats, files, screenshots, clips and meetings, and ask about just that project.": {
+   "where": [
+    "index.html"
+   ]
+  },
+  "Group saved chats, files, screenshots, clips and meeting notes for one piece of work, then ask questions that Capy answers from only that project.": {
+   "where": [
+    "organize.js"
    ]
   },
   "Harness": {
@@ -3250,6 +3400,11 @@
     "settings.js"
    ]
   },
+  "Last met {date}": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Last month": {
    "where": [
     "app.js"
@@ -3258,6 +3413,11 @@
   "Last week": {
    "where": [
     "app.js"
+   ]
+  },
+  "last {date}": {
+   "where": [
+    "organize.js"
    ]
   },
   "Latest answer": {
@@ -3467,6 +3627,11 @@
     "settings.js"
    ]
   },
+  "Look up": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Low-power mode": {
    "where": [
     "settings.js"
@@ -3510,6 +3675,11 @@
   "Manage": {
    "where": [
     "features.js"
+   ]
+  },
+  "Mark done": {
+   "where": [
+    "organize.js"
    ]
   },
   "Markdown export requested.": {
@@ -3579,13 +3749,25 @@
     "hub-routing.js",
     "index.html",
     "meetings.js",
+    "organize.js",
     "settings.js",
     "ui.js"
    ]
   },
   "Meetings": {
    "where": [
+    "organize.js",
     "toolsview.js"
+   ]
+  },
+  "Meetings, promises and messages that involve one person.": {
+   "where": [
+    "index.html"
+   ]
+  },
+  "Messages that mention them": {
+   "where": [
+    "organize.js"
    ]
   },
   "Michael (US)": {
@@ -3629,6 +3811,11 @@
     "chat-history.js"
    ]
   },
+  "More project actions": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Morning briefing": {
    "where": [
     "index.html"
@@ -3667,6 +3854,11 @@
   "Name this filter": {
    "where": [
     "app.js"
+   ]
+  },
+  "Name your first project above. You can add things to it from here, or with Add to project when you look at a screenshot in Screen history.": {
+   "where": [
+    "organize.js"
    ]
   },
   "Name your next meeting": {
@@ -3740,6 +3932,16 @@
     "filefix.js"
    ]
   },
+  "New project name": {
+   "where": [
+    "organize.js"
+   ]
+  },
+  "New project name, e.g. Q1 launch": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Newer": {
    "where": [
     "index.html"
@@ -3763,6 +3965,11 @@
   "Next": {
    "where": [
     "features.js"
+   ]
+  },
+  "Next day": {
+   "where": [
+    "organize.js"
    ]
   },
   "Next item in a list": {
@@ -3798,6 +4005,11 @@
   "Nicole (US, soft)": {
    "where": [
     "settings.js"
+   ]
+  },
+  "No action items for them in your meeting notes.": {
+   "where": [
+    "organize.js"
    ]
   },
   "No AI app has asked yet.": {
@@ -3841,6 +4053,16 @@
     "hub.js"
    ]
   },
+  "No longer available": {
+   "where": [
+    "organize.js"
+   ]
+  },
+  "No mail or chat windows in the last 90 days of screen history mention them.": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "No matches": {
    "where": [
     "app.js"
@@ -3871,6 +4093,16 @@
     "index.html"
    ]
   },
+  "No meeting notes this day.": {
+   "where": [
+    "organize.js"
+   ]
+  },
+  "No meeting notes with them yet.": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "No meeting was being recorded.": {
    "where": [
     "meetings.js"
@@ -3884,6 +4116,31 @@
   "No meetings yet": {
    "where": [
     "meetings.js"
+   ]
+  },
+  "No new promises.": {
+   "where": [
+    "organize.js"
+   ]
+  },
+  "No one by that name in your meetings. Press Look up to search your promises and messages for “{name}”.": {
+   "where": [
+    "organize.js"
+   ]
+  },
+  "No people yet": {
+   "where": [
+    "organize.js"
+   ]
+  },
+  "No projects yet": {
+   "where": [
+    "organize.js"
+   ]
+  },
+  "No projects yet. Name one below.": {
+   "where": [
+    "organize.js"
    ]
   },
   "No recent activity.": {
@@ -3904,6 +4161,11 @@
   "No screen changes to save.": {
    "where": [
     "app-status.js"
+   ]
+  },
+  "No screen history this day.": {
+   "where": [
+    "organize.js"
    ]
   },
   "No screenshot has every word. These have some of them.": {
@@ -3944,6 +4206,11 @@
   "No websites excluded.": {
    "where": [
     "settings.js"
+   ]
+  },
+  "No windows with a few minutes or more.": {
+   "where": [
+    "organize.js"
    ]
   },
   "None": {
@@ -4023,9 +4290,19 @@
     "features.js"
    ]
   },
+  "Nothing found.": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Nothing here. Items you delete show up for 7 days.": {
    "where": [
     "recentlydeleted.js"
+   ]
+  },
+  "Nothing recorded this day": {
+   "where": [
+    "organize.js"
    ]
   },
   "Nothing saved yet.": {
@@ -4038,9 +4315,19 @@
     "settings.js"
    ]
   },
+  "Nothing to recap yet today": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Nothing yet. Try telling Capy “remember that I prefer metric units” or “my team is the Lakers”.": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Nothing you promised involves them.": {
+   "where": [
+    "organize.js"
    ]
   },
   "Now": {
@@ -4051,6 +4338,11 @@
   "Number keys with {key} open pages, J and K move through lists, and ? lists them all.": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Off.": {
+   "where": [
+    "organize.js"
    ]
   },
   "Off. No AI app can search Capy.": {
@@ -4107,6 +4399,11 @@
   "On. Claude Desktop is connected. Restart Claude Desktop if Capy’s tools don’t show yet.": {
    "where": [
     "aiaccess.js"
+   ]
+  },
+  "On. You can change the time in Settings.": {
+   "where": [
+    "organize.js"
    ]
   },
   "One app name per line": {
@@ -4201,6 +4498,11 @@
   "Open meeting": {
    "where": [
     "hub-conversation.js"
+   ]
+  },
+  "Open Meeting notes": {
+   "where": [
+    "organize.js"
    ]
   },
   "Open navigation": {
@@ -4472,6 +4774,18 @@
     "filefix.js"
    ]
   },
+  "People": {
+   "where": [
+    "index.html",
+    "organize.js",
+    "ui.js"
+   ]
+  },
+  "People appear here from the attendees and named speakers in your meeting notes. You can still look someone up by name above.": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Period": {
    "where": [
     "app.js"
@@ -4715,6 +5029,11 @@
     "features.js"
    ]
   },
+  "Previous day": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Previous item in a list": {
    "where": [
     "keyboard.js"
@@ -4771,9 +5090,32 @@
     "capyshield.js"
    ]
   },
+  "Project": {
+   "where": [
+    "organize.js"
+   ]
+  },
+  "project": {
+   "where": [
+    "organize.js"
+   ]
+  },
+  "Project name": {
+   "where": [
+    "organize.js"
+   ]
+  },
+  "Projects": {
+   "where": [
+    "index.html",
+    "organize.js",
+    "ui.js"
+   ]
+  },
   "Promises you made": {
    "where": [
-    "hub-conversation.js"
+    "hub-conversation.js",
+    "organize.js"
    ]
   },
   "Proofread this text": {
@@ -4934,6 +5276,21 @@
     "hub-routing.js"
    ]
   },
+  "Reading this project…": {
+   "where": [
+    "organize.js"
+   ]
+  },
+  "Recap one day: what you worked on, meetings, promises and where the time went.": {
+   "where": [
+    "index.html"
+   ]
+  },
+  "Recap ready at": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Recent": {
    "where": [
     "chat-history.js"
@@ -5051,6 +5408,11 @@
     "hub-conversation.js"
    ]
   },
+  "Remind me with this recap at {time} on days I’m at the computer": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Reminder added.": {
    "where": [
     "hub-conversation.js"
@@ -5065,6 +5427,7 @@
    "where": [
     "hub-conversation.js",
     "hub.js",
+    "organize.js",
     "settings.js"
    ]
   },
@@ -5140,6 +5503,11 @@
     "filefix.js"
    ]
   },
+  "Remove {name} from this project": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Rename": {
    "where": [
     "chat-history.js",
@@ -5157,9 +5525,19 @@
     "meetings.js"
    ]
   },
+  "Rename project": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Renamed {n} files. Undo last rename puts the old names back.": {
    "where": [
     "filefix.js"
+   ]
+  },
+  "Rename…": {
+   "where": [
+    "organize.js"
    ]
   },
   "Replace client key": {
@@ -5478,6 +5856,7 @@
   },
   "Saved chat": {
    "where": [
+    "organize.js",
     "recentlydeleted.js"
    ]
   },
@@ -5493,6 +5872,7 @@
   },
   "Saved chats": {
    "where": [
+    "organize.js",
     "recentlydeleted.js"
    ]
   },
@@ -5626,6 +6006,11 @@
     "ui.js"
    ]
   },
+  "Screen history couldn’t be searched just now.": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Screen history is paused": {
    "where": [
     "app.js"
@@ -5656,6 +6041,11 @@
     "app-status.js"
    ]
   },
+  "Screenshot": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Screenshot search": {
    "where": [
     "settings.js"
@@ -5664,6 +6054,11 @@
   "Screenshot search is off.": {
    "where": [
     "hub-routing.js"
+   ]
+  },
+  "Screenshots": {
+   "where": [
+    "organize.js"
    ]
   },
   "Screenshots folder": {
@@ -5716,6 +6111,11 @@
     "app.js"
    ]
   },
+  "Search meeting notes": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Search meetings": {
    "where": [
     "meetings.js"
@@ -5752,6 +6152,11 @@
     "settings.js"
    ]
   },
+  "Search saved chats": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Search saved snapshots or use Rewind to revisit a moment.": {
    "where": [
     "features.js"
@@ -5759,7 +6164,8 @@
   },
   "Search screen history": {
    "where": [
-    "index.html"
+    "index.html",
+    "organize.js"
    ]
   },
   "Search settings": {
@@ -5770,6 +6176,11 @@
   "Search snippets": {
    "where": [
     "snippets.js"
+   ]
+  },
+  "Search the clipboard": {
+   "where": [
+    "organize.js"
    ]
   },
   "Search the timeline": {
@@ -5790,6 +6201,11 @@
   "Search unavailable": {
    "where": [
     "app.js"
+   ]
+  },
+  "Search your files": {
+   "where": [
+    "organize.js"
    ]
   },
   "Search your screen history… (Ctrl+K)": {
@@ -6046,6 +6462,11 @@
     "settings.js"
    ]
   },
+  "Show {name} in Screen history for this day": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Shrink": {
    "where": [
     "filefix.js"
@@ -6185,7 +6606,8 @@
   },
   "Something went wrong. Try again.": {
    "where": [
-    "app.js"
+    "app.js",
+    "organize.js"
    ]
   },
   "Sound on": {
@@ -6201,7 +6623,8 @@
   "Sources": {
    "where": [
     "hub-conversation.js",
-    "hub.js"
+    "hub.js",
+    "organize.js"
    ]
   },
   "Speaker name": {
@@ -6255,6 +6678,11 @@
     "hub.js"
    ]
   },
+  "Start a new chat in Ask Capy, then open this saved chat.": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Start a recording to create a transcript, summary, and action items.": {
    "where": [
     "features.js"
@@ -6288,6 +6716,11 @@
   "Stay unlocked": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Still due": {
+   "where": [
+    "organize.js"
    ]
   },
   "Stop": {
@@ -6663,6 +7096,11 @@
     "features.js"
    ]
   },
+  "This project is empty": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "This saved clip is no longer available.": {
    "where": [
     "features.js"
@@ -6715,7 +7153,13 @@
   },
   "Today": {
    "where": [
+    "organize.js",
     "overlay-home.js"
+   ]
+  },
+  "Today · {date}": {
+   "where": [
+    "organize.js"
    ]
   },
   "Toggle captions for live audio.": {
@@ -6790,6 +7234,7 @@
     "hub-voice.js",
     "hub.js",
     "meetings.js",
+    "organize.js",
     "settings.js",
     "toolsview.js"
    ]
@@ -6875,6 +7320,11 @@
     "settings.js"
    ]
   },
+  "Type to search your files.": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Type what you're looking for.": {
    "where": [
     "app-status.js"
@@ -6936,6 +7386,7 @@
    "where": [
     "chat-history.js",
     "first-run.js",
+    "organize.js",
     "overlay-home.js",
     "settings.js"
    ]
@@ -7063,6 +7514,11 @@
   "Untitled meeting": {
    "where": [
     "meetings.js"
+   ]
+  },
+  "Updated {date}": {
+   "where": [
+    "organize.js"
    ]
   },
   "Upscale": {
@@ -7342,6 +7798,11 @@
     "first-run.js"
    ]
   },
+  "What to add": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "What to do": {
    "where": [
     "filefix.js"
@@ -7360,6 +7821,11 @@
   "What would you like to know?": {
    "where": [
     "index.html"
+   ]
+  },
+  "What you worked on": {
+   "where": [
+    "organize.js"
    ]
   },
   "What's new": {
@@ -7390,6 +7856,11 @@
     "settings.js"
    ]
   },
+  "When the end-of-day recap arrives, in 24-hour time.": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "When you plug in a set of displays with a saved layout, its windows go back where they were.": {
    "where": [
     "settings.js"
@@ -7400,6 +7871,11 @@
     "app.js",
     "index.html",
     "ui.js"
+   ]
+  },
+  "Where the time went": {
+   "where": [
+    "organize.js"
    ]
   },
   "While plugged in and idle, Capy tests changes that could improve its answers.": {
@@ -7549,6 +8025,11 @@
     "meetings.js"
    ]
   },
+  "You promised": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "You were just in {app} · {title}": {
    "where": [
     "first-run.js"
@@ -7590,6 +8071,11 @@
     "settings.js"
    ]
   },
+  "Your projects": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Your snippets": {
    "where": [
     "snippets.js"
@@ -7605,11 +8091,47 @@
     "hub-conversation.js"
    ]
   },
+  "{count} chat": {
+   "where": [
+    "organize.js"
+   ],
+   "plural": "{count} chats"
+  },
+  "{count} clip": {
+   "where": [
+    "organize.js"
+   ],
+   "plural": "{count} clips"
+  },
   "{count} day left": {
    "where": [
     "recentlydeleted.js"
    ],
    "plural": "{count} days left"
+  },
+  "{count} file": {
+   "where": [
+    "organize.js"
+   ],
+   "plural": "{count} files"
+  },
+  "{count} item": {
+   "where": [
+    "organize.js"
+   ],
+   "plural": "{count} items"
+  },
+  "{count} item is no longer available.": {
+   "where": [
+    "organize.js"
+   ],
+   "plural": "{count} items are no longer available."
+  },
+  "{count} meeting": {
+   "where": [
+    "organize.js"
+   ],
+   "plural": "{count} meetings"
   },
   "{count} min ago": {
    "where": [
@@ -7629,6 +8151,12 @@
    ],
    "plural": "{count} results"
   },
+  "{count} screenshot": {
+   "where": [
+    "organize.js"
+   ],
+   "plural": "{count} screenshots"
+  },
   "{count} step": {
    "where": [
     "features.js"
@@ -7644,6 +8172,11 @@
   "{date} or {date:YYYY-MM-DD}, {date+3d} for three days from now (d, w, m, y). {time} or {time:HH:mm}. {clipboard} for what you copied. {cursor} for where the caret ends up. {field:Name} or {field:Name=default} asks before typing, and {choice:When=today|tomorrow} gives a pick list. An AI snippet rewrites the text you copied with the local model: copy, then type its trigger.": {
    "where": [
     "snippets.js"
+   ]
+  },
+  "{name} promised": {
+   "where": [
+    "organize.js"
    ]
   },
   "{n} kept their names: fix the names marked in the preview and try again.": {

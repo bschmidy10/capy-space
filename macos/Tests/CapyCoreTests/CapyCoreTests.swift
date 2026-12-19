@@ -142,6 +142,8 @@ final class HotkeySpecTests: XCTestCase {
         XCTAssertEqual(OverlayCommand("captions")?.verb, .captions)
         XCTAssertEqual(OverlayCommand("promise-found")?.verb, .promiseFound)
         XCTAssertNil(OverlayCommand("promise-found Send the deck"))
+        XCTAssertEqual(OverlayCommand("recap-ready")?.verb, .recapReady)
+        XCTAssertEqual(OverlayCommand("show recap")?.view, "recap")
         XCTAssertNil(OverlayCommand("captions home"))
         XCTAssertEqual(OverlayCommand("companion")?.verb, .companion)
         XCTAssertNil(OverlayCommand("companion home"))

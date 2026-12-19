@@ -797,6 +797,7 @@
 <link rel="stylesheet" href="/workspace.css">
 <link rel="stylesheet" href="/navigation.css">
 <link rel="stylesheet" href="/overlay-home.css">
+<link rel="stylesheet" href="/organize.css">
 <link rel="stylesheet" href="/chat-history.css">
 <link rel="stylesheet" href="/theme.css">
 <script src="/i18n.js"></script>
@@ -815,6 +816,8 @@
     <button type="button" data-nav="timeline" data-icon="timeline"><span class="lbl">Screen history</span></button>
     <button type="button" data-nav="files" data-icon="files"><span class="lbl">Files</span></button>
     <button type="button" data-nav="clipboard" data-icon="clipboard"><span class="lbl">Clipboard</span></button>
+    <button type="button" data-nav="projects" data-icon="projects"><span class="lbl">Projects</span></button>
+    <button type="button" data-nav="people" data-icon="people"><span class="lbl">People</span></button>
     <p class="nav-group-label" id="navToolsLabel">Tools</p>
     <div class="nav-group" role="group" aria-labelledby="navToolsLabel">
       <button type="button" data-nav="snippets" data-icon="snippets"><span class="lbl">Snippets</span></button>
@@ -914,6 +917,9 @@
     <button type="button" data-launch="timeline" data-icon="timeline" data-quick data-keywords="screen recall past history">Screen history</button>
     <button type="button" data-launch="files" data-icon="files" data-quick data-keywords="capy find search filename folders meaning semantic local documents">Files</button>
     <button type="button" data-launch="clipboard" data-icon="clipboard" data-keywords="paste copied clips history pins maccy reuse">Clipboard</button>
+    <button type="button" data-launch="projects" data-icon="projects" data-keywords="project folder group collection workspace client">Projects</button>
+    <button type="button" data-launch="people" data-icon="people" data-keywords="person contact colleague who attendee crm">People</button>
+    <button type="button" data-launch="recap" data-icon="recap" data-keywords="end of day recap summary review evening what did i do today">Day in review</button>
     <button type="button" data-launch="tools" data-icon="tools" data-quick data-keywords="list browse all tools">Tools</button>
     <button type="button" data-launch="capyplugins" data-icon="capyplugins" data-keywords="extensions plugins">Plugins</button>
     <button type="button" data-launch="prefs" data-icon="prefs" data-quick data-keywords="preferences privacy settings">Settings</button>
@@ -927,6 +933,9 @@
 <button data-description="Find, pin, and reuse copied items." data-keywords="paste history pins maccy" data-nav="clipboard" data-icon="clipboard"><span class="lbl">Clipboard</span></button>
 <button data-description="Type a short trigger like ;sig and Capy types the rest." data-keywords="text expansion textexpander abbreviations autotext signature" data-nav="snippets" data-icon="snippets"><span class="lbl">Snippets</span></button>
 <button data-description="See how much time you spent in each app and website this week." data-keywords="screen time usage weekly report hours productivity rescuetime timing" data-nav="timespent" data-icon="timespent"><span class="lbl">Where my time went</span></button>
+<button data-description="Recap one day: what you worked on, meetings, promises and where the time went." data-keywords="end of day recap summary review evening what did i do today" data-nav="recap" data-icon="recap"><span class="lbl">Day in review</span></button>
+<button data-description="Group chats, files, screenshots, clips and meetings, and ask about just that project." data-keywords="project folder group collection workspace client" data-nav="projects" data-icon="projects"><span class="lbl">Projects</span></button>
+<button data-description="Meetings, promises and messages that involve one person." data-keywords="person contact colleague who attendee crm" data-nav="people" data-icon="people"><span class="lbl">People</span></button>
 <button data-description="Restore a snapshot, clip or saved chat you deleted in the last 7 days." data-keywords="trash bin undo deleted restore recover undelete" data-nav="recentlydeleted" data-icon="trash"><span class="lbl">Recently deleted</span></button>
 <button data-description="Find answers in saved history, files, meetings, and clips." data-keywords="ask my life" data-nav="recall" data-icon="recall"><span class="lbl">Ask about history</span></button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="mic"></span>Voice and meetings</summary><div class="nav">
 <button data-description="Record, transcribe and review meetings." data-keywords="record call transcription notes" data-nav="meetings" data-icon="meetings"><span class="lbl">Meeting notes</span></button>
@@ -979,6 +988,7 @@
     <div class="nav">
       <button class="btn" id="vcopy">Copy text</button>
       <button class="btn" id="vbookmark">Bookmark snapshot</button><span role="status" id="vbookmarkStatus"></span>
+      <button class="btn" id="vproject">Add to project</button>
       <button class="btn danger" id="vdel">Delete this snapshot</button>
     </div>
   </aside>
@@ -1014,6 +1024,7 @@
 <script src="/toolsview.js"></script>
 <script src="/snippets.js"></script>
 <script src="/timespent.js"></script>
+<script src="/organize.js"></script>
 <script src="/recentlydeleted.js"></script>
 <script src="/keyboard.js"></script>
 </body>

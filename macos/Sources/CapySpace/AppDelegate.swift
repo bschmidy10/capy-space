@@ -292,6 +292,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         case .promiseFound:
             postActivity("Capy noticed something you promised to do. Ask “what did I promise?” to add it to Reminders.",
                          view: "home")
+        case .recapReady: postActivity("Your day in review is ready.", view: "recap")
         case .clickToDo: openClickToDo()
         case .dropShelf: dropShelf?.toggle()
         case .screenshot: takeScreenshot()
@@ -346,7 +347,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                                            withCompletionHandler completionHandler: @escaping () -> Void) {
         let view = response.notification.request.content.userInfo["view"] as? String
         DispatchQueue.main.async { [weak self] in
-            if view == "create" || view == "scoreboard" || view == "meetings", let view { self?.overlay?.show(view: view) }
+            if view == "create" || view == "scoreboard" || view == "meetings" || view == "recap", let view { self?.overlay?.show(view: view) }
             completionHandler()
         }
     }

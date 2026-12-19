@@ -22,6 +22,7 @@ import io
 import json
 import meetingroutes
 import moment
+import organizeroutes
 import promiseroutes
 import recentlydeleted
 import os
@@ -379,6 +380,9 @@ def post(h, c, u, env, app):
             return routed
         routed = promiseroutes.post(h, u, body, env, app)
         if routed is not promiseroutes.NOT_HANDLED:
+            return routed
+        routed = organizeroutes.post(h, u, body, env, app)
+        if routed is not organizeroutes.NOT_HANDLED:
             return routed
         routed = answeractions.post(h, u, body, env, app)
         if routed is not answeractions.NOT_HANDLED:
