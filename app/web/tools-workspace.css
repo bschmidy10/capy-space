@@ -118,3 +118,12 @@
 .timespent .ts-share { font-variant-numeric: tabular-nums; text-align:right; font-size: var(--type-label); }
 .timespent .ts-other, .timespent .ts-note { font-size: var(--type-label); }
 .timespent .ts-note { margin-top: 22px; max-width: 60ch; }
+
+/* Recently deleted (recentlydeleted.js) and saved recipes on Do it for me. */
+.recently-deleted { max-width: 920px; }
+.recently-deleted .rd-bar { justify-content: space-between; flex-wrap: wrap; gap: 10px; margin: 14px 0 4px; }
+.recently-deleted .seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.recently-deleted .seg .btn[aria-pressed="true"] { background: var(--workspace-primary, var(--accent2)); color: var(--workspace-on-primary, var(--on-primary)); border-color: transparent; }
+@media (forced-colors: active) { .recently-deleted .seg .btn[aria-pressed="true"] { border: 2px solid Highlight; } }
+.recently-deleted .doc .row, .recipes .doc .row { flex-wrap: nowrap; gap: 6px; align-self: center; }
+.recently-deleted .empty .icon svg { width: 28px; height: 28px; opacity: .6; }

@@ -328,6 +328,7 @@ class Pilot:
         allowed = {"/api/webchat":"POST"}
         if self.case["family"] == "desktop":
             allowed = {"/api/agent/"+k:m for k,m in (("status","GET"),("start","POST"),("decide","POST"),("stop","POST"))}
+            allowed["/api/recipes"] = "GET"  # the Do it for me page lists saved recipes
         elif self.case["id"].endswith("_file"):
             allowed = {"/api/files/passages":"GET","/api/files/answer":"POST"}
             if self.case["id"] == "locked_file":
