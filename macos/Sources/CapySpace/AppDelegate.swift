@@ -199,6 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             return failed
         }
         overlay.onToggleCaptions = { [weak self] in self?.captions?.toggle() }
+        overlay.onRunTool = { [weak self] id in self?.runToolFromOverlay(id) }
         // "Open in Capy Space" from the mini bar: the question goes to the hub's inbox, then the hub opens.
         minibar.openInCapy = { [weak self, weak client] question in
             guard let client else { return }
@@ -915,6 +916,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             } else {
                 ToolboxHub.shared.open(id)
             }
+        }
+    }
+
+    /// A tile on the overlay's Ask Capy page: tools that act on the screen (Click to Do, Screenshot, Scrolling shot,
+    /// Drop shelf…) run here with the overlay out of the way. Tiles with a hub page open it in the page itself.
+    private func runToolFromOverlay(_ id: String) {
+        switch id {
+        case "clicktodo": openClickToDo()  // hides the overlay first
+        case "captions": captions?.toggle()
+        default:
+            overlay?.hide(restoreFocus: true)
+            // Let the previous app take focus before a capture starts, as from the menu-bar hub.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { ToolboxHub.shared.open(id) }
         }
     }
 

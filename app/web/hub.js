@@ -288,6 +288,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   const followConversation = watchConversationScroll(() => { details.dispose(); disposeImageQueue(); });
   q.openWindowContext = windowContext.choose;
   renderConv();
+  if (typeof mountOverlayDashboard === "function") mountOverlayDashboard(main.querySelector(".conversation-home"), revision);
   q.focus();
   $("#chatArchiveOpen").onclick = showChatArchive;
   $("#chatNew").onclick = () => {

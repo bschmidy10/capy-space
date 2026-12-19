@@ -118,6 +118,8 @@ final class OverlayController: NSObject {
     /// Settings saved new shortcuts to config.json: register them again and say which ones another app holds.
     var onReloadShortcuts: (() -> [String])?
     var onToggleCaptions: (() -> Void)?
+    /// A Tools tile on the overlay's Ask Capy page asked to run a native tool ("run-tool:<id>"), such as Screenshot.
+    var onRunTool: ((String) -> Void)?
     /// Settings asked about saved window layouts ("window-layouts[:save|:restore:<id>|:delete:<id>]").
     var onWindowLayouts: ((String, @escaping ([String: Any]) -> Void) -> Void)?
     /// Ask Capy started a reply, finished one (with its text, for the menu-bar icon's tooltip), or stopped one.
@@ -665,6 +667,10 @@ final class OverlayController: NSObject {
                 log("composer_ready_ms=\(elapsed)")
             }
         default:
+            if text.hasPrefix("run-tool:") {
+                let id = String(text.dropFirst("run-tool:".count))
+                if ToolboxBindings.isID(id) { onRunTool?(id) }
+            }
             if text.hasPrefix("quick-look:") { previewFile(String(text.dropFirst("quick-look:".count))) }
             if text.hasPrefix("answer-done:") { onAnswer?(.finished(String(text.dropFirst("answer-done:".count).prefix(400)))) }
             if text.hasPrefix("titlebar-drag:") { setTitlebarDrag(String(text.dropFirst("titlebar-drag:".count))) }

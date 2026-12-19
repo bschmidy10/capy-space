@@ -50,7 +50,7 @@ public enum ToolboxBindings {
     /// The hub route that opens a tool without a native handler.
     public static func openPath(_ tool: String) -> String { "/api/toolbox/\(tool)/open" }
 
-    static func isID(_ value: String) -> Bool {
+    public static func isID(_ value: String) -> Bool {
         guard let first = value.unicodeScalars.first, ("a"..."z").contains(first), value.count <= 32 else { return false }
         return value.unicodeScalars.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" || $0 == "_" }
     }

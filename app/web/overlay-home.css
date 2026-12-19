@@ -1,0 +1,127 @@
+/* The overlay's Ask Capy page (overlay-home.js): the composer near the top, then one section for each of the tools
+   people use most. Tools is a Control Center-style grid like the menu-bar hub's: a round icon over a short name,
+   filled with the accent while a tool is on and red while meeting notes are live. Clipboard and Snippets are quiet
+   lists. Sections sit on a lightly frosted card so they read over a bright or a dark desktop. */
+
+/* A tighter greeting in the overlay, so the composer and every section fit on a laptop screen. */
+body.overlay #main > .home-hub.conversation-home:not(.in-chat) { padding-block-start: clamp(10px, 3dvh, 34px); }
+body.overlay #main .conversation-home:not(.in-chat) .chat-toolbar { margin-bottom: clamp(0px, 1.5dvh, 14px); }
+body.overlay #main .conversation-home:not(.in-chat) .chat-header { margin-bottom: 16px; gap: 4px; }
+body.overlay #main .conversation-home:not(.in-chat) .chat-title { font-size: clamp(1.6rem, 2.6vw, 2rem); }
+body.overlay #main .conversation-home:not(.in-chat) .chat-title::before { width: 44px; height: 44px; margin-bottom: 10px; }
+body.overlay #main .conversation-home.in-chat .ov-dash { display: none; }
+
+.ov-dash {
+  grid-column: 1 / -1;
+  width: 100%; max-width: 70rem; margin: clamp(18px, 3.2dvh, 30px) auto 6px;
+  display: grid; gap: 14px; align-items: stretch;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, .82fr);
+}
+@media (max-width: 1180px) {
+  .ov-dash { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .ov-dash .ov-sec-tools { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+  .ov-dash { grid-template-columns: minmax(0, 1fr); }
+}
+
+.ov-card {
+  min-width: 0; padding: 12px 12px 10px;
+  border: 1px solid var(--hairline); border-radius: 16px;
+  background: color-mix(in srgb, var(--panel) 84%, transparent);
+  box-shadow: 0 1px 2px light-dark(rgb(0 0 0 / .04), rgb(0 0 0 / .25));
+  backdrop-filter: blur(20px) saturate(140%);
+}
+:root[data-transparency="reduced"] .ov-card { background: var(--panel); backdrop-filter: none; }
+.ov-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 0 4px 8px; }
+#main .ov-card h2 {
+  margin: 0; font-size: 13px; font-weight: 650; letter-spacing: .01em; color: var(--text2);
+}
+.ov-link {
+  border: 0; background: none; padding: 2px 4px; margin: -2px -4px; border-radius: 6px;
+  color: var(--capy-accent-ink, var(--accent)); font-size: 12.5px; font-weight: 550;
+}
+.ov-link:hover { text-decoration: underline; }
+.ov-hint { margin: -4px 4px 8px; color: var(--muted); font-size: 12px; }
+.ov-empty { color: var(--muted); font-size: 12.5px; padding: 10px 6px; list-style: none; }
+
+/* Tools: a grid of tiles. */
+.ov-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 4px 2px; }
+.ov-tile {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0;
+  padding: 8px 2px 7px; border: 0; border-radius: 12px; background: transparent; color: var(--text);
+}
+.ov-tile:hover { background: var(--hover); }
+.ov-tile:active .ov-circle { scale: .94; }
+.ov-circle {
+  display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%;
+  background: light-dark(rgb(0 0 0 / .07), rgb(255 255 255 / .12));
+  color: var(--text); transition: background-color .15s, color .15s, scale 65ms;
+}
+.ov-circle .ico { width: 20px; height: 20px; }
+.ov-tile-name {
+  max-width: 100%; font-size: 11.5px; font-weight: 520; line-height: 1.2; text-align: center;
+  color: var(--text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ov-tile.on .ov-circle { background: var(--capy-accent); color: var(--capy-on-accent, #fff); }
+.ov-tile.live .ov-circle { background: var(--rec); color: #fff; }
+.ov-tile:focus-visible { outline: none; }
+.ov-tile:focus-visible .ov-circle { outline: 2px solid var(--capy-accent-ink, var(--accent)); outline-offset: 2px; }
+@media (prefers-contrast: more) {
+  .ov-circle { border: 1px solid var(--line); }
+  .ov-card { background: var(--panel); border-color: var(--line); }
+}
+@media (prefers-reduced-motion: reduce) { .ov-tile:active .ov-circle { scale: none; } .ov-circle { transition: none; } }
+
+/* Clipboard and Snippets: quiet rows. */
+.ov-clips, .ov-snips { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+:is(.ov-clip, .ov-snip) {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 40px;
+  padding: 5px 6px; border: 0; border-radius: 9px; background: transparent; color: var(--text); text-align: start;
+}
+:is(.ov-clip, .ov-snip):hover { background: var(--hover); }
+.ov-thumb {
+  flex: none; width: 34px; height: 34px; border-radius: 7px; object-fit: cover;
+  background: light-dark(rgb(0 0 0 / .05), rgb(255 255 255 / .08)); box-shadow: inset 0 0 0 .5px var(--hairline);
+}
+.ov-glyph { display: grid; place-items: center; color: var(--muted); }
+.ov-glyph .ico { width: 16px; height: 16px; }
+.ov-clip-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.ov-clip-main { font-size: 13px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-clip-meta { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-copy {
+  flex: none; font-size: 11.5px; font-weight: 600; color: var(--capy-accent-ink, var(--accent));
+  opacity: 0; transition: opacity .12s;
+}
+.ov-clip:is(:hover, :focus-visible, .copied) .ov-copy { opacity: 1; }
+.ov-snip { min-height: 34px; }
+.ov-snip kbd {
+  flex: none; min-width: 3.2em; padding: 2px 7px; border-radius: 6px; text-align: center;
+  font: 600 12px/1.4 var(--mono); color: var(--text);
+  background: light-dark(rgb(0 0 0 / .06), rgb(255 255 255 / .1)); box-shadow: inset 0 -1px 0 var(--hairline);
+}
+.ov-snip span { min-width: 0; font-size: 13px; color: var(--text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Sidebar: the overlay groups its pages (Ask Capy, the library, then the most-used tools). On the collapsed rail a
+   group's label becomes a hairline. */
+#appNav .nav-group { display: flex; flex-direction: column; gap: inherit; }
+#appNav .nav .nav-group-label { margin: 12px 10px 3px; color: var(--muted); font-size: 11.5px; font-weight: 640; }
+body.side-collapsed:not(.nav-drawer) #appNav .nav .nav-group-label {
+  display: block; height: 1px; margin: 8px 12px; overflow: hidden; color: transparent; background: var(--hairline);
+}
+@media (min-width: 761px) and (max-width: 1000px) {
+  #appNav .nav .nav-group-label {
+    display: block; height: 1px; margin: 8px 12px; overflow: hidden; color: transparent; background: var(--hairline);
+  }
+}
+@media (forced-colors: active) {
+  .ov-card { border: 1px solid CanvasText; }
+  .ov-tile.on .ov-circle, .ov-tile.live .ov-circle { background: Highlight; color: HighlightText; }
+}
+/* Shorter screens: a smaller greeting so the sections start above the fold. */
+@media (max-height: 860px) {
+  body.overlay #main .conversation-home:not(.in-chat) .chat-title::before { width: 34px; height: 34px; margin-bottom: 6px; }
+  body.overlay #main .conversation-home:not(.in-chat) .home-lede { display: none; }
+  body.overlay #main .conversation-home:not(.in-chat) .chat-toolbar { margin-bottom: 0; }
+  .ov-dash { margin-top: 16px; }
+}

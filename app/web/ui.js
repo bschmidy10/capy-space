@@ -9,6 +9,9 @@ function applyTheme(t) {  // "auto" follows Windows light/dark via prefers-color
 applyTheme(localStorage.mrTheme || "auto");  // before first paint: no flash
 const ICON_PATHS = {
   tools: '<rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1.6"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1.6"/><rect x="14" y="14" width="6.5" height="6.5" rx="1.6"/><path d="M17.25 3v7.5M13.5 6.75H21"/>',
+  screenshot: '<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3.2"/>',
+  scrollshot: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 11.5h6"/><path d="M12 14.5v4m-2-2 2 2 2-2"/>',
+  windows: '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M12 4.5v15"/>',
   awake: '<path d="M5 9h11v5.5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 11h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8.5 3.5c-.6.8-.6 1.7 0 2.5M12 3.5c-.6.8-.6 1.7 0 2.5"/>',
   shieldoff: '<path d="M6.5 10.5v-3a4 4 0 0 1 7.7-1.6"/><rect x="4.5" y="10.5" width="15" height="10" rx="2.2"/><path d="M12 14.5v2.5"/>',
   capyplugins: '<path d="M7 3v5m6-5v5M5 8h10v3a5 5 0 0 1-10 0zm5 8v2a3 3 0 0 0 3 3h3"/>',
@@ -381,7 +384,8 @@ function setCollapsed(collapsed) {
   sideCollapse.setAttribute("aria-expanded", String(!collapsed));
 }
 const savedSidebar = localStorage.getItem("mrSideCollapsed");
-setCollapsed(savedSidebar === null ? OVERLAY : savedSidebar === "1");
+// The overlay opens with the labeled sidebar too: it groups the library and the most-used tools.
+setCollapsed(savedSidebar === "1");
 sideCollapse.onclick = () => {
   const collapsed = !document.body.classList.contains("side-collapsed");
   setCollapsed(collapsed);

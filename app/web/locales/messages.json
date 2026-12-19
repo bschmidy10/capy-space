@@ -28,6 +28,7 @@
   },
   "All tools": {
    "where": [
+    "index.html",
     "ui.js"
    ]
   },

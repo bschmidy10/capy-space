@@ -183,8 +183,12 @@ async function checkOverlayConversation(page, shot) {
   await page.addScriptTag({path: axePath()});
   assert.equal(await focus(), "hubq");
   assert.equal(await el("#workspaceTitle").isVisible(), false);
-  assert.equal(await el("body.side-collapsed").count(), 1);
+  // The overlay opens with the labeled sidebar, and its Ask Capy page gives the main tools sections of their own.
+  assert.equal(await el("body.side-collapsed").count(), 0);
   assert.equal(await el(".home-shortcuts").count(), 0);
+  for (const name of ["Tools","Clipboard","Snippets"]) await page.getByRole("heading",{name,exact:true,level:2}).waitFor();
+  assert.equal(await el(".ov-tiles [data-ov-tool]").count() >= 10, true);
+  assert.equal(await el('#appNav [role="group"][aria-labelledby="navToolsLabel"] [data-nav]').count(), 5);
   assert.equal(await el("#chatDetails").isVisible(), false);
   assert.equal(await el("#chatDetailsToggle").isVisible(), false);
   const initial = await framing();
@@ -309,7 +313,7 @@ async function checkAccessibility(page, proof) {
   await el("#sideCollapse").press("Enter");
   await sample("Collapsed desktop rail");
   const rail = children(check("complementary","App navigation"));
-  for (const name of ["Ask Capy","Screen history","Files","Clipboard","Tools","Settings","Expand navigation"]) check("button",name,{},rail);
+  for (const name of ["Ask Capy","Screen history","Files","Clipboard","Snippets","Meeting notes","All tools","Settings","Expand navigation"]) check("button",name,{},rail);
   assert.equal(await el('#appNav [data-nav="files"] + button').getAttribute("data-nav"), "clipboard");
   await el('header [data-mode="ask"]').press("Enter");
   await sample("Ask mode");
@@ -327,7 +331,7 @@ async function checkAccessibility(page, proof) {
   assert.equal(check("combobox","Search mode").value.value,"Files");
   check("textbox","Search files",{focused:true});
   await el(".nav-trigger").press("Enter"); await sample("Navigation drawer");
-  modal("Navigation"); check("button","Ask Capy",{focused:true}); check("button","Tools"); check("button","Go to page or tool",{hasPopup:"dialog"});
+  modal("Navigation"); check("button","Ask Capy",{focused:true}); check("button","All tools"); check("button","Go to page or tool",{hasPopup:"dialog"});
   check("button","Close navigation");
   await el("#toolPickerBtn").press("Enter"); await el("#toolQuery").fill("nonexistentfixture");
   await sample("Tool search without matches"); modal("Go to page or tool");check("heading","Go to page or tool",{level:2});
