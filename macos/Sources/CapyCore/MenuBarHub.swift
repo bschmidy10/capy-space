@@ -10,6 +10,7 @@ public struct HubTile: Equatable, Sendable {
         case captions
         case meetings
         case history
+        case images
     }
 
     public let id: String
@@ -149,6 +150,9 @@ public enum MenuBarHub {
         tiles.append(HubTile(id: "history", title: "History", name: "Screen history",
                              summary: "Scroll back through what was on your screen.",
                              symbol: "clock.arrow.circlepath", page: "timeline", action: .history, order: 55))
+        tiles.append(HubTile(id: "create", title: "Images", name: "Image Creator",
+                             summary: "Make or edit a picture from a description, on this Mac.",
+                             symbol: "photo.on.rectangle", page: "create", action: .images, order: 58))
         return tiles
     }
 

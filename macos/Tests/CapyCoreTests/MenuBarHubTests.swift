@@ -35,7 +35,7 @@ final class MenuBarHubTests: XCTestCase {
         let rows = try XCTUnwrap(MenuBarHub.toolRows(reply))
         let core = MenuBarHub.coreTiles(clickToDo: HotkeySpec("ctrl+option+q"), captions: nil)
         let tiles = MenuBarHub.tiles(tools: rows, core: core)
-        XCTAssertEqual(tiles.map(\.id), ["clicktodo", "snippets", "screenshot", "captions", "meetings", "history", "new-tool"])
+        XCTAssertEqual(tiles.map(\.id), ["clicktodo", "snippets", "screenshot", "captions", "meetings", "history", "create", "new-tool"])
         XCTAssertEqual(tiles[0].shortcut, "⌃⌥Q")
         XCTAssertEqual(tiles[3].shortcut, "")
         XCTAssertEqual(tiles[3].title, "Captions")
@@ -47,12 +47,12 @@ final class MenuBarHubTests: XCTestCase {
     func testKnownToolsFillTheGridBeforeTheServiceAnswers() {
         let tiles = MenuBarHub.tiles(tools: MenuBarHub.knownTools,
                                      core: MenuBarHub.coreTiles(clickToDo: HotkeySpec("ctrl+option+q"), captions: HotkeySpec("ctrl+option+l")))
-        XCTAssertEqual(tiles.count, 11)
+        XCTAssertEqual(tiles.count, 12)
         XCTAssertFalse(tiles.contains { $0.id == "app-uninstaller" })  // rarely used: in the menu only
         let menu = MenuBarHub.tiles(tools: MenuBarHub.knownTools, core: [], includeMenuOnly: true)
         XCTAssertEqual(menu.last?.id, "app-uninstaller")
         let grid = MenuBarHub.grid(tiles)
-        XCTAssertEqual(grid.map(\.count), [4, 4, 3])
+        XCTAssertEqual(grid.map(\.count), [4, 4, 4])
         XCTAssertEqual(MenuBarHub.grid(Array(tiles.prefix(5))).map(\.count), [4, 1])
         XCTAssertTrue(MenuBarHub.grid([]).isEmpty)
         for tile in tiles {

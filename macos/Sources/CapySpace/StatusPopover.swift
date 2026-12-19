@@ -72,7 +72,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     enum Mode { case hub, clipboard }
 
     /// Secondary text that stays readable on glass over a dark or busy desktop (secondaryLabelColor is too faint there).
-    static var quietText: NSColor { NSColor.labelColor.withAlphaComponent(0.68) }
+    static var quietText: NSColor { hubText(0.68) }
 
     private let client: HubClient
     private let tools: HubToolList
@@ -334,6 +334,8 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
                 button.setCaption(live ? "Notes · live" : nil)
             case .captions:
                 button.isActive = isShowing?(tile) ?? false
+            case .images:
+                button.isActive = (status?.imageJobs ?? 0) > 0
             case .tool("keep-awake"):
                 let caption = MenuBarHub.keepAwakeStatus(keepAwakeState)
                 button.isActive = caption != nil
@@ -350,6 +352,9 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         switch tile.action {
         case .tool("keep-awake"):
             toggleKeepAwake()
+            return
+        case .images:
+            openImages()
             return
         case .tool("snap"):
             if let menu = windowMenu?() {

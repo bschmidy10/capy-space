@@ -97,6 +97,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         messageButton.target = self
         messageButton.action = #selector(openClipboard)
         messageButton.bezelStyle = .rounded
+        messageButton.controlSize = .small
         hint.font = .systemFont(ofSize: 10.5)
         hint.textColor = .tertiaryLabelColor
         imagesButton.target = self

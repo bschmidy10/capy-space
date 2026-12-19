@@ -925,6 +925,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         case .captions: captions?.toggle()
         case .meetings: overlay?.show(view: "meetings")
         case .history: overlay?.show(view: "timeline")
+        case .images: overlay?.show(view: "create")
         case .tool(let id):
             if !ToolboxHub.shared.hasHandler(id), !tile.page.isEmpty {
                 overlay?.show(view: tile.page)

@@ -210,7 +210,7 @@ final class HubKeycap: NSView {
         layer?.cornerCurve = .continuous
         layer?.borderWidth = 1
         label.font = .systemFont(ofSize: 11, weight: .medium)
-        label.textColor = NSColor.labelColor.withAlphaComponent(0.68)
+        label.textColor = hubText(0.68)
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
         translatesAutoresizingMaskIntoConstraints = false
@@ -269,7 +269,7 @@ final class HubRowButton: HubControl {
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         note.font = .systemFont(ofSize: 11)
-        note.textColor = NSColor.labelColor.withAlphaComponent(0.68)
+        note.textColor = hubText(0.68)
         for view in [icon, label, keycap, note] {
             view.translatesAutoresizingMaskIntoConstraints = false
             view.setAccessibilityElement(false)
@@ -330,7 +330,7 @@ final class HubRowButton: HubControl {
             }
         }
         icon.contentTintColor = iconTint ?? (style == .field ? .controlAccentColor : .secondaryLabelColor)
-        label.textColor = style == .field ? NSColor.labelColor.withAlphaComponent(0.62) : .labelColor
+        label.textColor = style == .field ? hubText(0.62) : .labelColor
     }
 }
 
@@ -368,7 +368,7 @@ func hubSectionLabel(_ text: String) -> NSTextField {
     let label = NSTextField(labelWithString: text)
     label.font = .systemFont(ofSize: 11, weight: .semibold)
     // Stronger than secondaryLabelColor, which is too faint on glass over a dark desktop.
-    label.textColor = NSColor.labelColor.withAlphaComponent(0.72)
+    label.textColor = hubText(0.72)
     label.setAccessibilityRole(.staticText)
     return label
 }
@@ -380,4 +380,18 @@ func hubBrandLabel() -> NSTextField {
     let base = NSFont.systemFont(ofSize: 14, weight: .semibold)
     label.font = base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: 14) } ?? base
     return label
+}
+
+/// Text a little quieter than the label color but stronger than secondaryLabelColor, which is too faint on glass.
+/// A dynamic color: `labelColor.withAlphaComponent` resolves once, so it kept the old mode's color after a switch
+/// between Light and Dark.
+func hubText(_ alpha: CGFloat) -> NSColor {
+    NSColor(name: nil) { appearance in
+        let dark = appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua,
+                                               .accessibilityHighContrastDarkAqua]).map {
+            $0 == .darkAqua || $0 == .accessibilityHighContrastDarkAqua
+        } ?? false
+        let high = appearance.bestMatch(from: [.accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]) != nil
+        return NSColor(white: dark ? 1 : 0, alpha: high ? min(1, alpha + 0.2) : alpha)
+    }
 }
