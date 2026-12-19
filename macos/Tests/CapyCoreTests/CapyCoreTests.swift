@@ -172,6 +172,19 @@ final class HotkeySpecTests: XCTestCase {
         XCTAssertNil(OverlayCommand("callprompt " + String(repeating: "a", count: 41)))
         XCTAssertNil(OverlayCommand("show Zoom"))
     }
+
+    func testMenuBarStateCommands() {
+        XCTAssertEqual(OverlayCommand("history paused\n"), OverlayCommand(verb: .history, state: "paused"))
+        XCTAssertEqual(OverlayCommand("permission missing")?.state, "missing")
+        XCTAssertEqual(OverlayCommand("notes on"), OverlayCommand(verb: .notes, state: "on"))
+        XCTAssertEqual(OverlayCommand("service stopping")?.verb, .service)
+        XCTAssertNil(OverlayCommand("history"))
+        XCTAssertNil(OverlayCommand("notes maybe"))
+        XCTAssertNil(OverlayCommand("history on extra"))
+        XCTAssertNil(OverlayCommand("service home"))
+        XCTAssertNil(OverlayCommand("show history"))
+        XCTAssertNil(OverlayCommand("show")?.state)
+    }
 }
 
 final class CapyPathsTests: XCTestCase {

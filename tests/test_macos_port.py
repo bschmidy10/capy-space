@@ -35,6 +35,24 @@ class ScreenHistoryStatus(unittest.TestCase):
                 "paused": True, "capture_available": False, "capture_state": "permission", "last_saved": 123.0,
             })
 
+    def test_menubar_state_for_the_icon(self):
+        import myrecall
+
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.object(myrecall.sys, "platform", "darwin"), \
+             patch.object(myrecall, "STATE_PATH", Path(folder) / "state.json"), \
+             patch.object(myrecall, "CAPTURE_OS", True), \
+             patch.object(myrecall.meetings.REC, "current", None), \
+             patch.object(myrecall, "capture_available", return_value=False):
+            state = myrecall.State()
+            self.assertEqual(myrecall.menubar_state({}, state),
+                             {"history": "paused", "permission": "missing", "notes": "off"})
+            with patch.object(myrecall, "capture_available", return_value=True), \
+                 patch.object(myrecall.meetings.REC, "current", object()):
+                state.set("paused", False)
+                self.assertEqual(myrecall.menubar_state({}, state),
+                                 {"history": "on", "permission": "granted", "notes": "on"})
+
     def test_relaunch_preserves_recording_and_most_recent_saved_time(self):
         import myrecall
 

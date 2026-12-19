@@ -8,6 +8,8 @@ import Foundation
 /// themselves (app/meetings.py, CallWatcher). "clicktodo" opens Click to Do on the screen with the pointer.
 /// "screenshot" and "scrollshot" start Capy Screenshot (Settings, the Tools page or the launcher asked). "dock"
 /// switches the hub between the compact side panel and the overlay (hubwin.toggle_dock on Windows).
+/// "history on|paused", "permission granted|missing", "notes on|off" and "service ready|stopping" keep the menu-bar
+/// icon current whichever surface changed them (hubmac.watch_menubar); the word is in `state`.
 public struct OverlayCommand: Equatable, Sendable {
     public enum Verb: String, Sendable {
         case show, toggle, hide, prep, quit, captions
@@ -27,6 +29,8 @@ public struct OverlayCommand: Equatable, Sendable {
         case screenshot
         case scrollshot = "scrollshot"
         case dock
+        /// The menu-bar icon's state, pushed as it changes: one fixed word each (`stateWords`).
+        case history, permission, notes, service
 
         var takesApp: Bool { self == .callPrompt || self == .callStarted || self == .callEnded }
     }
@@ -37,15 +41,24 @@ public struct OverlayCommand: Equatable, Sendable {
     ]
     public static let maxLength = 64
 
+    /// The words each state verb takes (app/hubmac.py MENUBAR_WORDS).
+    public static let stateWords: [Verb: Set<String>] = [
+        .history: ["on", "paused"], .permission: ["granted", "missing"], .notes: ["on", "off"],
+        .service: ["ready", "stopping"],
+    ]
+
     public let verb: Verb
     public let view: String
     /// The call app's name for the call verbs ("Zoom", "GoTo Meeting"), else nil.
     public let app: String?
+    /// The word after a state verb ("paused" in "history paused"), else nil.
+    public let state: String?
 
-    public init(verb: Verb, view: String = "home", app: String? = nil) {
+    public init(verb: Verb, view: String = "home", app: String? = nil, state: String? = nil) {
         self.verb = verb
         self.view = view
         self.app = app
+        self.state = state
     }
 
     /// The names app/calls.py and app/calls_mac.py give call apps: letters, digits, spaces and . & ' + -, up to 40.
@@ -66,9 +79,18 @@ public struct OverlayCommand: Equatable, Sendable {
             self.verb = verb
             self.view = "home"
             self.app = head[1]
+            self.state = nil
             return
         }
         let words = trimmed.split(separator: " ").map(String.init)
+        if let first = words.first, let verb = Verb(rawValue: first.lowercased()), let allowed = Self.stateWords[verb] {
+            guard words.count == 2, allowed.contains(words[1].lowercased()) else { return nil }
+            self.verb = verb
+            self.view = "home"
+            self.app = nil
+            self.state = words[1].lowercased()
+            return
+        }
         guard (1...2).contains(words.count), let verb = Verb(rawValue: words[0].lowercased()) else { return nil }
         let view = words.count == 2 ? words[1].lowercased() : "home"
         guard Self.views.contains(view) else { return nil }
@@ -76,5 +98,6 @@ public struct OverlayCommand: Equatable, Sendable {
         self.verb = verb
         self.view = view
         self.app = nil
+        self.state = nil
     }
 }

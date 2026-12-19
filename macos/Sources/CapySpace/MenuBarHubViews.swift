@@ -23,7 +23,7 @@ final class HubToolList {
 
     /// The grid's tiles.
     var tiles: [HubTile] { MenuBarHub.tiles(tools: rows, core: coreTiles()) }
-    /// Every tile, the rarely used ones too, for the menu's All Tools list.
+    /// Every tile, the rarely used ones too, for the menu's Tools list.
     var menuTiles: [HubTile] { MenuBarHub.tiles(tools: rows, core: coreTiles(), includeMenuOnly: true) }
 
     /// Ask the service for the current list (when the popover or the menu opens). A failed request keeps the old one.
@@ -108,10 +108,11 @@ class HubControl: NSButton {
     func refreshLook() {}
 }
 
-/// One tile in the hub's tool grid, like Control Center's: a round icon well over a short name. The well fills with
-/// the accent while the tool is on (red for live meeting notes). The tooltip gives the full name, shortcut and summary.
+/// One tile in the hub's tool grid, like Control Center's: a round icon well over the tool's name (on up to two
+/// lines, so every tool keeps its one canonical name). The well fills with the accent while the tool is on (red for
+/// live meeting notes). The tooltip gives the name, shortcut and summary.
 final class HubTileButton: HubControl {
-    static let size = NSSize(width: 74, height: 62)
+    static let size = NSSize(width: 74, height: 74)
     private static let well: CGFloat = 38
     let tile: HubTile
     private let wellView = NSView()
@@ -136,8 +137,11 @@ final class HubTileButton: HubControl {
         label.stringValue = tile.title
         label.font = .systemFont(ofSize: 11)
         label.alignment = .center
-        label.lineBreakMode = .byTruncatingTail
-        label.maximumNumberOfLines = 1
+        label.cell?.wraps = true
+        label.cell?.truncatesLastVisibleLine = true
+        label.lineBreakMode = .byWordWrapping
+        label.maximumNumberOfLines = 2
+        label.preferredMaxLayoutWidth = Self.size.width
         for view in [wellView, glyph, label] {
             view.translatesAutoresizingMaskIntoConstraints = false
             view.setAccessibilityElement(false)
@@ -155,6 +159,7 @@ final class HubTileButton: HubControl {
             label.topAnchor.constraint(equalTo: wellView.bottomAnchor, constant: 4),
             label.leadingAnchor.constraint(equalTo: leadingAnchor),
             label.trailingAnchor.constraint(equalTo: trailingAnchor),
+            label.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor),
         ])
         toolTip = tile.tooltip
         refreshAccessibility()
@@ -167,17 +172,29 @@ final class HubTileButton: HubControl {
     override var focusRect: NSRect { wellView.frame }
 
     /// The name under the icon, e.g. "Notes · live" while meeting notes are being taken; nil goes back to the name.
+    /// VoiceOver hears it after the name ("Keep awake, Until 3:42").
     func setCaption(_ caption: String?) {
         let text = caption ?? tile.title
         if label.stringValue != text { label.stringValue = text }
+        self.caption = caption
+        refreshAccessibility()
     }
 
+    private var caption: String?
+
     private func refreshAccessibility() {
-        setAccessibilityLabel(tile.name)
+        setAccessibilityLabel(caption.map { "\(tile.name), \($0)" } ?? tile.name)
+        // A tool that turns on and off reads as a switch, with its state as the value.
+        setAccessibilityRole(isToggle ? .checkBox : .button)
+        setAccessibilitySubrole(isToggle ? .toggle : nil)
         var help = tile.summary
         if !tile.shortcut.isEmpty { help += " Shortcut: \(tile.shortcut)." }
         setAccessibilityHelp(help)
-        if isToggle || isActive { setAccessibilityValue(isActive ? "On" : "Off") } else { setAccessibilityValue(nil) }
+        if isToggle {
+            setAccessibilityValue(NSNumber(value: isActive ? 1 : 0))
+        } else {
+            setAccessibilityValue(isActive ? "On" : nil)
+        }
     }
 
     override func refreshLook() {
@@ -210,7 +227,7 @@ final class HubKeycap: NSView {
         layer?.cornerCurve = .continuous
         layer?.borderWidth = 1
         label.font = .systemFont(ofSize: 11, weight: .medium)
-        label.textColor = hubText(0.68)
+        label.textColor = hubQuietText
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
         translatesAutoresizingMaskIntoConstraints = false
@@ -269,7 +286,7 @@ final class HubRowButton: HubControl {
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         note.font = .systemFont(ofSize: 11)
-        note.textColor = hubText(0.68)
+        note.textColor = hubQuietText
         for view in [icon, label, keycap, note] {
             view.translatesAutoresizingMaskIntoConstraints = false
             view.setAccessibilityElement(false)
@@ -334,6 +351,175 @@ final class HubRowButton: HubControl {
     }
 }
 
+/// The hub's one field, at the top: type to search the clipboard history below it, ↓ to choose a clip, or Return to
+/// hand the text to Quick Ask (the launcher: apps, files, math, any tool, or a question). Drawn like a search field,
+/// with Quick Ask's shortcut as a keycap. The keyboard is here the moment the popover opens.
+final class HubAskField: NSView {
+    let textField = NSTextField()
+    private let icon = NSImageView()
+    private let keycap = HubKeycap()
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 10
+        layer?.cornerCurve = .continuous
+        layer?.borderWidth = 1
+        translatesAutoresizingMaskIntoConstraints = false
+        icon.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
+        icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+        icon.contentTintColor = .controlAccentColor
+        icon.setAccessibilityElement(false)
+        textField.isBordered = false
+        textField.drawsBackground = false
+        textField.focusRingType = .none
+        textField.font = .systemFont(ofSize: 13)
+        textField.placeholderString = "Quick Ask or search clipboard…"
+        textField.cell?.isScrollable = true
+        textField.cell?.wraps = false
+        textField.usesSingleLineMode = true
+        textField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        textField.setAccessibilityLabel("Quick Ask or search clipboard")
+        textField.setAccessibilityHelp("Type to search your clipboard history below. Press Return to ask Quick Ask, "
+                                       + "or Down Arrow to choose a clip.")
+        for view in [icon, textField, keycap] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: 36),
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 18),
+            textField.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
+            textField.centerYAnchor.constraint(equalTo: centerYAnchor),
+            textField.trailingAnchor.constraint(lessThanOrEqualTo: keycap.leadingAnchor, constant: -8),
+            textField.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -10),
+            keycap.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -9),
+            keycap.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+        let fill = textField.trailingAnchor.constraint(equalTo: keycap.leadingAnchor, constant: -8)
+        fill.priority = .defaultLow
+        fill.isActive = true
+        refreshLook()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// Quick Ask's shortcut, shown as a keycap on the right ("" hides it).
+    var shortcut: String {
+        get { keycap.stringValue }
+        set { keycap.stringValue = newValue }
+    }
+
+    /// A click anywhere on the field puts the caret in it.
+    override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(textField) }
+
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); refreshLook() }
+
+    private func refreshLook() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let strong = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(strong ? 0.09 : 0.05).cgColor
+            layer?.borderColor = (strong ? NSColor.labelColor.withAlphaComponent(0.5) : NSColor.separatorColor).cgColor
+        }
+    }
+}
+
+/// The one banner at the top of the hub, shown only when something is wrong (the service is down or starting,
+/// Screen Recording access is missing, history is paused, the shortcut is taken), with the button that fixes it.
+/// Orange for a problem, grey for a state; never red, which means recording.
+final class HubBanner: NSView {
+    private let icon = NSImageView()
+    private let title = NSTextField(wrappingLabelWithString: "")
+    private let detail = NSTextField(wrappingLabelWithString: "")
+    private let button = NSButton(title: "", target: nil, action: nil)
+    private(set) var banner: MenuBarBanner?
+    /// The button was pressed.
+    var onFix: ((MenuBarBanner.Fix) -> Void)?
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 10
+        layer?.cornerCurve = .continuous
+        translatesAutoresizingMaskIntoConstraints = false
+        icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+        icon.setAccessibilityElement(false)
+        title.font = .systemFont(ofSize: 12, weight: .semibold)
+        detail.font = .systemFont(ofSize: 11)
+        detail.textColor = hubQuietText
+        for label in [title, detail] {
+            label.preferredMaxLayoutWidth = 200
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
+        button.target = self
+        button.action = #selector(fix)
+        button.bezelStyle = .rounded
+        button.controlSize = .small
+        button.setContentHuggingPriority(.required, for: .horizontal)
+        button.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let text = NSStackView(views: [title, detail])
+        text.orientation = .vertical
+        text.alignment = .leading
+        text.spacing = 2
+        let row = NSStackView(views: [icon, text, NSView(), button])
+        row.alignment = .centerY
+        row.spacing = 8
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            row.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
+            icon.widthAnchor.constraint(equalToConstant: 18),
+        ])
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        isHidden = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// Shows `banner`, or hides the view for nil. VoiceOver hears a new banner once.
+    func show(_ banner: MenuBarBanner?, buttonStyle: (NSButton) -> Void = { _ in }) {
+        let changed = banner != self.banner
+        self.banner = banner
+        isHidden = banner == nil
+        guard let banner else { return }
+        title.stringValue = banner.title
+        detail.stringValue = banner.detail
+        detail.isHidden = banner.detail.isEmpty
+        button.title = banner.fix.title ?? ""
+        button.isHidden = banner.fix.title == nil
+        buttonStyle(button)
+        let warning = banner.tone == .warning
+        icon.image = NSImage(systemSymbolName: warning ? "exclamationmark.triangle.fill" : "info.circle",
+                             accessibilityDescription: nil)
+        icon.contentTintColor = warning ? .systemOrange : .secondaryLabelColor
+        setAccessibilityLabel(banner.detail.isEmpty ? banner.title : banner.title + ". " + banner.detail)
+        refreshLook()
+        if changed {
+            NSAccessibility.post(element: self, notification: .announcementRequested,
+                                 userInfo: [.announcement: banner.title, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); refreshLook() }
+
+    private func refreshLook() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let tint: NSColor = banner?.tone == .warning ? .systemOrange : .labelColor
+            layer?.backgroundColor = tint.withAlphaComponent(banner?.tone == .warning ? 0.14 : 0.06).cgColor
+        }
+    }
+
+    @objc private func fix() { if let banner { onFix?(banner.fix) } }
+}
+
 /// A small borderless icon button for the popover's header (Settings, More).
 @MainActor
 func hubIconButton(_ symbol: String, label: String, target: AnyObject?, action: Selector) -> NSButton {
@@ -381,6 +567,10 @@ func hubBrandLabel() -> NSTextField {
     label.font = base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: 14) } ?? base
     return label
 }
+
+/// The hub's secondary text (subtitles, notes, keycaps): quieter than the label color, but well above
+/// secondaryLabelColor (50–55 % alpha), which is too faint on glass over a bright or busy desktop.
+var hubQuietText: NSColor { hubText(0.78) }
 
 /// Text a little quieter than the label color but stronger than secondaryLabelColor, which is too faint on glass.
 /// A dynamic color: `labelColor.withAlphaComponent` resolves once, so it kept the old mode's color after a switch

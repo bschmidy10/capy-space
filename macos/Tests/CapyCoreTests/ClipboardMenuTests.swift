@@ -119,4 +119,28 @@ final class ClipboardMenuTests: XCTestCase {
         XCTAssertNil(ClipboardMenu.nextID(from: ["id": NSNull(), "remaining": 0]))
         XCTAssertNil(ClipboardMenu.nextID(from: nil))
     }
+
+    func testReturnAsksOrCopies() {
+        // A clip chosen with the arrow keys always wins.
+        XCTAssertEqual(ClipboardMenu.returnAction(query: "flight", arrowed: 2, count: 3, asks: true), .pick(2))
+        // Typed text with no clip chosen goes to Quick Ask in the hub...
+        XCTAssertEqual(ClipboardMenu.returnAction(query: " flight times ", arrowed: nil, count: 3, asks: true),
+                       .ask("flight times"))
+        XCTAssertEqual(ClipboardMenu.returnAction(query: "flight", arrowed: nil, count: 0, asks: true), .ask("flight"))
+        // ...and copies the best match in the clipboard-only popover.
+        XCTAssertEqual(ClipboardMenu.returnAction(query: "flight", arrowed: nil, count: 3, asks: false), .pick(0))
+        // An empty field copies the newest clip, as before.
+        XCTAssertEqual(ClipboardMenu.returnAction(query: "", arrowed: nil, count: 3, asks: true), .pick(0))
+        XCTAssertEqual(ClipboardMenu.returnAction(query: "  ", arrowed: nil, count: 0, asks: true), .nothing)
+        // A stale row (the list shrank) is ignored.
+        XCTAssertEqual(ClipboardMenu.returnAction(query: "", arrowed: 5, count: 2, asks: false), .pick(0))
+    }
+
+    func testDeletedClipStaysHiddenWhileUndoIsOffered() {
+        let now = Date()
+        let entries = [ClipboardEntry(id: 1, date: now, text: "a"), ClipboardEntry(id: 2, date: now, text: "b")]
+        XCTAssertEqual(ClipboardMenu.hiding(2, from: entries).map(\.id), [1])
+        XCTAssertEqual(ClipboardMenu.hiding(nil, from: entries), entries)
+        XCTAssertEqual(ClipboardMenu.hiding(9, from: entries), entries)
+    }
 }

@@ -168,6 +168,30 @@ public enum ClipboardMenu {
         return min(max(0, previous), entries.count - 1)
     }
 
+    /// What Return does in the list's field.
+    public enum ReturnAction: Equatable, Sendable {
+        /// Copy (or paste) this row.
+        case pick(Int)
+        /// Hand the typed text to Quick Ask (the hub's field asks as well as searches).
+        case ask(String)
+        case nothing
+    }
+
+    /// Return copies the clip chosen with ↑↓. With no clip chosen, typed text in the hub's field goes to Quick Ask;
+    /// otherwise Return copies the first clip (the newest, or the best match), as it always has.
+    public static func returnAction(query: String, arrowed: Int?, count: Int, asks: Bool) -> ReturnAction {
+        if let arrowed, (0..<count).contains(arrowed) { return .pick(arrowed) }
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if asks, !text.isEmpty { return .ask(text) }
+        return count > 0 ? .pick(0) : .nothing
+    }
+
+    /// The list without a clip that was just deleted (it stays hidden while Undo is offered, even across reloads).
+    public static func hiding(_ id: Int64?, from entries: [ClipboardEntry]) -> [ClipboardEntry] {
+        guard let id else { return entries }
+        return entries.filter { $0.id != id }
+    }
+
     /// What Return (or a click) does, by the modifier keys held, as in other clipboard managers:
     /// plain copies, ⌥ also pastes into the app you were in, ⇧ drops formatting.
     public struct Pick: Equatable, Sendable {

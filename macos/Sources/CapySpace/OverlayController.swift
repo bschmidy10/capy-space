@@ -830,6 +830,7 @@ extension OverlayController: WKNavigationDelegate {
         let view = resumeView
         let wasShown = isShown
         isReady = false  // nothing to post to: the page is gone
+        onAnswer?(.ended)  // the page that was answering is gone, so its answer-end never comes
         if wasShown { hide(restoreFocus: true) }
         if wasShown && !repeated { pending = (view, now, nil, false) }
         if repeated { scheduleRetry() } else { load() }
