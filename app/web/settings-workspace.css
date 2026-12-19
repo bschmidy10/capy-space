@@ -231,3 +231,14 @@
 #preferences .toolbox-part:has(> input:disabled) b { color: var(--muted); }
 @media (forced-colors: active) { #preferences .toolbox-switch > input { appearance: auto; } #preferences .toolbox-switch > input::before { display: none; } }
 @media (prefers-reduced-motion: no-preference) { #preferences .toolbox-switch > input::before { transition: transform .12s ease; } }
+
+/* Clear history: the confirmation for clearing screen or clipboard history. */
+#clearHistoryTyped { display:grid; gap:6px; margin:10px 0 4px; }
+#clearHistoryTyped[hidden] { display:none; }
+#clearHistoryDialog .row { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+#clearHistoryStatus:empty { display:none; }
+#preferences .pref-clear {
+  border: 1px solid var(--line); border-radius: 11px; margin: 8px 0; padding: 0 12px 8px;
+  background: var(--space-inset, var(--field)); min-width: 0;
+}
+#preferences .pref-clear > h3 { font-size: inherit; font-weight: 570; margin: 0; padding: 11px 0; }

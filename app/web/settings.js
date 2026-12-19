@@ -392,7 +392,7 @@ function wirePreferenceNavigation(box) {
       index(summary.textContent.trim(), summary, group, terms);
     }
     for (const row of group.querySelectorAll(".pref")) {
-      const control = row.querySelector("[data-pk], [data-key], #helloDuration, #webclear, #pdelc");
+      const control = row.querySelector("[data-pk], [data-key], #helloDuration, #webclear, #clearScreenRange, #clearClipScope");
       const label = row.querySelector("b");
       if (!control || !label) continue;
       const title = [...label.childNodes].filter(n => n.nodeType === Node.TEXT_NODE)
@@ -543,11 +543,20 @@ function renderMorePrefs(p, shortcuts) {
     <details class="pref-sub" id="prefs-backup"><summary>${TH("Backup & restore")}</summary>
     <div class="prefs" id="bkbox"></div>
     </details>
-    <details class="pref-sub" id="prefs-delete"><summary>${TH("Delete history")}</summary>
-    <div class="prefs"><div class="pref"><b>${TH("Delete all screen history")}</b>
-      <span class="muted" style="flex:1">${TH("Removes every snapshot and its text. Your files, creations and settings stay.")}</span>
-      <input class="hkrec" id="pdelc" aria-label="${TH("Type DELETE to confirm")}" placeholder="type DELETE" style="width:130px"><button class="btn danger" id="pdel">${TH("Delete all")}</button></div></div>
-    </details>
+    <section class="pref-clear" id="prefs-delete" aria-labelledby="prefs-delete-title"><h3 id="prefs-delete-title">${TH("Clear history")}</h3>
+    <div class="prefs">
+      <div class="pref"><div class="pref-copy"><label for="clearScreenRange"><b>${TH("Clear screen history")}</b></label><span class="muted">${TH("Permanently deletes snapshots and their text, including any in Recently deleted. Your files, creations and settings stay.")}</span></div>
+        <select id="clearScreenRange" class="hkrec" style="width:170px">${[["15", T("Last 15 minutes")], ["60", T("Last hour")], ["1440", T("Last 24 hours")], ["all", T("All screen history")]].map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("")}</select>
+        <button type="button" class="btn danger" id="clearScreen">${TH("Clear…")}</button></div>
+      <div class="pref"><div class="pref-copy"><label for="clearClipScope"><b>${TH("Clear clipboard history")}</b></label><span class="muted">${TH("Permanently deletes saved clips, including any in Recently deleted. What you copy next is still saved while Clipboard history is on.")}</span></div>
+        <select id="clearClipScope" class="hkrec" style="width:170px">${[["unpinned", T("Unpinned clips")], ["all", T("All clips, including pins")]].map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("")}</select>
+        <button type="button" class="btn danger" id="clearClips">${TH("Clear…")}</button></div>
+      <p class="muted" id="clearHistoryStatus" role="status"></p>
+    </div>
+    <dialog id="clearHistoryDialog" class="report-dialog" aria-labelledby="clearHistoryTitle" aria-describedby="clearHistoryWarning"><h2 id="clearHistoryTitle"></h2><p id="clearHistoryWarning"></p>
+      <label id="clearHistoryTyped" hidden>${TH("Type DELETE to confirm")} <input class="hkrec" autocomplete="off" spellcheck="false"></label>
+      <div class="row"><button type="button" class="btn" id="clearHistoryCancel" autofocus>${TH("Cancel")}</button><button type="button" class="btn danger" id="clearHistoryGo"></button></div></dialog>
+    </section>
     </div></section>
     <section class="pref-group" id="prefs-toolbox" data-icon="tools" aria-labelledby="prefs-toolbox-title" hidden><h2 id="prefs-toolbox-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("tools")}</span>${TH("Toolbox")}</h2>
     <div class="pref-body" id="toolboxBox"><span class="muted" role="status">${TH("Loading tools…")}</span></div></section>
@@ -896,13 +905,98 @@ function renderMorePrefs(p, shortcuts) {
       updateActions(reason + " Your edits are ready to try again.", "error");
     }
   });
-  $("#pdel").addEventListener("click", async () => {
-    if ($("#pdelc").value !== "DELETE") return alert(T("Type DELETE in the box to confirm."));
-    if (!confirm(T("Permanently delete ALL screen history? This cannot be undone."))) return;
-    const r = await api("/api/history/delete_all", { confirm: "DELETE" });
-    alert(`Deleted ${r.deleted} snapshots.`);
+  wireClearHistory();
+}
+
+// ---------------------------------------------------------------- clear screen and clipboard history
+// Both are erasure requests: permanent, and they also empty the matching items from Recently deleted.
+function clearHistoryPlan(kind, choice) {
+  if (kind === "screen" && choice === "all") return {
+    title: T("Delete all screen history?"), go: T("Delete all screen history"), typed: true,
+    warning: T("Every snapshot and its text will be permanently deleted, including any in Recently deleted. This can’t be undone."),
+    path: "/api/history/delete_all", body: {confirm: "DELETE"}};
+  if (kind === "screen") return {
+    title: {15: T("Clear the last 15 minutes of screen history?"), 60: T("Clear the last hour of screen history?"),
+      1440: T("Clear the last 24 hours of screen history?")}[choice], go: T("Clear screen history"), typed: false,
+    warning: T("Snapshots from that time will be permanently deleted, including any in Recently deleted. This can’t be undone."),
+    path: "/api/delete", body: {minutes: +choice}};
+  if (choice === "all") return {
+    title: T("Delete all clips, including pins?"), go: T("Delete all clips"), typed: true,
+    warning: T("Every saved clip and pin will be permanently deleted, including any in Recently deleted. This can’t be undone."),
+    path: "/api/clips/clear", body: {confirm: "DELETE"}};
+  return {
+    title: T("Clear unpinned clips?"), go: T("Clear unpinned"), typed: false,
+    warning: T("All unpinned clips will be permanently deleted, including any in Recently deleted. Pinned clips stay."),
+    path: "/api/clips/clear", body: {confirm: "DELETE", keep_pinned: true}};
+}
+function clearHistoryResult(kind, deleted) {
+  const n = Number(deleted) || 0;
+  return kind === "screen" ? Tn(n, "Deleted {count} snapshot.", "Deleted {count} snapshots.")
+    : Tn(n, "Deleted {count} clip.", "Deleted {count} clips.");
+}
+function wireClearHistory() {
+  const dialog = $("#clearHistoryDialog"), status = $("#clearHistoryStatus");
+  if (!dialog) return;
+  const typed = $("#clearHistoryTyped"), input = typed.querySelector("input"), go = $("#clearHistoryGo");
+  let pending = null, busy = false;
+  const open = (kind, choice, opener) => {
+    if (busy) return;
+    pending = {kind, choice, opener, plan: clearHistoryPlan(kind, choice)};
+    $("#clearHistoryTitle").textContent = pending.plan.title;
+    $("#clearHistoryWarning").textContent = pending.plan.warning;
+    go.textContent = pending.plan.go;
+    typed.hidden = !pending.plan.typed;
+    input.value = "";
+    go.disabled = pending.plan.typed;
+    status.textContent = "";
+    if (!dialog.open) showShellDialog(dialog);
+  };
+  input.addEventListener("input", () => { go.disabled = input.value !== "DELETE"; });
+  $("#clearHistoryCancel").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => { if (!busy) pending?.opener?.focus(); });
+  $("#clearScreen").addEventListener("click", e => open("screen", $("#clearScreenRange").value, e.currentTarget));
+  $("#clearClips").addEventListener("click", e => open("clips", $("#clearClipScope").value, e.currentTarget));
+  go.addEventListener("click", async () => {
+    const job = pending;
+    if (!job || busy || (job.plan.typed && input.value !== "DELETE")) return;
+    busy = true;
+    dialog.close();
+    status.textContent = job.kind === "screen" ? T("Clearing screen history…") : T("Clearing clipboard history…");
+    try {
+      let r;
+      try { r = await api(job.plan.path, job.plan.body); }
+      catch (error) {
+        if (error.status !== 423) throw error;
+        await requireUnlock();
+        r = await api(job.plan.path, job.plan.body);
+      }
+      if (r.error) throw Error(r.error);
+      status.textContent = clearHistoryResult(job.kind, r.deleted);
+      if (job.kind === "screen") { if (typeof refreshStatus === "function") refreshStatus().catch(() => {}); }
+    } catch (error) {
+      status.textContent = error?.message && error.status !== 423 ? error.message
+        : T("Unlock Capy to clear history. Nothing was deleted.");
+    } finally {
+      busy = false;
+      job.opener?.isConnected && job.opener.focus();
+    }
   });
 }
+
+// Opens Settings at Clear history with the confirmation for `kind` ("screen" or "clips") and `choice` ready.
+async function showClearHistory(kind = "screen", choice = "all") {
+  await showPrefs();
+  const prefs = main.querySelector("#preferences");
+  if (!prefs?.isConnected) return;
+  prefs.querySelector('[data-section="prefs-privacy"]')?.click();
+  const select = prefs.querySelector(kind === "clips" ? "#clearClipScope" : "#clearScreenRange");
+  const button = prefs.querySelector(kind === "clips" ? "#clearClips" : "#clearScreen");
+  if (!select || !button) return;
+  select.value = choice;
+  button.scrollIntoView({block: "center"});
+  button.click();
+}
+window.showClearHistory = showClearHistory;
 
 // ---------------------------------------------------------------- privacy dashboard
 function formatBytes(n) {
