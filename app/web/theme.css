@@ -6,10 +6,11 @@
   --display: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --rounded: ui-rounded, "SF Pro Rounded", -apple-system, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
-  --type-label: .8125rem;
-  --type-title: 1.125rem;
-  --type-section: 1rem;
-  --type-page-title: 1.625rem;
+  /* Sizes come from tokens.css (design/tokens.json), which the Mac menu-bar hub shares. */
+  --type-label: var(--text-size-caption);
+  --type-title: var(--text-size-title);
+  --type-section: var(--text-size-body);
+  --type-page-title: var(--text-size-page-title);
   --type-heading: 680;
 
   /* Neutral grays, so the accent is the only color that asks for attention. */
@@ -78,13 +79,13 @@
   --ghi: none;
 
   /* Shape. */
-  --control-radius: 8px;
-  --field-radius: 10px;
-  --surface-radius: 12px;
-  --menu-radius: 12px;
-  --composer-radius: 18px;
-  --control-height: 32px;
-  --field-height: 36px;
+  --control-radius: var(--radius-control);
+  --field-radius: var(--radius-field);
+  --surface-radius: var(--radius-surface);
+  --menu-radius: var(--radius-surface);
+  --composer-radius: var(--radius-large);
+  --control-height: var(--density-control-height);
+  --field-height: var(--density-field-height);
 
   /* Motion: quick and settled, never bouncy. */
   --ease-out: cubic-bezier(.22, 1, .36, 1);
@@ -103,7 +104,7 @@
   :root { --space-glass: var(--bg); --space-glass-raised: var(--panel); --space-blur: none; }
 }
 
-html, body { font-family: var(--display); font-size: 14px; letter-spacing: -.003em; }
+html, body { font-family: var(--display); font-size: var(--text-size-body); letter-spacing: -.003em; }
 body { background-image: none; text-rendering: optimizeLegibility; font-feature-settings: "kern"; }
 ::selection { background: color-mix(in srgb, var(--capy-accent) 24%, transparent); }
 ::-webkit-scrollbar-thumb { background-color: var(--scroll); }
@@ -123,7 +124,7 @@ body { background-image: none; text-rendering: optimizeLegibility; font-feature-
     box-shadow: none; backdrop-filter: blur(20px) saturate(180%);
   }
 }
-.content > header .bar { min-height: 52px; padding: 8px 14px; gap: 6px; }
+.content > header .bar { min-height: var(--density-toolbar-height); padding: var(--spacing-md) var(--spacing-inset); gap: var(--spacing-sm); }
 .workspace-location { font-size: 13px; font-weight: 650; letter-spacing: -.005em; }
 
 /* Sidebar: Mac-sized rows, neutral selection, accent icon. */
@@ -133,8 +134,8 @@ body { background-image: none; text-rendering: optimizeLegibility; font-feature-
 #appNav .logo span { font: 700 15px/1.2 var(--rounded); letter-spacing: -.01em; color: var(--text); }
 #appNav .nav { gap: 1px; }
 #appNav :is(.nav button, .sidefoot > button) {
-  min-height: 32px; padding: 6px 9px; gap: 9px; border-radius: 7px;
-  font-size: 13px; font-weight: 500; color: var(--text2);
+  min-height: var(--density-row-height); padding: 6px 9px; gap: 9px; border-radius: 7px;
+  font-size: var(--text-size-label); font-weight: 500; color: var(--text2);
 }
 #appNav .nav button .ico, #appNav .sidefoot .ico { width: 17px; height: 17px; color: var(--muted); }
 #appNav :is(.nav button, .sidefoot > button):hover { background: var(--hover); color: var(--text); }
@@ -282,7 +283,7 @@ header #form:focus-within {
   max-width: min(80%, 34rem); padding: 9px 15px; border-radius: 18px 18px 6px 18px;
   background: color-mix(in srgb, var(--capy-accent) 12%, var(--panel)); color: var(--text); box-shadow: none;
 }
-#main #conv .msg.ai { padding: 4px 2px; background: transparent; border-color: transparent !important; box-shadow: none; font-size: 14.5px; }
+#main #conv .msg.ai { padding: 4px 2px; background: transparent; border-color: transparent !important; box-shadow: none; font-size: var(--answer-text-size); }
 #conv .msg.ai .via { font-size: 12px; color: var(--text2); }
 .answer-tools > button { color: var(--muted); border-color: transparent !important; }
 
@@ -680,6 +681,61 @@ body.overlay.mac-side-panel :is(#appNav, .content > header) {
 .content > header #status .dot::after { animation: none; }
 #sessionControls #shieldIndicator { width: 100%; min-height: var(--control-height); border: 0; border-radius: var(--control-radius); font-size: 13px; }
 #sessionControls #shieldIndicator [data-shield-label] { display: inline; }
+
+/* ---------- Density and answer text (Settings › Appearance & shortcuts) ----------
+   Comfortable is the default. Compact tightens rows, toolbars, lists and page margins; the sizes live in tokens.css. */
+:root[data-density="compact"] main { padding: var(--spacing-inset) var(--density-page-padding) 48px; }
+:root[data-density="compact"] #appNav :is(.nav button, .sidefoot > button) { padding-block: 3px; }
+:root[data-density="compact"] #appNav .logo { padding-bottom: var(--spacing-md); }
+:root[data-density="compact"] :is(.grid, .history-list .grid) { gap: var(--density-list-gap); }
+:root[data-density="compact"] .cl-row [data-select] { padding-block: 4px; }
+:root[data-density="compact"] .mitem { padding: var(--spacing-md) var(--spacing-lg); }
+:root[data-density="compact"] #conv .msg { line-height: 1.5; }
+#conv .msg.me { font-size: max(var(--text-size-body), calc(var(--answer-text-size) - .5px)); }
+
+/* ---------- Sidebar rail: labels when there is room, tooltips with shortcuts when there isn't ----------
+   On the collapsed rail of a wide window each page keeps a short caption under its icon, so nothing is a mystery
+   icon. On narrower windows the rail is icons only, and each one's tooltip names the page and its shortcut
+   (keyboard.js writes them). */
+@media (min-width: 1200px) {
+  body.side-collapsed:not(.nav-drawer) .shell { grid-template-columns: 88px minmax(0, 1fr); }
+  body.side-collapsed:not(.nav-drawer) #appNav :is(.nav button, .sidefoot > button) {
+    flex-direction: column; justify-content: center; gap: 3px; min-height: 48px; padding: 6px 2px !important;
+  }
+  body.side-collapsed:not(.nav-drawer) #appNav :is(.nav button, .sidefoot > button) .lbl {
+    display: -webkit-box !important; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 100%; overflow: hidden;
+    white-space: normal; overflow-wrap: break-word;
+    font-size: var(--text-size-caption); font-weight: 520; line-height: 1.15; text-align: center;
+  }
+  body.side-collapsed:not(.nav-drawer) #appNav .nav button.on::before { display: none; }
+  :root[data-density="compact"] body.side-collapsed:not(.nav-drawer) #appNav :is(.nav button, .sidefoot > button) { min-height: 42px; }
+}
+
+/* ---------- Keyboard shortcuts sheet (press ?) ---------- */
+#shortcutHelp {
+  width: min(520px, calc(100% - 32px)); max-height: min(86dvh, 680px); padding: var(--spacing-xl) var(--spacing-xl) var(--spacing-lg);
+  border: 1px solid var(--hairline); border-radius: var(--radius-large); background: var(--panel); color: var(--text);
+  box-shadow: var(--shadow-pop); overflow: auto;
+}
+#shortcutHelp::backdrop { background: var(--scrim); }
+#shortcutHelp[open] { animation: surface-enter var(--surface-enter) var(--ease-out); }
+#shortcutHelp .shortcut-head { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-md); margin-bottom: var(--spacing-sm); }
+#shortcutHelp h2 { margin: 0; font-size: var(--text-size-title); font-weight: 680; letter-spacing: -.01em; }
+#shortcutHelp h3 { margin: var(--spacing-lg) 0 var(--spacing-xs); color: var(--muted); font-size: var(--text-size-footnote); font-weight: 620; }
+#shortcutHelp #closeShortcutHelp { width: 30px; height: 30px; padding: 0; border-radius: 50%; color: var(--muted); }
+#shortcutHelp dl { display: grid; grid-template-columns: 1fr auto; gap: 0 var(--spacing-lg); margin: 0; }
+#shortcutHelp :is(dt, dd) { padding: 6px 0; border-bottom: 1px solid var(--hairline); font-size: var(--text-size-label); }
+#shortcutHelp dt { color: var(--text2); }
+#shortcutHelp dd { margin: 0; display: flex; gap: var(--spacing-xs); justify-content: flex-end; }
+#shortcutHelp kbd {
+  min-width: 22px; padding: 1px 6px; border: 1px solid var(--line); border-radius: var(--radius-badge);
+  background: var(--space-inset); color: var(--text); font: 550 var(--text-size-footnote)/1.5 var(--display); text-align: center;
+}
+#shortcutHelp .shortcut-note { margin: var(--spacing-lg) 0 0; color: var(--muted); font-size: var(--text-size-footnote); }
+/* J and K put the focus on a row; keep that row in view and marked even in lists that only outline on hover. */
+#main [data-kbd-current]:focus-visible { outline: 2px solid var(--workspace-focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { #shortcutHelp[open] { animation: none; } }
+@media (forced-colors: active) { #shortcutHelp kbd { border-color: CanvasText; } }
 
 /* ---------- Motion pass: pages settle in with a short fade, a reply's first words fade in where "Preparing a
    reply…" stood, and tiles and cards give way a little under the pointer. All of it is skipped with Reduce Motion,

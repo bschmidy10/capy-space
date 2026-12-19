@@ -556,9 +556,15 @@ function renderMorePrefs(p, shortcuts) {
     <div class="prefs">
       <div class="pref"><div class="pref-copy"><label for="pref-theme"><b>${TH("Theme")}</b></label><span class="muted" style="flex:1">${TH("Automatic follows your system appearance")}</span></div>
         <select id="pref-theme" data-pk="theme" class="hkrec" style="width:200px">${[["auto", "Automatic"], ["dark", "Dark"], ["light", "Light"]].map(([v, l]) => `<option value="${v}" ${(p.theme || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <div class="pref"><div class="pref-copy"><label for="pref-density"><b>${TH("Density")}</b></label><span class="muted" style="flex:1">${TH("Compact fits more rows on screen")}</span></div>
+        <select id="pref-density" data-pk="density" class="hkrec" style="width:200px">${[["comfortable", T("Comfortable")], ["compact", T("Compact")]].map(([v, l]) => `<option value="${v}" ${(p.density || "comfortable") === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
+      <div class="pref"><div class="pref-copy"><label for="pref-text_size"><b>${TH("Answer text size")}</b></label><span class="muted" style="flex:1">${TH("How big Capy’s answers read")}</span></div>
+        <select id="pref-text_size" data-pk="text_size" class="hkrec" style="width:200px">${[["standard", T("Standard")], ["large", T("Large")], ["larger", T("Extra large")]].map(([v, l]) => `<option value="${v}" ${(p.text_size || "standard") === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
       <div class="pref"><div class="pref-copy"><label for="pref-hub_style"><b>${TH("Window mode")}</b></label><span class="muted" style="flex:1">${windows ? T("Hold your Capy shortcut to switch Active Overlay on or off.") : (p.hub_styles || []).includes("active") ? "Full-screen glass, a resizable window, or Active Overlay, a small Capy that follows your pointer and answers about the window under it." : T("Choose a full-screen overlay or a resizable window.")}</span></div>
         <select id="pref-hub_style" data-pk="hub_style" data-applied="${esc(p.hub_style || "overlay")}" class="hkrec" style="width:200px">${[["overlay", "Full-screen glass"], ["active", T("Active Overlay")], ["window", "Window"]].filter(([v]) => !p.hub_styles || p.hub_styles.includes(v)).map(([v, l]) => `<option value="${v}" ${(p.hub_style || "overlay") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
     </div>
+    <div class="prefs"><div class="pref"><div class="pref-copy"><b>${TH("Shortcuts inside Capy")}</b><span class="muted" style="flex:1">${TH("Number keys with {key} open pages, J and K move through lists, and ? lists them all.", {key:/Mac/.test(navigator.platform) ? "⌘" : "Ctrl"})}</span></div>
+      <button type="button" class="btn" id="prefShowKeys">${TH("Show all…")}</button></div></div>
     ${shortcuts}
     </div></section>
     <section class="pref-group" id="prefs-answers" data-icon="brain" aria-labelledby="prefs-answers-title" hidden><h2 id="prefs-answers-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("brain")}</span>${TH("Answers & memory")}</h2>
@@ -885,6 +891,7 @@ function renderMorePrefs(p, shortcuts) {
       box.dispatchEvent(new Event("prefs-reset"));
       if (Object.hasOwn(body, "lock_minutes")) applied.lock_minutes = r.lock_minutes ?? body.lock_minutes;
       if (body.theme && r.theme) applyTheme(r.theme);
+      if (body.density || body.text_size) applyReading({density:r.density ?? body.density, text_size:r.text_size ?? body.text_size});
       const hasEdits = Object.keys(changes()).length > 0;
       saving = false;
       updateActions(hasEdits ? "Saved. Your newer edits still need to be applied."
@@ -899,6 +906,7 @@ function renderMorePrefs(p, shortcuts) {
       updateActions(reason + " Your edits are ready to try again.", "error");
     }
   });
+  $("#prefShowKeys")?.addEventListener("click", () => window.showKeyboardShortcuts?.());
   $("#pdel").addEventListener("click", async () => {
     if ($("#pdelc").value !== "DELETE") return alert(T("Type DELETE in the box to confirm."));
     if (!confirm(T("Permanently delete ALL screen history? This cannot be undone."))) return;
