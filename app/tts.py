@@ -5,9 +5,11 @@ Speaker.stop() cuts it off at once (barge-in). wav_bytes(text) returns audio for
 """
 from __future__ import annotations
 
+import importlib.util
 import io
 import queue
 import re
+import sys
 import threading
 import time
 import wave
@@ -23,7 +25,13 @@ _klock = threading.Lock()
 
 
 def available() -> bool:
-    return MODEL.exists() and VOICES.exists()
+    """The voice files are installed and so is kokoro-onnx (requirements-macos.txt on a Mac; set up by hand on Windows)."""
+    if not (MODEL.exists() and VOICES.exists()):
+        return False
+    try:
+        return importlib.util.find_spec("kokoro_onnx") is not None
+    except (ImportError, ValueError):
+        return False
 
 
 def _kokoro():
@@ -33,7 +41,10 @@ def _kokoro():
             import onnxruntime as ort
             from kokoro_onnx import Kokoro
             so = ort.SessionOptions()
-            so.intra_op_num_threads = 8  # measured: 8 threads ~3x real time on Snapdragon X Elite; 12 was slower
+            if sys.platform != "darwin":
+                so.intra_op_num_threads = 8  # measured: 8 threads ~3x real time on Snapdragon X Elite; 12 was slower
+            # A Mac keeps onnxruntime's default: 5.9x real time on an M3 Pro vs 5.4x with 8 threads and 4.8x with
+            # CoreML, which takes under half the graph and loads ten times slower.
             so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
             sess = ort.InferenceSession(str(MODEL), so, providers=["CPUExecutionProvider"])
             _k = Kokoro.from_session(sess, str(VOICES))

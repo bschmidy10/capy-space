@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 from urllib.request import Request
 
 APP = Path(__file__).resolve().parents[1] / "app"
@@ -274,16 +274,18 @@ class Inference(unittest.TestCase):
 
     def test_cold_launch_rejects_paths_before_selector_or_spawn(self):
         with patch.object(mr, "_port_open", return_value=False), patch.object(backend, "choose") as select:
-            for changes in ({"geniex_exe": str(root/"other.exe")}, {"llama_gpu_dirs": ["../other"]},
-                            {"llm_gguf": r"\\fixture.invalid\share\file.gguf"},
+            # A UNC path names a network share only on Windows; elsewhere it is an odd relative file name.
+            unc = ({"llm_gguf": r"\\fixture.invalid\share\file.gguf"},) if os.name == "nt" else ()
+            for changes in ({"geniex_exe": str(root/"other.exe")}, {"llama_gpu_dirs": ["../other"]}, *unc,
                             {"llm_model": "cloud/model"}, {"llm_url": "http://127.0.0.1:12345/v1"}):
                 with self.subTest(changes=changes):
                     self.assertTrue(mr.ensure_llm(dict(self.cfg, **changes)))
             select.assert_not_called()
             with self.assertRaises(PermissionError):
                 mr.Embedder(dict(self.cfg, embed_port=8080)).start()
-            with self.assertRaises(PermissionError):
-                mr.Embedder(dict(self.cfg, embed_model=r"\\fixture.invalid\share\file.gguf")).start()
+            if unc:
+                with self.assertRaises(PermissionError):
+                    mr.Embedder(dict(self.cfg, embed_model=r"\\fixture.invalid\share\file.gguf")).start()
         with patch.object(mr, "_port_open", return_value=False), patch.object(backend, "choose", return_value="llamacpp"), \
                 patch.object(mr, "npu_power_mode", return_value="burst"), \
                 patch.object(backend, "command", return_value=([str(root/"relay.exe")], {})):

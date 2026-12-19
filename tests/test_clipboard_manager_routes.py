@@ -5,12 +5,14 @@ import io
 import json
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-import sqlite3
 import sys
 import tempfile
 import threading
 import unittest
 from unittest.mock import Mock, patch
+
+if sys.platform != "win32":
+    raise unittest.SkipTest("the Windows clipboard listener (clipboard.py); the Mac one is clipboard_mac.py")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 import clipboard

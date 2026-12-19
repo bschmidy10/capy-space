@@ -72,21 +72,26 @@ jobs:
             echo "::error::Set MACOS_SPARKLE_PUBLIC_KEY to the Capy Space updater public key."
             exit 1
           fi
-          version="${GITHUB_REF_NAME#v}"
-          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo "::error::Publish stable releases using a vMAJOR.MINOR.PATCH tag."
+          # vMAJOR.MINOR.PATCH is a regular release; vMAJOR.MINOR.PATCH-beta.N is a beta (macos-publish-beta.yml).
+          # Both carry the plain version in the app; the build number orders them for Sparkle.
+          if [[ "${GITHUB_REF_NAME#v}" =~ ^((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))(-beta\.[1-9][0-9]*)?$ ]]; then
+            version="${BASH_REMATCH[1]}"
+            channel="$([[ -n "${BASH_REMATCH[5]}" ]] && echo beta || echo stable)"
+          else
+            echo "::error::Tag releases vMAJOR.MINOR.PATCH, or vMAJOR.MINOR.PATCH-beta.N for a beta."
             exit 1
           fi
           {
+            echo "CAPY_RELEASE_CHANNEL=$channel"
             echo "CAPY_NOTARIZE=1"
             echo "CAPY_SPARKLE_PUBLIC_KEY=$SPARKLE_PUBLIC_KEY"
             echo "CAPY_RELEASE_REPOSITORY=$GITHUB_REPOSITORY"
             echo "CAPY_RELEASE_VERSION=$version"
             echo "CAPY_RELEASE_BUILD=$((100000 + GITHUB_RUN_NUMBER))"
           } >> "$GITHUB_ENV"
-      - name: Unit tests
+      - name: Unit tests (Swift warnings are errors)
         working-directory: macos
-        run: swift test
+        run: swift test -Xswiftc -warnings-as-errors
       - name: Build Capy Space.app
         working-directory: macos
         run: ./build-app.sh
@@ -100,12 +105,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Python checks on macOS (platform layer, Mac port, audio)
+      - name: Python packages and Mac framework imports
         run: |
           python3.13 -m venv /tmp/venv
-          /tmp/venv/bin/pip install -q -r requirements.txt -r requirements-macos.txt pytest
-          /tmp/venv/bin/python -m pytest -q tests/test_capyplatform.py tests/test_macos_port.py tests/test_mac_calls.py tests/test_clickactions.py tests/test_capture_callers.py tests/test_media_quality.py tests/test_energy.py tests/test_caption_politeness.py tests/test_mac_shortcuts.py
-          /tmp/venv/bin/python -c "import sys; sys.path.insert(0, 'app'); import platform_macos, speech_mac, clipboard_mac, hubmac, audio_mac, wake_mac, captions_mac, agent_mac, agent; import Speech, ScreenCaptureKit, Vision, ApplicationServices, LocalAuthentication, Security, AVFoundation, CoreMedia, Quartz, AppKit; audio_mac._make_output_class(); agent_mac.parse_combo('cmd+s')"
+          /tmp/venv/bin/pip install -q -r requirements.txt -r requirements-macos.txt
+          /tmp/venv/bin/python -c "import sys; sys.path.insert(0, 'app'); import platform_macos, speech_mac, clipboard_mac, hubmac, audio_mac, wake_mac, captions_mac, agent_mac, agent; import Speech, ScreenCaptureKit, Vision, ApplicationServices, LocalAuthentication, Security, AVFoundation, CoreMedia, Quartz, AppKit; audio_mac._make_output_class(); agent_mac.parse_combo('cmd+s'); import kokoro_onnx, espeakng_loader; print(espeakng_loader.get_library_path())"
           bash -n install-mac.sh myrecall.sh
       - name: Exercise encrypted search-index copies with the current FTS schemas
         # A step here, not its own job: a second macOS job often waited 15 minutes for a runner and was cancelled.
@@ -119,38 +123,25 @@ jobs:
           python -m pip install --only-binary=:all: --no-deps --require-hashes -r "$RUNNER_TEMP/cipher-requirements.txt"
           export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)"
           python qualification/search_index_cipher.py
-      - name: Approved local file actions on macOS
-        run: |
-          export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)" PYTHONPATH="app:tests"
-          /tmp/venv/bin/python -m pytest -q tests/test_agent_outcomes.py -k 'literal_move or approved_move_identity'
-      - name: Sports scores and chat routes
-        run: |
-          export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)"
-          /tmp/venv/bin/python -m unittest discover -s tests -p 'test_score*.py'
-          /tmp/venv/bin/python -m unittest discover -s tests -p test_m4_grounding.py
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Backup, chat and keyboard regressions
+      - name: Install the browser the UI tests drive
+        run: |
+          npm install --prefix "$RUNNER_TEMP/capy-ui" --ignore-scripts --no-audit --no-fund playwright@1.58.2 axe-core@4.10.3
+          "$RUNNER_TEMP/capy-ui/node_modules/.bin/playwright" install chromium
+          browser="$(find "$HOME/Library/Caches/ms-playwright" -type f -name chrome-headless-shell -print -quit)"
+          test -x "$browser"
+          echo "NODE_PATH=$RUNNER_TEMP/capy-ui/node_modules" >> "$GITHUB_ENV"
+          echo "CAPY_TEST_BROWSER=$browser" >> "$GITHUB_ENV"
+      - name: Full Python test suite
+        # Every file in tests/, as the Windows tests workflow runs it. Tests that need Windows skip themselves.
+        timeout-minutes: 40
         run: |
           export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)"
-          /tmp/venv/bin/python -m unittest discover -s tests -p test_backup_recovery.py
-          /tmp/venv/bin/python -m unittest discover -s tests -p test_chatarchive.py
-          npm install --prefix "$RUNNER_TEMP/capy-ui" --ignore-scripts --no-audit --no-fund playwright@1.58.2 axe-core@4.10.3
-          export NODE_PATH="$RUNNER_TEMP/capy-ui/node_modules"
-          "$RUNNER_TEMP/capy-ui/node_modules/.bin/playwright" install chromium
-          export CAPY_TEST_BROWSER="$(find "$HOME/Library/Caches/ms-playwright" -type f -name chrome-headless-shell -print -quit)"
-          test -x "$CAPY_TEST_BROWSER"
-          /tmp/venv/bin/python -m unittest discover -s tests -p test_hub_quality_ui.py
-          /tmp/venv/bin/python -m unittest discover -s tests -p test_secondary_tools_ui.py
-          /tmp/venv/bin/python -m unittest discover -s tests -p test_files_workspace_ui.py
-          /tmp/venv/bin/python -m unittest discover -s tests -p test_attachments.py
-          /tmp/venv/bin/python -m unittest discover -s tests -p test_preferences_ui.py
           export CAPY_SHELL_PROOF_DIR="$RUNNER_TEMP/capy-design-evidence"
           mkdir -p "$CAPY_SHELL_PROOF_DIR"
-          /tmp/venv/bin/python -m unittest discover -s tests -p test_web_shell_ui.py
-          /tmp/venv/bin/python -m unittest discover -s tests -p test_index_unchanged.py
-          /tmp/venv/bin/python -m unittest discover -s tests -p test_index_changes.py
+          /tmp/venv/bin/python -m unittest discover -s tests
       - name: Hallmark app-scope checks
         run: |
           mkdir -p "$RUNNER_TEMP/capy-design-evidence"
@@ -229,6 +220,70 @@ jobs:
           codesign --verify --deep --strict "build/Capy Space.app"
           if find "build/Capy Space.app" -newer "$root/stamp" | grep -q .; then
             echo "The server wrote into the app bundle:"; find "build/Capy Space.app" -newer "$root/stamp" | head; exit 1
+          fi
+      - name: Launch the built app and open its panel
+        # The app as people start it: the menu-bar app starts the bundled server, the server comes up, and a "show"
+        # on the app's control socket (what the server sends for the wake word or a shortcut) opens the panel.
+        timeout-minutes: 10
+        working-directory: macos
+        run: |
+          root="$(cd "$(mktemp -d)" && pwd -P)"
+          # Empty stand-ins for the core models, so the first-run download offer (a modal alert) doesn't open.
+          chat="$HOME/.cache/geniex/models/local/capy-chat-vl"
+          mkdir -p "$root/models" "$chat"
+          touch "$root/models/embeddinggemma-300M-Q8_0.gguf" "$chat/capy-chat-Q4_0.gguf" "$chat/capy-chat-mmproj-Q8_0.gguf"
+          touch "$root/stamp"
+          # The smoke test above ran the server alone, which made its own key (data-key-v1). Copying that to v2 asks
+          # once in a Keychain dialog, which nobody can answer here, so start as a new install does.
+          for account in data-key-v1 data-key-v2; do
+            security delete-generic-password -s "Capy Space" -a "$account" >/dev/null 2>&1 || true
+          done
+          CAPY_ROOT="$root" "build/Capy Space.app/Contents/MacOS/CapySpace" > "$RUNNER_TEMP/app-launch.log" 2>&1 &
+          app=$!
+          fail() {
+            echo "::error::$1"
+            tail -40 "$RUNNER_TEMP/app-launch.log"; tail -40 "$root/data/overlay-mac.log" 2>/dev/null || true
+            tail -60 "$root/data/myrecall.log" 2>/dev/null || true
+            echo "--- what the app was doing"
+            ls -la "$root" "$root/data" 2>&1 || true
+            tail -60 "$root/data/console.log" 2>/dev/null || true
+            pgrep -fl "myrecall|python" || true
+            lsof -nP -iTCP:18200 -sTCP:LISTEN || true
+            security list-keychains -d user || true; security default-keychain -d user || true
+            log show --last 5m --style compact --predicate "process == \"CapySpace\"" 2>/dev/null | tail -60 || true
+            sample $app 2 2>/dev/null | grep -E "Thread_|DataKey|Keychain|SecItem|prepareBundle|NSAlert|runModal" | head -40 || true
+            kill $app 2>/dev/null || true; exit 1
+          }
+          started=$SECONDS
+          for i in $(seq 120); do nc -z 127.0.0.1 18200 && break; kill -0 $app 2>/dev/null || fail "The app exited"; sleep 1; done
+          nc -z 127.0.0.1 18200 || fail "The app's server didn't answer within 2 minutes"
+          echo "Server answered $((SECONDS - started)) s after launch"
+          for i in $(seq 30); do [ -S "$root/data/overlay.sock" ] && break; sleep 1; done
+          show() {
+            /tmp/venv/bin/python - "$root/data/overlay.sock" <<'PY'
+          import socket, sys
+          with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+              s.settimeout(5)
+              s.connect(sys.argv[1])
+              s.sendall(b"show home\n")
+              sys.exit(0 if s.recv(16).startswith(b"ok") else 1)
+          PY
+          }
+          show || fail "The control socket refused 'show home'"
+          # The panel logs "show (<why>) visible_ms=<n>" once it is on screen with the page loaded.
+          for i in $(seq 60); do grep -q "show (" "$root/data/overlay-mac.log" 2>/dev/null && break; sleep 1; done
+          grep "show (" "$root/data/overlay-mac.log" || fail "The panel didn't open within a minute"
+          echo "Panel opened $((SECONDS - started)) s after launch"
+          # Quit as macOS does at logout: the app stops its server.
+          kill $app
+          for i in $(seq 30); do kill -0 $app 2>/dev/null || break; sleep 1; done
+          kill -0 $app 2>/dev/null && fail "The app didn't quit within 30 s of SIGTERM"
+          for i in $(seq 20); do nc -z 127.0.0.1 18200 || break; sleep 1; done
+          nc -z 127.0.0.1 18200 && fail "The server kept running after the app quit"
+          rm -f "$chat"/capy-chat-*.gguf
+          codesign --verify --deep --strict "build/Capy Space.app"
+          if find "build/Capy Space.app" -newer "$root/stamp" | grep -q .; then
+            echo "The app wrote into its own bundle:"; find "build/Capy Space.app" -newer "$root/stamp" | head; exit 1
           fi
       - uses: actions/cache/save@v4
         if: github.event_name == 'push' && steps.renderer-cache.outputs.cache-hit != 'true'
@@ -314,7 +369,8 @@ jobs:
               shasum -a 256 qa-appcast.xml >> SHA256SUMS
             fi
             jq -n --arg tag "$GITHUB_REF_NAME" --arg commit "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" \
-              '{tag:$tag, commit:$commit, run:$run}' > candidate.json
+              --arg channel "$CAPY_RELEASE_CHANNEL" \
+              '{tag:$tag, commit:$commit, run:$run, channel:$channel}' > candidate.json
           )
           echo "verified=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4

@@ -35,10 +35,18 @@
 	<!-- Shown by macOS when Capy asks a browser which site is open, to honour "never record these websites". -->
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Capy Space checks which website your browser is showing so it can skip sites and private windows you excluded from your history.</string>
+	<!-- Asked the first time you put the Capy Space widget on the desktop (your next meetings) or take meeting notes
+	     (named after the Calendar event on at the time, with who was invited). -->
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Capy Space shows your upcoming meetings in its desktop widget and names your meeting notes after the Calendar event on at the time, with who was invited. Your calendar is read on this Mac only and never changed.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Capy Space shows your upcoming meetings in its desktop widget and names your meeting notes after the Calendar event on at the time, with who was invited. Your calendar is read on this Mac only and never changed.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Capy Space listens only while you hold the talk button, record meeting notes, or have "Hey Capy" turned on. Audio stays on this Mac.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>With Shield on, Capy Space turns your speech into text with the Mac's on-device recognizer. Audio never leaves this Mac.</string>
+	<string>While you hold ⌘ to talk, or with Shield on, Capy Space turns your speech into text with the Mac's on-device recognizer. Audio never leaves this Mac.</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>When you choose Add to calendar in Click to Do and confirm the event, Capy Space saves it to your default calendar.</string>
 	<key>NSSupportsAutomaticTermination</key>
 	<false/>
 	<key>NSServices</key>
@@ -52,6 +60,96 @@
 			<string>Capy Space</string>
 			<key>NSSendTypes</key>
 			<array><string>public.utf8-plain-text</string><string>public.file-url</string><string>NSFilenamesPboardType</string></array>
+			<!-- Always present, even empty: without it macOS registers a service but doesn't show it. -->
+			<key>NSRequiredContext</key>
+			<dict/>
+		</dict>
+		<!-- Finder's right-click Quick Actions / Services, the Mac counterparts of the Windows Explorer
+		     "Capy Space > Summarize / Ask about this file / Find similar files" menu (myrecall.ps1 file-menu-on). -->
+		<dict>
+			<key>NSMenuItem</key>
+			<dict><key>default</key><string>Summarize with Capy</string></dict>
+			<key>NSMessage</key>
+			<string>summarizeFileWithCapy</string>
+			<key>NSPortName</key>
+			<string>Capy Space</string>
+			<key>NSServiceDescription</key>
+			<string>Summarize the selected file with Capy Space, on this Mac.</string>
+			<key>NSSendFileTypes</key>
+			<array><string>public.content</string></array>
+			<key>NSRequiredContext</key>
+			<dict/>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict><key>default</key><string>Ask Capy about this file</string></dict>
+			<key>NSMessage</key>
+			<string>askCapyAboutFile</string>
+			<key>NSPortName</key>
+			<string>Capy Space</string>
+			<key>NSServiceDescription</key>
+			<string>Ask Capy Space a question about the selected file.</string>
+			<key>NSSendFileTypes</key>
+			<array><string>public.content</string></array>
+			<key>NSRequiredContext</key>
+			<dict/>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict><key>default</key><string>Find similar files with Capy</string></dict>
+			<key>NSMessage</key>
+			<string>findSimilarFilesWithCapy</string>
+			<key>NSPortName</key>
+			<string>Capy Space</string>
+			<key>NSServiceDescription</key>
+			<string>Find files in your Capy Space index that are like the selected file.</string>
+			<key>NSSendFileTypes</key>
+			<array><string>public.content</string></array>
+			<key>NSRequiredContext</key>
+			<dict/>
+		</dict>
+		<!-- Quick file fixes and the drop shelf (Toolbox), for one or many selected files. -->
+		<dict>
+			<key>NSMenuItem</key>
+			<dict><key>default</key><string>Quick fix with Capy</string></dict>
+			<key>NSMessage</key>
+			<string>fixFilesWithCapy</string>
+			<key>NSPortName</key>
+			<string>Capy Space</string>
+			<key>NSServiceDescription</key>
+			<string>Shrink, resize, convert or rename the selected files with Capy Space.</string>
+			<key>NSSendFileTypes</key>
+			<array><string>public.item</string></array>
+			<key>NSRequiredContext</key>
+			<dict/>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict><key>default</key><string>Shrink with Capy</string></dict>
+			<key>NSMessage</key>
+			<string>shrinkFilesWithCapy</string>
+			<key>NSPortName</key>
+			<string>Capy Space</string>
+			<key>NSServiceDescription</key>
+			<string>Save smaller copies of the selected pictures, videos and PDFs beside them.</string>
+			<key>NSSendFileTypes</key>
+			<array><string>public.item</string></array>
+			<key>NSRequiredContext</key>
+			<dict/>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict><key>default</key><string>Add to Capy drop shelf</string></dict>
+			<key>NSMessage</key>
+			<string>addFilesToDropShelf</string>
+			<key>NSPortName</key>
+			<string>Capy Space</string>
+			<key>NSServiceDescription</key>
+			<string>Park the selected files on Capy Space's drop shelf.</string>
+			<key>NSSendFileTypes</key>
+			<array><string>public.item</string></array>
+			<key>NSRequiredContext</key>
+			<dict/>
 		</dict>
 	</array>
 	<!-- The hub is plain HTTP on 127.0.0.1 only; every other load is blocked by the app's content rules. -->

@@ -11,6 +11,7 @@ license. Check each license before redistributing.
 | Gemma 4 E4B (GGUF, Q4_0) and vision projector | https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF | Apache-2.0 |
 | EmbeddingGemma 300M (GGUF, Q8_0) | https://huggingface.co/ggml-org/embeddinggemma-300M-GGUF | Gemma Terms of Use (https://ai.google.dev/gemma/terms) |
 | EmbeddingGemma 2 (GGUF, Q8_0) and projector | https://huggingface.co/ggml-org/embeddinggemma-2-GGUF | Apache-2.0 |
+| CAM++ speaker embeddings (3D-Speaker, VoxCeleb, ONNX export by sherpa-onnx) for meeting voice labels | https://www.modelscope.cn/models/iic/speech_campplus_sv_en_voxceleb_16k | Apache-2.0 |
 
 ## Runtimes
 

@@ -35,6 +35,9 @@ class _Guard:
         self.install_lock = threading.Lock()
         self.write_lock = threading.Lock()
         self.installed = False
+        self.started = time.time()
+        self.allowed = {}  # (host, port, reason) -> entry: the privacy dashboard's list of allowed web requests
+        self.allowed_lock = threading.Lock()
 
     def dispatch(self, event, args):
         self.module._audit(event, args)
@@ -43,6 +46,9 @@ class _Guard:
 # sys.addaudithook is permanent. Top-level imports, package imports and module
 # reloads must share both the callback and the grant active on this thread.
 _guard = sys.__dict__.setdefault("_myrecall_shield_guard_v1", _Guard(sys.modules[__name__]))
+for _name, _make in (("started", time.time), ("allowed", dict), ("allowed_lock", threading.Lock)):
+    if not hasattr(_guard, _name):  # a guard made by an older copy of this module in the same interpreter
+        setattr(_guard, _name, _make())
 _local = _guard.local
 
 
@@ -268,6 +274,8 @@ def _public(host):
 
 
 class _Provider:
+    purpose = "Cloud model request you approved"
+
     def __init__(self, conn, check):
         self.conn = conn
         self.check = check
@@ -376,6 +384,8 @@ def _score_path(league, day, *, live=False):
 
 
 class _ScoreboardGet(_Provider):
+    purpose = "Sports scores"
+
     def __init__(self, conn, check, path, headers):
         super().__init__(conn, check)
         header_block = "".join(f"{k}: {v}\r\n" for k, v in headers)
@@ -474,6 +484,7 @@ def _audit(event, args):
         if event == "socket.getaddrinfo" and grant.resolving and args[:2] == (grant.conn.host, 443):
             return
         if event == "socket.connect" and args == grant.connecting:
+            _record_allowed(grant.conn.host, args[1][1] if isinstance(args[1], tuple) else 443, grant.purpose)
             return
         if event == "http.client.send" and args[0] is grant.conn and grant.peer is not None:
             if _peer(grant.conn.sock) == grant.peer and grant.allow_write(args[1]):
@@ -488,6 +499,7 @@ def _audit(event, args):
     if any(version != current for version, _ in checks):
         raise PermissionError(_BLOCKED)
     if not on:
+        _note_unprotected(event, args)
         return
     if checks:
         raise PermissionError(_BLOCKED)
@@ -512,7 +524,86 @@ def _audit(event, args):
         host = addr[0] if isinstance(addr, tuple) and addr else addr
         if _loopback(host):
             return
+        if event == "socket.connect" and _own_control_socket(args[0], addr):
+            return
     raise PermissionError(_BLOCKED)
+
+
+# --------------------------------------------------------------------------- allowed-request log
+# What the privacy dashboard lists: every connection beyond this computer that the guard let through, since the
+# service started. Host names and ports only, never paths, queries or bodies. Repeats within ten minutes merge into
+# one row with a count. In memory only; nothing is written to disk.
+_ALLOWED_LIMIT = 300
+_MERGE_SECONDS = 600
+SHIELD_OFF = "Shield was off"
+
+
+def _record_allowed(host, port, reason):
+    try:
+        host = str(host or "").strip().lower()[:253]
+        if not host or _loopback(host):
+            return
+        port = int(port) if isinstance(port, int) else None
+        now = time.time()
+        key = (host, port, reason)
+        with _guard.allowed_lock:
+            entry = _guard.allowed.get(key)
+            if entry and now - entry["last"] < _MERGE_SECONDS:
+                entry["last"] = now
+                entry["count"] += 1
+                _guard.allowed[key] = _guard.allowed.pop(key)  # most recent last
+                return
+            _guard.allowed.pop(key, None)
+            _guard.allowed[key] = {"host": host, "port": port, "reason": reason, "first": now, "last": now, "count": 1}
+            while len(_guard.allowed) > _ALLOWED_LIMIT:
+                _guard.allowed.pop(next(iter(_guard.allowed)))
+    except Exception:  # the log must never break a request
+        pass
+
+
+def _note_unprotected(event, args):
+    """With Shield off, remember the name looked up or connected to, and log the connection once it is made."""
+    try:
+        if event in ("socket.getaddrinfo", "socket.gethostbyname"):
+            host = args[0]
+            if isinstance(host, bytes):
+                host = host.decode("idna", "replace")
+            if isinstance(host, str) and host and not _loopback(host):
+                _local.lookup = (host, time.monotonic())
+        elif event == "http.client.connect":
+            conn = args[0]
+            target = conn._tunnel_host or args[1]
+            if not _loopback(target):
+                _local.lookup = (target, time.monotonic())
+        elif event == "socket.connect":
+            addr = args[1]
+            if not (isinstance(addr, tuple) and addr) or _loopback(addr[0]):
+                return
+            host = addr[0]
+            lookup = getattr(_local, "lookup", None)
+            if lookup and time.monotonic() - lookup[1] < 60:
+                host = lookup[0]
+            _local.lookup = None
+            _record_allowed(host, addr[1] if len(addr) > 1 else None, SHIELD_OFF)
+    except Exception:
+        pass
+
+
+def allowed_requests():
+    """Newest first: [{host, port, reason, first, last, count}], and when the list starts."""
+    with _guard.allowed_lock:
+        rows = [dict(entry) for entry in _guard.allowed.values()]
+    rows.reverse()
+    return {"since": _guard.started, "requests": rows, "limit": _ALLOWED_LIMIT}
+
+
+def _own_control_socket(sock, addr):
+    """The Mac menu-bar app's control socket (data/overlay.sock, owner-only; app/hubmac.py): a local Unix socket in
+    Capy's own data folder, through which the server shows the hub and offers meeting notes. Nothing else."""
+    family = getattr(socket, "AF_UNIX", None)
+    if family is None or getattr(sock, "family", None) != family or type(addr) is not str:
+        return False
+    return addr == str(_state_path().parent / "overlay.sock")
 
 
 

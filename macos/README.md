@@ -6,13 +6,45 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
 
 ## What it does
 
-- **Menu bar**: Click the Capy Space icon for screen history, meeting notes and image jobs. Open a running job or
-  review a recent failure from the popover. Use **More…** or secondary-click for shortcuts, updates and Quit.
+- **Menu bar hub**: Click the Capy Space icon for everything in one place (`StatusPopover.swift`): **Ask Capy or
+  open anything…** (the launcher), a Control Center-style grid of every switched-on tool (Click to Do, Snippets,
+  Screenshot, Scrolling, Captions, Meetings, History, Images, Windows, File fixes, Drop shelf, Keep awake; rarely used
+  tools such as the app uninstaller are in the menu's All Tools only),
+  your clipboard history, screen history's state with Pause, any running meeting or image job, and Open Capy Space.
+  The grid is read from Settings › Toolbox (`GET /api/toolbox`, ordered by `MenuBarHub` in CapyCore), so a tool added
+  to `app/toolbox_tools` shows up by itself; **Customize…** opens Settings › Toolbox. The last list is cached, so the
+  grid is there the moment the popover opens. Tiles act on the first click and tint while their tool is on (Keep
+  awake, Live Captions, meeting notes); click Keep awake to toggle it, right-click it for a time limit, and click
+  Windows for saved layouts. Hover a tile for its full name and shortcut. Typing still goes straight to the
+  clipboard search and ⌘, opens Settings. Secondary-click (or **⋯**) opens the menu, which has the same tools under
+  **All Tools**, Pause screen history, Settings, updates and Quit.
+- **Clipboard in the menu bar**: **⌃⌥V** opens the popover on the clipboard alone (a click on the icon opens the full hub,
+  with the same list) on a search field over your recent
+  clips (text, files and copied images, pins first). Type to search, ↑↓ to choose, **Return** to copy, **⌥Return**
+  to copy and paste into the app you were in (needs Accessibility), **⇧** for plain text, **⌘1–⌘9** to paste one of
+  the first nine, **⌥P** to pin, **⌥S** to add a clip to the paste stack and **⌥⌫** (with the search empty) to
+  delete. **⌃⌥⇧V** pastes the stack's clips one by one into the app in front. Right-click a clip for the same commands. It reads the same history as
+  the Clipboard page, so locking Capy Space hides it and copied images and screenshots show as thumbnails, like Maccy ("Save copied images" is on by default for new installs; turn it on in Clipboard settings on an older one).
 - **Runs the server**: starts `venv/bin/python app/myrecall.py` from the install folder, restarts it if it crashes,
   and stops it (SIGTERM, so meeting notes are saved) when you quit. The packaged app always uses its sealed runtime
   and requires its own authenticated child. macOS grants Screen Recording and Accessibility under "Capy Space".
 - **Glass panel**: the panel is a live blur of the desktop (NSVisualEffectView) with the page tinted on top, like the
   Windows overlay's blurred screenshot but without needing a screenshot. Reduce Transparency makes it solid.
+- **Compact side panel**: **Dock as Side Panel** in the menu, the side-panel button in the hub's header, or
+  Tools › Compact side panel docks the hub as a narrow full-height column on the right of the display under the
+  pointer, beside your apps (the counterpart of the Windows hub's compact mode). On macOS 26 it is one sheet of
+  Liquid Glass (`NSGlassEffectView`); earlier versions and Reduce Transparency use the sidebar material. It floats
+  over other apps and stays put when you click into them; drag its left edge to change the width (double-click for
+  the default, 420 pt). While hidden it is ordered out and the page pauses every animation, and while another app is
+  in front the older material goes flat instead of re-blurring what moves behind it. ⌥Space shows and hides it;
+  toggle again to undock back to the overlay or window.
+- **Desktop widget**: **Capy Space Today** (small, medium or large; right-click the desktop › Edit Widgets) shows
+  the morning briefing, your next meetings from Calendar and recent moments from screen history. The widget is a
+  sandboxed extension (`Sources/CapyWidget`) that never talks to the server: the app writes a small snapshot into
+  the shared app group container every 10 minutes (`WidgetFeed.swift`), only while a Capy widget is on the desktop,
+  and deletes it when the last one is removed. While Capy is locked the widget keeps only the greeting, date and
+  weather. Calendar access is asked the first time a widget is added. Clicking opens Ask Capy, Meetings or Screen
+  history (`capy://open/<view>`). A Developer ID build uses the team-prefixed app group; set `CAPY_APP_GROUP` to override.
 - **Clipboard shortcut**: ⌃⌥V opens the clipboard view (`"mac_clipboard_hotkey"`, or `"off"`).
 - **Live Captions**: ⌃⌥L (`"mac_captions_hotkey"`, or `"off"`), the menu, or the hub's Captions button shows a
   floating caption bar (`CaptionPanel.swift`). The server listens and translates (`app/captions_mac.py`); the bar
@@ -28,8 +60,12 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   **Ask** answers from the control at that point (Accessibility) and a picture of that window (Screen Recording),
   read by the server (`app/activecontext_mac.py`) only when you ask. Either permission alone is enough for Ask.
   **Do it** proposes one operation on that control (press, select, expand, or fill a field), which runs only after
-  you approve it in the panel; it needs Accessibility.
-  The app you point at stays active, and the Capy and panel are kept out of screenshots.
+  you approve it in the panel; it needs Accessibility. When the task asks you something, type the answer in the
+  panel. Capy checks the same window is still at that point before it sends a question, an approval or an answer.
+  The wake word and `capy:` launches open the same panel. Design notes: [ACTIVE-OVERLAY.md](ACTIVE-OVERLAY.md).
+  The app you point at stays active, and the Capy and panel are kept out of screenshots. On macOS 26 they are
+  Liquid Glass (solid with Reduce Transparency) and follow Settings › Theme; long answers scroll in the panel. The
+  Capy moves only when the pointer does, so it costs nothing while you aren't moving the mouse.
 - **Server control**: the server shows and hides the panel through `data/overlay.sock` (owner-only; callers from
   other user accounts are refused), e.g. after "Open as a window" or the wake word.
 - **Global shortcut:** ⌥Space by default. Change it with `"mac_hotkey": "cmd+shift+space"` in `config.json`
@@ -39,14 +75,48 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   when it is already open. The shortcut uses a listen-only Input Monitoring permission and can be turned off in
   the menu. Review the window label, choose **Use window**, and send a question to capture it. You can also open
   the chooser from the **Window** button in Ask Capy or through **Go to** (⇧⌘K).
+- **Hold Command to talk:** Hold one Command key on its own for a moment (0.4 s) and speak. The screen dims and
+  blurs slightly while a glass card shows your words live; let go and Ask Capy opens with the question and answers or
+  acts on it. Any other key, modifier or click cancels, so ⌘ shortcuts are unaffected. Speech is recognized by macOS's
+  on-device recognizer only (Microphone and Speech Recognition permissions, asked on first use): Apple's
+  SpeechAnalyzer on macOS 26 and later, once macOS has fetched its model for your language after the first hold, and
+  SFSpeechRecognizer before that and on macOS 14-15. The microphone is on
+  only while you hold. It shares the double-tap listener and can be turned off in the menu
+  (Advanced › Keyboard shortcuts).
+- **Permissions checkup**: Advanced › Setup › **Permissions checkup…** (or Settings › Privacy & recording) lists
+  Screen Recording, Accessibility, Input Monitoring, Microphone, Speech Recognition, Automation and Notifications,
+  what each is for, whether it's allowed, and a button that asks macOS or opens the right System Settings pane
+  (`PermissionsCheckup.swift`). It opens once by itself on first launch and rechecks every two seconds while open.
+- **Privacy dashboard**: Settings › Privacy & recording › Privacy dashboard shows what Capy records right now, what it
+  never records, disk use per part of the data folder, and every connection beyond the Mac that Capy Shield let
+  through since the service started (host names only; `app/privacyreport.py`, `shieldpolicy.allowed_requests`).
+- **Report a Problem…** (Advanced › Troubleshooting, or Settings › Advanced) saves a zip on the Desktop with the last
+  2 MB of each log and basic Mac details. Keys, tokens, passwords, sign-in codes, email addresses and the account name
+  are removed first (`CapyCore/LogScrubber.swift`). Nothing is uploaded; the alert offers a prefilled GitHub issue.
+- **Remove Capy Space from This Mac…** (Advanced) stops the service, turns off Open at Login, deletes the Keychain data
+  key, the data folder, Capy's chat models in `~/.cache/geniex` and the app's caches and preferences, asks macOS to
+  forget its permissions (`tccutil`), moves the app to the Trash and lists the privacy panes to check
+  (`RemoveCapy.swift`, `CapyCore/RemovalPlan.swift`). It shows what goes and how much before anything is deleted.
+- **Beta updates**: Advanced › Setup › **Get beta updates** switches Sparkle to a second feed,
+  `beta-appcast.xml` on the `beta-channel` release, which lists the newest beta and the newest regular release
+  (`UpdateFeed.swift`). Turning it off keeps the installed build until a newer regular release.
 - **Full-screen panel** uses the safe area on the display with the pointer, leaving room for the camera housing,
   menu bar and Dock. It hides on Esc, the ✕ button, or a click into another app,
   and gives focus back to the app you were in. The page stays loaded between uses.
 - **Ask Capy about this** in macOS Services opens a private draft from selected text or up to four local files.
   Unlock Capy first, then send a question when ready. In Capy's **Files** view, press Space on a focused result
   or choose **Quick Look** to preview a supported file.
-- **Shortcuts actions** include **Open Capy Space**, **Start Meeting Notes** and **Pause Screen History**. macOS
-  26 and later can offer the actions in Spotlight. Build the app with full Xcode to include discovery metadata.
+- **Finder Quick Actions**: right-click a file › Quick Actions (or Services) › **Summarize with Capy**, **Ask Capy
+  about this file** or **Find similar files with Capy**, the same three as the Windows Explorer menu. Summarize and
+  Ask open the mini bar with the file attached; Find similar opens Capy on files like it from the file index.
+- **Shortcuts actions** include **Ask Capy** (returns the answer, so other shortcuts can use it), **Search My
+  History**, **Search My Files**, **Summarize Clipboard**, **Open Capy Space**, **Start Meeting Notes** and **Pause
+  Screen History**. Siri knows phrases such as "Ask Capy Space" and "Summarize my clipboard with Capy Space", and
+  macOS 26 and later can offer the actions in Spotlight. Build the app with full Xcode to include discovery metadata.
+- **Click to Do › Add to calendar** reads the event, shows it, and asks: **Add to Calendar** saves it to your default
+  calendar (it asks only for write access), **Open in Calendar…** opens it to review first.
+- **Clipboard history** keeps copied files (their paths, never their contents) with Settings › **Save formatting and
+  file lists**, as on Windows. Picking one copies the files again, ready to paste in Finder.
 - **`capy:` links** (and the older `myrecall:`): `open "capy:what%20did%20I%20work%20on%20today"` sends the question to
   Capy, then opens it, exactly like `app/launch.py` on Windows. A bare `capy:` just opens Capy Space. The schemes are
   declared in `Resources/Info.plist`, so macOS registers them when the app is first opened.
@@ -87,6 +157,10 @@ Two ways to install:
   adds background removal and Fast upscaling in one download of about 70 MB. Image Creator offers a 512-pixel Preview
   and can hold jobs for AC power.
   The same renderer handles generation from Ask Capy and photo restyling.
+- **Smarter chat** (Apple silicon with 32 GB or more): **Media setup… › Download smarter chat** installs Gemma 4 26B
+  A4B (about 15.6 GB), or Qwen4-35B-A3B (about 37 GB) on a Mac with 48 GB or more. Capy uses it once it's installed
+  and removes the Gemma 4 12B an earlier version offered. Switch back under **Settings › Advanced › Local model
+  tuning**. See [PORTING.md](../PORTING.md#smarter-chat-on-32-gb-and-48-gb-macs).
 - Choose **Switch between overlay and window** from the Capy Space menu to open the resizable chat. The details
   panel docks when the window is wide enough.
 - **A clone** in that folder: `install-mac.sh` puts `venv/` and `app/` there and builds this app, which then runs the
@@ -121,6 +195,11 @@ before publishing. Because the app carries its own ticket, the copy in Applicati
 **Open Anyway**, even offline. The bundled Python gets the hardened-runtime exceptions in
 `Resources/CapyPython.entitlements` (ctypes/PyObjC callbacks, microphone, Apple events), and the release smoke test
 checks them. If Apple rejects a submission, `notarize.sh` prints Apple's log, which names each file that failed.
+**Betas** follow the same path with a `vMAJOR.MINOR.PATCH-beta.N` tag: the build workflow signs and notarizes it,
+and after testing the disk image run **Publish macOS beta** (`macos-publish-beta.yml`) with the tag, the build run and
+the tested image's SHA-256. It publishes a pre-release (never "latest") and rebuilds the signed beta feed with
+`merge-appcast.py` and `publish-beta-feed.sh`. Publishing a regular release refreshes the beta feed too, so people on
+beta get it. A beta older than the newest regular release drops out of the feed.
 To verify a downloaded disk image, run:
 
 ```bash

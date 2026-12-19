@@ -1,15 +1,18 @@
 """Capy Space Meeting notes - record a call or meeting, transcribe it live and write notes, all on this PC.
 
 Audio: the microphone ("You") and what the PC plays ("Others", WASAPI loopback) are transcribed as two
-separate live Nemotron 3.5 ASR sessions, so speaker turns come for free on calls. No audio is ever saved:
-only the text, encrypted with DPAPI like the screen history.
+separate live Nemotron 3.5 ASR sessions, so speaker turns come for free on calls. Within a track, speakers.py tells
+voices apart ("Speaker 1", "Speaker 2"...) and the notes model puts names on them when the meeting makes them clear.
+No audio is ever saved: only the text, encrypted with DPAPI like the screen history.
 Notes: Gemma 4 on the NPU writes a title, summary, decisions, action items and open questions. Long meetings
 are summarised in parts first (map-reduce) because the NPU model has an 8k context.
 """
 from __future__ import annotations
 
+import meetingcalendar
 import shieldlocal
 import shieldpolicy
+import speakers
 from voiceinput import run_caption_capture
 
 import difflib
@@ -95,15 +98,40 @@ def summary_row(m: dict) -> dict:
     n = m.get("notes") or {}
     return {"id": m["id"], "title": m.get("title") or n.get("title") or "Untitled meeting", "started": m["started"],
             "duration": m.get("duration", 0), "status": m.get("status"), "summary": n.get("summary", ""),
-            "actions": len(n.get("action_items") or []), "words": sum(len(s["text"].split()) for s in m["segments"])}
+            "actions": len(n.get("action_items") or []), "words": sum(len(s["text"].split()) for s in m["segments"]),
+            "people": [a.get("name") for a in (m.get("calendar") or {}).get("attendees") or [] if a.get("name") and not a.get("me")][:6]}
+
+
+def speaker_name(m: dict, who: str) -> str:
+    """The name shown for a transcript label: one the user or the notes gave it ("Speaker 2" -> "Dana"), or the label."""
+    return ((m.get("speakers") or {}).get(who) or {}).get("name") or who
 
 
 def transcript_text(m: dict, stamps=True) -> str:
     lines = []
     for s in m["segments"]:
         t = int(s["t"])
-        lines.append((f"[{t // 60:02d}:{t % 60:02d}] " if stamps else "") + f"{s['who']}: {s['text']}")
+        lines.append((f"[{t // 60:02d}:{t % 60:02d}] " if stamps else "") + f"{speaker_name(m, s['who'])}: {s['text']}")
     return "\n".join(lines)
+
+
+def attendees_line(m: dict) -> str:
+    """"Dana Lee (organizer), Sam Ortiz, you" from the calendar event, or ""."""
+    cal = m.get("calendar") or {}
+    out = []
+    for a in cal.get("attendees") or []:
+        name = "you" if a.get("me") else a.get("name") or a.get("email")
+        out.append(f"{name} (organizer)" if cal.get("organizer") and name == cal["organizer"] else name)
+    return ", ".join(x for x in out if x)
+
+
+def voice_labels(m: dict) -> list[str]:
+    """Transcript labels in the order they first speak."""
+    seen = []
+    for s in m["segments"]:
+        if s["who"] not in seen:
+            seen.append(s["who"])
+    return seen
 
 
 def search(q: str, limit=20) -> list[dict]:
@@ -111,7 +139,7 @@ def search(q: str, limit=20) -> list[dict]:
     rows = []
     for m in all_meetings():
         n = m.get("notes") or {}
-        head = " ".join([m.get("title") or "", n.get("summary", ""), " ".join(n.get("key_points") or []),
+        head = " ".join([m.get("title") or "", attendees_line(m), n.get("summary", ""), " ".join(n.get("key_points") or []),
                          " ".join(n.get("decisions") or []),
                          " ".join(a.get("task", "") for a in n.get("action_items") or [])]).lower()
         body = transcript_text(m, stamps=False).lower()
@@ -126,11 +154,13 @@ def search(q: str, limit=20) -> list[dict]:
     return rows[:limit]
 
 
-def to_markdown(m: dict) -> str:
+def to_markdown(m: dict, transcript: bool = True) -> str:
     n = m.get("notes") or {}
     when = datetime.fromtimestamp(m["started"])
     md = [f"# {m.get('title') or n.get('title') or 'Meeting'}",
           f"{when:%A %B %d, %Y %H:%M} · {round(m.get('duration', 0) / 60)} min", ""]
+    if attendees_line(m):
+        md[-1:] = [f"Attendees: {attendees_line(m)}", ""]
     if n.get("summary"):
         md += ["## Summary", n["summary"], ""]
     for key, head in (("key_points", "Key points"), ("decisions", "Decisions"), ("open_questions", "Open questions")):
@@ -142,8 +172,9 @@ def to_markdown(m: dict) -> str:
             extra = " ".join(x for x in (f"({a['owner']})" if a.get("owner") else "", f"due {a['due']}" if a.get("due") else "") if x)
             md.append(f"- [ ] {a.get('task', '')} {extra}".rstrip())
         md.append("")
-    md += ["## Transcript", "", transcript_text(m)]
-    return "\n".join(md)
+    if transcript:
+        md += ["## Transcript", "", transcript_text(m)]
+    return "\n".join(md).rstrip() + "\n"
 
 
 # --------------------------------------------------------------------------- live transcription of one audio source
@@ -192,6 +223,11 @@ class Track:
         self.owner = rec.current
         self.revision = rec.revision
         self.microphone = getattr(rec, "microphone", None) if source == "mic" else None
+        # Several people can share a track: the call's audio, or the one microphone in an in-person meeting.
+        shared = source == "system" or (rec.current or {}).get("sources") == "mic"
+        self.voices = speakers.Voices(source) if shared and _cfg.get("meetings_speakers", True) and speakers.available() else None
+        self.audio = bytearray()  # the last AUDIO_KEEP seconds, RAM only, for the voice print of the current line
+        self.audio_t0 = 0.0       # where self.audio starts, in seconds of fed audio
         self.closed = threading.Event()
         self.capture_done = threading.Event()
         self.q: queue.Queue = queue.Queue(maxsize=600)  # Up to one minute while ASR starts.
@@ -274,7 +310,16 @@ class Track:
 
         def close(text):
             if st["t0"] is not None:
-                self.rec.add(self.who, st["t0"], text, owner=self.owner, revision=self.revision)
+                who, voice = self.who, None
+                if self.voices is not None:
+                    try:
+                        voice = speakers.voice_print(self.audio_between(st["t0"], self.fed - 1.0))
+                        who = self.voices.label(self.voices.assign(voice))
+                    except Exception as e:
+                        log.warning("voice label: %s", e)
+                segment = self.rec.add(who, st["t0"], text, owner=self.owner, revision=self.revision, src=self.source)
+                if segment is not None and self.voices is not None:
+                    self.voices.remember(segment, voice)
             st["buf"], st["t0"] = "", None
 
         def reader():
@@ -303,6 +348,9 @@ class Track:
             for chunk in audio:  # ends when the meeting stops and the queued audio is used up
                 shieldpolicy.require_unprotected(self.revision)
                 s.append(chunk)
+                if self.voices is not None:
+                    with lock:
+                        self.keep_audio(chunk)
                 self.fed += len(chunk) / 2 / RATE
                 self.level = float(np.abs(np.frombuffer(chunk, np.int16)).mean() / 3000) if self.q.qsize() < 5 else 0.0
                 VOICE.last_used = time.time()  # keep the speech model loaded while the meeting runs
@@ -332,6 +380,21 @@ class Track:
                     close(st["buf"])
                 self.partial = ""
         return rotated
+
+    AUDIO_KEEP = 30  # seconds of recent audio held in memory for voice prints
+
+    def keep_audio(self, chunk: bytes):
+        self.audio += chunk
+        extra = len(self.audio) - self.AUDIO_KEEP * RATE * 2
+        if extra > 0:
+            extra += extra % 2
+            del self.audio[:extra]
+            self.audio_t0 += extra / 2 / RATE
+
+    def audio_between(self, t0: float, t1: float) -> bytes:
+        a = max(0, int((t0 - self.audio_t0) * RATE)) * 2
+        b = max(0, int((t1 - self.audio_t0) * RATE)) * 2
+        return bytes(self.audio[a:b])
 
 
 # --------------------------------------------------------------------------- recorder (one meeting at a time)
@@ -366,6 +429,7 @@ class Recorder:
                             "segments": [], "status": "recording", "notes": None, "duration": 0}
             if auto_app:  # started for a detected call: stops by itself when that app lets go of the mic
                 self.current["auto_app"] = auto_app
+                self.current["title_auto"] = True  # "Zoom call": the calendar event's name or the notes' title wins
             self.recording.set()
             self.tracks = []
             if sources in ("both", "mic"):
@@ -376,33 +440,46 @@ class Recorder:
                 t.thread.start()
             save(self.current)
             threading.Thread(target=self._autosave, args=(mid,), daemon=True).start()
+            if _cfg.get("meetings_calendar", True):
+                meetingcalendar.lookup_async(self.t_start, auto_app or "", lambda event: self._calendar(mid, event))
             log.info("meeting %s started (%s)", mid, sources)
             return self.status()
 
-    def add(self, who: str, t: float, text: str, *, owner=None, revision=None):
+    def add(self, who: str, t: float, text: str, *, owner=None, revision=None, src=None) -> dict | None:
+        """Add one transcript line; returns it, or None when it was dropped (empty, an echo, or a stale track)."""
         text = " ".join(text.split())
         if not re.search(r"[^\W\d_]", text):
-            return
+            return None
         with self.lock:
             m = self.current
             if not m or (owner is not None and m is not owner):
-                return
+                return None
             if revision is not None:
                 try:
                     shieldpolicy.require_unprotected(revision)
                 except PermissionError:
-                    return
-            # speakers + laptop mic: the mic can pick up what the PC plays. Keep the "Others" copy only.
+                    return None
+            # speakers + laptop mic: the mic can pick up what the PC plays. Keep the system audio copy only.
+            mine = _source_of(src, who)
             low = text.lower()
             for s in reversed(m["segments"][-12:]):
-                other = s["who"] != who and {s["who"], who} == {"You", "Others"}
+                other = {_source_of(s.get("src"), s["who"]), mine} == {"mic", "system"}
                 if other and abs(s["t"] - t) < 12 and difflib.SequenceMatcher(None, low, s["text"].lower()).ratio() > 0.6:
-                    if who == "You":
-                        return
+                    if mine == "mic":
+                        return None
                     m["segments"].remove(s)  # the echo arrived first
                     break
-            m["segments"].append({"t": round(t, 1), "who": who, "text": text})
+            segment = {"t": round(t, 1), "who": who, "text": text}
+            if src:
+                segment["src"] = src
+            m["segments"].append(segment)
             m["segments"].sort(key=lambda s: s["t"])
+            return segment
+
+    def _calendar(self, mid: str, event: dict | None):
+        with self.lock:
+            if event and self.current and self.current["id"] == mid:
+                apply_calendar(self.current, event)
 
     def _autosave(self, mid):
         while self.recording.is_set() and self.current and self.current["id"] == mid:
@@ -424,6 +501,14 @@ class Recorder:
         with self.lock:
             if self.current is not m:
                 return {"recording": False, "id": m["id"]}
+            for t in tracks:  # settle voice labels with the whole meeting in view, then forget the voice prints
+                if t.voices is not None:
+                    try:
+                        t.voices.settle(m["segments"], t.who)
+                    except Exception as e:
+                        log.warning("voice labels for %s: %s", t.source, e)
+                    t.voices = None
+                t.audio = bytearray()
             m["duration"] = round(time.time() - self.t_start)
             m["status"] = "processing" if summarize else "interrupted"
             save(m)
@@ -448,12 +533,18 @@ class Recorder:
         try:
             m = load(mid)
             m["status"] = "processing"
+            if "calendar" not in m and _cfg.get("meetings_calendar", True):  # e.g. Calendar access came later
+                apply_calendar(m, meetingcalendar.event_at(m["started"], m.get("auto_app", "")))
             if not m["segments"]:
                 m["notes"] = {"title": m.get("title") or "Empty recording", "summary": "No speech was heard.",
                               "key_points": [], "decisions": [], "action_items": [], "open_questions": []}
             else:
                 progress = lambda p: self.processing.__setitem__(mid, p)
                 if field == "all":
+                    try:
+                        name_speakers(m, progress)
+                    except Exception as e:  # names are a nicety: the notes still get written
+                        log.warning("naming speakers in %s: %s", mid, e)
                     m["notes"] = write_notes(m, progress)
                 else:
                     rewritten = write_notes(m, progress, field=field)
@@ -464,8 +555,9 @@ class Recorder:
                         for item in rewritten[field]:
                             item["done"] = (item.get("task"), item.get("owner"), item.get("due")) in completed
                     m["notes"] = {**notes, field: rewritten[field]}
-            if not m.get("title"):
-                m["title"] = m["notes"].get("title") or f"Meeting {datetime.fromtimestamp(m['started']):%b %d %H:%M}"
+            if not m.get("title") or (m.get("title_auto") and m["notes"].get("title")):
+                m["title"] = m["notes"].get("title") or m.get("title") or f"Meeting {datetime.fromtimestamp(m['started']):%b %d %H:%M}"
+                m.pop("title_auto", None)
             m["status"] = "done"
             m.pop("error", None)
         except Exception as e:
@@ -513,6 +605,19 @@ class Recorder:
 
 
 REC = Recorder()
+
+
+def apply_calendar(m: dict, event: dict | None):
+    """Attach the calendar event to a meeting: its name becomes the title unless the user typed one."""
+    m["calendar"] = event or {}
+    if event and event.get("title") and (not m.get("title") or m.get("title_auto")):
+        m["title"] = event["title"]
+        m.pop("title_auto", None)
+
+
+def _source_of(src, who) -> str | None:
+    """Which track a line came from. Lines saved before voice labels only carry their label."""
+    return src or {"You": "mic", "Others": "system"}.get(who)
 
 
 # --------------------------------------------------------------------------- call detection ("Take meeting notes?")
@@ -678,9 +783,10 @@ def _llm(messages: list, max_tokens: int, temperature=0.2) -> str:
 
 SYSTEM = ("You write accurate meeting notes from a transcript. Use only what is said in the transcript; never invent "
           "names, dates, numbers or decisions. 'You' is the person who recorded the meeting; 'Others' is everyone "
-          "heard through the computer (it can be several people). Speech recognition may have small errors. "
-          "The owner of an action item is whoever committed to it: a name if one is said, otherwise the label of the "
-          "line where someone says 'I will…' ('You' or 'Others'). Never assign a task to 'You' that 'Others' took on.")
+          "heard through the computer (it can be several people). 'Speaker 1', 'Speaker 2'… are different voices, "
+          "and a line may start with a person's name instead of a label. Speech recognition may have small errors. "
+          "The owner of an action item is whoever committed to it: a name if one is known, otherwise the label of the "
+          "line where someone says 'I will…'. Never assign a task to 'You' that someone else took on.")
 
 JSON_SPEC = ('Reply with only a JSON object with these keys: "title" (at most 8 words), "summary" (2-4 sentences), '
              '"key_points" (list of short strings), "decisions" (list of strings), "action_items" (list of objects '
@@ -730,6 +836,10 @@ def write_notes(m: dict, progress=lambda p: None, *, field="all") -> dict:
         raise RuntimeError(err)
     when = datetime.fromtimestamp(m["started"])
     ctx = f"Meeting recorded {when:%A %B %d, %Y at %H:%M}, {round(m.get('duration', 0) / 60)} minutes."
+    if (m.get("calendar") or {}).get("title"):
+        ctx += f" Calendar event: {m['calendar']['title']}."
+    if attendees_line(m):
+        ctx += f" Invited: {attendees_line(m)}. Use these spellings for names."
     text = transcript_text(m)
     spec = {"summary": 'Return only a JSON object with "summary" (2–4 sentences).',
             "action_items": 'Return only a JSON object with "action_items", a list of {"task", "owner", "due"} objects. Use empty strings for unstated owners or dates.'}.get(field, JSON_SPEC)
@@ -761,6 +871,51 @@ def write_notes(m: dict, progress=lambda p: None, *, field="all") -> dict:
         return _parse(reply)
 
 
+GENERIC_LABEL = re.compile(r"(Others|Speaker(?: \d{1,2})?)")
+
+
+def name_speakers(m: dict, progress=lambda p: None) -> dict:
+    """Put names on voice labels when the meeting makes them clear ("Thanks, Dana", "Hi, I'm Sam from finance").
+    Names the user chose are kept. A name is only accepted if it is said in the transcript or is a calendar
+    attendee, so the model can't invent one. Updates m["speakers"] and returns it."""
+    names = dict(m.get("speakers") or {})
+    open_labels = [w for w in voice_labels(m) if GENERIC_LABEL.fullmatch(w) and (names.get(w) or {}).get("by") != "user"]
+    if not open_labels:
+        return names
+    err = _ensure_llm(_cfg)
+    if err:
+        raise RuntimeError(err)
+    progress("naming speakers")
+    attendees = [a.get("name") for a in (m.get("calendar") or {}).get("attendees") or [] if a.get("name")]
+    text = transcript_text(m)
+    words = text.split()
+    if len(words) > SINGLE_PASS_WORDS:
+        text = " ".join(words[:SINGLE_PASS_WORDS])  # people usually introduce and greet each other early on
+    labels = ", ".join(f'"{w}"' for w in open_labels)
+    hint = f"Invited to this meeting: {', '.join(attendees)}.\n" if attendees else ""
+    reply = _llm([{"role": "system", "content": "You work out who is speaking in a meeting transcript. Each line starts "
+                   "with a voice label. Only name a label when the transcript makes it clear: the person says their own "
+                   "name, or is greeted, thanked or answered by name right before or after their line. Never guess."},
+                  {"role": "user", "content": f"{hint}Transcript:\n{text}\n\nFor each of these labels: {labels}, give "
+                   "the speaker's name, or \"\" when the transcript doesn't make it clear. Reply with only a JSON object "
+                   "mapping each label to a name."}], 200, temperature=0)
+    found = re.search(r"\{.*\}", reply, re.S)
+    guesses = json.loads(found.group(0)) if found else {}
+    said = " ".join(s["text"] for s in m["segments"]).lower()
+    known = {a.lower() for a in attendees}
+    taken = {(v or {}).get("name", "").lower() for v in names.values()}
+    for label in open_labels:
+        name = " ".join(str(guesses.get(label) or "").split())[:40]
+        first = name.split(" ")[0].lower() if name else ""
+        if (not name or GENERIC_LABEL.fullmatch(name) or name.lower() in taken
+                or not (re.search(rf"\b{re.escape(first)}\b", said) or name.lower() in known)):
+            continue
+        names[label] = {"name": name, "by": "capy"}
+        taken.add(name.lower())
+    m["speakers"] = names
+    return names
+
+
 def ask_context(m: dict, q: str, budget_words=3000) -> str:
     """Notes plus the transcript, or the parts of it that best match the question when it's too long."""
     n = m.get("notes") or {}
@@ -784,5 +939,6 @@ def ask_context(m: dict, q: str, budget_words=3000) -> str:
             used += k
         text = "\n...\n".join("\n".join(w) for _, w in sorted(keep))
     when = datetime.fromtimestamp(m["started"])
-    return (f"Meeting: {m.get('title') or 'untitled'} ({when:%A %B %d, %Y %H:%M}, {round(m.get('duration', 0) / 60)} min)\n"
+    people = f"Attendees: {attendees_line(m)}\n" if attendees_line(m) else ""
+    return (f"Meeting: {m.get('title') or 'untitled'} ({when:%A %B %d, %Y %H:%M}, {round(m.get('duration', 0) / 60)} min)\n{people}"
             f"Notes: {head}\n\nTranscript:\n{text}")

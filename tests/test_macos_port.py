@@ -1,5 +1,6 @@
 """The macOS port's OS-independent pieces: hub control socket, exclusions by bundle id, clipboard listener,
 browser checks and portable backups. Native calls are faked, so this runs on any OS."""
+import json
 import os
 import socket
 import subprocess
@@ -119,6 +120,10 @@ class HubControlSocket(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(dir="/tmp")
         self.path = Path(self.dir) / "overlay.sock"
+        # With Shield on (the default) the server may reach only <data folder>/overlay.sock. Put this fixture's
+        # socket there, so it passes Shield's guard whether or not an earlier test installed it.
+        import shieldpolicy
+        self.enterContext(patch.object(shieldpolicy, "_STATE_PATH", Path(self.dir) / "shield-policy.json"))
         self.got = []
         self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.server.bind(str(self.path))
@@ -146,6 +151,19 @@ class HubControlSocket(unittest.TestCase):
         self.assertEqual(["show prefs\n", "toggle\n", "hide\n"], self.got)
         popen.assert_not_called()
 
+    def test_dock_toggles_the_side_panel(self):
+        with patch.object(hubmac, "_send", return_value=True) as send, \
+                patch.object(hubmac.subprocess, "Popen") as popen:
+            self.assertEqual("toggled", hubmac.toggle_dock())
+        send.assert_called_once_with("dock")
+        popen.assert_not_called()
+
+    def test_dock_without_the_app_reports_it(self):
+        with patch.object(hubmac, "_send", return_value=False), patch.object(hubmac.subprocess, "Popen"), \
+                patch.object(hubmac.time, "sleep"):
+            with self.assertRaises(LookupError):
+                hubmac.toggle_dock()
+
     def test_unknown_views_are_dropped(self):
         with patch.object(hubmac, "SOCKET", self.path):
             hubmac.overlay_cmd("show https://example.com")
@@ -159,6 +177,24 @@ class HubControlSocket(unittest.TestCase):
             hubmac.overlay_cmd("hide")  # never launches just to hide
         self.assertEqual(1, popen.call_count)
         self.assertIn(hubmac.BUNDLE_ID, popen.call_args[0][0])
+
+    def test_active_overlay_toggles_the_companion(self):
+        posted = []
+        with patch.object(hubmac, "SOCKET", self.path), \
+                patch.object(hubmac, "_post_to_hub", lambda cfg, path, body: posted.append((path, body))):
+            hubmac.toggle_hub({"hub_style": "active"})
+            hubmac.toggle_hub({"hub_style": "active"}, "files")  # other views still open the hub
+            hubmac.companion_command({}, "prompt")
+        self.assertEqual([("/api/active-overlay/open", {"command": "toggle"}),
+                          ("/api/active-overlay/open", {"command": "prompt"})], posted)
+        self.assertEqual(["toggle files\n"], self.got)
+
+    def test_active_overlay_falls_back_to_settings(self):
+        def refuse(cfg, path, body):
+            raise OSError("Active Overlay is off")
+        with patch.object(hubmac, "SOCKET", self.path), patch.object(hubmac, "_post_to_hub", refuse):
+            hubmac.toggle_hub({"hub_style": "active"})
+        self.assertEqual(["show prefs\n"], self.got)
 
 
 class Exclusions(unittest.TestCase):
@@ -200,6 +236,7 @@ class FakeBoard:
 
     def writeObjects_(self, items):
         self.items = items[0].items.copy()
+        self.written = [item.items.copy() for item in items]
         return True
 
     def copy(self, text, *extra):
@@ -271,6 +308,41 @@ class MacClipboard(unittest.TestCase):
         self.board.items["public.png"] = image.getvalue()
         watcher._update()
         self.assertEqual(len(items), 2)
+
+    def test_finder_file_copies_are_opt_in_and_paste_back_as_files(self):
+        text, items = [], []
+        paths = ["/Users/test/Documents/Q3 report.pdf", "/Users/test/Pictures/cat #1.png"]
+        self.board.copy("Q3 report.pdf", "public.file-url")
+        self.enterContext(patch.object(clipboard_mac, "_copied_paths", lambda board: paths))
+        clipboard_mac.ClipWatcher(text.append, on_item=lambda *e: items.append(e), allow_media=lambda: False)._update()
+        self.assertEqual((text, items), (["Q3 report.pdf"], []))  # without the opt-in: just Finder's file name
+        watcher = clipboard_mac.ClipWatcher(text.append, on_item=lambda *e: items.append(e), allow_media=lambda: True,
+                                            allow_images=lambda: True)
+        watcher._update()
+        self.assertEqual(len(text), 1)
+        kind, label, payload = items[0]
+        self.assertEqual((kind, label), ("files", "\n".join(paths)))
+        self.assertEqual(json.loads(payload), paths)
+
+        seq = clipboard_mac.restore_entry_with_sequence(kind, label, payload)
+        self.assertEqual(self.board.count, seq)
+        self.assertEqual([w["public.file-url"] for w in self.board.written],
+                         ["file:///Users/test/Documents/Q3%20report.pdf", "file:///Users/test/Pictures/cat%20%231.png"])
+        self.assertTrue(all("org.nspasteboard.TransientType" in w for w in self.board.written))
+        clipboard_mac.restore_entry_with_sequence(kind, label, payload, plain=True)
+        self.assertEqual(self.board.items[clipboard_mac._TEXT], label)
+        self.assertNotIn("public.file-url", self.board.items)
+        self.assertEqual(0, clipboard_mac.restore_entry_with_sequence(kind, "other.pdf", payload))
+
+    def test_odd_or_secret_file_paths_are_not_recorded(self):
+        items = []
+        watcher = clipboard_mac.ClipWatcher(lambda t: None, on_item=lambda *e: items.append(e), allow_media=lambda: True)
+        for paths in (["relative.txt"], ["/a/../etc/passwd"], ["/tmp/x\ny"], [], None, ["/x"] * 129):
+            with self.subTest(paths=paths), patch.object(clipboard_mac, "_copied_paths", lambda board: paths):
+                self.board.copy("x", "public.file-url")
+                watcher._update()
+                self.assertEqual(items, [])
+                self.assertEqual(watcher.skipped, "invalid or unsupported clipboard format")
 
     def test_listener_polls_change_count(self):
         got, stop = [], threading.Event()
@@ -389,6 +461,193 @@ class KeyFile(unittest.TestCase):
             self.assertEqual("not a key", key_path.read_text())  # never silently replaced
 
 
+class SmartChatModel(unittest.TestCase):
+    """The smarter chat model on Apple silicon: Gemma 4 26B A4B with 32 GB or more, Qwen4-35B-A3B with 48 GB or more,
+    used once every file is installed unless turned off. A Gemma 4 12B from an earlier version still works."""
+
+    def setUp(self):
+        import llmbackend
+        self.llm = llmbackend
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.root = Path(self.folder.name)
+        self.tiers = {t["folder"]: dict(t, min_bytes=4) for t in llmbackend.SMART_TIERS}
+        for target in (patch.object(llmbackend, "SMART_ROOT", self.root),
+                       patch.object(llmbackend, "SMART_TIERS", tuple(self.tiers.values())),
+                       patch.object(llmbackend, "metal", return_value=True)):
+            target.start()
+            self.addCleanup(target.stop)
+
+    def install(self, folder):
+        t = self.tiers[folder]
+        (self.root / folder).mkdir(exist_ok=True)
+        for name in (t["model"], t["mmproj"], *t["parts"]):
+            (self.root / folder / name).write_bytes(b"GGUF")
+        return self.root / folder / t["model"], self.root / folder / t["mmproj"]
+
+    def test_tier_offered_by_memory(self):
+        with patch.object(self.llm, "total_ram", return_value=36 * 2**30):
+            self.assertEqual(self.llm.smart_offer()["folder"], "chat-26b")
+        with patch.object(self.llm, "total_ram", return_value=48 * 2**30):
+            self.assertEqual(self.llm.smart_offer()["folder"], "chat-35b")
+        with patch.object(self.llm, "total_ram", return_value=24 * 2**30):
+            self.assertIsNone(self.llm.smart_offer())
+
+    def test_used_once_installed_on_a_32_gb_mac(self):
+        paths = self.install("chat-26b")
+        with patch.object(self.llm, "total_ram", return_value=36 * 2**30):
+            self.assertEqual(self.llm.gguf_paths({}), paths)
+            self.assertTrue(self.llm.smart_active({"llm_smart": True}))
+            cmd, _ = self.llm.command({}, 18181)
+            self.assertNotIn("--presence-penalty", cmd)
+
+    def test_qwen_on_48_gb_with_its_settings_and_both_parts(self):
+        self.install("chat-26b")
+        paths = self.install("chat-35b")
+        with patch.object(self.llm, "total_ram", return_value=36 * 2**30):  # can't hold it: the 26B instead
+            self.assertEqual(self.llm.smart_tier()["folder"], "chat-26b")
+        with patch.object(self.llm, "total_ram", return_value=64 * 2**30):
+            self.assertEqual(self.llm.gguf_paths({}), paths)
+            cmd, _ = self.llm.command({}, 18181)
+            self.assertEqual(cmd[cmd.index("--presence-penalty") + 1], "1.5")
+            (self.root / "chat-35b" / self.tiers["chat-35b"]["parts"][0]).unlink()  # second part missing
+            self.assertEqual(self.llm.smart_tier()["folder"], "chat-26b")
+
+    def test_legacy_12b_still_used_until_replaced(self):
+        old = self.install("chat-12b")
+        with patch.object(self.llm, "total_ram", return_value=36 * 2**30):
+            self.assertEqual(self.llm.gguf_paths({}), old)
+            self.assertTrue(self.llm.smart_tier().get("legacy"))
+            new = self.install("chat-26b")
+            self.assertEqual(self.llm.gguf_paths({}), new)
+
+    def test_not_used_below_32_gb_off_partial_or_downloading(self):
+        with patch.object(self.llm, "total_ram", return_value=36 * 2**30):
+            self.assertFalse(self.llm.smart_active({}))  # nothing installed
+            model, proj = self.install("chat-26b")
+            model.write_bytes(b"GG")  # a partial download
+            self.assertFalse(self.llm.smart_active({}))
+            self.install("chat-26b")
+            (self.root / "chat-26b" / "downloading").touch()
+            self.assertFalse(self.llm.smart_active({}))
+            (self.root / "chat-26b" / "downloading").unlink()
+            self.assertTrue(self.llm.smart_active({}))
+            self.assertFalse(self.llm.smart_active({"llm_smart": False}))
+            self.assertFalse(self.llm.smart_active({"llm_gguf": "/elsewhere/custom.gguf"}))
+        with patch.object(self.llm, "total_ram", return_value=24 * 2**30):
+            self.assertFalse(self.llm.smart_active({}))
+        with patch.object(self.llm, "total_ram", return_value=64 * 2**30), patch.object(self.llm, "metal", return_value=False):
+            self.assertFalse(self.llm.smart_active({}))
+
+    def test_installer_pins_every_file_and_matches_the_tiers(self):
+        script = (APP.parent / "install-mac.sh").read_text(encoding="utf-8")
+        swift = (APP.parent / "macos/Sources/CapySpace/ModelSetup.swift").read_text(encoding="utf-8")
+        self.assertIn("--smart-model-only) SMART_ONLY=1", script)
+        for name in ("SMART26_SHA", "SMART26_PROJ_SHA", "SMART35_SHA", "SMART35_PART2_SHA", "SMART35_PROJ_SHA"):
+            self.assertRegex(script, name + r'="[0-9a-f]{64}"')
+        for t in self.tiers.values():
+            if t.get("legacy"):
+                continue
+            for name in (t["model"], t["mmproj"], *t["parts"]):
+                self.assertIn(name, script)
+                self.assertIn(f'{t["folder"]}/{name}', swift)
+        self.assertIn('[ "$RAM_GB" -ge 32 ]', script)
+        self.assertIn('[ "$RAM_GB" -ge 48 ]', script)
+
+
+class DeepThink(unittest.TestCase):
+    """Inkling 2 Mini: on the CPU on Windows (48 GB), on the GPU through Metal on a Mac with 36 GB or more."""
+
+    def setUp(self):
+        import llmbackend
+        self.llm = llmbackend
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.dir = Path(self.folder.name)
+        for name in ("model", "mmproj", "draft"):
+            (self.dir / llmbackend.DEEP[name]).write_bytes(b"GGUF")
+
+    def arg(self, cmd, flag):
+        return cmd[cmd.index(flag) + 1] if flag in cmd else None
+
+    def test_mac_offloads_model_and_drafter_to_metal(self):
+        with patch.object(self.llm, "metal", return_value=True), patch.object(self.llm, "IS_MAC", True):
+            cmd = self.llm.deep_command(self.dir, 18192, {}, 36 * 2**30)
+            self.assertEqual("99", self.arg(cmd, "-ngl"))
+            self.assertEqual("99", self.arg(cmd, "--n-gpu-layers-draft"))
+            self.assertEqual(str(self.llm.deep_context(36 * 2**30)), self.arg(cmd, "-c"))
+            self.assertEqual("32768", self.arg(self.llm.deep_command(self.dir, 18192, {}, 64 * 2**30), "-c"))
+            self.assertEqual("draft-dspark", self.arg(cmd, "--spec-type"))
+            self.assertEqual(str(self.dir / self.llm.DEEP["mmproj"]), self.arg(cmd, "--mmproj"))
+            self.assertEqual(self.llm.DEEP["alias"], self.arg(cmd, "--alias"))
+            self.assertNotIn("-t", cmd)
+
+    def test_windows_keeps_the_cpu_command(self):
+        with patch.object(self.llm, "metal", return_value=False), patch.object(self.llm, "IS_MAC", False):
+            cmd = self.llm.deep_command(self.dir, 18192, {"deep_draft": False}, 64 * 2**30)
+            self.assertEqual("10", self.arg(cmd, "-t"))
+            self.assertEqual("32768", self.arg(cmd, "-c"))
+            self.assertNotIn("-ngl", cmd)
+            self.assertNotIn("--model-draft", cmd)
+            self.assertEqual(["--temp", "1.0", "--top-p", "1.0", "--top-k", "0", "--min-p", "0.0"],
+                             cmd[cmd.index("--temp"):cmd.index("--temp") + 8])
+
+    def test_offered_on_apple_silicon_with_36_gb(self):
+        with patch.object(self.llm, "metal", return_value=True):
+            with patch.object(self.llm, "total_ram", return_value=36 * 2**30):
+                self.assertTrue(self.llm.deep_supported_mac())
+            with patch.object(self.llm, "total_ram", return_value=32 * 2**30):
+                self.assertFalse(self.llm.deep_supported_mac())
+        with patch.object(self.llm, "metal", return_value=False), patch.object(self.llm, "total_ram", return_value=64 * 2**30):
+            self.assertFalse(self.llm.deep_supported_mac())
+
+    def test_installer_pins_every_file_the_app_uses(self):
+        script = (APP.parent / "install-mac.sh").read_text(encoding="utf-8")
+        self.assertIn("--deep-model-only) DEEP_ONLY=1", script)
+        for name in ("DEEP_SHA", "DEEP_PROJ_SHA", "DEEP_DRAFT_SHA", "KOKORO_SHA", "KOKORO_VOICES_SHA"):
+            self.assertRegex(script, rf'\b{name}="[0-9a-f]{{64}}"')
+        self.assertRegex(script, r'DEEP_REV="[0-9a-f]{40}"')
+        self.assertIn(f'deep_dir="$MODELS/{self.llm.DEEP["folder"]}"', script)
+        for name in ("model", "mmproj", "draft"):
+            self.assertIn(self.llm.DEEP[name], script)
+        self.assertIn("DEEP_MIN_GB=%d" % (self.llm.DEEP_MIN_RAM_MAC // 2**30), script)
+        swift = (APP.parent / "macos/Sources/CapySpace/ModelSetup.swift").read_text(encoding="utf-8")
+        self.assertIn("physicalMemory >= %d << 30" % (self.llm.DEEP_MIN_RAM_MAC // 2**30), swift)
+        self.assertNotIn("@", "".join(line for line in script.splitlines() if "DEEP" in line or "KOKORO" in line))
+
+
+class NaturalVoice(unittest.TestCase):
+    def test_installer_and_app_use_the_same_files(self):
+        import tts
+        script = (APP.parent / "install-mac.sh").read_text(encoding="utf-8")
+        self.assertIn("--voice-only) VOICE_ONLY=1", script)
+        self.assertIn(tts.MODEL.name, script)
+        self.assertIn(tts.VOICES.name, script)
+        self.assertIn('VOICE_DIR="$MODELS/kokoro"', script)
+        self.assertEqual("kokoro", tts.MODEL.parent.name)
+        swift = (APP.parent / "macos/Sources/CapySpace/ModelSetup.swift").read_text(encoding="utf-8")
+        self.assertIn(f"kokoro/{tts.MODEL.name}", swift)
+        self.assertIn(f"kokoro/{tts.VOICES.name}", swift)
+
+    def test_needs_the_package_as_well_as_the_files(self):
+        import tts
+        with tempfile.TemporaryDirectory() as folder:
+            model, voices = Path(folder) / "m.onnx", Path(folder) / "v.bin"
+            with patch.object(tts, "MODEL", model), patch.object(tts, "VOICES", voices):
+                self.assertFalse(tts.available())
+                model.write_bytes(b"x")
+                voices.write_bytes(b"x")
+                with patch("importlib.util.find_spec", return_value=None):
+                    self.assertFalse(tts.available())
+                with patch("importlib.util.find_spec", return_value=object()):
+                    self.assertTrue(tts.available())
+
+    def test_mac_requirements_carry_kokoro(self):
+        req = (APP.parent / "requirements-macos.txt").read_text(encoding="utf-8")
+        for package in ("kokoro-onnx==", "espeakng-loader==", "phonemizer=="):
+            self.assertIn(package, req)
+
+
 class MacSettings(unittest.TestCase):
     def test_deep_think_needs_memory(self):
         import myrecall
@@ -396,6 +655,10 @@ class MacSettings(unittest.TestCase):
             self.assertFalse(myrecall.deep_ram_ok())
         with patch.object(myrecall, "total_ram", return_value=64 * 2**30):
             self.assertTrue(myrecall.deep_ram_ok())
+        with patch.object(myrecall, "total_ram", return_value=36 * 2**30), patch.object(myrecall.sys, "platform", "darwin"):
+            self.assertTrue(myrecall.deep_ram_ok())
+        with patch.object(myrecall, "total_ram", return_value=36 * 2**30), patch.object(myrecall.sys, "platform", "win32"):
+            self.assertFalse(myrecall.deep_ram_ok())
 
     def test_no_active_overlay_on_linux(self):
         import myrecall
@@ -423,13 +686,15 @@ class MacSettings(unittest.TestCase):
         self.assertEqual(77, capture.call_args[1]["helper_pid"])
         self.assertTrue(capture.call_args[1]["want_image"])
 
-    def test_mini_bar_settings_route_is_windows_only(self):
+    def test_mini_bar_settings_route_on_windows_and_mac(self):
         import myrecall
-        question = "turn on dark mode"
-        with patch.object(myrecall, "IS_WINDOWS", True):
-            self.assertEqual("settings", myrecall.quick_route(question, allow_web=False))
-        with patch.object(myrecall, "IS_WINDOWS", False):
-            self.assertNotEqual("settings", myrecall.quick_route(question, allow_web=False))
+        for question in ("turn on dark mode", "turn on do not disturb"):
+            with patch.object(myrecall, "IS_WINDOWS", True):
+                self.assertEqual("settings", myrecall.quick_route(question, allow_web=False))
+            with patch.object(myrecall, "IS_WINDOWS", False), patch.object(myrecall.sys, "platform", "darwin"):
+                self.assertEqual("settings", myrecall.quick_route(question, allow_web=False))
+            with patch.object(myrecall, "IS_WINDOWS", False), patch.object(myrecall.sys, "platform", "linux"):
+                self.assertNotEqual("settings", myrecall.quick_route(question, allow_web=False))
 
 class PortableBackup(unittest.TestCase):
     def test_same_record_format_as_windows(self):

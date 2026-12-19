@@ -119,3 +119,22 @@ jobs:
             echo "::warning::No successful Windows installer build for $RELEASE_TAG; publishing the Mac release without it."
           fi
           gh release edit "$RELEASE_TAG" --draft=false --latest
+
+  # People on beta get each regular release too: the beta feed lists the newest beta and the newest regular release.
+  # Skipped until the first beta is published.
+  beta-feed:
+    needs: publish
+    runs-on: macos-15
+    environment: macos-release
+    concurrency:
+      group: macos-beta-feed
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Refresh the beta feed
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.MACOS_SPARKLE_PRIVATE_KEY }}
+        run: bash macos/publish-beta-feed.sh

@@ -231,6 +231,14 @@ header .search { border-color: transparent !important; box-shadow: none; }
   box-shadow: 0 0 0 3px var(--workspace-accent-bg);
 }
 
+/* Where the caret is: a text field's box gets a solid 2px ring in the accent ink, which keeps at least 3:1 against
+   the page in both themes (WCAG 1.4.11, 2.4.7). The tinted borders and halos above are too faint on their own. */
+#main :is(.home-hub, .conversation-home) .ask:focus-within,
+#main :is(.tools-search, .cl-search, .pref-searchbar, .find-search):focus-within,
+header #form:focus-within {
+  outline: 2px solid var(--capy-accent-ink) !important; outline-offset: 2px;
+}
+
 /* Ask Capy. Empty: a centered greeting over the composer, with shortcuts as quiet chips beneath.
    In a conversation: the user's turns in an accent-tinted bubble and Capy's replies as plain text in the column. */
 .home-lede { display: none; margin: 0; color: var(--text2); font-size: 14px; text-wrap: balance; }
@@ -317,6 +325,16 @@ body.mac-window .content { background: var(--bg); }
   body.mac-window .content > header { padding-top: 28px; }
 }
 :root[data-transparency="reduced"] body.mac-window { background: var(--side-bg) !important; }
+
+/* Mac compact side panel: one docked sheet of Liquid Glass beside your apps. The host draws the glass and rounds
+   its corners, so the page tints it more lightly than the full-screen overlay and lays its chrome flat on it
+   instead of floating a second card. Reading surfaces stay solid. */
+:root { --side-panel-tint: light-dark(rgb(246 249 255 / .52), rgb(16 24 37 / .6)); }
+:root:not([data-transparency="reduced"]) body.overlay.native-backdrop.mac-side-panel { background: var(--side-panel-tint) !important; }
+body.overlay.mac-side-panel :is(#appNav, .content > header) {
+  box-shadow: inset 0 1px 0 var(--space-highlight); border-color: var(--hairline);
+}
+#ovdock[aria-pressed="true"] { color: var(--accent); background: var(--hover); }
 
 /* Motion: new surfaces settle in, nothing bounces. */
 @keyframes surface-enter { from { translate: 0 6px; scale: .985; opacity: 0; } }

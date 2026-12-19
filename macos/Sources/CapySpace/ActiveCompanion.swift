@@ -28,9 +28,20 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
     private let client: HubClient
     private let sprite: NSPanel
     private let panel: MiniBarWindow
-    private let glass = NSVisualEffectView()
+    private static let answerMaxHeight: CGFloat = 300
+
+    /// What the panel's glass card holds; the card itself is rebuilt when Reduce Transparency changes.
+    private let content = NSView()
+    private let spriteView: SpriteView
+    private let icon = NSImageView()
+    private var spriteSurface: NSView?
+    /// Reduce Transparency is on: plain materials and bordered buttons instead of Liquid Glass.
+    private var solid = false
     private let header = NSTextField(labelWithString: "")
-    private let message = NSTextField(wrappingLabelWithString: "")
+    /// The answer or step text: selectable, and scrolls inside the panel when it is long.
+    private let message = NSTextView(usingTextLayoutManager: false)  // TextKit 1: measured with its layout manager
+    private let messageScroll = NSScrollView()
+    private var messageHeight: NSLayoutConstraint?
     private let entry = NSTextField()
     private let buttons = NSStackView()
     private let stack = NSStackView()
@@ -44,8 +55,16 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
     private var aware = false
     private var lastCommand: Int?
     private var follow = CompanionFollow()
-    private var followTimer: Timer?
+    /// Pointer monitors while following: the Capy moves on mouse events, so nothing runs while the pointer is still.
+    private var monitors: [Any] = []
+    /// Re-places the Capy when a hold-for-click ends, and looks up the window once the pointer rests.
+    private var holdTimer: Timer?
+    private var restTimer: Timer?
+    private var rest = CompanionRest()
+    /// The displays are asleep or another user's session is in front: no following and no polling.
+    private var suspended = false
     private var statusTimer: Timer?
+    private var statusEvery: TimeInterval = 0
     private var statusInFlight = false
     private var target: (x: Int, y: Int, window: Int, pid: Int, app: String)?
     private var candidate: (x: Int, y: Int, window: Int, pid: Int, app: String)?
@@ -53,7 +72,7 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
     private var generation = 0
     /// The Do it task this panel started, while it runs.
     private var runID: String?
-    private var pending: [String: Any]?
+    private var pending: CompanionStep?
     private var pollTimer: Timer?
 
     init(client: HubClient) {
@@ -63,6 +82,7 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
                          styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel = MiniBarWindow(contentRect: NSRect(x: 0, y: 0, width: Self.panelWidth, height: 120),
                               styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        spriteView = SpriteView(frame: NSRect(x: 0, y: 0, width: size, height: size))
         super.init()
 
         for window in [sprite, panel] as [NSPanel] {
@@ -79,20 +99,10 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
         }
         sprite.title = "Capy Space · Active Overlay"
         sprite.becomesKeyOnlyIfNeeded = true
-        let spriteView = SpriteView(frame: NSRect(x: 0, y: 0, width: size, height: size))
         spriteView.onClick = { [weak self] in self?.openPanel() }
-        let disc = NSVisualEffectView(frame: spriteView.bounds)
-        disc.material = .hudWindow
-        disc.blendingMode = .behindWindow
-        disc.state = .active
-        disc.wantsLayer = true
-        disc.layer?.cornerRadius = size / 2
-        disc.layer?.masksToBounds = true
-        disc.autoresizingMask = [.width, .height]
-        let icon = NSImageView(frame: spriteView.bounds.insetBy(dx: 7, dy: 7))
+        icon.frame = spriteView.bounds.insetBy(dx: 7, dy: 7)
         icon.image = NSApp.applicationIconImage
         icon.imageScaling = .scaleProportionallyUpOrDown
-        spriteView.addSubview(disc)
         spriteView.addSubview(icon)
         spriteView.setAccessibilityRole(.button)
         spriteView.setAccessibilityLabel("Ask Capy about this window")
@@ -101,24 +111,33 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
         panel.title = "Capy Space · Active Overlay"
         panel.delegate = self
         panel.onCancel = { [weak self] in self?.dismiss() }
-        glass.material = .hudWindow
-        glass.blendingMode = .behindWindow
-        glass.state = .active
-        glass.wantsLayer = true
-        glass.layer?.cornerRadius = 14
-        glass.layer?.masksToBounds = true
 
         header.font = .systemFont(ofSize: 11, weight: .medium)
         header.textColor = .secondaryLabelColor
         header.lineBreakMode = .byTruncatingTail
         message.font = .systemFont(ofSize: 13)
+        message.textColor = .labelColor
+        message.isEditable = false
         message.isSelectable = true
-        message.maximumNumberOfLines = 14
+        message.drawsBackground = false
+        message.textContainerInset = .zero
+        message.textContainer?.lineFragmentPadding = 0
+        message.textContainer?.widthTracksTextView = true
+        message.isVerticallyResizable = true
+        message.isHorizontallyResizable = false
+        message.autoresizingMask = [.width]
+        message.frame = NSRect(x: 0, y: 0, width: Self.panelWidth - 28, height: 20)
+        messageScroll.documentView = message
+        messageScroll.drawsBackground = false
+        messageScroll.borderType = .noBorder
+        messageScroll.hasVerticalScroller = true
+        messageScroll.autohidesScrollers = true
+        messageScroll.scrollerStyle = .overlay
         entry.placeholderString = "Ask about this window"
         entry.font = .systemFont(ofSize: 14)
         entry.bezelStyle = .roundedBezel
         entry.target = self
-        entry.action = #selector(askPressed)
+        entry.action = #selector(entrySubmitted)
         entry.setAccessibilityLabel("Question about this window")
         buttons.orientation = .horizontal
         buttons.spacing = 6
@@ -127,18 +146,118 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
         stack.alignment = .leading
         stack.spacing = 8
         stack.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
-        for view in [header, message, entry, buttons] { stack.addArrangedSubview(view) }
+        for view in [header, messageScroll, entry, buttons] { stack.addArrangedSubview(view) }
         stack.translatesAutoresizingMaskIntoConstraints = false
-        glass.addSubview(stack)
+        content.addSubview(stack)
+        let height = messageScroll.heightAnchor.constraint(equalToConstant: 20)
+        messageHeight = height
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: glass.leadingAnchor),
-            stack.topAnchor.constraint(equalTo: glass.topAnchor),
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            stack.topAnchor.constraint(equalTo: content.topAnchor),
             stack.widthAnchor.constraint(equalToConstant: Self.panelWidth),
             header.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28),
-            message.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28),
+            messageScroll.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28),
+            height,
             entry.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28),
         ])
-        panel.contentView = glass
+        installSurfaces()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.solid != NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency else { return }
+                self.installSurfaces()
+                self.fitPanel()
+            }
+        }
+
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.suspend(true) }
+            }
+        }
+        for name in [NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.suspend(false) }
+            }
+        }
+    }
+
+    // MARK: Look
+
+    /// Liquid Glass on macOS 26 (the round disc behind the Capy, an 18 pt card for the panel), the HUD material on
+    /// macOS 14 and 15, and the system's opaque version of that material with Reduce Transparency on.
+    private func installSurfaces() {
+        solid = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        spriteSurface?.removeFromSuperview()
+        let disc = Self.surface(cornerRadius: Self.spriteSize / 2, solid: solid, holding: nil)
+        disc.frame = spriteView.bounds
+        disc.autoresizingMask = [.width, .height]
+        spriteView.addSubview(disc, positioned: .below, relativeTo: icon)
+        spriteSurface = disc
+        content.removeFromSuperview()
+        panel.contentView = Self.surface(cornerRadius: 18, solid: solid, holding: content)
+        for case let button as NSButton in buttons.arrangedSubviews { style(button) }
+    }
+
+    private static func surface(cornerRadius: CGFloat, solid: Bool, holding inner: NSView?) -> NSView {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), !solid {
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = cornerRadius
+            if let inner {
+                inner.autoresizingMask = [.width, .height]
+                glass.contentView = inner
+            }
+            return glass
+        }
+        #endif
+        let effect = NSVisualEffectView()
+        effect.material = .hudWindow
+        effect.blendingMode = .behindWindow
+        effect.state = .active
+        effect.wantsLayer = true
+        effect.layer?.cornerRadius = cornerRadius
+        effect.layer?.masksToBounds = true
+        if let inner {
+            inner.frame = effect.bounds
+            inner.autoresizingMask = [.width, .height]
+            effect.addSubview(inner)
+        }
+        return effect
+    }
+
+    private func style(_ button: NSButton) {
+        button.bezelStyle = .push
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), !solid { button.bezelStyle = .glass }
+        #endif
+    }
+
+    /// Settings › Theme: light or dark for the Capy and the panel, else the system's appearance.
+    private func applyTheme() {
+        let theme = CompanionTheme.preference(config: try? Data(contentsOf: CapyPaths.current().config))
+        let appearance = theme == "auto" ? nil : NSAppearance(named: theme == "dark" ? .darkAqua : .aqua)
+        sprite.appearance = appearance
+        panel.appearance = appearance
+    }
+
+    /// Asleep: hide the Capy and stop listening and polling. Awake: pick up where it was, and read the status.
+    private func suspend(_ asleep: Bool) {
+        guard asleep != suspended else { return }
+        suspended = asleep
+        if asleep {
+            stopFollowing()
+            sprite.orderOut(nil)
+            statusTimer?.invalidate()
+            statusTimer = nil
+            statusEvery = 0
+        } else if isEnabled {
+            if mode == .follow { startFollowing() }
+            schedulePolling()
+            refresh()
+        }
     }
 
     // MARK: State from the server
@@ -185,15 +304,13 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
         if on {
             mode = .follow
             follow = CompanionFollow()
+            applyTheme()
             startFollowing()
-            let timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.refresh() }
-            }
-            timer.tolerance = 0.3
-            statusTimer = timer
+            schedulePolling()
         } else {
             statusTimer?.invalidate()
             statusTimer = nil
+            statusEvery = 0
             stopFollowing()
             if let run = runID { stopRun(run) }
             runID = nil
@@ -209,21 +326,77 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
         }
     }
 
+    /// The safety-net status poll: often while the panel is open, rarely while following (see CompanionPolling).
+    private func schedulePolling() {
+        guard isEnabled, !suspended else { return }
+        let (every, tolerance) = CompanionPolling.interval(panelOpen: mode == .panel)
+        guard every != statusEvery || statusTimer == nil else { return }
+        statusTimer?.invalidate()
+        statusEvery = every
+        let timer = Timer.scheduledTimer(withTimeInterval: every, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
+        timer.tolerance = tolerance
+        statusTimer = timer
+    }
+
     // MARK: Following the pointer
 
     private func startFollowing() {
-        followTimer?.invalidate()
-        let timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.track() }
-        }
-        timer.tolerance = 0.01
-        followTimer = timer
-        track()
+        stopFollowing()
+        guard !suspended else { return }
+        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]
+        // Mouse events need no permission to watch (only key events would). The local monitor covers the pointer
+        // over Capy's own windows, which the global one doesn't see.
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] _ in
+            MainActor.assumeIsolated { self?.pointerMoved() }
+        }) { monitors.append(global) }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.pointerMoved() }
+            return event
+        }) { monitors.append(local) }
+        pointerMoved()
     }
 
     private func stopFollowing() {
-        followTimer?.invalidate()
-        followTimer = nil
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
+        holdTimer?.invalidate()
+        holdTimer = nil
+        restTimer?.invalidate()
+        restTimer = nil
+        rest.reset()
+    }
+
+    private func pointerMoved() {
+        track()
+        guard mode == .follow, rest.moved(at: ProcessInfo.processInfo.systemUptime) else { return }
+        scheduleRest(after: CompanionRest.restSeconds)
+    }
+
+    private func scheduleRest(after seconds: TimeInterval) {
+        restTimer?.invalidate()
+        let timer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.restFired() }
+        }
+        timer.tolerance = 0.03
+        restTimer = timer
+    }
+
+    /// The pointer has rested: note the window under it (unless it's on the Capy or heading for it).
+    private func restFired() {
+        restTimer = nil
+        guard mode == .follow else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        switch rest.fire(at: now) {
+        case .idle: break
+        case .wait(let left): scheduleRest(after: left)
+        case .lookUp:
+            let mouse = NSEvent.mouseLocation
+            if follow.holdEnds(after: now) == nil && !sprite.frame.contains(mouse) {
+                candidate = windowAt(mouse)
+            }
+        }
     }
 
     private func track() {
@@ -233,14 +406,24 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
             sprite.orderOut(nil)
             return
         }
-        let (origin, holding) = follow.place(point: mouse, area: screen.visibleFrame, size: Self.spriteSize,
-                                             now: ProcessInfo.processInfo.systemUptime)
-        if !holding && !sprite.frame.contains(mouse) {
-            candidate = windowAt(mouse)
-        }
+        let now = ProcessInfo.processInfo.systemUptime
+        let (origin, _) = follow.place(point: mouse, area: screen.visibleFrame, size: Self.spriteSize, now: now)
         if sprite.frame.origin != origin || !sprite.isVisible {
             sprite.setFrameOrigin(origin)
             sprite.orderFrontRegardless()
+        }
+        // Holding still for a click: place it again when the hold ends, even if the pointer doesn't move.
+        holdTimer?.invalidate()
+        holdTimer = nil
+        if let ends = follow.holdEnds(after: now) {
+            let timer = Timer.scheduledTimer(withTimeInterval: ends - now + 0.01, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.holdTimer = nil
+                    self?.track()
+                }
+            }
+            timer.tolerance = 0.05
+            holdTimer = timer
         }
     }
 
@@ -248,7 +431,10 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
     /// Screen Recording permission (titles would, and aren't read).
     private func windowAt(_ point: NSPoint) -> (x: Int, y: Int, window: Int, pid: Int, app: String)? {
         let mainHeight = NSScreen.screens.first?.frame.height ?? 0
-        let q = CompanionLayout.quartzPoint(point, mainScreenHeight: mainHeight)
+        return windowAt(quartz: CompanionLayout.quartzPoint(point, mainScreenHeight: mainHeight))
+    }
+
+    private func windowAt(quartz q: CGPoint) -> (x: Int, y: Int, window: Int, pid: Int, app: String)? {
         let me = Int(ProcessInfo.processInfo.processIdentifier)
         let skip: Set<String> = ["Window Server", "Dock", "Control Center", "Notification Center", "SystemUIServer"]
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
@@ -266,6 +452,14 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
             return (Int(q.x.rounded(.down)), Int(q.y.rounded(.down)), number, pid, app)
         }
         return nil
+    }
+
+    /// The window under the target's point is still the target's window (the server checks again before it reads
+    /// anything). Like `prepare` in app/activeoverlay.py, checked before a question, an approval or an answer is sent.
+    private func targetStillThere() -> Bool {
+        guard let target else { return false }
+        let now = windowAt(quartz: CGPoint(x: target.x, y: target.y))
+        return now?.window == target.window && now?.pid == target.pid
     }
 
     // MARK: The panel
@@ -287,6 +481,9 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
         }
         stopFollowing()
         mode = .panel
+        applyTheme()
+        schedulePolling()
+        refresh()  // locking and Settings, fresh for this panel
         generation += 1
         busy = false
         target = locked || !aware ? nil : candidate
@@ -310,7 +507,10 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
         panel.orderOut(nil)
         mode = isEnabled ? .follow : .hidden
         follow = CompanionFollow()
-        if isEnabled { startFollowing() }
+        if isEnabled {
+            startFollowing()
+            schedulePolling()
+        }
     }
 
     func windowDidResignKey(_ notification: Notification) {
@@ -344,11 +544,12 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
          ("Open Capy Space", #selector(hubPressed), false)]
     }
 
-    private func show(header text: String, message body: String, input: Bool,
+    private func show(header text: String, message body: String, input: Bool, placeholder: String = "Ask about this window",
                       actions: [(String, Selector, Bool)]) {
         header.stringValue = text
-        message.stringValue = body
-        message.isHidden = body.isEmpty
+        entry.placeholderString = placeholder
+        entry.setAccessibilityLabel(placeholder == "Your answer" ? "Your answer to Capy's question" : "Question about this window")
+        setMessage(body)
         entry.isHidden = !input
         entry.isEnabled = input && !busy
         for view in buttons.arrangedSubviews {
@@ -357,7 +558,7 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
         }
         for (title, action, primary) in actions {
             let button = NSButton(title: title, target: self, action: action)
-            button.bezelStyle = .push
+            style(button)
             button.isEnabled = !busy
             if primary { button.bezelColor = .controlAccentColor }
             buttons.addArrangedSubview(button)
@@ -365,12 +566,24 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
         fitPanel()
     }
 
+    /// The text grows the panel up to `answerMaxHeight`, then scrolls; a new text starts at the top.
+    private func setMessage(_ text: String) {
+        message.string = text
+        messageScroll.isHidden = text.isEmpty
+        guard !text.isEmpty, let container = message.textContainer, let layout = message.layoutManager else { return }
+        message.frame.size.width = Self.panelWidth - 28
+        layout.ensureLayout(for: container)
+        let needed = ceil(layout.usedRect(for: container).height) + 2
+        messageHeight?.constant = min(needed, Self.answerMaxHeight)
+        message.scroll(.zero)
+    }
+
     private func placePanel() {
         let anchor = mode == .panel && sprite.isVisible ? NSPoint(x: sprite.frame.midX, y: sprite.frame.midY)
                                                          : NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(anchor, $0.frame, false) } ?? NSScreen.main
         let area = screen?.visibleFrame ?? .zero
-        glass.layoutSubtreeIfNeeded()
+        content.layoutSubtreeIfNeeded()
         let size = CGSize(width: Self.panelWidth, height: ceil(stack.fittingSize.height))
         let origin = CompanionLayout.anchored(point: anchor, area: area, size: size, gap: Self.spriteSize / 2 + 6)
         panel.setFrame(NSRect(origin: origin, size: size), display: true)
@@ -379,7 +592,7 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
     /// Keep the top edge where it is while the answer grows.
     private func fitPanel() {
         guard panel.isVisible else { return }
-        glass.layoutSubtreeIfNeeded()
+        content.layoutSubtreeIfNeeded()
         let height = ceil(stack.fittingSize.height)
         var frame = panel.frame
         let top = frame.maxY
@@ -391,6 +604,15 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
     // MARK: Actions
 
     @objc private func askPressed() { send(.ask) }
+
+    /// Return in the box: an answer when the agent asked a question, else a question about the window.
+    @objc private func entrySubmitted() {
+        if runID != nil {
+            if pending?.kind == .question { answerPressed() }
+            return
+        }
+        send(.ask)
+    }
     @objc private func doItPressed() { send(.act) }
 
     private enum Kind: String { case ask, act }
@@ -405,6 +627,13 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
         guard question.count <= 2000 else {
             show(header: "About \(target.app)", message: "Keep the question within 2,000 characters.", input: true,
                  actions: questionActions)
+            return
+        }
+        guard targetStillThere() else {
+            self.target = nil
+            show(header: "The window changed",
+                 message: "Another window is now where you pointed. Press Esc, point at the window you mean and open Capy again.", input: false,
+                 actions: [("Open Capy Space", #selector(hubPressed), false)])
             return
         }
         busy = true
@@ -456,22 +685,31 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
             endRun("This overlay task is no longer active.")
         } else if data["outcome"] as? String != nil || !["thinking", "waiting", "acting"].contains(state) {
             endRun(data["summary"] as? String ?? "This task has ended.")
-        } else if let step = data["pending"] as? [String: Any], let id = step["id"] as? String, !id.isEmpty {
-            if pending?["id"] as? String == id {  // same card: leave the buttons alone while they're being clicked
+        } else if let step = CompanionStep(pending: data["pending"]) {
+            if pending?.id == step.id {  // same card: leave the buttons (and a half-typed answer) alone
                 schedulePoll()
                 return
             }
             pending = step
-            let text = step["describe"] as? String ?? step["question"] as? String ?? "Review this step in the full app."
-            show(header: "Do it in \(app)", message: text, input: false,
-                 actions: [("Approve", #selector(approvePressed), true), ("Skip", #selector(skipPressed), false),
-                           ("Stop", #selector(stopPressed), false)])
+            switch step.kind {
+            case .question:
+                entry.stringValue = ""
+                show(header: "Capy asks", message: step.text, input: true, placeholder: "Your answer",
+                     actions: [("Answer", #selector(answerPressed), true), ("Skip", #selector(skipPressed), false),
+                               ("Stop", #selector(stopPressed), false)])
+                panel.makeFirstResponder(entry)
+            case .approval:
+                var actions: [(String, Selector, Bool)] = []
+                if step.canApprove { actions.append(("Approve", #selector(approvePressed), true)) }
+                actions += [("Skip", #selector(skipPressed), false), ("Stop", #selector(stopPressed), false)]
+                show(header: "Do it in \(app)", message: step.text, input: false, actions: actions)
+            }
             schedulePoll()
         } else {
             pending = nil
             let text = ["thinking": "Planning the next step…", "waiting": "Waiting for the agent…",
                         "acting": "Performing the approved step…"][state] ?? "Waiting for the agent…"
-            if message.stringValue != text || buttons.arrangedSubviews.count != 1 {
+            if message.string != text || buttons.arrangedSubviews.count != 1 {
                 show(header: "Do it in \(app)", message: text, input: false, actions: [("Stop", #selector(stopPressed), false)])
             }
             schedulePoll()
@@ -505,16 +743,29 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
 
     @objc private func approvePressed() { decide(true) }
     @objc private func skipPressed() { decide(false) }
+    @objc private func answerPressed() { decide(true, answer: entry.stringValue) }
 
-    private func decide(_ approve: Bool) {
-        guard let run = runID, let id = pending?["id"] as? String, !busy else { return }
+    private func decide(_ approve: Bool, answer: String? = nil) {
+        guard let run = runID, let step = pending, !busy else { return }
+        guard let body = step.decision(run: run, approve: approve, answer: answer) else {
+            if step.kind == .question { panel.makeFirstResponder(entry) }  // nothing typed yet
+            return
+        }
+        // Approving or answering acts on the window under the point, so it must still be there. Skipping never does.
+        // The card stays pending, so the next status poll doesn't bring the buttons back.
+        if approve && !targetStillThere() {
+            show(header: "The window changed", message:
+                    "Nothing was sent: another window is now where you pointed. Stop the task and start again.",
+                 input: false, actions: [("Stop", #selector(stopPressed), true)])
+            return
+        }
         busy = true
         pending = nil
         let current = generation
-        show(header: header.stringValue, message: approve ? "Performing the approved step…" : "Skipping…", input: false,
-             actions: [])
-        client.call("/api/agent/decide", body: ["run_id": run, "decision_id": id, "approve": approve],
-                    includeErrors: true, patient: true) { [weak self] reply in
+        let text = step.kind == .question ? (approve ? "Sending your answer…" : "Skipping the question…")
+                                          : (approve ? "Performing the approved step…" : "Skipping…")
+        show(header: header.stringValue, message: text, input: false, actions: [])
+        client.call("/api/agent/decide", body: body, includeErrors: true, patient: true) { [weak self] reply in
             guard let self, self.generation == current else { return }
             self.busy = false
             if let reply, reply["run_id"] != nil { self.applyAgent(reply) } else { self.schedulePoll() }
@@ -533,7 +784,7 @@ final class ActiveCompanion: NSObject, NSWindowDelegate {
 
     @objc private func copyPressed() {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(message.stringValue, forType: .string)
+        NSPasteboard.general.setString(message.string, forType: .string)
     }
 
     @objc private func unlockPressed() {

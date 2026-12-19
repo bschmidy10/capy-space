@@ -1,5 +1,5 @@
 """Synthetic offline Find regressions. Set CAPYFIND_BENCHMARK=1 for the 10,240-file prototype."""
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 import ctypes
 from datetime import datetime
 import json
@@ -242,10 +242,12 @@ class FindTests(unittest.TestCase):
 
     def semantic_fixture(self, model="models/embeddinggemma-300M-Q8_0.gguf"):
         """The real utility_context/FILEVEC loader with only the local embedding transport mocked."""
+        import filesearch
         import myrecall as mr
         import numpy as np
 
         self.enterContext(patch.object(mr, "DATA", self.data))
+        self.enterContext(patch.object(filesearch, "DATA", self.data))  # files.db lives beside the other data
         self.enterContext(patch.object(mr, "ROOT", self.tmp))
         self.enterContext(patch.object(mr, "FILEVEC", mr.FileVectors()))
         self.enterContext(patch.object(mr.LOCK, "locked", side_effect=lambda _: not self.permit.is_set()))
@@ -532,7 +534,10 @@ class FindTests(unittest.TestCase):
         self.assertIsNone(find._indexes[self.data].worker)
 
     def test_notification_failure_falls_back(self):
-        with patch.object(find, "_Watch", side_effect=OSError()), patch.object(find, "_INTERVAL", .08):
+        # Both live watchers fail: ReadDirectoryChangesW on Windows, FSEvents on a Mac.
+        mac_watch = patch("findwatch_mac.MacFindWatch", side_effect=OSError()) if sys.platform == "darwin" \
+            else nullcontext()
+        with patch.object(find, "_Watch", side_effect=OSError()), mac_watch, patch.object(find, "_INTERVAL", .08):
             self.apply(self.root, live=True)
             self.assertEqual(self.wait()["monitor"], "timer")
             self.write("fallback.zip")

@@ -7,11 +7,12 @@ import CapyCore
 @MainActor
 final class ModelSetup {
     enum Target: Sendable {
-        case core, image, light, photo, edit
+        case core, image, light, photo, edit, smart, voice, deep
 
         var option: String {
             switch self { case .core: "--models-only"; case .image: "--image-models-only"
-            case .light: "--light-image-models-only"; case .photo: "--photo-models-only"; case .edit: "--edit-models-only" }
+            case .light: "--light-image-models-only"; case .photo: "--photo-models-only"; case .edit: "--edit-models-only"
+            case .smart: "--smart-model-only"; case .voice: "--voice-only"; case .deep: "--deep-model-only" }
         }
         var menuTitle: String { self == .core ? "Download AI models…" : "Media setup…" }
     }
@@ -43,6 +44,28 @@ final class ModelSetup {
     }
 
     var canInstall: Bool { FileManager.default.fileExists(atPath: installer.path) }
+    /// The smarter chat model this Mac gets (llmbackend.SMART_TIERS and install-mac.sh use the same tiers): Qwen4-35B-A3B
+    /// with 48 GB or more, Gemma 4 26B A4B with 32 GB or more.
+    private var smartIsQwen: Bool { ProcessInfo.processInfo.physicalMemory >= 48 << 30 }
+    var smartModelName: String { smartIsQwen ? "Qwen4-35B-A3B" : "Gemma 4 26B A4B" }
+    /// Offered on Apple silicon with 32 GB or more (llmbackend.smart_supported uses the same rule).
+    var canInstallSmartModel: Bool {
+        #if arch(arm64)
+        let arm64 = true
+        #else
+        let arm64 = false
+        #endif
+        return canInstall && arm64 && ProcessInfo.processInfo.physicalMemory >= 32 << 30
+    }
+    /// Deep think (Inkling 2 Mini on Metal): Apple silicon with 36 GB or more (llmbackend.deep_supported uses the same rule).
+    var canInstallDeepModel: Bool {
+        #if arch(arm64)
+        let arm64 = true
+        #else
+        let arm64 = false
+        #endif
+        return canInstall && arm64 && ProcessInfo.processInfo.physicalMemory >= 36 << 30
+    }
     var canInstallImageModels: Bool {
         canInstall && FileManager.default.isExecutableFile(atPath: installer.deletingLastPathComponent()
             .appendingPathComponent("bin/diffusion/sd-cli").path)
@@ -58,6 +81,18 @@ final class ModelSetup {
                              ("z-image/Qwen3-4B-Instruct-2507-Q2_K.gguf", 1_670_000_000), decoder]
         case .photo: return [("embeddinggemma-2-Q8_0.gguf", 338_000_000),
                              ("mmproj-embeddinggemma-2-Q8_0.gguf", 487_000_000)]
+        case .smart:
+            if smartIsQwen {
+                return [("chat-35b/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf", 24_719_106_144),
+                        ("chat-35b/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf", 11_520_258_240),
+                        ("chat-35b/mmproj-Qwen4-35B-A3B-F16.gguf", 899_283_200)]
+            }
+            return [("chat-26b/gemma-4-26B-A4B-it-qat-Q4_0.gguf", 14_439_363_584),
+                    ("chat-26b/mmproj-gemma-4-26B-A4B-it.gguf", 1_194_828_160)]
+        case .voice: return [("kokoro/kokoro-v1.0.onnx", 325_532_387), ("kokoro/voices-v1.0.bin", 28_214_398)]
+        case .deep: return [("inkling2-mini/Inkling-2-Mini-UD-Q4_K_XL.gguf", 17_629_760_736),
+                            ("inkling2-mini/mmproj-F16.gguf", 639_348_160),
+                            ("inkling2-mini/dspark-Inkling-2-Mini-Q8_0.gguf", 503_889_952)]
         case .edit: return []
         }
     }
@@ -82,6 +117,11 @@ final class ModelSetup {
         switch target {
         case .core: return modelsMissing
         case .edit: return editingModels.indices.contains { !editInstalled(at: $0) }
+        case .smart:
+            let folder = smartIsQwen ? "chat-35b" : "chat-26b"
+            let downloading = paths.root.appendingPathComponent("models/\(folder)/downloading")
+            return FileManager.default.fileExists(atPath: downloading.path)
+                || mediaFiles(target).contains { modelBytes($0.0) == 0 }
         default: return mediaFiles(target).contains { modelBytes($0.0) == 0 }
         }
     }
@@ -112,6 +152,9 @@ final class ModelSetup {
         Image creation: \(canInstallImageModels ? installed(.image) : "Renderer unavailable")
         Image creation (Light): \(canInstallImageModels ? installed(.light) : "Renderer unavailable")
         Photo search: \(installed(.photo))
+        Smarter chat (\(smartModelName)): \(canInstallSmartModel ? installed(.smart) : "Needs 32 GB of memory")
+        Deep think (Inkling 2 Mini): \(canInstallDeepModel ? installed(.deep) : "Needs 36 GB of memory")
+        Natural voice (Kokoro): \(installed(.voice))
         Background removal: \(editInstalled(at: 0) ? "Installed" : "Setup required")
         Fast AI upscaling: \(editInstalled(at: 1) ? "Installed" : "Setup required")
         """
@@ -121,8 +164,10 @@ final class ModelSetup {
             choices.append { self.cancel() }
         } else {
             for (target, label) in [(Target.photo, "Download photo search"), (.edit, "Download photo editing"),
+                                    (.voice, "Download natural voice"), (.smart, "Download smarter chat"),
+                                    (.deep, "Download deep think"),
                                     (.light, "Download Light"), (.image, "Download full image models")] {
-                if missing(target), target == .photo || target == .edit || canInstallImageModels {
+                if missing(target), allowed(target) {
                     alert.addButton(withTitle: label)
                     choices.append { self.offer(target) }
                 }
@@ -136,26 +181,50 @@ final class ModelSetup {
         if choices.indices.contains(choice) { choices[choice]() }
     }
 
+    private func allowed(_ target: Target) -> Bool {
+        switch target {
+        case .photo, .edit, .voice: return true
+        case .smart: return canInstallSmartModel
+        case .deep: return canInstallDeepModel
+        default: return canInstallImageModels
+        }
+    }
+
     /// Ask, then download. Nothing is downloaded without "Accept and Download".
     func offer(_ target: Target = .core) {
         guard !isRunning else { return }
         let small = ProcessInfo.processInfo.physicalMemory <= 8 << 30
         let alert = NSAlert()
         if target != .core {
-            guard canInstall, missing(target), target == .photo || target == .edit || canInstallImageModels else { return }
+            guard canInstall, missing(target), allowed(target) else { return }
             switch target {
             case .photo: alert.messageText = "Download models for photo search?"
+            case .smart: alert.messageText = "Download the smarter chat model, \(smartModelName)?"
+            case .deep: alert.messageText = "Download deep think, Inkling 2 Mini?"
+            case .voice: alert.messageText = "Download the natural voice for spoken replies?"
             case .edit: alert.messageText = "Download models for background removal and upscaling?"
             default: alert.messageText = "Download models for Image Creator?"
             }
-            let source = target == .edit ? "Qualcomm AI Hub" : "Hugging Face"
+            let source = target == .edit ? "Qualcomm AI Hub" : target == .voice ? "GitHub" : "Hugging Face"
             alert.informativeText = "Capy Space will download about \(remaining(target)) from \(source). Downloads resume where they stop. Capy verifies each complete file before use. Processing stays on this Mac."
+            if target == .smart {
+                alert.informativeText += smartIsQwen
+                    ? "\n\nQwen4-35B-A3B (Apache-2.0) is the strongest model Capy can run on this Mac. It uses about 25 GB of memory while loaded."
+                    : "\n\nGemma 4 26B A4B (Apache-2.0) answers much better than the standard model and writes about as fast. It uses about 17 GB of memory while loaded."
+                alert.informativeText += " Capy switches to it once it's installed (and removes Gemma 4 12B if an earlier version downloaded it); you can switch back under Settings › Advanced › Local model tuning."
+            }
+            if target == .deep {
+                alert.informativeText += "\n\nInkling 2 Mini (Apache-2.0) reasons before it answers, for hard questions: say \"think hard\" or turn on Deep Think. It loads only when asked, uses about 20 GB of memory while loaded, and unloads after 15 idle minutes."
+            }
+            if target == .voice {
+                alert.informativeText += "\n\nKokoro-82M (Apache-2.0) reads Capy's replies aloud in a natural voice instead of the system voice."
+            }
         } else {
             guard canInstall, modelsMissing else { return }
             alert.messageText = "Download Capy Space's AI models?"
             alert.informativeText = """
             Capy Space runs its AI on this Mac. It needs two models from Hugging Face:
-            • Chat: Gemma 4 \(small ? "E2B (about 3.4 GB)" : "E4B (about 5.2 GB)"), Apache-2.0
+            • Chat: Gemma 4 \(small ? "E2B (about 3.9 GB)" : "E4B (about 5.7 GB)"), Apache-2.0
             • Search: EmbeddingGemma 300M (about 330 MB), under Google's Gemma Terms of Use (ai.google.dev/gemma/terms)
 
             Each file is checked against a pinned SHA-256 before it's used. After that, nothing you ask leaves your Mac.

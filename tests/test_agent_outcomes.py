@@ -397,7 +397,8 @@ class AgentOutcomes(unittest.TestCase):
         self.assertEqual(self.episode(task, [self.read, DONE]).state, "verification_failed")
 
     def test_focus_observed_and_unobserved(self):
-        with patch.object(agent.AgentRun, "_find", return_value=(29, "Fixture window")):
+        # The Win32 foreground check; on a Mac agent_mac reads the frontmost window instead.
+        with patch.object(agent, "MAC", False), patch.object(agent.AgentRun, "_find", return_value=(29, "Fixture window")):
             for foreground, expected in [(29, "done"), (31, "verification_failed")]:
                 with patch.object(agent, "user32", GetForegroundWindow=lambda: foreground):
                     run = self.episode("Focus Fixture window", [call("focus_window", title="Fixture window"), DONE],
@@ -405,6 +406,7 @@ class AgentOutcomes(unittest.TestCase):
                     self.assertEqual(run.state, expected)
 
     def test_unknown_id_and_no_verify_for_dispatch(self):
+        self.enterContext(patch.object(agent, "MAC", False))  # Win32 dispatch checks; agent_mac does its own
         for tool in ("click", "type_text"):
             run = self.episode("Click Save", [call(tool, id="e190", text="hello"), DONE])
             self.assertEqual(run.state, "verification_failed")
@@ -509,6 +511,7 @@ class AgentOutcomes(unittest.TestCase):
                 c._say.assert_called_with(run.summary)
 
     @unittest.skipUnless(shutil.which("node"), "drives the overlay page with Node.js, which isn't installed")
+    @unittest.skipUnless(sys.platform == "win32", "the pilot worker simulates a Windows process and file system")
     def test_overlay_dom_with_real_http_decision_and_stop(self):
         import agent_pilot
         node = shutil.which("node")

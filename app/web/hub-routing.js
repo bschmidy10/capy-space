@@ -1,0 +1,419 @@
+"use strict";
+// Capy Space hub, part 5 of 5: routing a question (Auto mode), the chat, settings, files and image handlers, and the
+// entry point that opens the first view. Loaded last of the hub scripts.
+
+const isQuestion = (s) => /\?\s*$/.test(s) || /^(what|what's|whats|when|where|which|who|how|does|do|did|is|are|can|should|according|summari[sz]e|explain|list)\b/.test(s);
+const DOC_NOUNS = /\b(files?|documents?|docs?|pdfs?|notes|lease|contract|polic(y|ies)|manual|invoices?|receipts?|statements?|resume|cv|warrant(y|ies)|agreement|reports?|letters?|bills?|insurance|tax(es)?|w-?2|1099|pay ?stubs?|payslips?|syllabus|handbook|spreadsheets?|presentations?|slides|itinerar(y|ies)|bookings?|reservations?|quotes?|estimates?|prescriptions?|paperwork|terms|guide|datasheet|specs?|release notes)\b/;
+
+const BRIEF_RE = /^\s*(?:hey,?\s+)?(?:capy,?\s+)?(good morning|morning|gm|brief me|morning brief(?:ing)?|daily brief(?:ing)?|(?:my|today'?s) briefing|what'?s (?:on )?my day|what'?s up today|catch me up)\b/i;
+
+function route(q, priorWeb) {
+  const s = q.toLowerCase();
+  if (BRIEF_RE.test(s)) return "chat";  // the morning briefing (built by the server)
+  const meet = meetingRoute(s);
+  if (meet) return meet;
+  // a question about documents ("…according to the release notes?") beats a setting word like "uninstall"
+  if (isQuestion(s) && DOC_NOUNS.test(s) && !/^(where|which)\b.*\b(is|are)\b/.test(s)) return "askfiles";
+  if (settingsHere() && /\b(turn (on|off)|switch (on|off)|brightness|volume|mute|unmute|dark mode|light mode|bluetooth|wi-?fi|night (light|shift)|do not disturb|wallpaper|notifications?|settings?|screen (is )?too|too (bright|dim|loud|quiet)|battery|power (mode|saving|saver)|performance mode|max(imum)? performance|save power|uninstall|startup apps|default (app|browser)|text (is )?too small|blur my background|background blur|eye contact|background noise|webcam|camera effects?)\b/.test(s)) return "settings";
+  if (/^(draw|paint|sketch|imagine|illustrate)\b/.test(s) || /\b(create|make|generate|design)\b.*\b(image|picture|photo|drawing|painting|illustration|art|logo|wallpaper|poster|icon)\b/.test(s)) return "create";
+  if (/\b(find|open|where('?s| is| are)|locate|look for|search for|show me)\b.*\b(file|files|document|pdf|doc|docx|photo|photos|picture|pictures|image|images|screenshot|spreadsheet|presentation|slides|folder|download|installer|zip)\b/.test(s)) return "files";
+  // Match the server's historical_weather_route before sports and generic Recall.
+  const weatherQuestion = s.trim().replace(/^i (?:was wondering|wonder|want to know|would like to know)\s+/, "");
+  if (/\b(was|were|did|had|yesterday|ago|earlier today|last (night|week|weekend|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/.test(weatherQuestion) &&
+      /\b(weather|forecast|temperatures?|precipitation|rain(fall|ed|ing|y)?|snow(fall|ed|ing|y)?|humidity|wind (speed|chill)|how (hot|cold|warm|windy)|was it (hot|cold|warm|windy|sunny|cloudy))\b/.test(weatherQuestion) &&
+      !/\b(revenue|sales|earnings|financial|election|economic) forecasts?\b|\brain check\b|\bcold (brew|call|case)\b/.test(weatherQuestion) &&
+      !/^(?:please\s+)?(?:write|compose|draft|invent|create|generate)\s+(?:(?:me|a|an|the|short|new|brief)\s+){0,3}(?:poem|story|haiku|song|fiction|joke)\b/.test(weatherQuestion)) {
+    if (/\b(i|we|my|our|mine|ours|screen(?:shot)?s?|photos?|videos?|clipboard|calendar|inbox|emails?|messages?|browsing history|thermostat|thermometer|sensor|oven|fridge|cpu|gpu|body temperature|room temperature|weather (app|widget))\b/.test(weatherQuestion)) return "recall";
+    if (!/\b(scores?|scoreline|won|win|lost|lose|beat|goals?|touchdowns?)\b/.test(weatherQuestion)) return "chat";
+  }
+  if (!/\b(my screen|my history|did i|when did i|i saw)\b/.test(s) &&
+      (/\b(nfl|nba|nhl|mlb|wnba)\b/.test(s) ||
+       /\bhow did .{1,55} (?:do|play|finish) (?:last night|yesterday|today)\b/.test(s))) return "chat";
+  if (/^(?:and )?(?:what(?:'s| is| was) )?(?:their|its|the) (?:current |season )?record\b/i.test(s) ||
+      (priorWeb && /^(?:and |what about |how about )?(?:their |the )?(?:tally|scoreline|final score)\b/i.test(s)) ||
+      (!/\b(my|i|me)\b/.test(s) && /\b(game|score|won|win|season record)\b/.test(s))) return "chat";
+  if (/\b(what was|what did i|when did i|did i see|i saw|was i (looking|reading)|earlier today|yesterday|last week|on my screen|remind me what)\b/.test(s)) return "recall";
+  return "chat";
+}
+
+async function handle(q, mode, voice = false, image = null, windowSource = null) {
+  if (windowSource) {
+    const msg = {role:"assistant", content:"", html:thinking(), via:"Current window", pending:true,
+      privateContext:true, windowContext:true, request:new AbortController(),
+      generation:{question:q, image:null, windowSource, web:false, deep:false}};
+    appendChatTurn({role:"user", content:q, question:q, privateContext:true, windowContext:true}, msg);
+    return finishAnswer(msg, () => doChat(msg), q, "chat", null, false);
+  }
+  if (hub.temporary) {
+    const question = q || "Describe this image.";
+    const msg = {role:"assistant", content:"", html:thinking(), pending:true, privateContext:true,
+      request:new AbortController(), generation:{question, image, temporary:true, web:false, deep:!!hub.deep}};
+    appendChatTurn({role:"user", content:question, image, privateContext:true}, msg);
+    return finishAnswer(msg, () => doChat(msg), question, "chat", image, false);
+  }
+  const shield = /^(?:open\s+)?capy\s+shield\s*(?::\s*([\s\S]*))?$/i.exec(q.trim());
+  if (shield) return openCapyUtility("capyshield", shield[1] || "", image);
+  if (image) return handleVision(q || "Describe this image.", image);
+  if (mode === "auto") {
+    if (/^(?:(?:open|show) (?:the )?(?:private scoreboard|scoreboard|sports scores(?: plugin)?)|(?:set up|enable|configure) sports scores)[.!]?$/i.test(q.trim())) {
+      return showScoreboard();
+    }
+    const tool = /^(?:open\s+)?capy\s+(send|find)\b(?:\s*:\s*|\s+)?(.*)$/i.exec(q.trim());
+    if (tool && (tool[1].toLowerCase() === "find" || !tool[2])) {
+      return openCapyUtility("capy" + tool[1].toLowerCase(), tool[2]);
+    }
+  }
+  let kind = mode === "auto" ? route(q, hub.chat.at(-1)?.web) : mode;
+  if (kind === "files" && isQuestion(q.toLowerCase()) && !/^(where|which)\b/i.test(q)) kind = "askfiles";  // a question, not a lookup
+  const msg = { role: "assistant", content: "", html: thinking(), via: "", pending: true,
+    privateContext: ["files", "askfiles", "recall", "meetstart", "meetstop", "meetask"].includes(kind),
+    request: kind === "chat" ? new AbortController() : null,
+    generation: kind === "chat" ? {question:q, image:null, deep:!!hub.deep, web:!!hub.web} : null };
+  appendChatTurn({role:"user", content:q, question:q}, msg);
+  const label = { chat: "", recall: "Saved history", files: "File search", create: "Image Creator", settings: window.capyRuntimePlatform === "macos" ? "System Settings" : "Windows Settings",
+    meetstart: "Meeting notes", meetstop: "Meeting notes", meetask: "Meeting notes", askfiles: "Indexed files" }[kind];
+  msg.via = label || "";
+  await finishAnswer(msg, () => {
+    if (kind.startsWith("meet")) return doMeetingInline(kind, q, msg);
+    if (kind === "askfiles") return doAskFilesInline(q, msg);
+    if (kind === "chat") return doChat(msg);
+    if (kind === "settings") return doSettings(q, msg);
+    if (kind === "files") return doFilesInline(q, msg);
+    if (kind === "recall") return doLifeInline(q, msg);
+    if (kind === "create") return doCreateInline(q, msg);
+  }, q, mode, null, voice || hub.speak);
+}
+
+function workLabel(work) {
+  return [work?.model, work?.backend, work?.device, work?.ms != null ? work.ms + " ms" : ""].filter(Boolean).join(" · ");
+}
+
+async function restartChatAnswer(answer, scoresOnly = false) {
+  const index = hub.chat.indexOf(answer);
+  if (index < 0) return;
+  const {question, image} = answer.generation;
+  clearInterval(answer.liveTimer);
+  const next = {role:"assistant", content:"", html:thinking(), via:answer.via, pinned:answer.pinned,
+    privateContext:answer.privateContext, generation:answer.generation, pending:true, request:new AbortController()};
+  hub.chat[index] = next;
+  renderConv();
+  await finishAnswer(next, () => doChat(next, scoresOnly), question, "chat", image, hub.speak);
+}
+
+async function doChat(msg, scoresOnly = false) {
+  const signal = msg.request?.signal;
+  const turn = hub.chat.indexOf(msg);
+  const isolated = !!msg.generation?.windowSource;
+  const prior = hub.chat.slice(isolated ? turn - 1 : Math.max(0, turn - 12), turn)
+    .filter((m, index, recent) => (isolated || index === recent.length - 1 || !m.windowContext)
+      && (m.role === "user" || (m.content && !m.html?.includes("card"))));
+  const last = prior[prior.length - 1];
+  // only the newest image is sent (older ones would waste the model's context)
+  const history = prior.map((m) => (m === last && m.image)
+    ? { role: m.role, content: [{ type: "text", text: m.content }, { type: "image_url", image_url: { url: m.image } }] }
+    : { role: m.role, content: m.question || m.content });
+  const lastQ = String(last?.question || last?.content || "");
+  const web = msg.generation?.web ?? !!hub.web;
+  const deep = !!((msg.generation?.deep ?? hub.deep) || /\b(think (hard|carefully|deeply|it through)|deep think|step by step|take your time|prove|derive)\b/i.test(lastQ));
+  const research = !msg.generation?.temporary && (/^\s*(deep research|research|investigate|dig into|do (some )?research on)\b/i.test(lastQ) || (deep && web));
+  if (deep && !research) { msg.via = "Deep think"; msg.html = `<span class="spinner"></span>Preparing the model…`; renderConv(); }
+  if (research) { msg.html = `<span class="spinner"></span>Searching the web…`; renderConv(); }
+  const previousReply = hub.chat[hub.chat.indexOf(msg) - 2];
+  const previousTurn = previousReply?.role === "assistant" ? previousReply.web?.turn : null;
+  const r = await fetch("/api/webchat", { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" }, signal,
+    body: JSON.stringify({ messages: history, deep, web, scores_only:scoresOnly, previous_turn: previousTurn,
+      ...(msg.generation?.temporary ? {temporary:true} : {}),
+      ...(msg.generation?.windowSource ? {window_source:msg.generation.windowSource} : {}),
+      fresh: turn === 1 }) });
+  if (signal?.aborted) return;
+  if (!r.ok) throw new Error(r.status === 423 ? "Unlock Capy and try again." : `Capy couldn’t load the answer (HTTP ${r.status}).`);
+  if (!r.body) throw new Error("Capy returned an empty reply. Try again.");
+  const reader = r.body.getReader(), dec = new TextDecoder();
+  let buf = "";
+  msg.content = "";
+  const replyId = "m" + turn;
+  let pendingPaint = 0;
+  const paint = () => {
+    if (pendingPaint) return;
+    pendingPaint = requestAnimationFrame(() => {
+      pendingPaint = 0;
+      if (signal?.aborted) return;
+      const el = document.getElementById(replyId);
+      if (el && hub.chat[turn] === msg) el.innerHTML = aiBody(msg);
+      updateChatDetails();
+    });
+  };
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (signal?.aborted) { await reader.cancel(); return; }
+    buf += done ? dec.decode() + "\n" : dec.decode(value, {stream: true});
+    let nl;
+    while ((nl = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
+      if (!line.trim()) continue;
+      let ev; try { ev = JSON.parse(line); } catch { throw new Error("Capy returned an incomplete reply. Try again."); }
+      if (ev.private_context || ev.screen || ev.briefing || ev.memory) msg.privateContext = true;
+      if (ev.web) {  // the live data is here: show the cards right away, the AI's sentence follows
+        msg.web = ev.web;
+        const w = ev.web, n = (w.sources || []).length;
+        msg.via = w.kind === "scoreboard" ? "Scores from ESPN" : w.research ? "Web research" : WEB_LABEL[w.kind] || "Web";
+        msg.html = w.research ? `<span class="spinner"></span>Writing the report from ${n} sources…` : null;
+        paint(); watchLive(msg);
+      } else if (ev.model_work || ev.grounding) {
+        const work = ev.model_work || ev.grounding.work?.at(-1);
+        if (workLabel(work)) msg.workLabel = workLabel(work);
+        paint();
+      } else if (ev.note) {
+        msg.note = ev.note;
+      } else if (ev.trace) {
+        msg.trace = ev.trace;
+      } else if (ev.screen) {  // 👀 Capy read the window you were using
+        msg.screen = ev.screen;
+        msg.via = "";
+        msg.html = thinking("Reading the selected window…");
+        paint();
+        msg.html = null;
+      } else if (ev.briefing) {  // ☀️ the morning briefing's data arrives first; Capy's opener streams after it
+        msg.briefing = ev.briefing;
+        msg.via = "";
+        msg.html = null;
+        paint();
+      } else if (ev.memory) {  // Capy saved something: always shown, always undoable
+        msg.mem = [...(msg.mem || []), ...(ev.memory.saved || []), ...(ev.memory.learned || []).map((x) => ({ ...x, learned: true }))];
+        paint();
+      } else if (ev.t != null) {
+        msg.content += ev.t;
+        const shown = msg.content.replace(/⁣/g, "");
+        if ((deep || research) && !shown.trim()) { if (!msg.web) { msg.html = thinking(); paint(); } continue; }
+        msg.html = null;
+        paint();
+      }
+    }
+    if (done) break;
+  }
+  if (pendingPaint) cancelAnimationFrame(pendingPaint);
+  if (!msg.content.trim() && !msg.web && !msg.briefing && !msg.mem?.length && !msg.note) {
+    throw new Error("Capy returned an empty reply. Try again.");
+  }
+  msg.content = (msg.note ? msg.note + "\n\n" : "") + msg.content.replace(/⁣/g, "");
+  msg.html = null;
+  msg.spoken = msg.content.replace(/\s*\[\d{1,2}\]/g, "");
+  renderConv(msg);
+}
+
+async function doSettings(q, msg) {
+  const res = await api(`/api/settings/search?q=${encodeURIComponent(q)}`);
+  const top = res.filter((r, i) => i === 0 || r.score >= res[0].score - 0.06).slice(0, 3);
+  msg.content = `Settings for: ${q}`;
+  msg.spoken = top.length ? `Here's the ${top[0].title} setting.${top[0].action ? " Press Apply to change it." : ""}` : "I couldn't find a matching setting.";
+  msg.settingCards = !!top.length;
+  msg.html = !top.length ? "No matching setting found. Try a setting name such as brightness or volume." : `<div>Here's what matches <i>${esc(q)}</i>. Nothing changes until you press <b>Apply</b>.</div>` +
+    top.map((r, i) => settingCard(r, `${hub.chat.indexOf(msg)}-${i}`)).join("");
+  renderConv();
+}
+
+function settingCard(r, key) {
+  let ctl = "";
+  const v = r.suggest;
+  if (r.action === "theme") ctl = `<span class="seg">${["dark", "light"].map((t) => `<button type="button" data-val="${t}" class="${v === t ? "on" : ""}">${t === "dark" ? "Dark" : "Light"}</button>`).join("")}</span>`;
+  else if (r.action === "power_mode") ctl = `<span class="seg">${Object.entries(PWR_LABEL).map(([m, l]) => `<button type="button" data-val="${m}" class="${v === m ? "on" : ""}">${l}</button>`).join("")}</span>`;
+  else if (r.action === "brightness" || r.action === "volume") ctl = `<input type="range" min="0" max="100" value="${v ?? 50}" aria-label="${esc(r.title)}" class="sv"><b class="svn">${v ?? 50}%</b>`;
+  else if (["mute", "bluetooth", "wifi", "dnd"].includes(r.action)) {
+    const on = r.action === "mute" ? ["Muted", "Sound on"] : ["On", "Off"];
+    const vals = r.action === "mute" ? [true, false] : [true, false];
+    ctl = `<span class="seg">${vals.map((x, i) => `<button type="button" data-val="${x}" class="${v === x ? "on" : ""}">${on[i]}</button>`).join("")}</span>`;
+  }
+  return `<div class="card setting" data-key="${key}" data-action="${r.action || ""}" data-uri="${esc(r.uri)}">
+    <div class="meta"><div class="title">${esc(r.title)}</div><div class="snip">${esc(r.description)}</div>
+    <div class="row">${ctl}${r.action ? `<button type="button" class="btn primary sapply">Apply</button>` : ""}
+      <button type="button" class="btn sopen">Open Settings page</button><span class="sres" role="status"></span></div></div></div>`;
+}
+
+function wireSettingCards(root) {
+  root.querySelectorAll(".card.setting:not([data-wired])").forEach((c) => {
+    c.dataset.wired = "1";
+    const action = c.dataset.action;
+    const buttons = [...c.querySelectorAll(".seg button")];
+    const slider = c.querySelector(".sv"), apply = c.querySelector(".sapply");
+    const open = c.querySelector(".sopen"), res = c.querySelector(".sres");
+    const sync = () => {
+      buttons.forEach(b => b.setAttribute("aria-pressed", b.classList.contains("on")));
+      if (apply) apply.disabled = !slider && !buttons.some(b => b.classList.contains("on"));
+    };
+    sync();
+    buttons.forEach(b => b.onclick = () => {
+      buttons.forEach(x => x.classList.toggle("on", x === b)); sync();
+    });
+    slider?.addEventListener("input", () => { c.querySelector(".svn").textContent = slider.value + "%"; });
+    // Keep the confirmed receipt if opening Settings or an Undo attempt fails.
+    const notice = document.createElement("span");
+    notice.setAttribute("role", "status");
+    res.after(notice);
+    open.onclick = async () => {
+      open.disabled = true;
+      try { await api("/api/settings/open", {uri: c.dataset.uri}); notice.textContent = ""; }
+      catch { notice.textContent = "Couldn’t open Settings. Try again."; }
+      finally { open.disabled = false; }
+    };
+    apply?.addEventListener("click", async () => {
+      const picked = buttons.find(b => b.classList.contains("on"))?.dataset.val;
+      const value = slider ? +slider.value : picked === "true" ? true : picked === "false" ? false : picked;
+      if (value == null || apply.disabled) return;
+      const controls = [...buttons, ...c.querySelectorAll(".sv,.sapply,.sundo")];
+      controls.forEach(el => el.disabled = true);
+      notice.textContent = "Applying…";
+      try {
+        const result = await api("/api/settings/apply", {action, value});
+        if (result.error) throw Error(result.error);
+        const say = x => esc(String(action === "power_mode" ? PWR_LABEL[x] || x : x));
+        res.innerHTML = `Applied: ${say(result.before)} → <b>${say(result.after)}</b> <button type="button" class="btn sundo">Undo</button>`;
+        notice.textContent = "";
+        const undo = res.querySelector(".sundo");
+        undo.onclick = async () => {
+          controls.forEach(el => el.disabled = true);
+          undo.disabled = true;
+          notice.textContent = "Undoing…";
+          try {
+            const restored = await api("/api/settings/apply", {action, value: result.before});
+            if (restored.error) throw Error(restored.error);
+            res.textContent = "Restored to " + String(restored.after) + ".";
+            notice.textContent = "";
+            apply.disabled = false;
+            if (c.isConnected) apply.focus();
+          } catch { notice.textContent = "Couldn’t undo the change. Try Undo again."; }
+          finally { controls.forEach(el => el.disabled = false); undo.disabled = false; sync(); }
+        };
+      } catch (e) { notice.textContent = "Couldn’t change the setting. " + e.message; }
+      finally { controls.forEach(el => el.disabled = false); sync(); }
+    });
+  });
+}
+
+async function doFilesInline(q, msg) {
+  const r = await api(`/api/files?q=${encodeURIComponent(q)}`);
+  msg.content = `Files for: ${q}`;
+  const nFound = r.files.length + r.images.length;
+  msg.spoken = nFound ? `I found ${Math.min(r.files.length, 5) + Math.min(r.images.length, 6)} matches. The top one is ${(r.files[0] || r.images[0]).name.replace(/[_-]+/g, " ").replace(/\.\w+$/, "")}.` : "I couldn't find matching files.";
+  const docs = r.files.slice(0, 5).map((f) => `<div class="doc"><div class="icon ${f.kind}">${KIND[f.kind] || "FILE"}</div><div class="body">
+      <div class="name" data-open="${f.id}">${esc(f.name)}</div><div class="where">${esc(f.folder)}</div></div>
+      <div class="acts"><button class="btn" data-open="${f.id}">Open</button><button class="btn" data-reveal="${f.id}">Show in folder</button></div></div>`).join("");
+  const imgs = r.images.slice(0, 6).map((f) => `<div class="card" data-open="${f.id}"><img loading="lazy" src="/api/files/thumb/${f.id}" alt=""><div class="meta"><div class="title">${esc(f.name)}</div></div></div>`).join("");
+  msg.html = (docs || imgs) ? `${docs ? `<div class="docs">${docs}</div>` : ""}${imgs ? `<div class="grid" style="margin-top:10px">${imgs}</div>` : ""}`
+    : `I couldn't find files matching that.`;
+  renderConv();
+}
+
+// ---------------------------------------------------------------- Ask my files: answer from passages, cite [n]
+function sourceList(ps, only) {
+  const snip = (t) => { t = t.replace(/\(page \d+\)/g, " ").replace(/\s+/g, " ").trim(); return esc(t.slice(0, 240)) + (t.length > 240 ? "…" : ""); };
+  return `<div class="docs srcs">${ps.map((p, i) => (only && !only.has(i + 1)) ? "" : `<div class="doc">` +
+    `<div class="icon ${p.kind}">${KIND[p.kind] || "FILE"}</div><div class="body">` +
+    `<div class="name">[${i + 1}] ${esc(p.name)}${p.page ? ` · page ${p.page}` : ""}</div>` +
+    `<div class="where">${esc(p.folder)}${p.mtime ? ` · Indexed file modified ${esc(fmtFull(p.mtime))}` : ""}</div><div class="snip">${snip(p.text)}</div></div>` +
+    `<div class="acts"><button class="btn" data-file-citation="${i}">View passage</button>` +
+    `<button class="btn" data-reveal="${p.file_id}">Show in folder</button></div></div>`).join("")}</div>`;
+}
+
+async function doAskFilesInline(q, msg) {
+  const {passages: ps, receipt} = await api(`/api/files/passages?q=${encodeURIComponent(q)}`);
+  if (!ps.length) {
+    msg.content = "I couldn't find anything about that in your indexed files.";
+    msg.html = esc(msg.content) + ` <span class="muted">Indexed folders are set in Preferences & privacy.</span>`;
+    return renderConv();
+  }
+  const nFiles = new Set(ps.map((p) => p.file_id)).size;
+  msg.fileCitations = ps.map(p => ({type:"file", id:p.file_id, page:p.page, label:p.name, ts:p.mtime, text:p.text}));
+  msg.html = `<span class="spinner"></span>Reading ${ps.length} passages from ${nFiles} file${nFiles > 1 ? "s" : ""}…` + sourceList(ps);
+  renderConv();
+  const r = await fetch("/api/files/answer", { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" },
+    body: JSON.stringify({q, receipt, deep:!!hub.deep}), signal:msg.request?.signal });
+  if (r.status === 423) { msg.html = msg.content = "Your files are locked. Unlock Capy to ask about them."; return renderConv(); }
+  if (r.status === 409) throw new Error("The cited passages expired. Ask again to refresh them.");
+  if (!r.ok) throw new Error("File answer failed (" + r.status + ")");
+  const work = JSON.parse(r.headers?.get("X-Grounding") || "{}").work?.at(-1);
+  if (workLabel(work)) msg.workLabel = workLabel(work);
+  const reader = r.body.getReader(), dec = new TextDecoder();
+  let text = "";
+  const cite = (s) => mdLite(s).replace(/\[(\d{1,2})\]/g, (m, n) => {
+    const p = ps[+n - 1];
+    return p ? `<button class="btn sm" type="button" data-file-citation="${+n - 1}" title="${esc(p.name)}${p.page ? " · page " + p.page : ""}">[${n}]</button>` : m;
+  });
+  for (;;) {
+    const { value, done } = await reader.read(); if (done) break;
+    text += dec.decode(value, { stream: true });
+    msg.html = cite(text) + sourceList(ps);
+    const el = document.getElementById(`m${hub.chat.indexOf(msg)}`);
+    if (el) el.innerHTML = msg.html + `<div class="via">${esc(msg.via)}</div>`;
+  }
+  const used = new Set([...text.matchAll(/\[(\d{1,2})\]/g)].map((m) => +m[1]));
+  msg.evidence = msg.fileCitations.filter((_, i) => used.has(i + 1));
+  msg.content = text;
+  msg.spoken = text.replace(/\[\d+\]/g, "");
+  msg.html = cite(text.trim()) + (used.size ? `<div class="muted" style="margin-top:10px;font-size:12.5px">Sources</div>` + sourceList(ps, used)
+    : `<details style="margin-top:8px"><summary class="muted">Closest passages</summary>${sourceList(ps)}</details>`);
+  renderConv();
+}
+
+document.addEventListener("click", event => {
+  const citation = event.target.closest("[data-file-citation]");
+  const bubble = citation?.closest(".msg.ai");
+  const source = bubble && hub.chat[Number(bubble.id.slice(1))]?.fileCitations?.[Number(citation.dataset.fileCitation)];
+  if (source) openLifeSource(source).catch(() => {});
+});
+
+async function doRecallInline(q, msg) {
+  const r = await api("/api/ask", { q });
+  msg.content = r.answer;
+  msg.html = mdLite(r.answer).replace(/\[#(\d+)\]/g, (m, id) => `<a data-id="${id}">[#${id}]</a>`) +
+    (r.sources?.length ? `<div class="grid" style="margin-top:10px">${r.sources.slice(0, 4).map((f) => card(f)).join("")}</div>` : "");
+  renderConv();
+}
+
+async function doCreateInline(q, msg) {
+  const prompt = q.replace(/^(please\s+)?(draw|paint|sketch|imagine|illustrate|create|make|generate|design)\s+(me\s+)?(an?\s+)?(image|picture|photo|drawing|painting|illustration)?\s*(of\s+)?/i, "") || q;
+  const job = await api("/api/create", { prompt, count: 1 });
+  let state = job;
+  while (state.status === "running" || state.status === "queued") {
+    const queued = state.status === "queued" || state.phase === "queued";
+    const percent = Number.isFinite(state.progress) ? " " + Math.round(state.progress * 100) + "%" : "";
+    msg.html = `<span role="status"><span class="spinner"></span>${queued ? "Image queued…" : "Creating image…" + percent}</span>`;
+    renderConv();
+    await new Promise(resolve => setTimeout(resolve, 500));
+    try { state = await api(`/api/create/job/${encodeURIComponent(job.id)}`); }
+    catch {
+      msg.content = "Couldn’t check the image job. Open Create image to check its status.";
+      msg.spoken = msg.content; msg.html = null;
+      return renderConv();
+    }
+  }
+  const cards = (state.images || []).map(im => genCard({...im, prompt})).join("");
+  if (state.status === "done" && cards) {
+    msg.content = `Image: ${prompt}`;
+    msg.spoken = "Here’s your image.";
+    msg.html = `<div class="grid gen">${cards}</div>`;
+  } else {
+    msg.content = state.status === "cancelled" ? "Image creation cancelled."
+      : "Couldn’t create the image." + (state.error ? " " + state.error : " You can try again.");
+    msg.spoken = msg.content;
+    msg.html = cards ? `<p>${esc(msg.content)}</p><div class="grid gen">${cards}</div>` : null;
+  }
+  renderConv();
+}
+
+// ---------------------------------------------------------------- entry
+function goHome() { hub.mode = "auto"; hub.navFrom = null; showHome(); }
+document.querySelector(".brand-home").addEventListener("click", goHome);
+$("#homeBtn").addEventListener("click", goHome);
+const _view = new URLSearchParams(location.search).get("view");
+if (_view === "capyshield") window.addEventListener("DOMContentLoaded", showShieldSettings);
+else if (["files", "capyfind", "find", "askfiles"].includes(_view)) window.addEventListener("DOMContentLoaded",
+  () => openCapyUtility(_view === "askfiles" ? "askfiles" : "files", new URLSearchParams(location.search).get("q") || ""));
+else if (Object.hasOwn(CAPY_UTILITY_VIEWS, _view)) window.addEventListener("DOMContentLoaded", () => openCapyUtility(_view));
+else if (_view === "home") showHome();
+else if (_view === "rewind" || _view === "timeline") openTile("timeline");
+else if (_view === "prefs") showPrefs();
+else if (_view === "agent") window.addEventListener("DOMContentLoaded", () => showAgent());
+else if (_view === "meetings") window.addEventListener("DOMContentLoaded", () => showMeetings());  // meetings.js loads after this file
+else if (_view === "clipboard") window.addEventListener("DOMContentLoaded", () => showClipboard());
+else if (_view === "snippets") window.addEventListener("DOMContentLoaded", () => showSnippets());  // snippets.js loads after this file
+else if (_view === "keepawake" || _view === "appcleaner") window.addEventListener("DOMContentLoaded", () => openShellDestination(_view));

@@ -119,11 +119,12 @@ final class HotkeySpecTests: XCTestCase {
     }
 
     func testMinibarHotkeyConfig() {
-        XCTAssertNil(HotkeySpec.minibarFromConfig(data: nil))
+        XCTAssertEqual(HotkeySpec.minibarFromConfig(data: nil)?.description, "⌃⌥Space")  // the launcher's default
         XCTAssertEqual(HotkeySpec.minibarFromConfig(data: Data(#"{"mac_minibar_hotkey": "ctrl+option+a"}"#.utf8))?.description, "⌃⌥A")
         XCTAssertNil(HotkeySpec.minibarFromConfig(data: Data(#"{"mac_minibar_hotkey": "off"}"#.utf8)))
         XCTAssertEqual(HotkeySpec.minibarFromConfig(data: Data(#"{"mac_minibar_hotkey": "cmd+shift+a"}"#.utf8))?.description, "⇧⌘A")
-        XCTAssertNil(HotkeySpec.minibarFromConfig(data: Data(#"{"mac_minibar_hotkey": "a"}"#.utf8)))
+        XCTAssertEqual(HotkeySpec.minibarFromConfig(data: Data(#"{"mac_minibar_hotkey": "a"}"#.utf8))?.description, "⌃⌥Space")
+        XCTAssertNil(HotkeySpec.minibarFromConfig(data: Data(#"{"toolbox": {"launcher": {"on": false}}}"#.utf8)))
     }
 
     func testClipboardHotkeyConfig() {
@@ -141,6 +142,11 @@ final class HotkeySpecTests: XCTestCase {
         XCTAssertNil(OverlayCommand("captions home"))
         XCTAssertEqual(OverlayCommand("companion")?.verb, .companion)
         XCTAssertNil(OverlayCommand("companion home"))
+        XCTAssertEqual(OverlayCommand("dock"), OverlayCommand(verb: .dock))
+        XCTAssertNil(OverlayCommand("dock home"))
+        XCTAssertEqual(OverlayCommand("dropshelf"), OverlayCommand(verb: .dropShelf))
+        XCTAssertNil(OverlayCommand("dropshelf home"))
+        XCTAssertEqual(OverlayCommand("show filefix"), OverlayCommand(verb: .show, view: "filefix"))
         XCTAssertEqual(OverlayCommand("hide"), OverlayCommand(verb: .hide))
         XCTAssertNil(OverlayCommand("hide prefs"))
         XCTAssertNil(OverlayCommand("show https://example.com"))

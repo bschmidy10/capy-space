@@ -31,6 +31,10 @@ public struct CompanionFollow: Sendable {
 
     public static func gap(for size: CGFloat) -> CGFloat { max(8, (size * 0.44).rounded()) }
 
+    /// When the current hold ends, if one is still running at `now`: the Capy is placed again then, so it doesn't
+    /// wait for the next pointer move (the Mac follows events, not a timer).
+    public func holdEnds(after now: TimeInterval) -> TimeInterval? { holdUntil > now ? holdUntil : nil }
+
     /// The Capy's origin for this pointer sample, and whether it is holding still for the pointer to reach it.
     public mutating func place(point: CGPoint, area: CGRect, size: CGFloat, now: TimeInterval) -> (CGPoint, Bool) {
         if area == bounds, let position {
@@ -50,5 +54,15 @@ public struct CompanionFollow: Sendable {
                                               gap: Self.gap(for: size))
         position = origin
         return (origin, false)
+    }
+}
+
+/// Settings › Theme for Capy's native panels: "light", "dark", or "auto" (follow the system) for anything else,
+/// including a missing or unreadable config.json. The same choice `preferred_theme` reads in app/activeoverlay.py.
+public enum CompanionTheme {
+    public static func preference(config data: Data?) -> String {
+        guard let data, let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let theme = object["theme"] as? String, theme == "light" || theme == "dark" else { return "auto" }
+        return theme
     }
 }

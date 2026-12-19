@@ -19,7 +19,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(__file__))
 import hubipc
 import pystray  # noqa: E402
-from PIL import Image, ImageDraw, ImageFont  # noqa: E402
+from PIL import Image, ImageDraw  # noqa: E402
 
 ROOT = Path(os.environ["LOCALAPPDATA"]) / "MyRecall"
 APP = Path(__file__).with_name("myrecall.py")
@@ -153,8 +153,13 @@ class Supervisor:
     def poll_status(self):
         busy: set = set()
         seen_prompt = seen_end = seen_rec = None
+        polls = 0
         while not self.quitting:
             self.status = self.api("/api/status") or {}
+            self.awake = self.api("/api/keepawake") or {}
+            if polls % 12 == 0 or not self.tools:  # the Toolbox list changes only in Settings: once a minute is plenty
+                self.tools = self.tool_rows(self.api("/api/toolbox"))
+            polls += 1
             mt = self.status.get("meeting") or {}
             call = mt.get("call") or {}
             now = set((mt.get("processing") or {}).keys())
@@ -212,6 +217,74 @@ class Supervisor:
         self.status = self.api("/api/status") or self.status
         self.refresh()
 
+    # ---- Toolbox (app/toolbox.py): every switched-on tool in a Tools submenu, so new tools show up here by themselves
+    tools: list = []
+    TOOLS_SHOWN_ELSEWHERE = ("clipboard",)  # the Clipboard item at the top already opens it
+
+    @classmethod
+    def tool_rows(cls, reply) -> list:
+        """The switched-on tools from GET /api/toolbox, in Settings order, minus the ones the menu already shows."""
+        rows = (reply or {}).get("tools") if isinstance(reply, dict) else None
+        return [r for r in rows or [] if isinstance(r, dict) and r.get("on") and isinstance(r.get("id"), str)
+                and r["id"] not in cls.TOOLS_SHOWN_ELSEWHERE]
+
+    @staticmethod
+    def tool_title(row) -> str:
+        """"Screenshot\tCtrl+Alt+S": Windows shows the text after the tab right-aligned, like a menu shortcut."""
+        name = str(row.get("name") or row["id"]).replace("&", "&&")
+        label = row.get("label")
+        return f"{name}\t{label}" if label and label != "Off" else name
+
+    def run_tool(self, tool_id):
+        def go():
+            r = self.api(f"/api/toolbox/{tool_id}/open", {})
+            if r is None:
+                self.notify("Capy Space", "Couldn't open that tool. Is Capy Space running?")
+            elif r.get("page"):
+                self.open_hub(r["page"])
+            elif r.get("message"):
+                self.notify("Capy Space", r["message"])
+            elif r.get("error"):
+                self.notify("Capy Space", r["error"])
+            self.awake = self.api("/api/keepawake") or getattr(self, "awake", {})
+            self.refresh()
+        threading.Thread(target=go, daemon=True).start()
+
+    def tool_items(self):
+        rows = self.tools
+        if not rows:
+            return [pystray.MenuItem("Waiting for Capy Space…", None, enabled=False)]
+        items = [pystray.MenuItem(self.tool_title(r), (lambda t: lambda: self.run_tool(t))(r["id"])) for r in rows]
+        return items + [pystray.Menu.SEPARATOR, pystray.MenuItem("Customize tools…", lambda: self.open_hub("tools"))]
+
+    # ---- Keep awake (app/keepawake.py): a session from this menu, rules in Tools › Keep awake
+    AWAKE_TIMES = ((30, "For 30 minutes"), (60, "For 1 hour"), (120, "For 2 hours"), (300, "For 5 hours"))
+
+    def awake_manual(self) -> bool:
+        return bool((getattr(self, "awake", None) or {}).get("manual"))
+
+    def awake_for(self, until) -> bool:
+        m = (getattr(self, "awake", None) or {}).get("manual")
+        return bool(m) and (m.get("until") or 0) == until
+
+    def awake_title(self) -> str:
+        a = getattr(self, "awake", None) or {}
+        m = a.get("manual")
+        if m and m.get("until"):
+            return "Keep awake: on until " + time.strftime("%H:%M", time.localtime(m["until"]))
+        return "Keep awake: on" if a.get("active") else "Keep awake"
+
+    def keep_awake(self, minutes):
+        def go():
+            r = self.api("/api/keepawake/stop", {}) if minutes is False else \
+                self.api("/api/keepawake/start", {"minutes": minutes, "display": True})
+            if r is not None:
+                self.awake = r
+            elif minutes is not False:
+                self.notify("Keep awake", "Couldn't keep the PC awake. Is Capy Space running?")
+            self.refresh()
+        threading.Thread(target=go, daemon=True).start()
+
     def notify(self, title, msg):
         if (self.status or {}).get("quiet"):  # Do not disturb, presenting or full screen: stay silent
             return
@@ -239,11 +312,19 @@ class Supervisor:
             pystray.MenuItem("Open Capy Space", lambda: self.open_hub(), default=True),
             pystray.MenuItem("Clipboard", lambda: self.open_hub("clipboard")),
             pystray.MenuItem("Click to Do", lambda: self.helper(18201, "clicktodo")),
+            pystray.MenuItem("Take screenshot", lambda: self.helper(18201, "screenshot")),
             pystray.MenuItem("Live captions", lambda: self.helper(18202, "toggle")),
             pystray.MenuItem(lambda item: "Stop meeting notes" if self.meeting_recording() else "Start meeting notes",
                              lambda: threading.Thread(target=self.toggle_meeting, daemon=True).start(),
                              checked=self.meeting_recording),
             pystray.MenuItem("Meeting notes…", lambda: self.open_hub("meetings")),
+            pystray.MenuItem(lambda item: self.awake_title(), pystray.Menu(
+                pystray.MenuItem("Until I turn it off", lambda: self.keep_awake(None), checked=lambda item: self.awake_for(0)),
+                *[pystray.MenuItem(label, (lambda m: lambda: self.keep_awake(m))(m)) for m, label in self.AWAKE_TIMES],
+                pystray.MenuItem("Turn off", lambda: self.keep_awake(False), enabled=lambda item: self.awake_manual()),
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem("Rules…", lambda: self.open_hub("keepawake")))),
+            pystray.MenuItem("Tools", pystray.Menu(self.tool_items)),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Pause recording", lambda: self.api("/api/resume" if self.status.get("paused") else "/api/pause", {}),
                              checked=paused),

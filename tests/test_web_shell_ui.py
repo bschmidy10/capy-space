@@ -491,6 +491,10 @@ async function checkHistoryStatus(page, proof) {
       const shield = {healthy:true,enabled:true};
       window.fetch = async (input, init={}) => {
         const pathname = new URL(input,location.href).pathname;
+        if (pathname === "/api/llm/prepare") {  // the panel or Ask Capy opened: counted apart from the writes below
+          fixture.prepared = (fixture.prepared || 0) + 1;
+          return Response.json({started:true});
+        }
         if ((init.method || "GET") !== "GET") {
           fixture.writes.push(pathname);
           if (scenario === "overlay-conversation" && pathname === "/api/webchat") {
@@ -658,7 +662,7 @@ async function checkHistoryStatus(page, proof) {
         return light !== dark && dark === getComputedStyle(entry.closest(".tools-workspace")).color;
       }), "Tool labels should use the new theme immediately");
       assert.equal(await rail.locator('[data-nav=tools]').getAttribute('aria-current'),'page');
-      const total = await el("#toolGroups .tool-category button").count();
+      const total = await el("#toolGroups .tool-category button:not([data-mac-only])").count();  // Windows fixture
       assert.equal(await catalog.getByRole("button").count(),total);
       assert.equal(await workspace.locator(".tools-group").count(),6);
       assert.equal(await category.locator("option").count(),7);
@@ -671,7 +675,7 @@ async function checkHistoryStatus(page, proof) {
       await page.keyboard.press("Escape");
       await el("#toolPicker").waitFor({state:"hidden"});
       await shot("tools-workspace-desktop");
-      await search.fill("file name");
+      await search.fill("filename");  // "file name" also finds Quick file fixes (rename)
       assert.equal(await catalog.getByRole("button").count(),1);
       assert.equal(await catalog.getByRole("button",{name:"Files",exact:true}).count(),1);
       await search.press("ArrowDown"); assert.equal(await catalog.getByRole("button").evaluate(b=>b===document.activeElement),true);
@@ -679,9 +683,9 @@ async function checkHistoryStatus(page, proof) {
       assert.equal(await workspace.getByRole("heading",{name:"No matching tools"}).isVisible(),true);
       await workspace.getByRole("button",{name:"Clear filters"}).press("Enter");
       assert.equal(await focus(),"toolsSearch");
-      await category.selectOption("Desktop actions");
-      assert.equal(await catalog.getByRole("button").count(),3);
-      await search.fill("zzz"); await search.press("Escape"); assert.equal(await catalog.getByRole("button").count(),3);
+      await category.selectOption("Desktop actions");  // Windows: Do it for me, Click to Do, settings, Keep awake
+      assert.equal(await catalog.getByRole("button").count(),4);
+      await search.fill("zzz"); await search.press("Escape"); assert.equal(await catalog.getByRole("button").count(),4);
       await category.selectOption("");
       assert.deepEqual(await page.evaluate(()=>fixture.writes),[]);
       await search.fill("live captions");
@@ -887,6 +891,27 @@ async function checkHistoryStatus(page, proof) {
       await page.waitForFunction(()=>fixture.host.at(-1)==="titlebar-drag:full");
       await page.evaluate(() => fixture.receive({type:"appearance", window:false}));
       assert.equal(await page.evaluate(()=>document.body.classList.contains("mac-window")),false);
+      // Docked as the compact side panel: the host says so, the header's dock control and the tool catalog both
+      // ask the host to undock, and the hub fits the narrow column without sideways scrolling.
+      await page.setViewportSize({width:420,height:860});
+      await page.evaluate(() => fixture.receive({type:"show", view:"home", bg:"native"}));
+      await page.evaluate(() => fixture.receive({type:"appearance", window:false, panel:true}));
+      assert.equal(await page.evaluate(()=>document.body.classList.contains("mac-side-panel")),true);
+      const dock = page.getByRole("button",{name:"Side panel",exact:true});
+      assert.equal(await dock.getAttribute("aria-pressed"),"true");
+      assert.equal(await dock.getAttribute("title"),"Undock the side panel");
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      await shot("mac-side-panel");
+      await page.emulateMedia({colorScheme:"dark"}); await shot("mac-side-panel-dark");
+      await page.emulateMedia({colorScheme:"light"});
+      await dock.press("Enter");
+      assert.equal(await page.evaluate(()=>fixture.host.at(-1)),"toggle-side-panel");
+      await page.evaluate(()=>showTools());
+      await catalog.getByRole("button",{name:"Compact side panel",exact:true}).press("Enter");
+      await page.waitForFunction(()=>fixture.host.filter(m=>m==="toggle-side-panel").length===2);
+      await page.evaluate(() => fixture.receive({type:"appearance", window:false, panel:false}));
+      assert.equal(await page.evaluate(()=>document.body.classList.contains("mac-side-panel")),false);
+      assert.equal(await dock.getAttribute("aria-pressed"),"false");
       await page.setViewportSize({width:1280,height:800});
       await page.evaluate(() => fixture.receive({type:"show", view:"create", job:"aabbccddeeff", bg:"native"}));
       await el("#cstatus").filter({hasText:"Waiting for power"}).waitFor();
@@ -918,6 +943,7 @@ async function checkHistoryStatus(page, proof) {
       "overlay-conversation":["/api/webchat"],
     };
     assert.deepEqual(await page.evaluate(()=>fixture.writes), expectedWrites[scenario] || []);
+    if (scenario === "overlay-conversation") assert.equal(await page.evaluate(()=>fixture.prepared), 1);  // once a minute
     assert.deepEqual(errors,[]); assert.deepEqual(blocked,[]);
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

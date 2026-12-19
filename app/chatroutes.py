@@ -224,7 +224,6 @@ def post(h, c, u, body, env, app):
                     emit({"memory": {"saved": [mc["saved"]]}})
                 write(mc["reply"])
                 return
-            import screenctx
             if q and not has_image and selected_source is not None:
                 mc = {"screen": True}
                 sc, reply = app.screen_reply(env.cfg, q, source=selected_source)

@@ -282,7 +282,8 @@ def authenticate(client, token):
     cookie = headers.get("Set-Cookie", "").split(";")[0]
     require(cookie == f"myrecall={token}" and 'src="/hub.js"' in page, "Overlay bootstrap or cookie missing")
     client.auth = {"Cookie": cookie}
-    _, js = client.request("/hub.js")
+    client.request("/hub.js")
+    _, js = client.request("/hub-routing.js")  # the hub's chat entry point (hub.js is split into five scripts)
     require("/api/webchat" in js, "Hub asset missing chat entry point")
     client.request("/api/chat", {}, headers=client.auth, status=403)
     _, denied = client.request("/api/files/passages?q=sponsor", status=423)

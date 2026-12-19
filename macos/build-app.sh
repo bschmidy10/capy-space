@@ -104,6 +104,8 @@ if [[ "${CAPY_NOTARIZE:-0}" == "1" ]]; then
   plutil -replace CFBundleVersion -string "$CAPY_RELEASE_BUILD" "$plist"
   plutil -replace CFBundleShortVersionString -string "$CAPY_RELEASE_VERSION" "$plist"
   plutil -insert SUFeedURL -string "https://github.com/$CAPY_RELEASE_REPOSITORY/releases/latest/download/appcast.xml" "$plist"
+  # Get Beta Updates (Advanced › Setup) switches to this feed: the newest beta and the newest regular release.
+  plutil -insert CapyBetaFeedURL -string "https://github.com/$CAPY_RELEASE_REPOSITORY/releases/download/beta-channel/beta-appcast.xml" "$plist"
   plutil -insert SUPublicEDKey -string "$CAPY_SPARKLE_PUBLIC_KEY" "$plist"
   plutil -insert SURequireSignedFeed -bool YES "$plist"
   plutil -insert SUVerifyUpdateBeforeExtraction -bool YES "$plist"
@@ -141,8 +143,36 @@ rm -rf "$(dirname "$ICONSET")"
 
 timestamp=--timestamp=none
 if [[ "${CAPY_NOTARIZE:-0}" == "1" ]]; then timestamp=--timestamp; fi
-codesign --force --options runtime "$timestamp" --entitlements Resources/CapySpace.entitlements \
+entitlements="$(mktemp -d)"
+cp Resources/CapySpace.entitlements "$entitlements/app.entitlements"
+
+# Desktop widget: the CapyWidget extension, sharing one app group container with the app (WidgetFeed.swift).
+# A Developer ID build uses the team-prefixed group macOS grants without a prompt; set CAPY_APP_GROUP to override.
+team="$(sed -nE 's/.*\(([A-Z0-9]{10})\)$/\1/p' <<<"${CODESIGN_IDENTITY:-}")"
+app_group="${CAPY_APP_GROUP:-${team:+$team.}io.github.bschmidy10.capyspace}"
+[[ -n "$team" || -n "${CAPY_APP_GROUP:-}" ]] || app_group="group.io.github.bschmidy10.capyspace"
+WIDGET="$APP/Contents/PlugIns/CapyWidget.appex"
+mkdir -p "$WIDGET/Contents/MacOS"
+cp "$(dirname "$BIN")/CapyWidget" "$WIDGET/Contents/MacOS/CapyWidget"
+cp Resources/CapyWidget-Info.plist "$WIDGET/Contents/Info.plist"
+for key in CFBundleShortVersionString CFBundleVersion; do
+  plutil -replace "$key" -string "$(plutil -extract "$key" raw "$APP/Contents/Info.plist")" "$WIDGET/Contents/Info.plist"
+done
+cp Resources/CapyWidget.entitlements "$entitlements/widget.entitlements"
+for plist in "$APP/Contents/Info.plist" "$WIDGET/Contents/Info.plist"; do
+  plutil -replace CapyAppGroup -string "$app_group" "$plist"
+done
+for file in "$entitlements/app.entitlements" "$entitlements/widget.entitlements"; do
+  plutil -replace 'com\.apple\.security\.application-groups' -json "[\"$app_group\"]" "$file"
+done
+codesign --force --options runtime "$timestamp" --entitlements "$entitlements/widget.entitlements" \
+  --sign "${CODESIGN_IDENTITY:--}" "$WIDGET"
+
+# bundle-runtime.sh signs the app again after adding the runtime: it reuses these entitlements (with the group).
+cp "$entitlements/app.entitlements" build/CapySpace.entitlements
+codesign --force --options runtime "$timestamp" --entitlements build/CapySpace.entitlements \
   --sign "${CODESIGN_IDENTITY:--}" "$APP"
+rm -rf "$entitlements"
 codesign --verify --strict "$APP"
 echo "Built $APP"
 

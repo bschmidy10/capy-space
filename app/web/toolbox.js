@@ -1,0 +1,171 @@
+// Settings › Toolbox: one place for every tool, with an on/off switch and its own shortcut (app/toolbox.py).
+// Each change saves at once. The server refuses keys another tool, a core Capy shortcut or the system already uses,
+// and on a Mac the app then registers the new keys and names any that another app holds.
+// Uses hub.js helpers (api, esc) only when called.
+
+const TOOLBOX_CODES = {Minus:"-", Equal:"=", BracketLeft:"[", BracketRight:"]", Semicolon:";", Quote:"'", Comma:",",
+  Period:".", Slash:"/", Backquote:"`", Backslash:"\\", Space:"space", Enter:"return", NumpadEnter:"return", Tab:"tab",
+  ArrowLeft:"left", ArrowRight:"right", ArrowUp:"up", ArrowDown:"down", Home:"home", End:"end", PageUp:"pageup",
+  PageDown:"pagedown", Backspace:"delete", Delete:"delete"};
+const TOOLBOX_KEY_LABELS = {space:"Space", return:"Return", tab:"Tab", escape:"Esc", delete:"Delete", left:"←",
+  right:"→", up:"↑", down:"↓", home:"Home", end:"End", pageup:"Page Up", pagedown:"Page Down"};
+
+// The shortcut a key press records, in the server's spelling, or null for a key that can't be a shortcut.
+function toolboxCombo(e, platform) {
+  const code = e.code || "";
+  const key = /^Key[A-Z]$/.test(code) ? code.slice(3).toLowerCase() : /^Digit\d$/.test(code) ? code.slice(5)
+    : /^F\d{1,2}$/.test(code) ? code.toLowerCase() : TOOLBOX_CODES[code];
+  if (!key) return null;
+  const mods = platform === "mac"
+    ? [e.ctrlKey && "ctrl", e.altKey && "option", e.shiftKey && "shift", e.metaKey && "cmd"]
+    : [e.ctrlKey && "ctrl", e.altKey && "alt", e.shiftKey && "shift", e.metaKey && "win"];
+  const held = mods.filter(Boolean);
+  if (!/^f\d+$/.test(key) && !held.some(mod => mod !== "shift")) return null;
+  return [...held, key].join("+");
+}
+
+function toolboxLabel(spec, platform) {
+  if (!spec || spec === "off") return "Off";
+  if (spec === "copilot") return "Copilot key";
+  const parts = spec.split("+"), key = parts.pop();
+  const name = TOOLBOX_KEY_LABELS[key] || key.toUpperCase();
+  if (platform === "mac") return parts.map(m => ({ctrl:"⌃", option:"⌥", shift:"⇧", cmd:"⌘"})[m]).join("") + name;
+  return [...parts.map(m => m === "win" ? "Win" : m[0].toUpperCase() + m.slice(1)), name].join("+");
+}
+
+async function renderToolbox(host, revision) {
+  let state;
+  try { state = await api("/api/toolbox"); }
+  catch {
+    if (revision !== navRevision) return;
+    host.innerHTML = `<p role="status">The Toolbox couldn’t be loaded.</p><button type="button" class="btn" id="toolboxRetry">Try again</button>`;
+    host.querySelector("#toolboxRetry").onclick = () => renderToolbox(host, revision);
+    return;
+  }
+  if (revision !== navRevision) return;
+  const platform = state.platform;
+  const nativeMac = window.chrome?.webview?.platform === "macos";
+  let failed = new Set(state.failed || []);
+  let busy = false;
+
+  const problem = (id, spec) => {
+    const clash = (state.clashes || []).find(c => c.id === id);
+    if (clash) return `${clash.label} is also used by ${clash.with}.`;
+    if (spec && spec !== "off" && failed.has(spec)) return `Another app already uses ${toolboxLabel(spec, platform)}.`;
+    return "";
+  };
+  const recorder = (id, spec, name, fallback) => `<span class="shortcut-field">
+      <input class="hkrec shortcut-recorder" readonly data-toolbox-key="${esc(id)}" value="${esc(toolboxLabel(spec, platform))}"
+        aria-label="${esc(name)} shortcut" aria-describedby="toolboxHelp">
+      <button type="button" class="btn sm" data-toolbox-reset="${esc(id)}" ${spec === fallback ? "hidden" : ""}
+        aria-label="Restore the default ${esc(name)} shortcut">Default</button></span>`;
+  const row = tool => {
+    const note = problem(tool.id, tool.hotkey);
+    const extras = tool.shortcuts.length ? `<details class="pref-sub toolbox-more"><summary>${tool.shortcuts.length === 1 ? "1 more shortcut" : `${tool.shortcuts.length} more shortcuts`}</summary>
+      <div class="prefs">${tool.shortcuts.map(s => {
+        const sid = `${tool.id}.${s.id}`, warn = problem(sid, s.hotkey);
+        return `<div class="pref"><b>${esc(s.title)}</b>${recorder(sid, s.hotkey, `${tool.name}: ${s.title}`, s.default)}
+          ${warn ? `<p class="pref-warning toolbox-note">${esc(warn)}</p>` : ""}</div>`;
+      }).join("")}</div></details>` : "";
+    return `<div class="toolbox-tool" data-tool="${esc(tool.id)}">
+      <div class="pref toolbox-row">
+        <label class="toolbox-switch"><input type="checkbox" role="switch" data-toolbox-on="${esc(tool.id)}" ${tool.on ? "checked" : ""}
+          aria-describedby="toolbox-sum-${esc(tool.id)}"><span class="pref-copy"><b>${esc(tool.name)}</b>
+          <span class="muted" id="toolbox-sum-${esc(tool.id)}">${esc(tool.summary || "")}</span></span></label>
+        ${tool.on ? recorder(tool.id, tool.hotkey, tool.name, tool.default) : `<span class="muted toolbox-off">Off</span>`}
+        ${note ? `<p class="pref-warning toolbox-note" role="status">${esc(note)}</p>` : ""}
+      </div>${tool.on ? extras : ""}</div>`;
+  };
+  const coreRows = () => (state.core || []).filter(c => c.hotkey && c.hotkey !== "off")
+    .map(c => `<li><span>${esc(c.name)}</span><kbd>${esc(c.label)}</kbd></li>`).join("");
+  const draw = message => {
+    const focused = document.activeElement?.dataset?.toolboxKey || document.activeElement?.dataset?.toolboxOn;
+    host.innerHTML = `<p class="muted" id="toolboxHelp">Each tool stays out of the way until you press its shortcut.
+        Turn tools on or off, or click a shortcut and press new keys. Delete removes a shortcut.</p>
+      <div class="prefs toolbox-list">${state.tools.map(row).join("")}</div>
+      <details class="pref-sub"><summary>Capy’s own shortcuts</summary><ul class="toolbox-core">${coreRows()}</ul>
+        <p class="muted">Change these under Appearance &amp; shortcuts.</p></details>
+      <p class="muted toolbox-status" id="toolboxStatus" role="status">${esc(message || "")}</p>`;
+    if (focused) host.querySelector(`[data-toolbox-key="${CSS.escape(focused)}"], [data-toolbox-on="${CSS.escape(focused)}"]`)?.focus();
+    wire();
+  };
+  const applied = () => new Promise(resolve => {
+    const bridge = window.chrome?.webview;
+    if (!nativeMac || !bridge?.addEventListener) return resolve(null);
+    const done = value => { clearTimeout(timer); bridge.removeEventListener("message", listen); resolve(value); };
+    const listen = e => { if (e.data?.type === "shortcuts-applied") done(Array.isArray(e.data.failed) ? e.data.failed : []); };
+    const timer = setTimeout(() => done(null), 4000);
+    bridge.addEventListener("message", listen);
+    bridge.postMessage("reload-shortcuts");
+  });
+  const save = async (change, what) => {
+    if (busy) return;
+    busy = true;
+    host.querySelector("#toolboxStatus").textContent = "Saving…";
+    let result;
+    try { result = await api("/api/toolbox", {tools: change}); }
+    catch { result = {error: "Couldn’t save. Try again."}; }
+    if (revision !== navRevision) return;
+    busy = false;
+    if (result.error) { if (result.tools) state = result; draw(result.error); return; }
+    state = result;
+    failed = new Set(state.failed || []);
+    const taken = await applied();
+    if (revision !== navRevision) return;
+    if (taken) {  // the Mac app names shortcuts another app holds as "toolbox.<tool>[.<shortcut>]"
+      const ids = new Set(taken.filter(k => k.startsWith("toolbox.")).map(k => k.slice(8)));
+      if (taken.includes("mac_clipboard_hotkey")) ids.add("clipboard");
+      for (const tool of state.tools) {
+        if (ids.has(tool.id)) failed.add(tool.hotkey);
+        for (const s of tool.shortcuts) if (ids.has(`${tool.id}.${s.id}`)) failed.add(s.hotkey);
+      }
+    }
+    draw(what);
+  };
+  const keyChange = (id, spec) => {
+    const [tool, sid] = id.split(".");
+    return {[tool]: sid ? {shortcuts: {[sid]: spec}} : {hotkey: spec}};
+  };
+  const nameOf = id => {
+    const [tool, sid] = id.split("."), t = state.tools.find(x => x.id === tool);
+    return sid ? `${t.name}: ${t.shortcuts.find(s => s.id === sid)?.title}` : t.name;
+  };
+  function wire() {
+    for (const input of host.querySelectorAll("[data-toolbox-on]")) {
+      input.addEventListener("change", () => {
+        const tool = state.tools.find(t => t.id === input.dataset.toolboxOn);
+        save({[tool.id]: {on: input.checked}}, `${tool.name} is ${input.checked ? "on" : "off"}.`);
+      });
+    }
+    for (const input of host.querySelectorAll("[data-toolbox-key]")) {
+      const id = input.dataset.toolboxKey;
+      input.addEventListener("keydown", e => {
+        if (e.key === "Tab" || ["Control", "Alt", "Shift", "Meta"].includes(e.key)) return;
+        e.preventDefault();
+        if (e.key === "Escape") { input.blur(); return; }
+        const status = host.querySelector("#toolboxStatus");
+        if (["Delete", "Backspace"].includes(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey) {
+          save(keyChange(id, "off"), `${nameOf(id)} has no shortcut now.`);
+          return;
+        }
+        const combo = toolboxCombo(e, platform);
+        if (!combo) {
+          status.textContent = platform === "mac" ? "Use ⌘, ⌃ or ⌥ with a letter, number, F-key or arrow."
+            : "Use Ctrl, Alt or Win with a letter, number, F-key or arrow.";
+          return;
+        }
+        input.value = toolboxLabel(combo, platform);
+        save(keyChange(id, combo), `${nameOf(id)}: ${toolboxLabel(combo, platform)}.`);
+      });
+    }
+    for (const reset of host.querySelectorAll("[data-toolbox-reset]")) {
+      reset.addEventListener("click", () => {
+        const id = reset.dataset.toolboxReset, [tool, sid] = id.split(".");
+        const t = state.tools.find(x => x.id === tool);
+        const spec = sid ? t.shortcuts.find(s => s.id === sid).default : t.default;
+        save(keyChange(id, spec), `${nameOf(id)} is back to ${toolboxLabel(spec, platform)}.`);
+      });
+    }
+  }
+  draw("");
+}

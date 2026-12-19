@@ -12,7 +12,7 @@ pub mod store;
 #[serde(rename_all = "snake_case")]
 enum Operation {
     Timeline, Detail, Selected, Identity, Rewind, Stats,
-    Matches, SearchMeta, Timestamps, Evidence, HasVectors, Vectors, LastBefore, Day,
+    Matches, MatchesFiltered, Filtered, FilterMeta, SearchMeta, Timestamps, Evidence, HasVectors, Vectors, LastBefore, Day,
 }
 
 struct Query {
@@ -40,6 +40,14 @@ impl Operation {
             Matches => ("SELECT f.id,snippet(frames_fts,0,'[[',']]',' … ',18) FROM frames_fts
                 JOIN frames f ON f.id=frames_fts.rowid WHERE frames_fts MATCH ?1
                 AND (?2 IS NULL OR f.ts>=?2) ORDER BY bm25(frames_fts,1.0,2.0,0.5) LIMIT 100", 2, 2),
+            MatchesFiltered => ("SELECT f.id,snippet(frames_fts,0,'[[',']]',' … ',18) FROM frames_fts
+                JOIN frames f ON f.id=frames_fts.rowid WHERE frames_fts MATCH ?1
+                AND (?2 IS NULL OR f.ts>=?2) AND (?3 IS NULL OR f.ts<?3) AND (?4 IS NULL OR f.app=?4 COLLATE NOCASE)
+                AND (?5 IS NULL OR f.site=?5 OR f.site LIKE '%.'||?5) ORDER BY bm25(frames_fts,1.0,2.0,0.5) LIMIT 100", 5, 2),
+            Filtered => ("SELECT id,ts,app,title FROM frames WHERE ts<?1 AND (?2 IS NULL OR ts>=?2)
+                AND (?3 IS NULL OR app=?3 COLLATE NOCASE) AND (?4 IS NULL OR site=?4 OR site LIKE '%.'||?4)
+                ORDER BY ts DESC,id DESC LIMIT min(200,max(0,?5))", 5, 4),
+            FilterMeta => ("SELECT id,ts,app,site FROM frames WHERE id IN (SELECT value FROM json_each(?))", 1, 4),
             SearchMeta => ("SELECT id,ts,app,title,substr(text,1,400) FROM frames
                 WHERE id IN (SELECT value FROM json_each(?))", 1, 5),
             Timestamps => ("SELECT id,ts FROM frames WHERE id IN (SELECT value FROM json_each(?))", 1, 2),

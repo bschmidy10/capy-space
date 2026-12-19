@@ -5,14 +5,12 @@ from contextlib import ExitStack
 import hashlib
 import http.client
 import json
-import math
 import os
 from pathlib import Path
 import random
 import re
 import subprocess
 import sys
-import tempfile
 import time
 
 HERE = Path(__file__).resolve().parent

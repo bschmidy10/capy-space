@@ -10,6 +10,9 @@ import threading
 import unittest
 from unittest.mock import patch
 
+if sys.platform != "win32":
+    raise unittest.SkipTest("the Agent page fixture drives qualification/visible_episodes.py, which runs on Windows (WebView2)")
+
 import test_capyplugins_ui as browser_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
