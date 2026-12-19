@@ -560,6 +560,8 @@ class Recorder:
                 m.pop("title_auto", None)
             m["status"] = "done"
             m.pop("error", None)
+            if field == "all":
+                _promises(m)
         except Exception as e:
             log.exception("meeting notes %s", mid)
             if m is not None:
@@ -605,6 +607,19 @@ class Recorder:
 
 
 REC = Recorder()
+
+
+def _promises(m: dict):
+    """Offer what you committed to in this meeting ("I'll send the deck Friday") as reminders (promises.py)."""
+    try:
+        import promises
+        me = ()
+        if _cfg.get("capy_memory", True):
+            import capymem
+            me = (str(capymem.profile().get("name") or ""),)
+        promises.from_meeting(m, _cfg, me)
+    except Exception as e:  # a nicety: the notes are what matters
+        log.warning("promises from meeting %s: %s", m.get("id"), e)
 
 
 def apply_calendar(m: dict, event: dict | None):

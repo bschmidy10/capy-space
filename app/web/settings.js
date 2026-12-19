@@ -589,12 +589,16 @@ function renderMorePrefs(p, shortcuts) {
     </details>
     <details class="pref-sub" id="prefs-briefings"><summary>Briefings &amp; notifications</summary>
     <div class="prefs">
-      ${tog("briefing_auto", "Brief me the first time I open Capy each morning", "Weather, your teams, headlines on your topics, what you worked on yesterday and your reminders. Or just say “good morning” anytime")}
+      ${tog("briefing_auto", "Brief me the first time I open Capy each morning", "Weather, your teams, headlines on your topics, what you worked on yesterday, your reminders and promises. Or just say “good morning” anytime")}
       <div class="pref"><div class="pref-copy"><label for="pref-briefing_time"><b>Briefing ready at</b></label><span class="muted" style="flex:1">A gentle toast at this time when you’re at your device. Leave blank to turn it off.</span></div>
         <input id="pref-briefing_time" data-pk="briefing_time" class="hkrec" style="width:120px" placeholder="07:30" value="${esc(p.briefing_time ?? "07:30")}"></div>
       ${mac ? tog("activity_images", "Image ready notifications", "Show a private macOS notification when an image job finishes.")
           + tog("activity_quiet_hours", "Quiet hours", "Mute image and followed-game notifications between 10 p.m. and 7 a.m. local time.")
         : tog("nudges", "Nudges", "A toast when your team's game is about to start or ends, and when rain is coming at home. Quiet during Do not disturb, presentations and full screen")}
+      ${tog("promises", "Keep track of my promises", `When you say “I’ll send the deck Friday”, Capy offers to add it to ${mac ? "Reminders" : "To Do"} and lists it in your briefing. Ask “what did I promise?” anytime. Nothing is added until you press Add`)}
+      ${tog("promises_meetings", "…from meetings", "Your own lines and the action items assigned to you in meeting notes")}
+      ${tog("promises_screen", "…from mail and chat on screen", "Lines like “I’ll get back to you tomorrow” that Capy reads in mail and chat windows saved to your history. Capy can’t always tell who wrote them, so it only offers")}
+      ${tog("promises_notify", "…and tell me when one turns up", "At most one notification every 20 minutes")}
     </div>
     <div class="prefs">
       ${tog("dnd", "Do not disturb", "Mute Capy Space notifications.")}
