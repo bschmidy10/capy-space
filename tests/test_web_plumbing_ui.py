@@ -1,6 +1,5 @@
 """Web shell plumbing: navigation targets, the Copilot-key inbox, readable errors, polls that pause while Capy is
 hidden, dictation teardown and the shared destination names. Offline Chromium with an in-memory app transport."""
-import os
 import re
 from pathlib import Path
 import subprocess
