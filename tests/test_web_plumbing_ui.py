@@ -200,6 +200,57 @@ const overlay = ["polls", "mic"].includes(scenario);
       await el("#cardFixture .sundo").click();
       await page.waitForFunction(() => document.querySelector("#cardFixture .sres").textContent === "Back to Sound on.");
       assert.match(await el("#cardFixture .sopen").textContent(), /^Open (Mac|Windows|Device) settings$/);
+    } else if (scenario === "window-retry") {
+      await el("#hubq").waitFor();
+      await page.evaluate(() => {
+        let issued = 0;
+        fixture.chats = [];
+        fixture.replies["/api/context/window"] = () => Response.json({source:`window-${++issued}`, app:"Preview", title:"Lease.pdf"});
+        fixture.replies["/api/webchat"] = init => {
+          fixture.chats.push(JSON.parse(init.body));
+          return fixture.chats.length === 1 ? new Response("{}", {status:500}) : new Response('{"t":"It ends in May."}\n');
+        };
+      });
+      await el("#hubscr").click();
+      await el("#confirmWindowContext:visible").click();
+      await el("#hubq").fill("When does it end?");
+      await el("#hubq").press("Enter");
+      const retry = el('#conv [data-reuse-turn]');
+      await retry.waitFor();
+      await retry.click();
+      // The window comes back for confirmation with a fresh source, and the question is in the composer.
+      await el("#confirmWindowContext:visible").click();
+      assert.equal(await el("#hubq").inputValue(), "When does it end?");
+      await el("#hubq").press("Enter");
+      await el("#conv").getByText("It ends in May.").waitFor();
+      const sources = await page.evaluate(() => fixture.chats.map(c => c.window_source));
+      assert.deepEqual(sources, ["window-1", "window-2"]);
+    } else if (scenario === "branches") {
+      await el("#hubq").waitFor();
+      await page.evaluate(() => {
+        let n = 0;
+        fixture.replies["/api/webchat"] = () => new Response(`{"t":"Answer ${++n}."}\n`);
+      });
+      const ask = async (text, answer) => {
+        await el("#hubq").fill(text);
+        await el("#hubq").press("Enter");
+        await el("#conv").getByText(answer).waitFor();
+      };
+      await ask("First question", "Answer 1.");
+      await ask("Second question", "Answer 2.");
+      const branchFrom = async answer => {
+        await page.getByRole("button", {name:`Actions for answer ${answer}`}).click();
+        await el(`#answerActions${answer * 2 - 1} [data-answer-action="branch"]`).click();
+      };
+      await branchFrom(1);
+      const labels = () => el("#chatBranches option").allTextContents();
+      assert.deepEqual(await labels(), ["Current: Branch 1", "Original conversation"]);
+      await branchFrom(1);
+      assert.deepEqual(await labels(), ["Current: Branch 2", "Original conversation", "Branch 1"]);
+      await el("#chatBranches").selectOption({label:"Original conversation"});
+      assert.deepEqual(await labels(), ["Current: Original conversation", "Branch 2", "Branch 1"]);
+      await el("#chatBranches").selectOption({label:"Branch 1"});
+      assert.deepEqual(await labels(), ["Current: Branch 1", "Branch 2", "Original conversation"]);
     } else if (scenario === "names") {
       await el("#hubq").waitFor();
       await page.waitForFunction(() => window.capyRuntimePlatform === "macos");  // from /api/status
@@ -283,6 +334,12 @@ class WebPlumbingTests(unittest.TestCase):
 
     def test_setting_cards_speak_in_words(self):
         self.exercise("setting-cards")
+
+    def test_retrying_a_window_question_keeps_the_window(self):
+        self.exercise("window-retry")
+
+    def test_branch_names_stay_put_when_switching(self):
+        self.exercise("branches")
 
     def test_destination_names_match_everywhere(self):
         self.exercise("names")

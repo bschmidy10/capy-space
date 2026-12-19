@@ -116,6 +116,8 @@ function mountWindowContext(composer) {
 }
 
 const chatDetailsState = new WeakMap();
+const conversationNames = new WeakMap();  // a conversation (hub.chat or a branch) -> its stable branch name
+let branchSerial = 0;
 function inspectedAnswer(picker) {
   const answer = picker.value === "latest" ? hub.chat.at(-1) : hub.chat[Number(picker.value)];
   return answer?.role === "assistant" ? answer : null;
@@ -246,8 +248,11 @@ function mountChatDetails() {
         report("Save or start a new conversation before making another branch.");
         return;
       }
+      if (!hub.branches.length) branchSerial = 0;
+      if (!conversationNames.has(hub.chat)) conversationNames.set(hub.chat, "Original conversation");
       hub.branches.push(hub.chat);
       hub.chat = hub.chat.slice(0, hub.chat.indexOf(answer) + 1).map(message => ({...message, liveTimer:null}));
+      conversationNames.set(hub.chat, `Branch ${++branchSerial}`);
       picker.value = "latest";
       renderConv();
       hub.chat.forEach(watchLive);  // the copy's live scores keep refreshing too
@@ -483,8 +488,11 @@ function renderConv(changed = null, newQuestion = null) {
   if (branches) {
     branches.hidden = hub.temporary || !hub.branches.length;
     branches.disabled = hub.chat.some(message => message.pending);
-    if (branches.options.length !== hub.branches.length + 1) {
-      branches.replaceChildren(new Option("Current conversation", ""), ...hub.branches.map((_, i) => new Option(`Branch ${i + 1}`, i)));
+    // Each conversation keeps its own name ("Original conversation", "Branch 1"...) however often you switch.
+    const name = chat => conversationNames.get(chat) || "Conversation";
+    const labels = [`Current: ${name(hub.chat)}`, ...hub.branches.map(name)];
+    if ([...branches.options].map(o => o.text).join("\n") !== labels.join("\n")) {
+      branches.replaceChildren(new Option(labels[0], ""), ...hub.branches.map((chat, i) => new Option(labels[i + 1], i)));
     }
     branches.value = "";
   }

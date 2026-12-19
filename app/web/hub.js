@@ -421,7 +421,13 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     }
     hub.draft = q.value = msg.retry.question;
     if (msg.retry.image) setImage(msg.retry.image);
-    selectMode(msg.retry.mode);
+    selectMode(msg.retry.mode, !msg.retry.window);
+    // A window question asks about the window again. Its source can be used only once, so Capy checks the
+    // current window and you confirm it, as when you first added it.
+    if (msg.retry.window) {
+      attachmentStatus.textContent = "Confirm the window to ask about it again.";
+      q.openWindowContext();
+    }
   });
   const selectMode = (value, focusComposer = true) => {
     hub.mode = value;
@@ -561,7 +567,7 @@ function previewChatAttachment(image, name) {
 function failedReply(msg, error, question, mode, image = null) {
   const message = error.message || "The request failed.";
   msg.spoken = message;
-  msg.retry = {question, mode, image};
+  msg.retry = {question, mode, image, window: !!msg.generation?.windowSource};
   const partial = msg.content ? mdLite(msg.content) + "<br>" : "";
   msg.html = partial + `<p role="status">${esc(message)}</p><button type="button" class="btn" data-reuse-turn="${hub.chat.indexOf(msg)}">Edit and retry</button>`;
   renderConv();
