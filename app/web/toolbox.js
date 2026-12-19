@@ -145,6 +145,7 @@ async function renderToolbox(host, revision) {
     const parts = [...host.querySelectorAll("[data-import-part]:checked")].map(x => x.dataset.importPart);
     if (!parts.length) { host.querySelector("#toolboxStatus").textContent = "Choose something to import."; return; }
     busy = true;
+    const mine = ++saves;
     host.querySelector("#toolboxStatus").textContent = "Importing…";
     let result;
     try { result = await importPost({setup: pending.setup, apply: true, parts}); }
@@ -156,7 +157,7 @@ async function renderToolbox(host, revision) {
     state = result.toolbox;
     failed = new Set(state.failed || []);
     if (parts.includes("shortcuts")) await applied();
-    if (revision !== navRevision) return;
+    if (revision !== navRevision || mine !== saves) return;
     draw(result.import.message);
   };
 
@@ -181,9 +182,11 @@ async function renderToolbox(host, revision) {
     bridge.addEventListener("message", listen);
     bridge.postMessage("reload-shortcuts");
   });
+  let saves = 0;  // a slow reply from an earlier save must not redraw over a newer one
   const save = async (change, what) => {
     if (busy) return;
     busy = true;
+    const mine = ++saves;
     host.querySelector("#toolboxStatus").textContent = "Saving…";
     let result;
     try { result = await api("/api/toolbox", {tools: change}); }
@@ -194,7 +197,7 @@ async function renderToolbox(host, revision) {
     state = result;
     failed = new Set(state.failed || []);
     const taken = await applied();
-    if (revision !== navRevision) return;
+    if (revision !== navRevision || mine !== saves) return;
     if (taken) {  // the Mac app names shortcuts another app holds as "toolbox.<tool>[.<shortcut>]"
       const ids = new Set(taken.filter(k => k.startsWith("toolbox.")).map(k => k.slice(8)));
       if (taken.includes("mac_clipboard_hotkey")) ids.add("clipboard");
