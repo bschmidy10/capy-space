@@ -54,7 +54,29 @@ header :is(button,summary,input,select,a):focus-visible,
   display:flex; justify-content:space-between; align-items:center; gap:8px; padding:5px 8px;
   margin-bottom:8px; border-radius:9px; background:var(--workspace-accent-bg); color:var(--workspace-ink);
 }
-.window-context-label { display:grid; gap:2px; min-width:0; overflow-wrap:anywhere; }
+.window-context-label { flex:1; display:grid; gap:2px; min-width:0; overflow-wrap:anywhere; }
+#windowContextChip .window-context-icon { flex:none; width:16px; height:16px; }
+/* The window Capy suggests, before you add it: lighter than one you added, on one line. */
+#windowContextChip.auto {
+  width:fit-content; max-width:100%; padding:3px 4px 3px 10px; gap:7px; border-radius:999px;
+  background:var(--panel2); color:var(--text2); border:1px solid var(--line);
+}
+#windowContextChip.auto .window-context-label { display:flex; align-items:baseline; gap:6px; overflow:hidden; }
+#windowContextChip.auto .window-context-label b {
+  min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-weight:600; color:var(--text);
+}
+#windowContextChip.auto .window-context-label span { flex:none; color:var(--muted); }
+#windowContextChip.auto button {
+  min-width:26px; min-height:26px; padding:0; border-radius:50%; border-color:transparent; background:transparent;
+  box-shadow:none; color:var(--text2);
+}
+#windowContextChip.auto button:hover { background:var(--hover); color:var(--text); }
+@media (max-width:640px) { #windowContextChip.auto .window-context-label span { display:none; } }
+#conv .msg.me .msg-context {
+  display:flex; align-items:center; gap:5px; margin-bottom:4px; font-size:var(--type-label); color:var(--text2);
+  overflow-wrap:anywhere;
+}
+#conv .msg.me .msg-context .ico { flex:none; width:13px; height:13px; }
 .window-context-label span { font-size:var(--type-label); }
 #windowContextActions { margin:0 0 8px; }
 #windowContextReview h2 { margin:0 0 12px; }

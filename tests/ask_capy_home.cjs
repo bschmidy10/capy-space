@@ -1,0 +1,255 @@
+"use strict";
+// Ask Capy's Today strip, past chats sidebar and window chip, in offline Chromium with an in-memory app transport.
+// Run by test_ask_capy_home_ui.py: node ask_capy_home.cjs <browser> <web folder> <case> [screenshot folder]
+const assert = require("node:assert/strict");
+const fs = require("node:fs"), path = require("node:path");
+const {chromium} = require("playwright");
+const [executablePath, web, scenario, proof] = process.argv.slice(2);
+const axePath = () => process.env.CAPY_AXE_SOURCE || require.resolve("axe-core/axe.min.js");
+
+function transport({today, windowSource}) {
+  const now = Date.now() / 1000;
+  window.localStorage.mrOnboarded = "1";
+  const bridge = Object.assign(new EventTarget(), {platform:"macos", postMessage:v => fixture.host.push(v)});
+  window.chrome = {webview:bridge};
+  window.fixture = {host:[], writes:[], webchat:[], locked:false, windowSource,
+    chats:[{id:"a".repeat(32), title:"Q4 launch checklist", saved_at:now - 600, pinned:true},
+           {id:"b".repeat(32), title:"Pricing questions", saved_at:now - 3600, pinned:false},
+           {id:"c".repeat(32), title:"Offsite agenda", saved_at:now - 3 * 86400, pinned:false}],
+    receive: data => bridge.dispatchEvent(new MessageEvent("message", {data}))};
+  const listed = query => {
+    const rows = fixture.chats.filter(c => !query || c.title.toLowerCase().includes(query.toLowerCase()));
+    return [...rows.filter(c => c.pinned), ...rows.filter(c => !c.pinned).sort((a, b) => b.saved_at - a.saved_at)];
+  };
+  window.fetch = async (input, init = {}) => {
+    const url = new URL(input, location.href), p = url.pathname, method = init.method || "GET";
+    const locked = () => Response.json({locked:true}, {status:423});
+    if (method !== "GET") {
+      if (p === "/api/llm/prepare") return Response.json({started:true});
+      const body = JSON.parse(init.body);
+      fixture.writes.push([p, body.action || null]);
+      if (p === "/api/webchat") {
+        fixture.webchat.push(body);
+        const hint = body.window_hint;
+        const used = hint && /this (page|window)/i.test(body.messages.at(-1).content)
+          ? JSON.stringify({screen:{app:hint.app, title:hint.title, ms:9}}) + "\n" : "";
+        return new Response(used + JSON.stringify({t:used ? "The page compares three plans." : "A fixture reply."}) + "\n");
+      }
+      if (p === "/api/chat-archive") {
+        if (fixture.locked) return locked();
+        const row = fixture.chats.find(c => c.id === body.id);
+        if (body.action === "keep") {
+          const kept = row || {id:String(fixture.chats.length).repeat(32).slice(0, 32), pinned:false};
+          Object.assign(kept, {title:row?.renamed ? row.title : body.title, saved_at:Date.now() / 1000, messages:body.messages});
+          if (!row) fixture.chats.push(kept);
+          return Response.json({id:kept.id, title:kept.title, saved_at:kept.saved_at, pinned:kept.pinned});
+        }
+        if (!row) return Response.json({error:"Saved chat is no longer available."}, {status:404});
+        if (body.action === "pin") row.pinned = body.pinned;
+        if (body.action === "rename") Object.assign(row, {title:body.title, renamed:true});
+        if (body.action === "delete") fixture.chats.splice(fixture.chats.indexOf(row), 1);
+        return Response.json(body.action === "delete" ? {ok:true} : row);
+      }
+      throw Error("Unexpected fixture write " + p);
+    }
+    if (p === "/api/chat-archive") {
+      if (fixture.locked) return locked();
+      const id = url.searchParams.get("id");
+      if (id) {
+        const row = fixture.chats.find(c => c.id === id);
+        return Response.json({title:row.title, saved_at:row.saved_at,
+          messages:row.messages || [{role:"user", content:row.title + "?"}, {role:"assistant", content:"Saved answer for " + row.title}]});
+      }
+      return Response.json(listed(url.searchParams.get("q") || ""));
+    }
+    if (p === "/api/today") return fixture.locked ? locked() : Response.json(today(now));
+    if (p === "/api/context/window") return Response.json(fixture.locked ? {reason:"Unlock Capy to choose a window.", locked:true}
+      : fixture.windowSource ? {source:"s".repeat(32), ...fixture.windowSource} : {reason:"Switch to the window you want to use."});
+    const replies = {
+      "/api/status": {ui_version:1, platform:"macos", lock:{locked:fixture.locked, method:"Touch ID"},
+        shield:{healthy:true, enabled:true}, frames:10, power:{}},
+      "/api/shield/status": {healthy:true, enabled:true}, "/api/hub/prefs": {briefing_auto:false},
+      "/api/toolbox": {tools:[]}, "/api/clips/manager": {items:[]}, "/api/hub/inbox": [], "/api/rewind": {frames:[]},
+      "/api/meetings": [], "/api/create/recent": [], "/api/clips": [], "/api/lock/status": {locked:fixture.locked},
+    };
+    if (p in replies) return Response.json(replies[p]);
+    throw Error("Unexpected fixture read " + p);
+  };
+}
+
+const TODAY = now => ({
+  meeting: {title:"Design review with Maya", start:now + 35 * 60, end:now + 65 * 60, people:3, now:false, source:"Calendar"},
+  promises: [{id:"1".repeat(12), task:"Send Maya the deck", due_label:"due Friday", overdue:false},
+             {id:"2".repeat(12), task:"Review the Q4 budget", due_label:"overdue since Tuesday", overdue:true}],
+  moments: [{id:41, ts:now - 300, app:"Figma", title:"Overlay home"}, {id:40, ts:now - 2400, app:"Mail", title:"Re: Offsite plans"}],
+});
+
+async function open(browser, options) {
+  const context = await browser.newContext({offline:true, serviceWorkers:"block", viewport:{width:1512, height:940}});
+  const page = await context.newPage(), errors = [];
+  page.setDefaultTimeout(4000);
+  page.on("pageerror", e => errors.push(String(e)));
+  const html = fs.readFileSync(path.join(web, "index.html"), "utf8");
+  await context.route("**/*", route => {
+    const url = new URL(route.request().url()), asset = url.pathname.slice(1);
+    if (url.origin === "https://shell.invalid") {
+      if (!asset) return route.fulfill({contentType:"text/html", body:html});
+      if (/^[\w.-]+\.(?:js|css|png)$/.test(asset) && fs.existsSync(path.join(web, asset))) return route.fulfill({path:path.join(web, asset)});
+    }
+    return route.abort();
+  });
+  await page.addInitScript(`(${transport})({today:${TODAY}, windowSource:${JSON.stringify(options.windowSource ?? null)}})`);
+  await page.emulateMedia({colorScheme:"light", reducedMotion:"reduce"});
+  await page.goto("https://shell.invalid/?view=home&overlay=1");
+  await page.evaluate(() => fixture.receive({type:"show", view:"home", bg:"native"}));
+  await page.locator("#hubq").waitFor();
+  return {page, errors};
+}
+
+const shot = async (page, name) => { if (proof) await page.screenshot({path:path.join(proof, `ask-home-${name}.png`)}); };
+const scanAxe = async (page, label) => {
+  if (!await page.evaluate(() => !!window.axe)) await page.addScriptTag({path:axePath()});
+  const {violations} = await page.evaluate(() => axe.run({runOnly:{type:"tag", values:["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]}}));
+  assert.deepEqual(violations.map(v => ({id:v.id, nodes:v.nodes.map(n => n.target)})), [], label);
+};
+
+const cases = {
+  async today(browser) {
+    const {page, errors} = await open(browser, {windowSource:{app:"Safari", title:"Pricing – Acme Cloud"}});
+    const strip = page.locator(".ov-today");
+    await strip.getByText("Design review with Maya").waitFor();
+    assert.match(await strip.textContent(), /In 35 minutes · 3 other people/);
+    assert.equal(await strip.locator(".ov-today-dot.overdue").count(), 1);
+    assert.deepEqual(await strip.locator("[data-ov-ask]").allTextContents().then(t => t.map(s => s.trim())),
+      ["Summarize this page", "What are the key points on this page?", "What did I promise?"]);
+    await scanAxe(page, "Today strip");
+    await shot(page, "today");
+    // A moment opens Screen history at that snapshot; the meeting opens Meeting notes.
+    await page.evaluate(() => { window.opened = []; openShellDestination = (id, state) => opened.push([id, state ?? null]); });
+    await strip.getByRole("button", {name:/Overlay home/}).click();
+    await strip.getByRole("button", {name:/Design review/}).click();
+    assert.deepEqual(await page.evaluate(() => opened), [["timeline", {selected:41}], ["meetings", null]]);
+    // A suggested question is asked at once, with the window the chip shows.
+    await strip.getByRole("button", {name:"Summarize this page"}).click();
+    await page.locator("#conv .msg.ai").getByText("compares three plans").waitFor();
+    assert.deepEqual(await page.evaluate(() => fixture.webchat[0].window_hint), {app:"Safari", title:"Pricing – Acme Cloud"});
+    assert.equal(await page.locator("#conv .msg.me .msg-context").textContent(), "With Safari · Pricing – Acme Cloud");
+    // Locked: the strip says so and reads nothing private.
+    await page.evaluate(() => { fixture.locked = true; hub.chat.length = 0; showHome(null, true); });
+    await page.waitForTimeout(500);
+    await page.locator(".ov-today").getByText("Unlock Capy to see your meetings").waitFor();
+    assert.equal(await page.locator(".ov-today [data-ov-moment]").count(), 0);
+    assert.deepEqual(errors, []);
+  },
+
+  async chip(browser) {
+    const {page, errors} = await open(browser, {windowSource:{app:"Preview", title:"Contract.pdf"}});
+    const chip = page.locator("#windowContextChip");
+    await chip.getByText("Goes with questions about this window").waitFor();
+    assert.equal(await page.locator("#windowContextLabel").textContent(), "Preview · Contract.pdf");
+    assert.match(await page.locator("#draftSourcePolicy").textContent(), /Questions about the screen use the window shown/);
+    await scanAxe(page, "Window chip");
+    await shot(page, "chip");
+    // A general question goes with the hint, but the server reads no window for it, so no window shows on the question.
+    await page.locator("#hubq").fill("What's a good name for a cat?");
+    await page.locator("#hubq").press("Enter");
+    await page.locator("#conv .msg.ai").getByText("A fixture reply.").waitFor();
+    assert.deepEqual(await page.evaluate(() => fixture.webchat[0].window_hint), {app:"Preview", title:"Contract.pdf"});
+    assert.equal(await page.locator("#conv .msg-context").count(), 0);
+    // Removing the chip sends no window with the next question, until Capy is shown again.
+    await chip.getByRole("button", {name:"Don’t use this window"}).click();
+    assert.equal(await chip.isVisible(), false);
+    assert.equal(await page.evaluate(() => document.activeElement.id), "hubq");
+    await page.locator("#hubq").fill("Summarize this window");
+    await page.locator("#hubq").press("Enter");
+    await page.waitForFunction(() => fixture.webchat.length === 2 && !hub.chat.some(m => m.pending));
+    assert.equal(await page.evaluate(() => fixture.webchat[1].window_hint), undefined);
+    await page.evaluate(() => fixture.receive({type:"show", view:"home", bg:"native"}));
+    await chip.getByText("Preview · Contract.pdf").waitFor();
+    // Temporary chat and an attached image never carry a window.
+    await page.evaluate(() => { hub.temporary = true; $("#hubq").refreshWindowContext(); });
+    assert.equal(await chip.isVisible(), false);
+    assert.deepEqual(errors, []);
+  },
+
+  async history(browser) {
+    const {page, errors} = await open(browser, {});
+    const side = page.locator("#chatHistory");
+    await side.locator("[data-chat-open]", {hasText:"Q4 launch checklist"}).waitFor();
+    assert.deepEqual(await side.locator("h3").allTextContents(), ["Pinned", "Recent"]);
+    assert.equal(await page.locator("#chatHistoryToggle").getAttribute("aria-expanded"), "true");
+    assert.equal(await page.locator("#chatArchiveOpen").count(), 0);
+    await scanAxe(page, "Chats sidebar");
+    // Asking keeps the chat; a follow-up updates the same chat instead of adding another.
+    await page.locator("#hubq").fill("Tell me a joke about capybaras");
+    await page.locator("#hubq").press("Enter");
+    await side.locator("[data-chat-open]", {hasText:"Tell me a joke about capybaras"}).waitFor();
+    await page.locator("#hubq").fill("And on Windows?");
+    await page.locator("#hubq").press("Enter");
+    await page.waitForFunction(() => fixture.writes.filter(w => w[1] === "keep").length === 2);
+    assert.equal(await page.evaluate(() => fixture.chats.length), 4);
+    assert.equal(await page.evaluate(() => fixture.chats[3].messages.length), 4);
+    assert.equal(await side.locator('[aria-current="page"]').textContent().then(t => t.includes("Tell me a joke about capybaras")), true);
+    await shot(page, "history");
+    // Opening a past chat shows it, and later answers go to that chat.
+    await side.locator("[data-chat-open]", {hasText:"Pricing questions"}).click();
+    await page.locator("#conv .msg.ai").getByText("Saved answer for Pricing questions").waitFor();
+    assert.equal(await page.locator("#conv .msg.me").count(), 1);
+    await page.locator("#hubq").fill("What about annual billing?");
+    await page.locator("#hubq").press("Enter");
+    await page.waitForFunction(() => fixture.chats.find(c => c.id === "b".repeat(32)).messages?.length === 4);
+    // Search, pin, rename, delete.
+    await side.getByRole("searchbox", {name:"Search chats"}).fill("offsite");
+    await page.waitForFunction(() => document.querySelectorAll("#chatHistory [data-chat-open]").length === 1);
+    await side.getByRole("searchbox").fill("");
+    await page.waitForFunction(() => document.querySelectorAll("#chatHistory [data-chat-open]").length === 4);
+    await side.getByRole("button", {name:"More options for Offsite agenda"}).click();
+    await side.locator("[popover]:popover-open").getByRole("button", {name:"Pin"}).click();
+    await page.waitForFunction(() => document.querySelectorAll("#chatHistory .pinned").length === 2);
+    await side.getByRole("button", {name:"More options for Offsite agenda"}).click();
+    await side.locator("[popover]:popover-open").getByRole("button", {name:"Rename"}).click();
+    const title = side.getByRole("textbox", {name:"Chat title"});
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Chat title");
+    await title.fill("Team offsite");
+    await title.press("Enter");
+    await side.locator("[data-chat-open]", {hasText:"Team offsite"}).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.chatOpen), "c".repeat(32));
+    page.once("dialog", dialog => dialog.accept());
+    await side.getByRole("button", {name:"More options for Team offsite"}).click();
+    await side.locator("[popover]:popover-open").getByRole("button", {name:"Delete"}).click();
+    await page.waitForFunction(() => !fixture.chats.some(c => c.id === "c".repeat(32)));
+    await page.waitForFunction(() => !document.querySelector('#chatHistory [data-chat-open="' + "c".repeat(32) + '"]'));
+    // Temporary chat is never kept.
+    await page.locator("#chatNew").click();
+    await page.locator("#chatMore").click();
+    await page.locator("#chatTemporary").click();
+    await side.getByText("Temporary chats aren’t kept here.").waitFor();
+    const keeps = await page.evaluate(() => fixture.writes.filter(w => w[1] === "keep").length);
+    await page.locator("#hubq").fill("Something private");
+    await page.locator("#hubq").press("Enter");
+    await page.locator("#conv .msg.ai").getByText("A fixture reply.").waitFor();
+    await page.waitForTimeout(100);
+    assert.equal(await page.evaluate(() => fixture.writes.filter(w => w[1] === "keep").length), keeps);
+    // Narrow: a drawer that the Chats button opens and Escape closes.
+    await page.setViewportSize({width:820, height:760});
+    await page.waitForFunction(() => document.querySelector("#chatHistory").hidden);
+    await page.locator("#chatHistoryToggle").click();
+    await page.locator(".history-drawer #chatHistory").waitFor();
+    await scanAxe(page, "Chats drawer");
+    await shot(page, "drawer");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.querySelector("#chatHistory").hidden);
+    assert.equal(await page.evaluate(() => document.activeElement.id), "chatHistoryToggle");
+    // Locked: no titles are shown.
+    await page.evaluate(() => { fixture.locked = true; window.syncCapyChatAccess(false, true); });
+    await page.locator("#chatHistoryToggle").click();
+    await side.getByText("Unlock Capy to see your past chats.").waitFor();
+    assert.equal(await side.locator("[data-chat-open]").count(), 0);
+    assert.deepEqual(errors, []);
+  },
+};
+
+(async () => {
+  const browser = await chromium.launch({executablePath, headless:true, args:["--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND"]});
+  try { await cases[scenario](browser); } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exitCode = 1; });
