@@ -38,7 +38,7 @@ CREATE = r"""
     await page.route('**/api/create',r=>{submissions++;
       const body=r.request().postDataJSON();assert.equal(body.prompt,'indigo cover');assert.equal(body.style,'watercolor');
       return reply(r,{id:'fixture'});});
-    await tool('Create image');await get('#cprompt').fill('indigo cover');
+    await tool('Image Creator');await get('#cprompt').fill('indigo cover');
     await page.getByLabel('Style',{exact:true}).selectOption('watercolor');
     await get('#cprompt').press('Control+Enter');await get('#cstatus button').waitFor();
     await get('#cstatus button').press('Enter');await get('#cres [data-genseed]').waitFor();
@@ -124,7 +124,7 @@ UPSCALE_LINK = r"""
     await page.goto('http://capy.test/?view=tools');await get('.tools-feature').first().waitFor();
     assert.deepEqual(await get('.tools-feature').evaluateAll(rows=>rows.map(b=>b.dataset.feature)),['files','edit','clipboard']);
     await get('#toolsSearch').fill('enlarge');
-    assert.deepEqual(await get('.tools-entry:visible strong').allTextContents(),['Edit photo']);
+    assert.deepEqual(await get('.tools-entry:visible strong').allTextContents(),['Image Editor']);
     await get('#toolsSearch').fill('');
     await get('.tools-feature[data-feature=edit]').press('Enter');await get('#eddrop').waitFor();
 """
@@ -137,7 +137,7 @@ EDITOR_PENDING = r"""
       }
       return r.fulfill({contentType:'image/png',body:fixtureImage.buffer});
     });
-    await tool('Edit photo');await page.setViewportSize({width:320,height:680});
+    await tool('Image Editor');await page.setViewportSize({width:320,height:680});
     await get('#edfile').setInputFiles({...fixtureImage,name:'X'.repeat(180)+'.png'});await started.promise;
     const overflow=await get('#edwork').evaluate(el=>el.scrollWidth-el.clientWidth);
     await tool('Upscale');
@@ -170,7 +170,7 @@ EDITOR_LOST_REPLY = r"""
       }
       return r.fulfill({contentType:'image/png',body:fixtureImage.buffer});
     });
-    await tool('Edit photo');await get('#edfile').setInputFiles(fixtureImage);
+    await tool('Image Editor');await get('#edfile').setInputFiles(fixtureImage);
     await get('#edupoptions summary').press('Enter');await get('#edupscale').press('Enter');
     await get('#edundo:enabled').waitFor();
     assert.ok((await get('#eddl').getAttribute('href')).endsWith('?version=2'));
@@ -207,10 +207,10 @@ EDIT_ISOLATION = r"""
     const poll=deferred();
     await page.route('**/api/create/job/fixture',async r=>{poll.resolve();await finished.promise;
       return reply(r,{status:'done',images:[{name:'restyled-fixture'}],seconds:1});});
-    await tool('Edit photo');await get('#edfile').setInputFiles(fixtureImage);
+    await tool('Image Editor');await get('#edfile').setInputFiles(fixtureImage);
     await page.getByText('Restyle photo',{exact:true}).click();await get('#edrestyle').click();
     await jobStarted.promise;await poll.promise;
-    await tool('Edit photo');await get('#edfile').setInputFiles(fixtureImage);await get('#edrmbg').waitFor();
+    await tool('Image Editor');await get('#edfile').setInputFiles(fixtureImage);await get('#edrmbg').waitFor();
     const delivered=page.waitForResponse(r=>r.url().endsWith('/api/create/job/fixture'));
     finished.resolve();await (await delivered).finished();await get('#edrmbg').press('Enter');await get('#edundo:enabled').waitFor();
     assert.deepEqual(adopted,[]);
@@ -254,7 +254,7 @@ CLIPBOARD = r"""
     await get('[data-act=summarize]').press('Enter');
     await get('.clipout').getByText(/couldn.t|try again/i).waitFor();assert.equal(await get('.clipout .go').count(),0);
     await get('[data-act=summarize]').press('Enter');await get('.clipout .go').waitFor();await narrow();
-    await get('#clq').fill('leaving');await tool('Edit photo');await get('#eddrop').waitFor();
+    await get('#clq').fill('leaving');await tool('Image Editor');await get('#eddrop').waitFor();
     await page.waitForTimeout(350);assert.equal(await get('#cllist').count(),0);
 """
 
@@ -274,14 +274,14 @@ CANCEL = r"""
       }
       return reply(r,{status:cancelled?'cancelled':engine==='fast'?'queued':'running',engine,phase:'test',progress:0,started:1,images:[]});
     });
-    await tool('Create image');await get('#cprompt').fill('Synthetic cover');
+    await tool('Image Creator');await get('#cprompt').fill('Synthetic cover');
     for (const target of ['fast','best']){
       if(target==='best'){
         await page.getByText('Image options',{exact:true}).click();
         await get('[data-ceng=best]').click();
       }
       await get('#cgo').press('Enter');await get('#ccancel').waitFor();
-      if(target==='fast'){await tool('Edit photo');await tool('Create image');await get('#cgo:disabled').waitFor();}
+      if(target==='fast'){await tool('Image Editor');await tool('Image Creator');await get('#cgo:disabled').waitFor();}
       await get('#ccancel').press('Enter');
       if(target==='fast')await page.getByRole('button',{name:'Retry cancellation'}).press('Enter');
       await get('#cstatus').getByText(/Creation cancelled/).waitFor();await get('#cgo:enabled').waitFor();
@@ -296,7 +296,7 @@ CANCEL = r"""
       if(p.endsWith('/removebg'))return reply(r,{version:2,can_undo:true,seconds:1});
       return r.fulfill({contentType:'image/png',body:fixtureImage.buffer});
     });
-    await tool('Edit photo');await get('#edfile').setInputFiles(fixtureImage);
+    await tool('Image Editor');await get('#edfile').setInputFiles(fixtureImage);
     await page.getByText('Restyle photo',{exact:true}).click();
     await get('#edrestyle').press('Enter');await get('#edcancel').waitFor();await get('#edcancel').press('Enter');
     await get('#edinfo').getByText(/Restyle cancelled/).waitFor();assert.equal(await get('#edcancel').isVisible(),false);
@@ -324,7 +324,7 @@ MEETING_RACES = r"""
     // Hold the server response past the old interval. No second poll may start.
     await page.waitForTimeout(1150);assert.equal(liveReads,1);
     await get('[data-mid="42"]').press('Enter');await detail.promise;
-    await tool('Edit photo');await get('#eddrop').waitFor();
+    await tool('Image Editor');await get('#eddrop').waitFor();
     const delivered=Promise.all([page.waitForResponse(r=>r.url().includes('/meetings/live')),
       page.waitForResponse(r=>r.url().endsWith('/meetings/42'))]);
     releaseLive.resolve();releaseDetail.resolve();for(const r of await delivered)await r.finished();
@@ -339,7 +339,7 @@ VOICE_REPORT = r"""
       if(p.endsWith('/stop')){stops++;return reply(r,{active:false});}
       return reply(r,{state:'off',active:false,turns:[]});
     });
-    await tool('Talk to Capy');await get('#tend').getByText('Try again').waitFor();
+    await tool('Voice conversation');await get('#tend').getByText('Try again').waitFor();
     await get('#tend').press('Enter');await get('#tend').getByText('Start again').waitFor();
     await get('#tend').press('Enter');await get('#tend').getByText('Start again').waitFor();
     assert.equal(starts,3);assert.equal(stops,0);await narrow();

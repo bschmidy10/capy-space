@@ -79,7 +79,7 @@ async function handle(q, mode, voice = false, image = null, windowSource = null)
     request: kind === "chat" ? new AbortController() : null,
     generation: kind === "chat" ? {question:q, image:null, deep:!!hub.deep, web:!!hub.web} : null };
   appendChatTurn({role:"user", content:q, question:q}, msg);
-  const label = { chat: "", recall: "Saved history", files: "File search", shots: "Screenshots", create: "Image Creator", settings: window.capyRuntimePlatform === "macos" ? "System Settings" : "Windows Settings",
+  const label = { chat: "", recall: "Saved history", files: "File search", shots: "Screenshots", create: capyDestinationName("create"), settings: capyDestinationName("settings"),
     meetstart: "Meeting notes", meetstop: "Meeting notes", meetask: "Meeting notes", askfiles: "Indexed files" }[kind];
   msg.via = label || "";
   await finishAnswer(msg, () => {
@@ -102,7 +102,7 @@ async function restartChatAnswer(answer, scoresOnly = false) {
   const index = hub.chat.indexOf(answer);
   if (index < 0) return;
   const {question, image} = answer.generation;
-  clearInterval(answer.liveTimer);
+  stopLive(answer);
   const next = {role:"assistant", content:"", html:thinking(), via:answer.via, pinned:answer.pinned,
     privateContext:answer.privateContext, generation:answer.generation, pending:true, request:new AbortController()};
   hub.chat[index] = next;

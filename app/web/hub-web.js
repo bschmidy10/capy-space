@@ -92,18 +92,21 @@ function citeLinks(html, src) {
   });
 }
 
-function watchLive(msg) {  // live games refresh themselves every 30 s while the message is on screen
+// Live games refresh themselves every 30 s while their answer is on screen. The poll pauses while Capy is hidden and
+// while the answer sits in another branch or off the page, and it ends once the answer is gone from every branch.
+function stopLive(msg) { msg?.liveTimer?.stop?.(); if (msg) msg.liveTimer = null; }
+function watchLive(msg) {
   if (msg.web?.kind === "scoreboard") return;
   const card = (msg.web?.cards || []).find((c) => c.type === "scores" && c.live && c.live.ids.length);
   if (!card || msg.liveTimer) return;
-  msg.liveTimer = setInterval(async () => {
+  msg.liveTimer = schedulePoll(async () => {
+    const kept = hub.chat.includes(msg) || hub.branches.some((branch) => branch.includes(msg));
+    if (!kept) { msg.liveTimer = null; return false; }
+    if (!document.getElementById(`m${hub.chat.indexOf(msg)}`)) return;  // another branch or page: wait
+    const r = await api(`/api/web/live?league=${encodeURIComponent(card.live.league)}&ids=${card.live.ids.join(",")}`);
+    (r.games || []).forEach((g) => { const i = card.games.findIndex((x) => x.id === g.id); if (i >= 0) card.games[i] = g; });
     const el = document.getElementById(`m${hub.chat.indexOf(msg)}`);
-    if (!el) { clearInterval(msg.liveTimer); msg.liveTimer = null; return; }
-    try {
-      const r = await api(`/api/web/live?league=${encodeURIComponent(card.live.league)}&ids=${card.live.ids.join(",")}`);
-      (r.games || []).forEach((g) => { const i = card.games.findIndex((x) => x.id === g.id); if (i >= 0) card.games[i] = g; });
-      if (!card.games.some((g) => g.state === "in" || g.state === "pre")) { clearInterval(msg.liveTimer); msg.liveTimer = null; }
-      el.innerHTML = aiBody(msg);
-    } catch { /* try again next time */ }
+    if (el) el.innerHTML = aiBody(msg);
+    if (!card.games.some((g) => g.state === "in" || g.state === "pre")) { msg.liveTimer = null; return false; }
   }, 30000);
 }

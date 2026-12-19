@@ -1149,11 +1149,32 @@ async function renderSelfcheck() {
         `<li>${esc(s.name)} <span class="muted">· ${esc(s.why)} · ${esc(s.source)}</span></li>`).join("")}</ul>`
         : `<div class="muted" style="margin-top:4px">${M ? "You're up to date." : ""}</div>`}</div>
     <label class="row" style="margin-top:8px;color:var(--muted)"><input type="checkbox" id="scmodels" ${prefs.model_updates !== false ? "checked" : ""}> Look for newer models during the weekly check</label>` : ""}</div>`;
-  $("#scrun").addEventListener("click", async () => {
-    await api("/api/selfcheck/run", {}); renderSelfcheck();
-    const t = setInterval(async () => { const s = await api("/api/selfcheck"); if (!s.running) { clearInterval(t); renderSelfcheck(); } }, 2000);
+  $("#scrun").addEventListener("click", async (e) => {
+    const button = e.currentTarget;
+    if (button.disabled) return;
+    button.disabled = true;
+    try { await api("/api/selfcheck/run", {}); }
+    catch (error) { button.disabled = false; return showActionError(button, error, "Couldn’t start the check. Try again."); }
+    watchSelfcheck();
+    renderSelfcheck();
   });
-  $("#scmodels")?.addEventListener("change", (e) => api("/api/prefs/all", { model_updates: e.target.checked }));
+  $("#scmodels")?.addEventListener("change", (e) => api("/api/prefs/all", { model_updates: e.target.checked })
+    .catch(error => { e.target.checked = !e.target.checked; showActionError(e.target.closest("label"), error, "Couldn’t save that. Try again."); }));
+  if (r.running) watchSelfcheck();
+}
+
+// One poll at a time while a self-check runs, however often Run now is pressed; it ends with the check or the page.
+let selfcheckWatch = null;
+function watchSelfcheck() {
+  if (selfcheckWatch) return;
+  selfcheckWatch = schedulePoll(async () => {
+    if (!$("#scbox")?.isConnected) { selfcheckWatch = null; return false; }
+    const s = await api("/api/selfcheck");
+    if (s.running) return;
+    selfcheckWatch = null;
+    renderSelfcheck();
+    return false;
+  }, 2000);
 }
 
 // ---------------------------------------------------------------- encrypted backup & restore
@@ -1181,20 +1202,22 @@ async function renderBackup() {
     <div class="row" style="margin-top:12px"><button class="btn" id="bkpick">Restore from another file…</button>
       <span class="muted">Existing history stays in place. The restore prompt lets you choose whether to replace current settings.</span></div></div>`;
   const poll = () => {
-    const timer = setInterval(async () => {
-      if (!el.isConnected) { clearInterval(timer); return; }
+    schedulePoll(async () => {
+      if (!el.isConnected) return false;
       const s = await api("/api/backup/status");
-      if (!el.isConnected) { clearInterval(timer); return; }
+      if (!el.isConnected) return false;
       if (s.job.state !== "running") {
-        clearInterval(timer);
         renderBackup();
         if ($("#prefs-selfcheck")?.open && !$("#prefs-advanced")?.hidden) renderSelfcheck();
-      } else {
-        el.querySelector("#bkmsg").innerHTML = `<span class="spinner"></span>${s.job.kind === "restore" ? "Restoring" : "Backing up"}: ${esc(s.job.phase || "")} ${s.job.total ? `${s.job.done}/${s.job.total}` : ""}`;
+        return false;
       }
+      el.querySelector("#bkmsg").innerHTML = `<span class="spinner"></span>${s.job.kind === "restore" ? "Restoring" : "Backing up"}: ${esc(s.job.phase || "")} ${s.job.total ? `${s.job.done}/${s.job.total}` : ""}`;
     }, 800);
   };
-  $("#bkfolder").addEventListener("click", async () => { const x = await api("/api/backup/browse", { mode: "folder" }); if (x.path) renderBackup(); });
+  const backupFailed = error => { if ($("#bkmsg")) $("#bkmsg").textContent = error.message; };
+  $("#bkfolder").addEventListener("click", async () => {
+    try { const x = await api("/api/backup/browse", { mode: "folder" }); if (x.path) renderBackup(); } catch (error) { backupFailed(error); }
+  });
   $("#bkgo").addEventListener("click", async () => {
     const pw = $("#bkpw").value, pw2 = $("#bkpw2").value;
     if (pw.length < 8) return ($("#bkmsg").textContent = "Use a passphrase of at least 8 characters.");
@@ -1208,8 +1231,10 @@ async function renderBackup() {
     try { await api("/api/backup/restore", { path, passphrase: pw, settings }); poll(); } catch (e) { $("#bkmsg").textContent = e.message; }
   };
   el.querySelectorAll("[data-bkrestore]").forEach((b) => b.addEventListener("click", () => restore(b.dataset.bkrestore)));
-  el.querySelectorAll("[data-bkshow]").forEach((b) => b.addEventListener("click", () => api("/api/backup/reveal", { path: b.dataset.bkshow })));
-  $("#bkpick").addEventListener("click", async () => { const x = await api("/api/backup/browse", { mode: "file" }); if (x.path) restore(x.path); });
+  el.querySelectorAll("[data-bkshow]").forEach((b) => b.addEventListener("click", () => api("/api/backup/reveal", { path: b.dataset.bkshow }).catch(backupFailed)));
+  $("#bkpick").addEventListener("click", async () => {
+    try { const x = await api("/api/backup/browse", { mode: "file" }); if (x.path) restore(x.path); } catch (error) { backupFailed(error); }
+  });
   if (busy) poll();
 }
 
@@ -1235,10 +1260,25 @@ async function renderMemory() {
       `<div class="muted">Nothing yet. Try telling Capy “remember that I prefer metric units” or “my team is the Lakers”.</div>`}</div>
     <div class="row" style="gap:6px;margin-top:8px"><input id="memadd" class="hkrec" style="flex:1" placeholder="Add something for Capy to remember…">
       <button class="btn" type="button" id="memaddbtn">Remember</button>
-      <button class="btn danger" type="button" id="memclear" ${s.items.length || prof.length ? "" : "disabled"}>Forget everything</button></div>`;
-  box.querySelectorAll("[data-memdel]").forEach((b) => b.addEventListener("click", async () => { await api("/api/memory/delete", { id: b.dataset.memdel }); renderMemory(); }));
-  $("#memaddbtn").addEventListener("click", async () => { const t = $("#memadd").value.trim(); if (t) { await api("/api/memory/add", { text: t }); renderMemory(); } });
-  $("#memclear").addEventListener("click", async () => { if (confirm("Forget everything Capy remembers about you? This can't be undone.")) { await api("/api/memory/clear", {}); renderMemory(); } });
+      <button class="btn danger" type="button" id="memclear" ${s.items.length || prof.length ? "" : "disabled"}>Forget everything</button></div>
+    <div class="muted" role="status" id="memstatus"></div>`;
+  // Every change re-reads the list; a refused one (locked, server error) says why instead of doing nothing.
+  const change = async (button, path, body, fallback) => {
+    if (button.disabled) return;
+    button.disabled = true;
+    try { await api(path, body); await renderMemory(); }
+    catch (error) { button.disabled = false; reportError(error, $("#memstatus"), fallback); }
+  };
+  box.querySelectorAll("[data-memdel]").forEach((b) => b.addEventListener("click", () =>
+    change(b, "/api/memory/delete", { id: b.dataset.memdel }, "Couldn’t forget that. Try again.")));
+  $("#memaddbtn").addEventListener("click", (e) => {
+    const t = $("#memadd").value.trim();
+    if (t) change(e.currentTarget, "/api/memory/add", { text: t }, "Couldn’t remember that. Try again.");
+  });
+  $("#memclear").addEventListener("click", (e) => {
+    if (confirm("Forget everything Capy remembers about you? This can't be undone."))
+      change(e.currentTarget, "/api/memory/clear", {}, "Couldn’t clear the memory. Try again.");
+  });
 }
 
 // ---------------------------------------------------------------- Self-Improvement Memory (Preferences)
@@ -1289,10 +1329,15 @@ async function renderSim() {
       b.disabled = false;
     }
   }));
-  $("#simapprove")?.addEventListener("click", async () => { await api("/api/sim/approve", {}); renderSim(); });
-  $("#simreject")?.addEventListener("click", async () => { const note = prompt("Why not? (optional - SIM remembers this)"); if (note === null) return; await api("/api/sim/reject", { note }); renderSim(); });
-  $("#simrun")?.addEventListener("click", async () => { await api("/api/sim/run", {}); setTimeout(renderSim, 800); });
-  $("#simrevert")?.addEventListener("click", async () => { if (confirm("Undo the last harness change? (Its record stays in the memory.)")) { await api("/api/sim/revert", {}); renderSim(); } });
+  const simAction = async (button, path, body, after = renderSim) => {
+    button.disabled = true;
+    try { await api(path, body); after(); }
+    catch (error) { button.disabled = false; showActionError(button, error, "That didn’t work. Try again."); }
+  };
+  $("#simapprove")?.addEventListener("click", (e) => simAction(e.currentTarget, "/api/sim/approve", {}));
+  $("#simreject")?.addEventListener("click", (e) => { const note = prompt("Why not? (optional - SIM remembers this)"); if (note === null) return; simAction(e.currentTarget, "/api/sim/reject", { note }); });
+  $("#simrun")?.addEventListener("click", (e) => simAction(e.currentTarget, "/api/sim/run", {}, () => setTimeout(renderSim, 800)));
+  $("#simrevert")?.addEventListener("click", (e) => { if (confirm("Undo the last harness change? (Its record stays in the memory.)")) simAction(e.currentTarget, "/api/sim/revert", {}); });
   if (s.running) setTimeout(() => { if (document.body.contains(box)) renderSim(); }, 3000);
 }
 

@@ -219,7 +219,10 @@ async function refreshStatus() {
     const s = await api("/api/status");
     if (momentCheck < lastStatusResponse) return;
     lastStatusResponse = momentCheck;
-    if (s.platform) window.capyRuntimePlatform = s.platform;
+    if (s.platform && s.platform !== window.capyRuntimePlatform) {
+      window.capyRuntimePlatform = s.platform;
+      applyDestinationNames();  // "Mac settings" or "Windows settings"
+    }
     if (typeof s.review_model_available === "boolean") {
       window.capyReviewModelAvailable = s.review_model_available;
       const deep = $("#hubdeep");
@@ -382,8 +385,7 @@ $("#toggle").addEventListener("click", async () => {
   try {
     await setScreenHistoryPaused(!$("#toggle").dataset.paused);
   } catch (error) {
-    try { feedback.textContent = JSON.parse(error.message).error || "Couldn’t change screen history."; }
-    catch { feedback.textContent = "Couldn’t change screen history."; }
+    feedback.textContent = error.message || "Couldn’t change screen history.";
   }
 });
 $("#menuBtn").addEventListener("click", () => $("#menu").classList.toggle("open"));
@@ -477,9 +479,4 @@ if (startQ && !["files","find","capyfind","askfiles"].includes(params.get("view"
 else if (mode === "files") main.innerHTML = `<div class="empty">Describe the file or picture you want, then press Enter.</div>`;
 else if (!params.get("view")) window.addEventListener("DOMContentLoaded", () => showHome(), {once:true});  // open on Ask Capy
 refreshStatus();
-setInterval(() => {
-  if (!document.hidden && !document.body.classList.contains("overlay-hidden")) refreshStatus();
-}, 5000);
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && !document.body.classList.contains("overlay-hidden")) refreshStatus();
-});
+schedulePoll(refreshStatus, 5000);  // paused while Capy is hidden; runs as soon as it shows again

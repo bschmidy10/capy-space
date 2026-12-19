@@ -215,14 +215,42 @@ window.fetch = async (url, opts) => {
 };
 
 let navRevision = 0;
+// One table of destination names. Page titles, the sidebar, the command palette and tool list, the answer modes and
+// the home shortcuts all read it, so a page has the same name everywhere (DESIGN.md: matching names).
 const workspaceNames = {
   home:T("Ask Capy"), timeline:T("Screen history"), files:T("Files"), clipboard:T("Clipboard"), snippets:T("Snippets"), tools:T("All tools"),
   capyplugins:T("Plugins"), prefs:T("Settings"), capyshield:T("Capy Shield"), create:T("Image Creator"),
-  meetings:T("Meeting notes"), agent:T("Do it for me"), captions:T("Live Captions"), talk:T("Voice"),
-  scoreboard:T("Live scores"), capysend:T("Capy Send"), filefix:T("Quick file fixes"), camera:T("Camera"), edit:T("Image Editor"), upscale:T("Upscale"),
+  meetings:T("Meeting notes"), agent:T("Do it for me"), captions:T("Live captions"), talk:T("Voice conversation"),
+  scoreboard:T("Sports scores"), capysend:T("Capy Send"), filefix:T("Quick file fixes"), camera:T("Camera effects"), edit:T("Image Editor"), upscale:T("Upscale"),
   recall:T("Ask about history"), settings:T("Device settings"), whatsnew:T("What's new"),
   keepawake:T("Keep awake"), appcleaner:T("Uninstall apps"), timespent:T("Where my time went"),
 };
+const otherDestinationNames = {context:T("Ask about a window"), clicktodo:T("Click to Do"), report:T("Report a problem")};
+// "Settings" alone is Capy's own; the computer's settings are named after the platform.
+function deviceSettingsName() {
+  const platform = window.capyRuntimePlatform || window.chrome?.webview?.platform ||
+    (/Mac/.test(navigator.platform) ? "macos" : /Win/.test(navigator.platform) ? "windows" : "");
+  return platform === "macos" ? T("Mac settings") : platform === "windows" ? T("Windows settings") : T("Device settings");
+}
+function capyDestinationName(id) {
+  if (id === "settings") return deviceSettingsName();
+  return workspaceNames[id] || otherDestinationNames[id] || "";
+}
+// The tool list and the palette's pages take their labels from the table ("Tools" in the sidebar is a section name).
+function applyDestinationNames() {
+  for (const button of document.querySelectorAll("#toolGroups [data-nav], #workspaceDestinations [data-launch]")) {
+    const id = button.dataset.nav || button.dataset.launch, name = capyDestinationName(id);
+    if (!name || id === "tools") continue;
+    const label = button.querySelector(".lbl, .command-name") || button;
+    if (label === button) {
+      // Keep the icon the shell adds in front of the text.
+      const text = [...button.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+      if (text) text.textContent = name; else button.append(name);
+    } else label.textContent = name;
+    if (button.title) button.title = name;
+  }
+}
+applyDestinationNames();
 const workspaceBack = document.getElementById("workspaceBack");
 const workspaceForward = document.getElementById("workspaceForward");
 const commandOnMac = /Mac/.test(navigator.platform);
@@ -320,7 +348,7 @@ function setNav(id) {
     main.classList.add("page-enter");
   }
   navRevision++;
-  document.getElementById("workspaceTitle").textContent = workspaceNames[id] || T("Capy Space");
+  document.getElementById("workspaceTitle").textContent = capyDestinationName(id) || T("Capy Space");
   document.body.dataset.workspace = id;
   if (Object.hasOwn(workspaceNames, id) && workspaceTrail[workspaceIndex]?.id !== id) {
     workspaceTrail.splice(workspaceIndex + 1, workspaceTrail.length, {id, state:null});
@@ -572,7 +600,7 @@ function openShellDestination(id, state = null) {
     captions: () => openTile("captions"), settings: () => openTile("settings"), camera: () => openTile("camera"),
     capyplugins: () => openTile("capyplugins"), capysend: () => openTile("capysend"), capyfind: () => openTile("capyfind"), capyshield: () => openTile("capyshield"),
     talk: () => showTalk(), prefs: () => showPrefs(), clipboard: () => showClipboard(state?.query || "", state?.selected), agent: () => showAgent(),
-    snippets: () => showSnippets(state?.query || ""),
+    snippets: () => showSnippets(state?.query || ""), filefix: () => openTile("filefix"),
   }[id];
   return go?.();
 }

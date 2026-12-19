@@ -7,7 +7,9 @@ const HOTKEY_LABEL = (k) => !k ? "" : k === "copilot" ? "Copilot key" : k.split(
 
 // Windows and Mac can search, change and open device settings; Linux can't yet.
 const settingsHere = () => !window.capyRuntimePlatform || ["windows", "macos"].includes(window.capyRuntimePlatform);
-const MODES = [["auto", "Auto"], ["chat", "Chat"], ["files", "Files"], ["recall", "History"], ["create", "Create image"], ["settings", "Settings"]];
+// Answer modes that are also pages take the page's name (ui.js capyDestinationName); "settings" is the device's.
+const MODES = [["auto", T("Auto")], ["chat", T("Chat")], ["files", capyDestinationName("files")], ["recall", capyDestinationName("timeline")],
+  ["create", capyDestinationName("create")], ["settings", ""]];
 const PLACEHOLDER = {
   files: "Find a file or ask about its contents…",
   recall: "Ask about something you saw or saved…",
@@ -215,7 +217,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
       <textarea id="hubq" aria-label="Ask Capy" aria-describedby="${localItem ? "localItemLabel draftSourcePolicy" : "draftSourcePolicy"}" rows="2" placeholder="${esc(PLACEHOLDER[hub.mode] || DEFAULT_PLACEHOLDER)}"></textarea>
       <div class="askbar">
         ${localItem ? "" : `<div class="composer-source-controls">
-          <label class="mode-picker">${icon("chat")}<select class="compact-mode" id="compactMode" aria-label="Answer mode">${modes.map(([v, label]) => `<option value="${v}" ${hub.mode === v ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+          <label class="mode-picker">${icon("chat")}<select class="compact-mode" id="compactMode" aria-label="Answer mode">${modes.map(([v, label]) => `<option value="${v}" ${hub.mode === v ? "selected" : ""}>${esc(label || capyDestinationName(v))}</option>`).join("")}</select></label>
           <button class="btn composer-context" type="button" id="hubscr" aria-haspopup="dialog" aria-controls="windowContextReview">${icon("screen")}<span>Add current window</span></button>
         </div>`}
         <div class="row">${localItem ? "" : `<span id="hubimg"></span>
@@ -227,16 +229,14 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
           <button type="button" id="hubweb" class="${hub.web ? "on" : ""}" aria-pressed="${!!hub.web}" title="Request web sources when Shield permits">${icon("globe")} Use web sources</button>
           <button type="button" id="hubdeep" aria-pressed="${!!hub.deep}" ${window.capyReviewModelAvailable === false ? "hidden" : ""}>${icon("brain")} Deep think</button>
           <button type="button" id="hubspk" aria-pressed="${!!hub.speak}">${icon("speaker")} Read aloud</button>
-          <button type="button" id="hubtalk">${icon("talk")} Voice conversation</button>
+          <button type="button" id="hubtalk">${icon("talk")} ${esc(capyDestinationName("talk"))}</button>
         </div>`}
         <button class="btn go" type="submit">Send<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button></div></div>
       <div id="attachmentStatus" class="muted" role="status"></div>
       <p class="draft-source-policy" id="draftSourcePolicy">${localItem ? "On-device answer from the attached item" : "Checking answer sources…"}</p>
     </form>
     ${localItem || document.body.classList.contains("overlay") ? "" : `<nav class="home-shortcuts" aria-label="Quick access">
-      <button type="button" data-home-destination="files">${icon("files")}Find files</button>
-      <button type="button" data-home-destination="meetings">${icon("meetings")}Meeting notes</button>
-      <button type="button" data-home-destination="create">${icon("create")}Create image</button>
+      ${["files", "meetings", "create"].map(id => `<button type="button" data-home-destination="${id}">${icon(id)}${esc(capyDestinationName(id))}</button>`).join("")}
     </nav>`}</div>
     ${localItem ? "" : `<dialog id="windowContextReview" aria-labelledby="windowContextTitle">
         <h2 id="windowContextTitle">Add current window</h2>
@@ -292,7 +292,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   $("#chatArchiveOpen").onclick = showChatArchive;
   $("#chatNew").onclick = () => {
     if (hub.branches.length && !confirm("Start a new chat and close the current branches?")) return;
-    hub.branches.forEach(branch => branch.forEach(message => clearInterval(message.liveTimer)));
+    hub.branches.forEach(branch => branch.forEach(stopLive));
     hub.branches = [];
     discardChatFrom(0);
     q.focus({preventScroll:true});
@@ -570,7 +570,7 @@ function failedReply(msg, error, question, mode, image = null) {
 function discardChatFrom(index) {
   for (const message of hub.chat.splice(index)) {
     message.request?.abort();
-    clearInterval(message.liveTimer);
+    stopLive(message);
   }
   renderConv();
 }
@@ -585,7 +585,7 @@ window.syncCapyChatAccess = (unlocked, force = false) => {
   $("#chatAttachmentPreview")?.close();
   $("#capySourcePassage")?.close();
   window.clearCapyWorkspaceFilters?.();
-  hub.branches.forEach(branch => branch.forEach(message => clearInterval(message.liveTimer)));
+  hub.branches.forEach(branch => branch.forEach(stopLive));
   hub.branches = [];
   if (hub.image) setImage(null);
   const first = hub.chat.findIndex(message => message.privateContext || message.pending);

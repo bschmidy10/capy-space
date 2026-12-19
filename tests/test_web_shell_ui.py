@@ -719,7 +719,7 @@ async function checkHistoryStatus(page, proof) {
       await retry.press("Enter"); assert.equal(await catalog.getByRole("button").count(),total);
       await page.emulateMedia({forcedColors:"active",reducedMotion:"reduce"});
       await search.fill("background");await search.press("ArrowDown");
-      assert.ok(await catalog.getByRole("button",{name:"Edit photo",exact:true}).evaluate(b=>b===document.activeElement));
+      assert.ok(await catalog.getByRole("button",{name:"Image Editor",exact:true}).evaluate(b=>b===document.activeElement));
       assert.ok(await fits());
       assert.deepEqual(await page.evaluate(()=>fixture.writes),["/api/hub/trigger","/api/hub/trigger","/api/utilities/plugins/status"]);
       await page.goto("https://shell.invalid/?view=prefs");await el("#preferences").waitFor();
@@ -855,7 +855,7 @@ async function checkHistoryStatus(page, proof) {
       await page.evaluate(()=>showTools());
       const catalog = el(".tools-catalog");
       await catalog.getByRole("button",{name:"Live captions",exact:true}).waitFor();
-      for (const name of ["Camera effects", "Change Windows settings"]) {
+      for (const name of ["Camera effects", "Windows settings"]) {
         assert.equal(await catalog.getByRole("button",{name,exact:true}).count(),0);
       }
       assert.equal(await catalog.getByRole("button",{name:"Click to Do",exact:true}).count(),1);

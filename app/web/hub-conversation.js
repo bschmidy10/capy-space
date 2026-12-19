@@ -250,6 +250,7 @@ function mountChatDetails() {
       hub.chat = hub.chat.slice(0, hub.chat.indexOf(answer) + 1).map(message => ({...message, liveTimer:null}));
       picker.value = "latest";
       renderConv();
+      hub.chat.forEach(watchLive);  // the copy's live scores keep refreshing too
       $("#hubq").focus({preventScroll:true});
       announcement.textContent = "Branch started. Use the conversation selector to return to the original.";
     } else if (action === "copy-markdown" && answer.content && !answer.pending) {
@@ -261,10 +262,7 @@ function mountChatDetails() {
       report("Sending to Apple Notes…");
       let message = "Added to Apple Notes, in the Capy Space folder.";
       try { await api("/api/export/notes", chatAnswerMarkdown(answer)); }
-      catch (error) {
-        try { message = JSON.parse(error.message).error; } catch { message = ""; }
-        message ||= "Couldn’t reach Apple Notes. Try again.";
-      }
+      catch (error) { message = error.message || "Couldn’t reach Apple Notes. Try again."; }
       if (row.isConnected) report(message);
     } else if (action === "export" && answer.content && !answer.pending && !hub.temporary) {
       exportChatAnswer(answer);
@@ -307,7 +305,7 @@ function mountRecentImageJobs(recent) {
   const queue = $("#chatImageQueue");
   let queueRequest = false;
   const poll = async () => {
-    if (!recent.open || !recent.offsetParent || queueRequest || document.hidden || document.body.classList.contains("overlay-hidden")) return;
+    if (!recent.open || !recent.offsetParent || queueRequest) return;
     queueRequest = true;
     try {
       const jobs = await api("/api/create/queue");
@@ -335,9 +333,9 @@ function mountRecentImageJobs(recent) {
     } catch { /* Keep the last observed queue if a poll failed. */ }
     finally { queueRequest = false; }
   };
-  const timer = setInterval(poll, 5000);
+  const timer = schedulePoll(poll, 5000);  // paused while Capy is hidden
   recent.ontoggle = () => { if (recent.open) { renderRecent(); poll(); } };
-  return () => clearInterval(timer);
+  return () => timer.stop();
 }
 
 function updateChatDetails() {
@@ -606,11 +604,7 @@ document.addEventListener("click", async (e) => {  // a promise: Add to Reminder
   const act = b.dataset.promise, id = b.dataset.pid;
   b.disabled = true;
   let r = null;
-  try { r = await api(`/api/promises/${encodeURIComponent(id)}/${act}`, {}); } catch (err) {
-    let text = String(err.message || err);
-    try { text = JSON.parse(text).error || (JSON.parse(text).locked ? "Unlock Capy Space first." : text); } catch { /* plain text */ }
-    r = { error: text };
-  }
+  try { r = await api(`/api/promises/${encodeURIComponent(id)}/${act}`, {}); } catch (err) { r = { error: err.message }; }
   const each = (f) => hub.chat.forEach((m) => [...(m.briefing?.promises || []), ...(m.promises?.items || [])].forEach((p) => { if (p.id === id) f(p); }));
   each((p) => {
     p.error = r && r.error ? r.error : "";
@@ -625,16 +619,20 @@ document.addEventListener("click", async (e) => {  // a promise: Add to Reminder
 
 document.addEventListener("click", async (e) => {  // a reminder in the briefing: done -> forgotten
   const b = e.target.closest("[data-remdone]");
-  if (!b) return;
-  await api("/api/memory/delete", { id: b.dataset.remdone });
+  if (!b || b.disabled) return;
+  b.disabled = true;
+  try { await api("/api/memory/delete", { id: b.dataset.remdone }); }
+  catch (error) { b.disabled = false; return showActionError(b, error, "Couldn’t mark the reminder done. Try again."); }
   hub.chat.forEach((m) => (m.briefing?.reminders || []).forEach((r) => { if (r.id === b.dataset.remdone) r.done = true; }));
   renderConv();
 });
 
 document.addEventListener("click", async (e) => {  // undo a memory right from the chat
   const b = e.target.closest("[data-memundo]");
-  if (!b) return;
-  await api("/api/memory/delete", { id: b.dataset.memundo });
+  if (!b || b.disabled) return;
+  b.disabled = true;
+  try { await api("/api/memory/delete", { id: b.dataset.memundo }); }
+  catch (error) { b.disabled = false; return showActionError(b, error, "Couldn’t undo. Try again."); }
   hub.chat.forEach((m) => (m.mem || []).forEach((x) => { if (x.id === b.dataset.memundo) x.undone = true; }));
   renderConv();
 });

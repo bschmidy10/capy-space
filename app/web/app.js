@@ -13,12 +13,81 @@ const fmtDay = (ts) => new Date(ts * 1000).toLocaleDateString([], { weekday: "lo
 const fmtFull = (ts) => new Date(ts * 1000).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
 const appName = (a) => (a || "").replace(/\.exe$/i, "");
 
+// A refused request throws an Error whose message is readable: the server's {"error"} when it sent one, never raw
+// JSON. The error also carries the HTTP status (.status) and the parsed reply (.data) for callers that need them.
+function apiError(status, text) {
+  let data = null;
+  try { data = JSON.parse(text); } catch { /* plain text */ }
+  const reply = data && typeof data === "object" ? data : null;
+  const message = (typeof reply?.error === "string" && reply.error) ||
+    (reply?.locked || status === 423 ? T("Capy Space is locked. Unlock it and try again.") : "") ||
+    (!reply && text && text.length < 300 && !/^\s*</.test(text) ? text.trim() : "") ||
+    T("Something went wrong (HTTP {status}). Try again.", {status});
+  const error = new Error(message);
+  error.status = status;
+  error.data = reply;
+  return error;
+}
 async function api(path, body) {
   const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" }, body: JSON.stringify(body) };
   const r = await fetch(path, opt);
-  if (!r.ok) throw new Error((await r.text()) || r.status);
+  if (!r.ok) throw apiError(r.status, await r.text().catch(() => ""));
   return r.json();
 }
+// Shows a failed action's message: in `target` (a status element) when given and on screen, otherwise in an alert.
+function reportError(error, target = null, fallback = "") {
+  const message = error?.message || fallback || T("Something went wrong. Try again.");
+  if (target?.isConnected) target.textContent = message;
+  else alert(message);
+}
+// Shows a failed action's message right after the control that started it (replacing an earlier one).
+function showActionError(control, error, fallback = "") {
+  if (!control?.isConnected) return;
+  const next = control.nextElementSibling;
+  const note = next?.classList.contains("action-error") ? next : document.createElement("span");
+  note.className = "muted action-error";
+  note.setAttribute("role", "alert");
+  note.textContent = " " + (error?.message || fallback || T("Something went wrong. Try again."));
+  if (note !== next) control.after(note);
+}
+
+// ---------------------------------------------------------------- repeating checks
+// One scheduler for the page's polls. A poll runs every `ms` while Capy is on screen. While it is hidden (the overlay
+// or menu-bar window is closed, or the window is minimised) nothing runs, and a poll that came due meanwhile runs as soon
+// as Capy shows again. A poll never overlaps itself, a failed run is retried next time, and a task that returns false
+// ends its poll. schedulePoll returns {stop(), now()}.
+const capyPolls = new Set();
+const capyOnScreen = () => !document.hidden && !document.body.classList.contains("overlay-hidden");
+function schedulePoll(task, ms, {immediate = false} = {}) {
+  const poll = {timer: 0, running: false, stopped: false, last: immediate ? 0 : Date.now()};
+  const arm = () => {
+    clearTimeout(poll.timer);
+    poll.timer = 0;
+    if (poll.stopped || poll.running || !capyOnScreen()) return;
+    poll.timer = setTimeout(run, Math.max(0, ms - (Date.now() - poll.last)));
+  };
+  async function run() {
+    poll.timer = 0;
+    if (poll.stopped || poll.running || !capyOnScreen()) return;
+    poll.running = true;
+    poll.last = Date.now();
+    let keep = true;
+    try { keep = (await task()) !== false; } catch { /* try again next time */ }
+    poll.running = false;
+    if (!keep) handle.stop(); else arm();
+  }
+  poll.arm = arm;
+  const handle = {
+    stop() { poll.stopped = true; clearTimeout(poll.timer); poll.timer = 0; capyPolls.delete(poll); },
+    now() { poll.last = 0; arm(); },
+  };
+  capyPolls.add(poll);
+  arm();
+  return handle;
+}
+function resumePolls() { for (const poll of capyPolls) poll.arm(); }
+document.addEventListener("visibilitychange", resumePolls);
+new MutationObserver(resumePolls).observe(document.body, {attributes: true, attributeFilter: ["class"]});
 
 function snapshotImageUrl(id, capturedAt, thumbnail = false) {
   return `/img/${id}${thumbnail ? "_t" : ""}?captured_at=${encodeURIComponent(capturedAt)}`;

@@ -101,9 +101,7 @@ async function renderRecorder() {
         if (start.isConnected) {
           start.disabled = false;
           start.textContent = "Try starting notes again";
-          let message;
-          try { message = JSON.parse(error.message).error; } catch {}
-          note.textContent = message || "Couldn’t start recording. Check microphone and system audio permissions.";
+          note.textContent = error.message || "Couldn’t start recording. Check microphone and system audio permissions.";
         }
         return;
       } finally { delete box.dataset.pending; }
@@ -261,9 +259,7 @@ async function showMeeting(id, focusAt = null) {
       await navigator.clipboard.writeText(await response.text());
       if (status.isConnected) status.textContent = kind === "copy" ? "Notes copied as Markdown." : "Notes and transcript copied.";
     } catch (error) {
-      let message;
-      try { message = JSON.parse(error.message).error; } catch {}
-      if (status.isConnected) status.textContent = message || (kind === "notes" ? "Couldn’t reach Apple Notes. Try again." : "Couldn’t copy. Try again.");
+      if (status.isConnected) status.textContent = error.message || (kind === "notes" ? "Couldn’t reach Apple Notes. Try again." : "Couldn’t copy. Try again.");
     }
   });
   const redo = async event => {

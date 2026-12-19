@@ -4,21 +4,50 @@
 
 // ---------------------------------------------------------------- voice: mic button, Copilot-key inbox, spoken replies
 hub.speak = localStorage.mrSpeak === "1";
+// Dictation. The level meter polls while recording; leaving Ask Capy (the composer goes away) or hiding Capy ends the
+// recording and drops what was said, so the microphone never stays open behind your back.
+function micIdle(b) {
+  if (!b) return;
+  b.style.boxShadow = ""; b.classList.remove("rec"); b.disabled = false; b.innerHTML = icon("mic");
+}
+function endRecording(b) {
+  hub.recording = false;
+  hub.meter?.stop(); hub.meter = null;
+  hub.micWatch?.disconnect(); hub.micWatch = null;
+  micIdle(b);
+}
+function abandonRecording() {
+  if (!hub.recording) return;
+  endRecording($("#hubmic"));
+  api("/api/voice/stop", {}).catch(() => {});  // close the microphone; the words aren't used
+}
 async function micToggle() {
   const b = $("#hubmic");
+  if (!b || b.disabled) return;
   if (!hub.recording) {
     hub.recording = true; b.classList.add("rec"); b.innerHTML = icon("stop") + `<span style="margin-left:6px">${TH("Stop")}</span>`;
-    try { await api("/api/voice/start", {}); } catch (e) { hub.recording = false; b.classList.remove("rec"); b.innerHTML = icon("mic"); return alert(e.message); }
-    hub.meter = setInterval(async () => { const s = await api("/api/voice/status"); b.style.boxShadow = `0 0 0 ${2 + Math.round(s.level * 10)}px rgba(255,93,93,.35)`; }, 200);
+    try { await api("/api/voice/start", {}); } catch (e) { endRecording(b); return alert(e.message); }
+    if (!hub.recording) return;
+    if (!b.isConnected || !capyOnScreen()) return abandonRecording();
+    hub.meter = schedulePoll(async () => {
+      const s = await api("/api/voice/status");
+      if (b.isConnected && hub.recording) b.style.boxShadow = `0 0 0 ${2 + Math.round((Number(s.level) || 0) * 10)}px rgba(255,93,93,.35)`;
+    }, 200);
+    hub.micWatch = new MutationObserver(() => { if (!b.isConnected || !capyOnScreen()) abandonRecording(); });
+    hub.micWatch.observe(main, {childList: true, subtree: true});
+    hub.micWatch.observe(document.body, {attributes: true, attributeFilter: ["class"]});
     return;
   }
-  clearInterval(hub.meter); b.style.boxShadow = ""; b.classList.remove("rec"); b.innerHTML = `<span class="spinner" style="margin:0"></span>`;
-  hub.recording = false;
-  const r = await api("/api/voice/stop", {});
-  b.innerHTML = icon("mic");
-  if (r.text) handle(r.text, hub.mode, true);
+  endRecording(b);
+  b.disabled = true; b.innerHTML = `<span class="spinner" style="margin:0"></span>`;
+  let r;
+  try { r = await api("/api/voice/stop", {}); }
+  catch (e) { micIdle(b); return alert(e.message || T("Couldn’t finish the recording. Try again.")); }
+  micIdle(b);
+  if (r.text) { if (b.isConnected) handle(r.text, hub.mode, true); }
   else if (r.error && r.error !== "too short") alert(r.error);
 }
+document.addEventListener("visibilitychange", () => { if (document.hidden) abandonRecording(); });
 
 // natural on-device voice (Kokoro): one sentence at a time, the next one made while the current one plays
 const _voice = { gen: 0, audio: null, natural: true };
@@ -60,33 +89,34 @@ function linkNeedsEnter(t) {
   return kind !== "chat" && kind !== "askfiles" && kind !== "files" && kind !== "recall" ||
     /^\s*(?:hey,?\s+)?(?:capy,?\s+)?(remember|note|forget|don'?t forget|make a note|keep in mind|stop remembering|delete|my name is|call me|i live|i'?m based|my (favou?rite )?teams?|i (root|cheer) for|do it for me|go ahead|run|open|start|record|draw|paint|create|make|generate|turn|switch|set|change)\b/.test(s);
 }
-// Incoming voice messages and app shortcuts. Only while the window is on screen: the Mac menu-bar app and the Windows
-// overlay keep this page loaded while hidden, and a request every second kept the CPU and the server awake all day.
-// Whatever arrived while hidden is picked up the moment the window shows.
-function pollInbox() {
-  if (hub.isApp && !document.hidden && !document.body.classList.contains("overlay-hidden")) readInbox();
-}
-setInterval(pollInbox, 1000);
-document.addEventListener("visibilitychange", pollInbox);
+// Incoming voice messages and app shortcuts. Only while the window is on screen (schedulePoll pauses while hidden): the
+// Mac menu-bar app and the Windows overlay keep this page loaded while hidden, and a request every second kept the CPU
+// and the server awake all day. Whatever arrived while hidden is picked up the moment the window shows.
+if (hub.isApp) schedulePoll(readInbox, 1000, {immediate: true});
+const INBOX_VIEWS = {
+  agent: () => showAgent(), prefs: () => showPrefs(), meetings: () => showMeetings(), clipboard: () => showClipboard(),
+  similar: m => showSimilar(m.path), filefix: () => openTile("filefix"), talk: () => showTalk(true),
+  capyshield: () => openCapyUtility("capyshield"),  // another AI app asks to search: its request waits on this page
+};
 async function readInbox() {
   let msgs = [];
   try { msgs = await api("/api/hub/inbox"); } catch { return; }
-  for (const m of msgs) {
-    if (m.nav === "agent") { showAgent(); continue; }
-    if (m.nav === "prefs") { showPrefs(); continue; }
-    if (m.nav === "meetings") { showMeetings(); continue; }
-    if (m.nav === "clipboard") { showClipboard(); continue; }
-    if (m.nav === "similar") { showSimilar(m.path); continue; }
-    if (m.nav === "filefix") { openTile("filefix"); continue; }
-    if (m.nav === "talk") { showTalk(true); continue; }
-    if (!$("#conv")) await showHome();
-    if (m.link && linkNeedsEnter(m.text)) {  // a capy: link that would act: you confirm it with Enter
-      const box = $("#hubq");
-      if (box) { hub.draft = box.value = m.text; box.focus(); box.title = T("From a capy: link - press Enter to run it"); }
-      continue;
-    }
-    await handle(m.text, "auto", m.voice);
+  for (const m of Array.isArray(msgs) ? msgs : []) {
+    // One message that can't be shown must not lose the ones after it.
+    try { await readInboxMessage(m); } catch (error) { console.warn("Capy inbox message skipped", error); }
   }
+}
+async function readInboxMessage(m) {
+  if (!m || typeof m !== "object") return;
+  if (Object.hasOwn(INBOX_VIEWS, m.nav)) return INBOX_VIEWS[m.nav](m);
+  if (typeof m.text !== "string" || !m.text.trim()) return;  // an unknown page or an empty question: nothing to run
+  if (!$("#conv")) await showHome();
+  if (m.link && linkNeedsEnter(m.text)) {  // a capy: link that would act: you confirm it with Enter
+    const box = $("#hubq");
+    if (box) { hub.draft = box.value = m.text; box.focus(); box.title = T("From a capy: link - press Enter to run it"); }
+    return;
+  }
+  await handle(m.text, "auto", m.voice);
 }
 
 function showFileQuestions(draft) {
