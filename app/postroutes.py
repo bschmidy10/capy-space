@@ -55,13 +55,15 @@ def post(h, c, u, env, app):
     if u.path == "/api/unlock":  # shows the Windows Hello prompt and waits for it
         return h._json(app.LOCK.unlock(env.cfg))
     if u.path == "/api/lock":
-        try:  # read the (empty) body first: Winsock resets a connection closed with unread bytes
-            n = int(h.headers.get("Content-Length") or 0)
+        # Read the small JSON body first: on Windows, closing a socket with unread input resets the connection
+        # before the client can read the reply.
+        try:
+            unread = int(h.headers.get("Content-Length") or 0)
         except ValueError:
-            n = -1
-        if 0 < n <= 1024:
-            h.rfile.read(n)
-        elif n:
+            unread = 0
+        if 0 < unread <= 4096:
+            h.rfile.read(unread)
+        elif unread:
             h.close_connection = True
         app.LOCK.lock()
         if env.selections:
