@@ -219,5 +219,12 @@
 #preferences .toolbox-core li { display: flex; justify-content: space-between; gap: 12px; }
 #preferences .toolbox-core kbd { font: inherit; font-variant-numeric: tabular-nums; color: var(--text2); }
 #preferences .toolbox-status:empty { display: none; }
+#preferences .toolbox-move > p { margin: 4px 0 10px; }
+#preferences a.btn#toolboxExport { color: inherit; text-decoration: none; }
+#preferences .toolbox-import-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#preferences .toolbox-import { display: grid; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+#preferences .toolbox-import > p { margin: 0; }
+#preferences .toolbox-import ul { margin: 6px 0 0; padding-left: 1.2rem; }
+#preferences .toolbox-part > input:disabled { opacity: .45; cursor: default; }
 @media (forced-colors: active) { #preferences .toolbox-switch > input { appearance: auto; } #preferences .toolbox-switch > input::before { display: none; } }
 @media (prefers-reduced-motion: no-preference) { #preferences .toolbox-switch > input::before { transition: transform .12s ease; } }

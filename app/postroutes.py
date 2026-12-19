@@ -361,6 +361,9 @@ def post(h, c, u, env, app):
             return h._json(app.window_layouts_action(env.cfg, body))
         if u.path == "/api/toolbox":
             return h._json(app.toolbox_save(env.cfg, body))
+        if u.path == "/api/toolbox/import":
+            result = app.toolbox_import(env.cfg, body)
+            return h._json(result, 400 if "error" in result else 200)
         if u.path.startswith("/api/toolbox/"):
             import toolbox
             match = re.fullmatch(r"/api/toolbox/([a-z][a-z0-9_-]{0,31})/open", u.path)

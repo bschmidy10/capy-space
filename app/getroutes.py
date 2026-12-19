@@ -300,6 +300,12 @@ def get(h, c, u, qs, env, app):
             return h._json(app.window_layouts_report(env.cfg))
         if u.path == "/api/toolbox":
             return h._json(app.toolbox_report(env.cfg))
+        if u.path == "/api/toolbox/export":  # Settings › Toolbox › Move your setup: one file for another Mac or PC
+            import toolboxsetup
+            body = json.dumps(app.toolbox_export(env.cfg), ensure_ascii=False, indent=1).encode("utf-8")
+            return h._send(200, body, "application/json; charset=utf-8",
+                           {"Content-Disposition": f'attachment; filename="{toolboxsetup.filename()}"',
+                            "Cache-Control": "no-store"})
         if u.path == "/api/hub/prefs" and sys.platform == "darwin":
             return h._json({**app.mac_hotkey_report(env.cfg), **app.window_options(env.cfg),
                             "briefing_auto": env.cfg.get("briefing_auto", True)})

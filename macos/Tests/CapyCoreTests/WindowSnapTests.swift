@@ -183,4 +183,19 @@ final class WindowLayoutsTests: XCTestCase {
         try Data("{broken".utf8).write(to: file)
         XCTAssertEqual(WindowLayoutStore.load(from: file), WindowLayoutStore())
     }
+
+    /// Settings › Toolbox › Import writes layouts from a PC in this shape (app/toolboxsetup.py, `_native`).
+    func testLoadsLayoutsImportedFromAPC() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("imported-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data("""
+        {"layouts": [{"displays": ["DISPLAY1"], "id": "abc", "name": "Dell", "saved": "2026-12-19T01:49:53Z",
+          "windows": [{"app": "com.microsoft.edgemac", "appName": "msedge", "display": "DISPLAY1",
+                       "frame": [[0.0, 0.0], [0.5, 1.0]], "title": "News"}]}]}
+        """.utf8).write(to: url)
+        let store = WindowLayoutStore.load(from: url)
+        XCTAssertEqual(store.layouts.count, 1)
+        XCTAssertEqual(store.layouts.first?.windows.first?.frame, CGRect(x: 0, y: 0, width: 0.5, height: 1))
+        XCTAssertEqual(store.layouts.first?.saved, ISO8601DateFormatter().date(from: "2026-12-19T01:49:53Z"))
+    }
 }

@@ -2835,6 +2835,46 @@ def toolbox_save(cfg: dict, body: dict) -> dict:
     return toolbox_report(cfg)
 
 
+def toolbox_export(cfg: dict) -> dict:
+    """Settings › Toolbox › Export setup: shortcuts, snippets and window layouts, for another Mac or PC."""
+    import toolboxsetup
+    return toolboxsetup.export(cfg, DATA, toolbox.platform_name())
+
+
+def toolbox_import(cfg: dict, body: dict) -> dict:
+    """Settings › Toolbox › Import setup: {"setup": <exported file>, "apply": bool, "parts": [...]}.
+
+    Without "apply" the reply is a preview and nothing changes. With it, the chosen parts are imported and the
+    shortcuts registered again, the same way a save from Settings does."""
+    import toolboxsetup
+    platform = toolbox.platform_name()
+    parts = body.get("parts", list(toolboxsetup.PARTS))
+    if not isinstance(parts, list) or not all(p in toolboxsetup.PARTS for p in parts):
+        return {"error": "Choose shortcuts, snippets or window layouts to import."}
+    try:
+        if body.get("apply") is not True:
+            return {"preview": toolboxsetup.preview(cfg, DATA, platform, body.get("setup"))}
+        before = {k: cfg.get(k) for k in HOTKEY_KEYS} | {"clip": toolbox.is_on(cfg, "clipboard")}
+        with _PREF_LOCK:
+            result = toolboxsetup.apply(cfg, DATA, platform, body.get("setup"), _persist_prefs, parts)
+    except toolboxsetup.SetupError as e:
+        return {"error": str(e)}
+    except (OSError, ValueError) as e:
+        log.warning("toolbox import failed: %s", e)
+        return {"error": "Couldn’t finish importing that setup. Check Settings › Toolbox, then try again."}
+    if "shortcuts" in parts:
+        toolbox_publish(cfg)
+        if platform == toolbox.WIN and IS_WINDOWS:
+            after = {k: cfg.get(k) for k in HOTKEY_KEYS} | {"clip": toolbox.is_on(cfg, "clipboard")}
+            moved = {k for k in after if after[k] != before[k]}
+            owners = {"clipboard_hotkey": "clippicker", "clip": "clippicker", "captions_hotkey": "livecaptions",
+                      "hub_hotkey": "clicktodo", "clicktodo_hotkey": "clicktodo", "files_hotkey": "clicktodo"}
+            for helper in ["toolkeys", *sorted({owners[k] for k in moved if k in owners})]:
+                start_helper(helper, cfg)
+            time.sleep(1)
+    return {"import": result, "toolbox": toolbox_report(cfg)}
+
+
 def hotkey_report(cfg: dict) -> dict:
     p = DATA / "hotkey_failures.json"
     try:
