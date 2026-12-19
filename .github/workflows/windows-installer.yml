@@ -6,7 +6,8 @@ on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: ["installer/**", "install.ps1", "update.ps1", "uninstall.ps1", "myrecall.ps1", ".github/workflows/windows-installer.yml"]
+    paths: ["installer/**", "install.ps1", "update.ps1", "uninstall.ps1", "myrecall.ps1", "tools/check_shipped_imports.py",
+            ".github/workflows/windows-installer.yml"]
 
 permissions:
   contents: read
@@ -41,10 +42,17 @@ jobs:
           New-Item -ItemType Directory -Force $stage | Out-Null
           tar -xf "$env:RUNNER_TEMP\stage.tar" -C $stage
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Get-ChildItem $stage -Recurse -Include 'sim.py', 'sim_release_*.py', 'qualify_sim_replay.py' | Remove-Item
+          # Developer tools nothing shipped imports (installer/dev-only.txt); the next step checks that claim.
+          $devOnly = @(Get-Content installer\dev-only.txt | Where-Object { $_ -and -not $_.StartsWith('#') })
+          Get-ChildItem $stage -Recurse -Include $devOnly | Remove-Item
           "STAGE=$stage" >> $env:GITHUB_ENV
           $version = if ($env:GITHUB_REF -match '^refs/tags/v(\d+\.\d+\.\d+)$') { $Matches[1] } else { '0.0.0' }
           "APP_VERSION=$version" >> $env:GITHUB_ENV
+      - name: Every module the shipped app imports is shipped
+        shell: pwsh
+        run: |
+          python tools\check_shipped_imports.py --source app --shipped (Join-Path $env:STAGE 'app')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build CapySpace-Setup.exe
         shell: pwsh
         run: |
@@ -106,7 +114,15 @@ jobs:
           foreach ($f in 'app\myrecall.py', 'app\web\index.html', 'install.ps1', 'update.ps1', 'native\release-manifest.json', 'capy-release.json') {
             if (-not (Test-Path (Join-Path $root $f))) { throw "Missing after install: $f" }
           }
-          if (Test-Path (Join-Path $root 'app\sim.py')) { throw "Simulation code was shipped." }
+          if (-not (Test-Path (Join-Path $root 'app\sim.py'))) { throw "sim.py is missing: the app imports it at startup." }
+          if (Test-Path (Join-Path $root 'app\qualify_sim_replay.py')) { throw "A developer tool (installer/dev-only.txt) was shipped." }
+          python tools\check_shipped_imports.py --source app --shipped (Join-Path $root 'app')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # SIM starts with the app (myrecall.main): load it and build its release cases from the installed copy alone.
+          $env:CAPY_SHIPPED_APP = Join-Path $root 'app'
+          python -I -c "import sys, os; sys.path.insert(0, os.environ['CAPY_SHIPPED_APP']); import sim; assert sim.release_cases() and sim._independent_cases()"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Remove-Item Env:CAPY_SHIPPED_APP
           $info = Get-Content (Join-Path $root 'capy-release.json') -Raw | ConvertFrom-Json
           if ($info.repo -ne $env:GITHUB_REPOSITORY -or $info.version -ne $env:APP_VERSION) { throw "capy-release.json is wrong: $($info | ConvertTo-Json -Compress)" }
           python -m py_compile (Get-ChildItem (Join-Path $root 'app') -Filter *.py).FullName
