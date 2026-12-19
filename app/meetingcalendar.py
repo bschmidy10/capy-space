@@ -62,6 +62,36 @@ def event_at(t: float, app: str = "") -> dict | None:
     return public(pick(events, t, app))
 
 
+_next_cache: dict = {}
+NEXT_CACHE_SECONDS = 60
+
+
+def next_event(now: float | None = None, hours: float = 12) -> dict | None:
+    """The meeting on now or coming up next within `hours`, for Ask Capy's Today strip, or None. Reads only a calendar
+    Capy may already use (it never asks for access or starts Outlook) and keeps the answer for a minute."""
+    now = time.time() if now is None else now
+    cached = _next_cache.get("value")
+    if cached is not None and now - cached[0] < NEXT_CACHE_SECONDS:
+        events = cached[1]
+    else:
+        events = []
+        try:
+            if sys.platform == "darwin" and calendar_access() == "granted":
+                events = _mac_events(now - 3 * 3600, now + hours * 3600)
+            elif sys.platform == "win32":
+                events = _outlook_events(now - 3 * 3600, now + hours * 3600)
+        except Exception as e:
+            log.info("calendar lookup: %s", e)
+        _next_cache["value"] = (now, events)
+    upcoming = [item for item in events if not item.get("all_day") and item["end"] > now and item["start"] <= now + hours * 3600]
+    if not upcoming:
+        return None
+    event = min(upcoming, key=lambda item: item["start"])
+    others = sum(1 for a in event.get("attendees") or [] if not a.get("me"))
+    return {"title": (event.get("title") or "").strip()[:120] or "Untitled event", "start": event["start"],
+            "end": event["end"], "people": others, "now": event["start"] <= now, "source": event.get("source", "")}
+
+
 # --------------------------------------------------------------------------- macOS: EventKit
 
 _store = None

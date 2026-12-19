@@ -138,6 +138,22 @@ def source_preview(cfg, excluded, *, grant=None):
     return {"app": window["app"], "title": _mask(window["title"])[:160], "source": _issue_source(window, grant)}
 
 
+def hinted_source(cfg, excluded, hint, *, grant=None):
+    """A single-use ID for the window Ask Capy's context chip shows, or None.
+
+    The chip names the window (app and title) without a source ID, since a question can come long after the chip
+    appeared. Capy uses the window only if it is still the one the chip named, so what you saw is what goes with the
+    question."""
+    if not isinstance(hint, dict) or cfg.get("config_recovery_required") or not cfg.get("screen_aware", True):
+        return None
+    window = _window_for_use()
+    if not window or excluded(cfg, window, capture=True):
+        return None
+    if hint.get("app") != window["app"] or hint.get("title") != _mask(window["title"])[:160]:
+        return None
+    return _issue_source(window, grant)
+
+
 class _RECT(ctypes.Structure):
     _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
 

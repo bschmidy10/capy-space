@@ -1603,7 +1603,7 @@ LOCKED_EXTRA = re.compile(r"^/api/(history/delete_all|delete|clips/clear|clips/\
 SENSITIVE_PREFS = ("lock_with_hello", "lock_minutes", "exclude_processes", "exclude_title_keywords", "exclude_sites", "app_history_rules",
                    "exclude_private", "redact_secrets", "retention_days", "web_brave_key", "screen_aware", "clipboard_history", "clipboard_media", "clipboard_images", "hub_style", "fileindex", "files_roots", "screenshot_search")
 MASK = "••••••••"
-LOCKED_PATHS = re.compile(r"^/(api/(timeline|history/(apps|week)|search|frame/\d+(?:/question)?|ask|files|files/passages|files/answer|files/thumb/\d+|files/raw/\d+|screenshots|screenshots/thumb/\d+|screenshots/open|"
+LOCKED_PATHS = re.compile(r"^/(api/(timeline|today|history/(apps|week)|search|frame/\d+(?:/question)?|ask|files|files/passages|files/answer|files/thumb/\d+|files/raw/\d+|screenshots|screenshots/thumb/\d+|screenshots/open|"
                           r"backup/create|backup/restore|files/similar|clips|clips/(manager|clear)|clips/\d+/(action|delete|copy|copy-result|pin|image)|life/sources|life/answer|rewind|agent/start|recipes(?:/(?:save|run|rename|delete))?|recently-deleted(?:/(?:restore|delete|empty))?|sim/status|memory|memory/clear|"
                           r"meetings(/[0-9a-f]{12}(\.md|/ask)?)?)|img/\d+(_t)?)$")
 
@@ -3930,12 +3930,21 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     elif action.get("action") == "save":
                         result = chatarchive.save_chat(DATA, action.get("title"), action.get("messages"),
                                                        encrypt, historydb.check)
+                    elif action.get("action") == "keep":  # Ask Capy keeps each regular chat as it goes
+                        result = chatarchive.keep_chat(DATA, action.get("id"), action.get("title"), action.get("messages"),
+                                                       encrypt, decrypt, historydb.check)
+                    elif action.get("action") == "rename":
+                        result = chatarchive.rename_chat(DATA, action.get("id"), action.get("title"),
+                                                         encrypt, decrypt, historydb.check)
+                    elif action.get("action") == "pin":
+                        result = chatarchive.pin_chat(DATA, action.get("id"), action.get("pinned"),
+                                                      encrypt, decrypt, historydb.check)
                     elif action.get("action") == "delete":
                         with closing(db()) as c:  # kept in Recently deleted for 7 days
                             recentlydeleted.trash_chat(c, DATA, action.get("id"), encrypt, historydb.check)
                         result = {"ok": True}
                     else:
-                        return self._json({"error": "Choose save or delete."}, 400)
+                        return self._json({"error": "Choose save, keep, rename, pin or delete."}, 400)
                     return self._json(result)
             except historydb.Locked:
                 return self._json({"locked": True}, 423)

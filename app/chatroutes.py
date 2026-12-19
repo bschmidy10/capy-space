@@ -218,6 +218,12 @@ def post(h, c, u, body, env, app):
                 write(scores["answer"])
                 return
             selected_source = body.get("window_source")
+            hint = body.get("window_hint")
+            if (selected_source is None and hint is not None and q and not has_image
+                    and __import__("screenctx").is_screen_question(q, body.get("fresh") is True)):
+                # The composer's context chip: a question about the screen goes with the window the chip shows.
+                import screenctx
+                selected_source = screenctx.hinted_source(env.cfg, app.excluded, hint, grant=app.LOCK.grant_id(env.cfg))
             mc = app.memory_command(env.cfg, q) if q and not has_image and selected_source is None else None
             if mc:  # "remember that…", "my team is…", "forget…", "what do you remember about me?"
                 if mc.get("private_context"):

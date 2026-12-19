@@ -1,6 +1,8 @@
 "use strict";
 
 // The full-screen overlay's Ask Capy page, under the composer and at its width:
+//   Today          questions to ask about the window behind Capy, the next meeting, open promises and the last few
+//                  moments from screen history (GET /api/today, only while Capy is unlocked)
 //   Tools          up to five tools that aren't already in the sidebar, as round tiles like the menu-bar hub's
 //   Recent copies  the newest clipboard items, images included; a click copies one again (like Maccy)
 // Only in the full-screen overlay, and only before a conversation starts: the window and the side panel keep
@@ -25,7 +27,12 @@ function mountOverlayDashboard(home, revision) {
   const alive = () => home.isConnected && navRevision === revision;
   const dash = document.createElement("div");
   dash.className = "ov-dash";
-  dash.innerHTML = `<section class="ov-row" aria-labelledby="ov-tools-title">
+  dash.innerHTML = `<section class="ov-row ov-today" aria-labelledby="ov-today-title">
+      <div class="ov-row-head"><h2 id="ov-today-title">${TH("Today")}</h2>
+        <span class="ov-today-date">${esc(new Date().toLocaleDateString([], {weekday:"long", month:"long", day:"numeric"}))}</span></div>
+      <div class="ov-ask" role="group" aria-label="${TH("Suggested questions")}"></div>
+      <div class="ov-today-grid"><p class="ov-empty">${TH("Loading your day…")}</p></div></section>
+    <section class="ov-row" aria-labelledby="ov-tools-title">
       <div class="ov-row-head"><h2 id="ov-tools-title">Tools</h2>
         <button type="button" class="ov-link" data-ov-link="tools">All tools</button></div>
       <div class="ov-tiles" role="group" aria-labelledby="ov-tools-title"></div></section>
@@ -38,6 +45,104 @@ function mountOverlayDashboard(home, revision) {
   if (anchor) anchor.after(dash); else home.append(dash);
   const status = dash.querySelector(".ov-status");
   const say = text => { status.textContent = ""; requestAnimationFrame(() => { status.textContent = text; }); };
+
+  // ---- Today
+  const today = dash.querySelector(".ov-today"), asks = today.querySelector(".ov-ask"), day = today.querySelector(".ov-today-grid");
+  let windowShown = null, todayData = null;
+  function drawAsks() {
+    const list = overlaySuggestions(windowShown, todayData);
+    asks.hidden = !list.length;
+    asks.innerHTML = list.map(q => `<button type="button" class="ov-chip" data-ov-ask="${esc(q.text)}"${q.window ? " data-ov-window" : ""}>
+      ${icon(q.window ? "screen" : q.icon || "spark")}<span>${esc(q.text)}</span></button>`).join("");
+  }
+  const onWindow = event => {
+    if (!alive()) { window.removeEventListener("capy-window-suggestion", onWindow); return; }
+    windowShown = event.detail;
+    drawAsks();
+  };
+  window.addEventListener("capy-window-suggestion", onWindow);
+  drawAsks();
+  asks.addEventListener("click", event => {
+    const button = event.target.closest("[data-ov-ask]");
+    const q = $("#hubq");
+    if (!button || !q) return;
+    if (q.value.trim()) { say(T("Send or clear your draft before asking a suggested question.")); q.focus(); return; }
+    hub.draft = q.value = button.dataset.ovAsk;
+    q.form.requestSubmit();
+  });
+  const until = start => {
+    const minutes = Math.round((start * 1000 - Date.now()) / 60000);
+    if (minutes <= 0) return T("Now");
+    if (minutes < 60) return Tn(minutes, "In {count} minute", "In {count} minutes");
+    return T("At {time}", {time: fmtTime(start)});
+  };
+  const ago = ts => {
+    const minutes = Math.round((Date.now() - ts * 1000) / 60000);
+    if (minutes < 1) return T("Just now");
+    if (minutes < 60) return Tn(minutes, "{count} min ago", "{count} min ago");
+    return fmtTime(ts);
+  };
+  function drawToday() {
+    const d = todayData;
+    if (d?.locked) {
+      day.innerHTML = `<p class="ov-empty">${TH("Unlock Capy to see your meetings, promises and recent moments.")}
+        <button type="button" class="ov-link" data-ov-unlock>${TH("Unlock")}</button></p>`;
+      return;
+    }
+    if (!d) { day.innerHTML = `<p class="ov-empty">${TH("Your day couldn’t be loaded.")}</p>`; return; }
+    const block = (title, link, body) => `<div class="ov-today-col"><h3>${title}</h3>${body}${link}</div>`;
+    const parts = [];
+    if (d.meeting) {
+      const m = d.meeting;
+      const end = m.now ? T("Until {time}", {time: fmtTime(m.end)}) : until(m.start);
+      const who = m.people ? Tn(m.people, "{count} other person", "{count} other people") : "";
+      parts.push(block(TH("Next meeting"), "", `<button type="button" class="ov-today-item" data-ov-meeting>
+        ${icon("meetings")}<span class="ov-today-text"><span class="ov-today-main">${esc(m.title)}</span>
+        <span class="ov-today-meta">${esc([end, who].filter(Boolean).join(" · "))}</span></span></button>`));
+    }
+    if (d.promises?.length) {
+      parts.push(block(TH("Open promises"), `<button type="button" class="ov-link" data-ov-promises>${TH("See all")}</button>`,
+        `<ul>${d.promises.map(p => `<li><button type="button" class="ov-today-item" data-ov-promises>
+          <span class="ov-today-dot${p.overdue ? " overdue" : ""}" aria-hidden="true"></span>
+          <span class="ov-today-text"><span class="ov-today-main">${esc(p.task)}</span>
+          ${p.due_label ? `<span class="ov-today-meta">${esc(p.due_label)}</span>` : ""}</span></button></li>`).join("")}</ul>`));
+    }
+    if (d.moments?.length) {
+      parts.push(block(TH("Recent moments"), `<button type="button" class="ov-link" data-ov-link="timeline">${TH("Screen history")}</button>`,
+        `<ul>${d.moments.map(m => `<li><button type="button" class="ov-today-item" data-ov-moment="${esc(m.id)}">
+          ${icon("timeline")}<span class="ov-today-text"><span class="ov-today-main">${esc(m.title || m.app)}</span>
+          <span class="ov-today-meta">${esc([m.title ? m.app : "", ago(m.ts)].filter(Boolean).join(" · "))}</span></span></button></li>`).join("")}</ul>`));
+    }
+    day.innerHTML = parts.length ? parts.join("") :
+      `<p class="ov-empty">${TH("Nothing coming up. Meetings, promises and what you worked on show up here.")}</p>`;
+  }
+  async function loadToday() {
+    try {
+      const r = await _fetch("/api/today", {cache:"no-store", headers:{"X-MyRecall":"1"}});  // locked: no unlock sheet
+      if (!alive()) return;
+      todayData = r.status === 423 ? {locked:true} : r.ok ? await r.json() : null;
+    } catch { todayData = null; }
+    if (!alive()) return;
+    drawToday();
+    drawAsks();
+  }
+  loadToday();
+  day.addEventListener("click", async event => {
+    if (event.target.closest("[data-ov-unlock]")) {
+      try { await requireUnlock(); } catch { return; }
+      if (alive()) loadToday();
+      return;
+    }
+    if (event.target.closest("[data-ov-meeting]")) { openShellDestination("meetings"); return; }
+    const moment = event.target.closest("[data-ov-moment]");
+    if (moment) { openShellDestination("timeline", {selected:Number(moment.dataset.ovMoment)}); return; }
+    if (event.target.closest("[data-ov-promises]")) {
+      const q = $("#hubq");
+      if (!q || q.value.trim()) { say(T("Send or clear your draft first.")); q?.focus(); return; }
+      hub.draft = q.value = T("What did I promise?");
+      q.form.requestSubmit();
+    }
+  });
 
   // ---- Tools
   const grid = dash.querySelector(".ov-tiles");
@@ -180,4 +285,24 @@ function mountOverlayDashboard(home, revision) {
     const link = e.target.closest("[data-ov-link]");
     if (link) openShellDestination(link.dataset.ovLink);
   });
+}
+
+// Questions for the Today strip. With a window behind Capy they're about it, worded so Capy reads the window for them
+// (each names "this page", "this message"... as app/screenctx.py's SCREEN_RE expects). Then one about your day.
+function overlaySuggestions(win, today) {
+  const out = [];
+  if (win) {
+    const name = `${win.app} ${win.title}`.toLowerCase();
+    const pick =
+      /safari|chrome|firefox|arc|edge|brave|opera|vivaldi/.test(name) ? [T("Summarize this page"), T("What are the key points on this page?")] :
+      /mail|outlook|gmail|messages|slack|teams|discord|whatsapp|telegram|signal/.test(name) ? [T("Draft a reply to this message"), T("Summarize this thread")] :
+      /\.pdf\b|preview|acrobat|pdf/.test(name) ? [T("Summarize this document"), T("List the key dates in this document")] :
+      /xcode|visual studio|code|cursor|terminal|iterm|warp|pycharm|intellij|android studio/.test(name) ? [T("Explain this error"), T("What does this code do?")] :
+      /pages|word|notes|docs|notion|obsidian|bear|textedit/.test(name) ? [T("Summarize this document"), T("Proofread this text")] :
+      [T("Summarize this window"), T("What should I know about this window?")];
+    out.push(...pick.map(text => ({text, window:true})));
+  }
+  if (today?.promises?.length) out.push({text:T("What did I promise?"), icon:"chat"});
+  else out.push({text:T("What did I work on today?"), icon:"timeline"});
+  return out;
 }

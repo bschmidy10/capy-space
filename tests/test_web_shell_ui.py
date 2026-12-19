@@ -265,11 +265,15 @@ async function checkOverlayConversation(page, shot) {
   const initial = await framing();
   await shot("overlay-composer-light");
 
+  // The composer names the window behind Capy before anything is added. Only its name was read.
+  await el("#windowContextChip.auto").getByText("Goes with questions about this window").waitFor();
+  assert.equal(await el("#windowContextLabel").textContent(), "Preview · Release checklist.pdf");
+  assert.equal(await el("#windowContextActions").isVisible(), false);
+  assert.deepEqual(await scanAxe(page), [], "The suggested window chip has accessibility violations");
   await el("#hubscr").press("Enter");
   await el("#confirmWindowContext").waitFor();
   assert.equal(await focus(), "confirmWindowContext");
   assert.equal(await el("#windowContextStatus").textContent(), "Preview · Release checklist.pdf");
-  assert.equal(await el("#windowContextChip").isVisible(), false);
   assert.deepEqual(await scanAxe(page), [], "Window confirmation has accessibility violations");
   await page.keyboard.press("Escape");
   assert.equal(await focus(), "hubscr");
@@ -283,7 +287,10 @@ async function checkOverlayConversation(page, shot) {
   await el("#hubq").press("Enter");
   await el("#conv .msg.ai").getByText("A fixture reply.").waitFor();
   assert.equal(await page.evaluate(() => fixture.request.window_source), "window-fixture");
-  assert.equal(await el("#windowContextChip").isVisible(), false);
+  assert.equal(await page.evaluate(() => fixture.request.window_hint), undefined);
+  assert.equal(await el("#conv .msg.me .msg-context").textContent(), "With Preview · Release checklist.pdf");
+  // The window you added went with that question; the chip goes back to suggesting it.
+  assert.equal(await el("#windowContextChip").getAttribute("data-state"), "suggested");
   assert.equal(await focus(), "hubq");
   const afterReply = await framing();
   assert.equal(afterReply.x, initial.x);
@@ -294,7 +301,7 @@ async function checkOverlayConversation(page, shot) {
   await el("#chatMore").press("Enter");
   await el("#chatMoreMenu:popover-open").waitFor();
   assert.deepEqual(await el("#chatMoreMenu").getByRole("button").allTextContents(),
-    ["Saved chats", "Temporary chat", "Answer details"]);
+    ["Temporary chat", "Answer details"]);
   assert.deepEqual(await scanAxe(page), [], "The chat ⋯ menu has accessibility violations");
   await el("#chatDetailsToggle").press("Enter");
   await el("#chatDetailsDock").press("Space");
@@ -615,6 +622,11 @@ async function checkHistoryStatus(page, proof) {
             return Response.json({ok:true});
           }
           if (pathname === "/api/unlock") return new Promise(resolve => fixture.pending.push(value=>resolve(Response.json(value))));
+          if (pathname === "/api/chat-archive") {  // Ask Capy keeps each regular chat after an answer
+            const kept = JSON.parse(init.body);
+            (fixture.kept ||= []).push(kept);
+            return Response.json({id:"0".repeat(32), title:kept.title, saved_at:1, pinned:false});
+          }
           throw Error("Unexpected fixture write: " + pathname);
         }
         if (pathname === "/api/status") {
@@ -1129,9 +1141,9 @@ async function checkHistoryStatus(page, proof) {
     }
     const expectedWrites = {
       unlock:Array(3).fill("/api/unlock"), accessibility:["/api/unlock"],
-      "tools-workspace":["/api/utilities/plugins/status"], motion:Array(2).fill("/api/webchat"),
+      "tools-workspace":["/api/utilities/plugins/status"], motion:Array(2).fill(["/api/webchat","/api/chat-archive"]).flat(),
       "workspace-restore":["/api/pause"], "empty-moods":["/api/resume"],
-      "overlay-conversation":["/api/webchat"],
+      "overlay-conversation":["/api/webchat","/api/chat-archive"],
     };
     assert.deepEqual(await page.evaluate(()=>fixture.writes), expectedWrites[scenario] || []);
     if (scenario === "overlay-conversation") assert.equal(await page.evaluate(()=>fixture.prepared), 1);  // once a minute

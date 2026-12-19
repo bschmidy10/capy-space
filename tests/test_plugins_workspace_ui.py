@@ -54,7 +54,9 @@ async function exercise(browser, sample) {
         lock:{locked,required:true},shield:catalog.protection}});
       if (key === '/api/hub/inbox') return route.fulfill({json:[]});
       if (key === '/api/hub/prefs') return route.fulfill({json:{briefing_auto:false}});
-      if (key === '/api/context/window') return route.fulfill({json:{}});  // the first-run card names the window
+      // Ask Capy names the window behind it and lists past chats; both wait for an unlock.
+      if (key === '/api/context/window') return route.fulfill({json:{reason:'Unlock Capy to choose a window.',locked:true}});
+      if (key === '/api/chat-archive') return route.fulfill({status:423,json:{locked:true}});
     }
     if (url.origin === origin && req.method() === 'POST' && key === '/api/llm/prepare')
       return route.fulfill({json:{started:false}});  // Ask Capy focus warms the chat model
