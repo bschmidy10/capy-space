@@ -192,8 +192,11 @@ def post(h, c, u, body, env, app):
     if u.path == "/api/history/delete_all":
         if body.get("confirm") != "DELETE":
             return h._json({"error": "type DELETE to confirm"}, 400)
+        import recentlydeleted
         with closing(app.db()) as history:
-            return h._json({"deleted": app.delete_frames(history, "1=1")})
+            deleted = app.delete_frames(history, "1=1")
+            recentlydeleted.empty(history, app.FRAMES, "moment")
+            return h._json({"deleted": deleted})
     if u.path == "/api/shutdown":  # clean stop (used by the tray): helpers are terminated in main()
         env.stop.set()
         return h._json({"ok": True})

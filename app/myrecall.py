@@ -47,6 +47,7 @@ import capyutilities  # noqa: F401 - controlroutes reads app.capyutilities
 import editsessions
 import clipprivacy
 import clipstore
+import recentlydeleted
 from activemode import COMPANION
 from activeoverlay import windows_appearance  # noqa: F401 - getroutes reads app.windows_appearance
 import moment  # noqa: F401 - routes and qualification read app.moment
@@ -442,6 +443,7 @@ def init_db():
         c.execute("CREATE INDEX IF NOT EXISTS frames_uncompacted ON frames(ts) WHERE compacted IS NULL")
         c.commit()
         clipstore.initialize(c)
+        recentlydeleted.initialize(c)
 
 
 _frame_usage_lock = threading.Lock()
@@ -1139,6 +1141,7 @@ def retention_loop(cfg, stop: threading.Event):
                 if n:
                     log.info("retention: deleted %d frames", n)
                 clipstore.expire(c, time.time() - cfg["retention_days"] * 86400)
+                recentlydeleted.expire(c, FRAMES)  # Recently deleted keeps items for 7 days
                 n = enforce_history_cap(c, cfg)
                 if n:
                     log.info("retention: deleted %d oldest frames to stay under %s GB", n, cfg.get("history_max_gb"))
@@ -1513,7 +1516,7 @@ SENSITIVE_PREFS = ("lock_with_hello", "lock_minutes", "exclude_processes", "excl
                    "exclude_private", "redact_secrets", "retention_days", "web_brave_key", "screen_aware", "clipboard_history", "clipboard_media", "clipboard_images", "hub_style", "fileindex", "files_roots", "screenshot_search")
 MASK = "••••••••"
 LOCKED_PATHS = re.compile(r"^/(api/(timeline|history/(apps|week)|search|frame/\d+(?:/question)?|ask|files|files/passages|files/answer|files/thumb/\d+|files/raw/\d+|screenshots|screenshots/thumb/\d+|screenshots/open|"
-                          r"backup/create|backup/restore|files/similar|clips|clips/(manager|clear)|clips/\d+/(action|delete|copy|copy-result|pin|image)|life/sources|life/answer|rewind|agent/start|sim/status|memory|memory/clear|"
+                          r"backup/create|backup/restore|files/similar|clips|clips/(manager|clear)|clips/\d+/(action|delete|copy|copy-result|pin|image)|life/sources|life/answer|rewind|agent/start|recipes(?:/(?:save|run|rename|delete))?|recently-deleted(?:/(?:restore|delete|empty))?|sim/status|memory|memory/clear|"
                           r"meetings(/[0-9a-f]{12}(\.md|/ask)?)?)|img/\d+(_t)?)$")
 
 
@@ -2138,7 +2141,7 @@ WAKE = WakeWord()
 _agent_start_lock = threading.Lock()
 
 
-def start_agent(task, cfg, embedder, careful=False, *, overrides=None):
+def start_agent(task, cfg, embedder, careful=False, *, overrides=None, recipe=None):
     if not (IS_WINDOWS or sys.platform == "darwin"):  # Windows: UI Automation; Mac: Accessibility (agent_mac.py)
         raise ValueError("\"Do it for me\" is only available on Windows and macOS for now.")
     import agent
@@ -2156,6 +2159,9 @@ def start_agent(task, cfg, embedder, careful=False, *, overrides=None):
         context = agent_ctx(cfg, embedder, careful=careful)
         if overrides is not None:
             context.update(overrides)
+        if recipe:  # a saved recipe guides the planner; each change still waits for Approve
+            import recipes
+            context["recipe"] = recipes.guide(recipe)
         agent.CURRENT = InteractiveRun(task, context)
         return agent.CURRENT
 
@@ -3657,6 +3663,17 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                                 selections=selections, device_checks=device_checks)
     import aiaccess
     aiaccess.configure(DATA, encrypt, decrypt)
+    import browserpages
+    env.pages = browserpages.configure(DATA)
+
+    def page_arrived(receipt, question):
+        """The browser extension sent a page: open Capy with it attached (hub-voice.js reads the inbox)."""
+        import hubwin
+        HUB_INBOX.append({"nav": "page", "page": receipt, "question": question, "t": time.time()})
+        del HUB_INBOX[:-10]
+        threading.Thread(target=hubwin.show_hub, args=(cfg, "home"), daemon=True).start()
+
+    page_ctx = {"grant_id": utilities["grant_id"], "deliver": page_arrived}
 
     def ai_prompt():
         """A request from another AI app is waiting: open Capy Shield, where you answer it."""
@@ -3681,6 +3698,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 return aiaccess.handle(self, "GET", ai_ctx)
             if self.path.startswith("/shield/v1/"):
                 return self._local_client("GET")
+            if self.path.startswith(browserpages.BASE + "/"):
+                return browserpages.handle(self, "GET", page_ctx)
             return self._get()
 
         def do_POST(self):
@@ -3688,7 +3707,12 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 return aiaccess.handle(self, "POST", ai_ctx)
             if self.path.startswith("/shield/v1/"):
                 return self._local_client("POST")
+            if self.path.startswith(browserpages.BASE + "/"):
+                return browserpages.handle(self, "POST", page_ctx)
             return self._post()
+
+        def do_OPTIONS(self):
+            return browserpages.preflight(self)
 
         def log_message(self, *a):
             pass
@@ -3791,6 +3815,9 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
             with foreground.http_request("GET", u.path):
                 if u.path == "/api/clips" or u.path.startswith("/api/clips/"):
                     return self._clipboard("GET", u, qs)
+                if u.path in ("/api/recently-deleted", "/api/recipes"):
+                    import trashroutes
+                    return trashroutes.get(self, u, qs, env, app_globals)
                 if historydb.private_get(u.path):
                     try:
                         with historydb.grant(utilities["grant_id"]), closing(db()) as history:
@@ -3822,7 +3849,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                         result = chatarchive.save_chat(DATA, action.get("title"), action.get("messages"),
                                                        encrypt, historydb.check)
                     elif action.get("action") == "delete":
-                        chatarchive.delete_chat(DATA, action.get("id"), historydb.check)
+                        with closing(db()) as c:  # kept in Recently deleted for 7 days
+                            recentlydeleted.trash_chat(c, DATA, action.get("id"), encrypt, historydb.check)
                         result = {"ok": True}
                     else:
                         return self._json({"error": "Choose save or delete."}, 400)
