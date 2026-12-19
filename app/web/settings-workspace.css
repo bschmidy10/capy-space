@@ -225,6 +225,9 @@
 #preferences .toolbox-import { display: grid; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 #preferences .toolbox-import > p { margin: 0; }
 #preferences .toolbox-import ul { margin: 6px 0 0; padding-left: 1.2rem; }
-#preferences .toolbox-part > input:disabled { opacity: .45; cursor: default; }
+#preferences .toolbox-part > input:disabled { background: var(--field); border-color: var(--line); cursor: not-allowed; }
+#preferences .toolbox-part > input:disabled::before { background: var(--line); }
+#preferences .toolbox-part:has(> input:disabled) { cursor: not-allowed; }
+#preferences .toolbox-part:has(> input:disabled) b { color: var(--muted); }
 @media (forced-colors: active) { #preferences .toolbox-switch > input { appearance: auto; } #preferences .toolbox-switch > input::before { display: none; } }
 @media (prefers-reduced-motion: no-preference) { #preferences .toolbox-switch > input::before { transition: transform .12s ease; } }
