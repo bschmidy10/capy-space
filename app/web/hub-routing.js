@@ -45,12 +45,15 @@ function route(q, priorWeb) {
   return "chat";
 }
 
-async function handle(q, mode, voice = false, image = null, windowSource = null) {
+// context: what the composer's window chip showed when the question was sent. A window you added (windowSource) goes
+// with the question; one Capy only suggested goes as a hint, which Capy uses for a question about the screen.
+async function handle(q, mode, voice = false, image = null, windowSource = null, context = null) {
   if (windowSource) {
     const msg = {role:"assistant", content:"", html:thinking(), via:T("Current window"), pending:true,
       privateContext:true, windowContext:true, request:new AbortController(),
       generation:{question:q, image:null, windowSource, web:false, deep:false}};
-    appendChatTurn({role:"user", content:q, question:q, privateContext:true, windowContext:true}, msg);
+    appendChatTurn({role:"user", content:q, question:q, privateContext:true, windowContext:true,
+      contextLabel:context?.label || ""}, msg);
     return finishAnswer(msg, () => doChat(msg), q, "chat", null, false);
   }
   if (hub.temporary) {
@@ -78,7 +81,8 @@ async function handle(q, mode, voice = false, image = null, windowSource = null)
     privateContext: ["files", "shots", "askfiles", "recall", "meetstart", "meetstop", "meetask"].includes(kind),
     // Meeting and setting changes act on the device, so they run to the end; lookups and replies can be stopped.
     request: ["chat", "askfiles", "files", "shots", "recall", "create"].includes(kind) ? new AbortController() : null,
-    generation: kind === "chat" ? {question:q, image:null, deep:!!hub.deep, web:!!hub.web} : null };
+    generation: kind === "chat" ? {question:q, image:null, deep:!!hub.deep, web:!!hub.web,
+      ...(context?.hint ? {windowHint:context.hint} : {})} : null };
   appendChatTurn({role:"user", content:q, question:q}, msg);
   const label = { chat: "", recall: T("Saved history"), files: T("File search"), shots: "Screenshots", create: capyDestinationName("create"), settings: capyDestinationName("settings"),
     meetstart: T("Meeting notes"), meetstop: T("Meeting notes"), meetask: T("Meeting notes"), askfiles: T("Indexed files") }[kind];
@@ -135,6 +139,7 @@ async function doChat(msg, scoresOnly = false) {
     body: JSON.stringify({ messages: history, deep, web, scores_only:scoresOnly, previous_turn: previousTurn,
       ...(msg.generation?.temporary ? {temporary:true} : {}),
       ...(msg.generation?.windowSource ? {window_source:msg.generation.windowSource} : {}),
+      ...(msg.generation?.windowHint ? {window_hint:msg.generation.windowHint} : {}),
       fresh: turn === 1 }) });
   if (signal?.aborted) return;
   if (!r.ok) throw new Error(r.status === 423 ? T("Unlock Capy and try again.") : `Capy couldn’t load the answer (HTTP ${r.status}).`);
@@ -176,6 +181,11 @@ async function doChat(msg, scoresOnly = false) {
         msg.trace = ev.trace;
       } else if (ev.screen) {  // 👀 Capy read the window you were using
         msg.screen = ev.screen;
+        const asked = hub.chat[hub.chat.indexOf(msg) - 1];
+        if (asked?.role === "user" && !asked.contextLabel) {
+          asked.contextLabel = [ev.screen.app, ev.screen.title].filter(Boolean).join(" · ");
+          renderConv();
+        }
         msg.via = "";
         msg.html = thinking(T("Reading the selected window…"));
         paint();
