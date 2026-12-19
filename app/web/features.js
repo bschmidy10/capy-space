@@ -617,7 +617,7 @@ async function showAgent(task = "") {
     <form class="ask" id="agform" style="margin-top:14px"><textarea id="agq" rows="2" placeholder="e.g. Open Notepad and write a shopping list: eggs, milk, bread · Rename my newest screenshots by what's in them">${esc(task)}</textarea>
       <div class="askbar"><label class="muted" title="${TH("Use Inkling 2 Mini to plan each step")}"><input type="checkbox" id="agcareful"> ${TH("Use Deep Think for planning")}</label><span class="row">
       <button class="btn danger" type="button" id="agstop" hidden>${TH("Stop")}</button><button class="btn go" type="submit">${TH("Start")}</button></span></div></form>
-    <section class="recipes" aria-labelledby="agrecipesTitle" style="margin-top:16px" hidden><h2 id="agrecipesTitle" style="font-size:16px;margin:0 0 4px">${TH("Saved recipes")}</h2>
+    <section class="recipes" id="agrecipesBox" aria-labelledby="agrecipesTitle" style="margin-top:16px" hidden><h2 id="agrecipesTitle" style="font-size:16px;margin:0 0 4px">${TH("Saved recipes")}</h2>
       <p class="muted">${TH("One click repeats a task that worked. Capy still asks before each change.")}</p>
       <div id="agrecipes" class="docs"></div></section>
     <div id="agsteps" class="docs" style="margin-top:14px"></div></div>`;
@@ -714,7 +714,7 @@ async function showAgent(task = "") {
     let rows;
     try { rows = (await api("/api/recipes")).recipes; } catch { return; }
     if (!onPage()) return;
-    recipeList.closest("section").hidden = !rows.length;
+    $("#agrecipesBox").hidden = !rows.length;
     recipeList.innerHTML = rows.map((r) => `<div class="doc" data-recipe="${esc(r.id)}"><div class="icon">${icon("agent")}</div><div class="body">
       <div class="name">${esc(r.name)}</div><div class="where">${esc(Tn(r.steps.length, "{count} step", "{count} steps"))}${r.runs ? " · " +
         esc(Tn(r.runs, "run {count} time", "run {count} times")) : ""}</div><div class="snip">${esc(r.task)}</div></div>
