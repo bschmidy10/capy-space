@@ -106,6 +106,9 @@ def get(h, c, u, qs, env, app):
         if u.path == "/api/briefing":  # the morning briefing (yesterday + reminders only while unlocked)
             import briefing
             return h._json(briefing.build(env.cfg, app.briefing_ctx(env.cfg), intro=qs.get("intro", ["1"])[0] == "1"))
+        if u.path == "/api/promises":  # "I'll send the deck Friday": promises from meetings and the screen
+            import promiseroutes
+            return promiseroutes.get(h, u, env, app)
         if u.path == "/api/memory":  # Capy's memory (locked with the rest of your personal data)
             import capymem
             return h._json(capymem.public())
@@ -411,6 +414,17 @@ def get(h, c, u, qs, env, app):
                 return h._send(404, b"", "text/plain")
             return h._send(200, app.Path(r["path"]).read_bytes(), "application/octet-stream",
                               {"X-File-Name": urllib.parse.quote(app.Path(r["path"]).name)})
+        if u.path == "/api/screenshots":
+            import screenshots
+            q = qs.get("q", [""])[0].strip()[:300]
+            on = screenshots.enabled(env.cfg)
+            return h._json({"enabled": on, "results": screenshots.search(q) if on else [],
+                            "status": screenshots.status() if on else {"state": "off", "count": 0}})
+        m = re.fullmatch(r"/api/screenshots/thumb/(\d+)", u.path)
+        if m:
+            import screenshots
+            b = screenshots.thumb(int(m.group(1))) if screenshots.enabled(env.cfg) else None
+            return h._send(200, b, "image/webp") if b else h._send(404, b"", "text/plain")
         m = re.fullmatch(r"/api/files/thumb/(\d+)", u.path)
         if m:
             b = app.file_thumb(int(m.group(1)))

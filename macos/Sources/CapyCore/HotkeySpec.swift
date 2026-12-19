@@ -141,6 +141,19 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
         "pageup": "⇞", "pagedown": "⇟", "home": "↖", "end": "↘",
     ]
 
+    /// The Carbon key code for a key name ("tab", "left", "s"), for keys registered without a whole spec.
+    public static func keyCode(for name: String) -> UInt32? { keyCodes[name.lowercased()] }
+
+    /// The ⌃⌥⇧⌘ symbols of a modifier mask, in menu order ("⌥" for ⌥Tab).
+    public static func symbols(for modifiers: UInt32) -> String {
+        var label = ""
+        if modifiers & control != 0 { label += "⌃" }
+        if modifiers & option != 0 { label += "⌥" }
+        if modifiers & shift != 0 { label += "⇧" }
+        if modifiers & command != 0 { label += "⌘" }
+        return label
+    }
+
     // kVK_* codes from HIToolbox/Events.h (ANSI layout positions).
     static let keyCodes: [String: UInt32] = [
         "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13,

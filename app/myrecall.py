@@ -53,6 +53,7 @@ import moment  # noqa: F401 - routes and qualification read app.moment
 import history as historydb
 import foreground
 import meetings
+import promises
 import workspaces
 from editsessions import EditSession, _png, do_upscale  # noqa: F401  (myrecall.EditSession etc.)
 from filesearch import (FILEVEC, QUESTION_WORDS, STOPWORDS, FileVectors, file_context, files_db,  # noqa: F401
@@ -63,6 +64,7 @@ import shieldlocal
 import shieldpolicy
 import power
 import capyplatform
+import screenshots
 import toolbox
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # sibling modules (upscale.py)
@@ -177,6 +179,10 @@ DEFAULT_CONFIG = {
     "activity_quiet_hours": True,
     "activity_games": [],
     "nudges": True,                       # toasts: your team's game starting / final score, rain coming at home
+    "promises": True,                     # spot "I'll send the deck Friday" and offer it as a reminder (briefing, "what did I promise?")
+    "promises_meetings": True,            # …from your own lines and action items in meeting notes
+    "promises_screen": True,              # …from mail and chat windows in your screen history
+    "promises_notify": True,              # …with a notification when a new one turns up
     "engine_watch": True,                 # once a day: tell me when GenieX ships the faster NPU engine (ggml-hexagon 2.0)
     "screen_aware": True,                 # "what's this error?" -> Capy reads the window you were using (not private ones)
     "backup_folder": "",                  # where backups go (empty: Documents\MyRecall Backups)
@@ -202,6 +208,7 @@ DEFAULT_CONFIG = {
     "captions_save_transcript": False,
     "captions_position": "bottom",
     "fileindex": True,
+    "screenshot_search": True,           # read the words in screenshots so the launcher can find them (screenshots.py)
     "files_roots": None,                  # None = Documents, Desktop, Downloads, Pictures, OneDrive
     "files_max_mb": 200,
     "files_captions_idle_seconds": 600,   # describe photos only after this long without input (0 = any time on AC)
@@ -225,7 +232,8 @@ DEFAULT_CONFIG = {
 }
 if sys.platform == "darwin":
     DEFAULT_CONFIG["wake_word"] = False  # opt-in on a Mac: it keeps the microphone (and its menu-bar light) on
-    DEFAULT_CONFIG.update(clipboard_history=False, fileindex=False, files_roots=[])
+    # Off until asked for on a Mac: reading the Desktop, where macOS saves screenshots, needs a privacy prompt.
+    DEFAULT_CONFIG.update(clipboard_history=False, fileindex=False, files_roots=[], screenshot_search=False)
     # On a Mac, exclude_processes also matches bundle ids (and app names). Password managers, the system's own
     # password and login windows, and Capy Space itself are never recorded.
     DEFAULT_CONFIG["exclude_processes"] = [
@@ -253,7 +261,7 @@ def load_config() -> dict:
             return cfg
         if not isinstance(saved, dict):
             raise ValueError("Settings must be an object")
-        for key in ("exclude_private", "redact_secrets", "screen_aware", "fileindex", "clipboard_history",
+        for key in ("exclude_private", "redact_secrets", "screen_aware", "fileindex", "screenshot_search", "clipboard_history",
                     "wake_word", "activity_images", "activity_quiet_hours", "lock_with_hello"):
             if key in saved and type(saved[key]) is not bool:
                 raise ValueError(f"Invalid privacy setting: {key}")
@@ -268,7 +276,7 @@ def load_config() -> dict:
             cfg["clipboard_images"] = saved.get("clipboard_media", False) is True
     except (OSError, ValueError, RecursionError) as error:
         log.error("config.json unavailable, collection paused: %s", error)
-        cfg.update(clipboard_history=False, screen_aware=False, fileindex=False, wake_word=False,
+        cfg.update(clipboard_history=False, screen_aware=False, fileindex=False, screenshot_search=False, wake_word=False,
                    meetings_detect="off", activity_images=False, activity_games=[], config_recovery_required=True)
     return cfg
 
@@ -717,7 +725,7 @@ def _words(t: str) -> set[str]:
     return set(re.findall(r"\w{3,}", t.lower()))
 
 
-def excluded(cfg, fg: dict, *, capture=False) -> str | None:
+def excluded(cfg, fg: dict, *, capture=False, clip=False) -> str | None:
     if cfg.get("config_recovery_required"):
         return "privacy settings are unavailable"
     if capture and (not fg.get("hwnd") or not fg.get("app") or not fg.get("title")):
@@ -726,8 +734,12 @@ def excluded(cfg, fg: dict, *, capture=False) -> str | None:
     if any(p.lower() in names for p in cfg["exclude_processes"]):
         return f"excluded app {fg['app']}"
     title = fg["title"].lower()
-    # Saved keyword lists can predate either branding; never capture our own branded windows.
-    for k in (*cfg["exclude_title_keywords"], *DISPLAY_NAMES):
+    # Saved keyword lists can predate either branding; never capture our own branded windows. A copy is different:
+    # Capy's own windows are recognised by app (clip_capture_source), so copying from a browser tab, editor or chat
+    # whose title merely mentions Capy Space is still saved, as in any clipboard manager.
+    if clip and fg["app"] in DISPLAY_NAMES:
+        return "Capy Space's own window"
+    for k in (*cfg["exclude_title_keywords"], *(() if clip else DISPLAY_NAMES)):
         if k.lower() in title:
             return f"excluded title keyword '{k}'"
     sites = cfg.get("exclude_sites") or []
@@ -911,6 +923,10 @@ def capture_loop(cfg, state: State, stop: threading.Event):
                     state.last_skip_reason = "source changed"
                     continue
                 save_frame(c, cfg, img, fg, text)
+                try:  # "I'll send the deck Friday" in a mail or chat window: offer it as a reminder (no model call)
+                    promises.from_screen(cfg, text, fg)
+                except Exception as e:
+                    log.info("promises from screen: %s", e)
                 unchanged = 0
                 last_small, last_words, last_title = small, words, fg["title"]
                 state.last_capture = time.time()
@@ -1451,9 +1467,9 @@ LOCKED_EXTRA = re.compile(r"^/api/(history/delete_all|delete|clips/clear|clips/\
                           r"memory/(add|delete)|sim/(approve|reject|revert|feedback|feedback/remove|run)|meetings/live)$")
 # preferences that weaken privacy: changing them needs Capy Space unlocked (and turning the lock off needs Hello again)
 SENSITIVE_PREFS = ("lock_with_hello", "lock_minutes", "exclude_processes", "exclude_title_keywords", "exclude_sites", "app_history_rules",
-                   "exclude_private", "redact_secrets", "retention_days", "web_brave_key", "screen_aware", "clipboard_history", "clipboard_media", "clipboard_images", "hub_style", "fileindex", "files_roots")
+                   "exclude_private", "redact_secrets", "retention_days", "web_brave_key", "screen_aware", "clipboard_history", "clipboard_media", "clipboard_images", "hub_style", "fileindex", "files_roots", "screenshot_search")
 MASK = "••••••••"
-LOCKED_PATHS = re.compile(r"^/(api/(timeline|history/(apps|week)|search|frame/\d+(?:/question)?|ask|files|files/passages|files/answer|files/thumb/\d+|files/raw/\d+|"
+LOCKED_PATHS = re.compile(r"^/(api/(timeline|history/(apps|week)|search|frame/\d+(?:/question)?|ask|files|files/passages|files/answer|files/thumb/\d+|files/raw/\d+|screenshots|screenshots/thumb/\d+|screenshots/open|"
                           r"backup/create|backup/restore|files/similar|clips|clips/(manager|clear)|clips/\d+/(action|delete|copy|copy-result|pin|image)|life/sources|life/answer|rewind|agent/start|sim/status|memory|memory/clear|"
                           r"meetings(/[0-9a-f]{12}(\.md|/ask)?)?)|img/\d+(_t)?)$")
 
@@ -1639,6 +1655,8 @@ def clip_capture_status(cfg, state):
         reason = "Capture is paused."
     elif not listening:
         reason = "The Windows clipboard listener is unavailable."
+    elif skipped == "ignored copy" and isinstance(getattr(state, "clip_skip_detail", None), str):
+        reason = state.clip_skip_detail
     else:
         reason = CLIP_SKIP_FEEDBACK.get(skipped, "")
     return {"history": history, "images": clip_images_enabled(cfg), "media": cfg.get("clipboard_media") is True,
@@ -1653,9 +1671,34 @@ def clip_capture_source(cfg, state, kind):
     if kind in ("rich", "files") and not cfg.get("clipboard_media", False):
         return None
     fg = foreground_window()
-    if not fg or not fg.get("app") or fg.get("title") in HUB_TITLES or excluded(cfg, fg):
+    if not fg or not fg.get("app") or fg.get("title") in HUB_TITLES:
+        return None
+    why = excluded(cfg, fg, clip=True)
+    if why:
+        try:  # remembered (as a fixed description) so the clipboard can say why the last copy wasn't saved
+            state.clip_skip_detail = clip_skip_description(why)
+        except AttributeError:
+            pass
         return None
     return fg
+
+
+def clip_skip_description(why: str) -> str:
+    """A fixed description of why `excluded` skipped a copy: never the app name, title or site it named."""
+    if why == "private browsing window":
+        return "The last copy came from a private browsing window, so it wasn’t saved."
+    if why.startswith("can't confirm"):
+        return ("The last copy came from a browser window Capy couldn’t confirm isn’t private, so it wasn’t saved. "
+                "Allow Capy to control your browser in System Settings › Privacy & Security › Automation.")
+    if why.startswith("excluded app"):
+        return "The last copy came from an app you excluded in Settings, so it wasn’t saved."
+    if why.startswith("excluded website"):
+        return "The last copy came from a website you excluded in Settings, so it wasn’t saved."
+    if why.startswith("excluded title keyword"):
+        return "The last copy came from a window whose title matches one of your excluded keywords."
+    if why == "Capy Space's own window":
+        return "The last copy came from Capy Space itself."
+    return "The last copy was skipped by your capture or privacy rules."
 
 
 def make_clip_handler(cfg, state, source=None):
@@ -1693,7 +1736,13 @@ def make_clip_watcher(cfg, state, *, ignore_next=None):
     def begin_copy():
         nonlocal origin
         origin = None
-        if consume_skip and consume_skip():
+        own = bool(consume_skip and consume_skip())
+        try:
+            state.clip_skip_detail = ("The last copy was Capy’s own, so it isn’t listed twice." if own
+                                      else "The last copy was skipped by your capture or privacy rules.")
+        except AttributeError:
+            pass
+        if own:
             return True
         origin = identity(clip_capture_source(cfg, state, "text"))
         return origin is None
@@ -1756,6 +1805,37 @@ def life_sources(c, embedder: Embedder, q: str) -> list[dict]:
     for k in clips_search(c, embedder, q, limit=3):
         out.append({"type": "clip", "id": k["id"], "ts": k["ts"], "label": f"copied from {k['app']}", "text": (k["text"] or "")[:700]})
     return out
+
+
+def _local_time(ts) -> str:
+    return datetime.fromtimestamp(float(ts)).strftime("%a %b %d %Y, %I:%M %p").replace(" 0", " ") if ts else ""
+
+
+def ai_search(embedder: Embedder, tool: str, args: dict, grant_id, grant) -> list[dict]:
+    """One approved search for another AI app (aiaccess.py): plain rows, text only, nothing that can change data."""
+    q, limit = args["query"], args["limit"]
+    with historydb.grant(grant_id, expected=grant):
+        if tool == "search_screen_history":
+            with closing(db()) as c:
+                since = time.time() - args["days"] * 86400 if args.get("days") else None
+                hits = search(c, embedder, q, limit=limit, since=since, app=args.get("app"))
+                evidence = historydb.by_ids(c, "evidence", (h["id"] for h in hits))
+            return [{"time": _local_time(r["ts"]), "app": r["app"] or "", "title": r["title"] or "",
+                     "text": (r["text"] or "")[:900]} for r in (evidence.get(h["id"]) for h in hits) if r]
+        if tool == "search_files":
+            return [{"name": p["name"], "page": p.get("page"), "modified": _local_time(p.get("mtime")),
+                     "text": p["text"][:1200]} for p in files_passages(embedder, q, k=max(limit, 3))[:limit]]
+        if tool == "search_meetings":
+            out = []
+            for m in meetings.search(q, limit=limit * 2):
+                if m.get("status") != "done" or len(out) >= limit:
+                    continue
+                historydb.check()
+                mt = meetings.load(m["id"])
+                out.append({"title": m.get("title") or "Meeting", "time": _local_time(mt.get("started")),
+                            "people": m.get("people") or [], "text": meetings.ask_context(mt, q, budget_words=500)[:3000]})
+            return out
+    raise ValueError("Unknown tool.")
 
 
 def life_prompt(q: str, src: list[dict]) -> str:
@@ -2476,7 +2556,7 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "exclude_processes": (list, None, None), "exclude_title_keywords": (list, None, None), "app_history_rules": (list, None, None),
     "screenshots": (bool, None, None), "screenshot_save": (bool, None, None), "screenshot_history": (bool, None, None),
     "screenshot_folder": (str, None, None),
-    "clicktodo": (bool, None, None), "livecaptions": (bool, None, None), "fileindex": (bool, None, None), "files_index_code": (bool, None, None),
+    "clicktodo": (bool, None, None), "livecaptions": (bool, None, None), "fileindex": (bool, None, None), "files_index_code": (bool, None, None), "screenshot_search": (bool, None, None),
     "files_roots": (list, None, None), "captions_translate_to": (str, None, None), "captions_source": (str, None, None),
     "meetings_detect": (str, None, None), "meetings_detect_ignore": (list, None, None), "meetings_autostop": (bool, None, None),
     "power_save": (bool, None, None), "power_pause_history_on_saver": (bool, None, None), "power_low_percent": (int, 5, 60), "low_power": (str, None, None),
@@ -2488,6 +2568,8 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "sim_auto": (bool, None, None), "sim_proposer": (str, None, None), "sim_mode": (str, None, None),
     "capy_memory": (bool, None, None), "capy_learn": (bool, None, None),
     "briefing_auto": (bool, None, None), "briefing_time": (str, None, None), "nudges": (bool, None, None), "engine_watch": (bool, None, None),
+    "promises": (bool, None, None), "promises_meetings": (bool, None, None), "promises_screen": (bool, None, None),
+    "promises_notify": (bool, None, None),
     "screen_aware": (bool, None, None),
     "activity_images": (bool, None, None), "activity_quiet_hours": (bool, None, None),
     "backup_folder": (str, None, None), "model_updates": (bool, None, None), "clipboard_history": (bool, None, None),
@@ -2772,7 +2854,9 @@ def toolbox_report(cfg: dict) -> dict:
 # --------------------------------------------------------------------------- window snapping and layouts
 # The Mac app snaps windows and keeps layouts itself (WindowSnapper.swift); the server only stores its switches.
 # On Windows, Snap is built in and windowlayouts.py adds saved layouts.
-WINDOW_OPTIONS = {"mac_window_drag_snap": True, "window_layouts_autorestore": True}
+WINDOW_OPTIONS = {"mac_window_drag_snap": True, "window_layouts_autorestore": True,
+                  # The window switcher's (WindowSwitcher.swift, WindowSwitcherSettings.fromConfig).
+                  "mac_switcher_previews": True, "mac_switcher_offscreen": True}
 
 
 def window_options(cfg: dict) -> dict:
@@ -3011,7 +3095,10 @@ def briefing_ctx(cfg) -> dict:
         if not cfg.get("capy_memory", True):
             return []
         return [{"id": i["id"], "text": i["text"]} for i in capymem.load()["items"] if i["text"].startswith("Reminder:")][:6]
+    def open_promises():
+        return promises.for_briefing() if cfg.get("promises", True) else []
     return {"unlocked": lambda: not LOCK.locked(cfg), "day_summary": lambda: day_summary(cfg), "reminders": reminders,
+            "promises": open_promises, "promise_target": promises.target_name,
             "llm": lambda p: llm_once(cfg, p), "name": lambda: capymem.profile().get("name") if cfg.get("capy_memory", True) else ""}
 
 
@@ -3472,6 +3559,18 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
     # here and read module globals through app_globals.
     env = types.SimpleNamespace(cfg=cfg, embedder=embedder, utilities=utilities, state=state, stop=stop, token=token,
                                 selections=selections, device_checks=device_checks)
+    import aiaccess
+    aiaccess.configure(DATA, encrypt, decrypt)
+
+    def ai_prompt():
+        """A request from another AI app is waiting: open Capy Shield, where you answer it."""
+        import hubwin
+        if IS_WINDOWS and not hubwin.OVERLAY_EXE.exists():
+            HUB_INBOX.append({"nav": "capyshield", "t": time.time()})
+        threading.Thread(target=hubwin.show_hub, args=(cfg, "capyshield"), daemon=True).start()
+
+    ai_ctx = {"show_prompt": ai_prompt, "grant_id": utilities["grant_id"], "stop": stop,
+              "run": lambda tool, args, grant: ai_search(embedder, tool, args, utilities["grant_id"], grant)}
     app_globals = _GlobalsView(globals())
 
     class H(http.server.BaseHTTPRequestHandler):
@@ -3482,11 +3581,15 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     lambda msgs, limit, allowed: trustedlocal.chat(cfg, ROOT, ensure_llm, lambda: _llm_proc, allowed, msgs, limit))
 
         def do_GET(self):
+            if self.path.startswith(aiaccess.BASE + "/"):
+                return aiaccess.handle(self, "GET", ai_ctx)
             if self.path.startswith("/shield/v1/"):
                 return self._local_client("GET")
             return self._get()
 
         def do_POST(self):
+            if self.path.startswith(aiaccess.BASE + "/"):
+                return aiaccess.handle(self, "POST", ai_ctx)
             if self.path.startswith("/shield/v1/"):
                 return self._local_client("POST")
             return self._post()
@@ -3815,6 +3918,7 @@ def main():
         threading.Thread(target=reembed_if_model_changed, args=(cfg, embedder, stop), name="reembed", daemon=True),
         threading.Thread(target=embed_worker, args=(cfg, embedder, stop), name="embed", daemon=True),
         threading.Thread(target=retention_loop, args=(cfg, stop), name="retention", daemon=True),
+        threading.Thread(target=screenshots.run, args=(cfg, stop), name="screenshots", daemon=True),
     ]
     if sys.platform == "darwin":
         import fileindex

@@ -269,6 +269,12 @@ function windowSnapSection(mac, prefs) {
       ${mac ? opt("mac_window_drag_snap", "Snap by dragging to a screen edge", "Drag a window by its title bar to an edge for a half, a corner for a quarter, the top to fill the screen.") : ""}
       ${opt("window_layouts_autorestore", "Put windows back when displays change", "When you plug in a set of displays with a saved layout, its windows go back where they were.")}
     </div>
+    ${mac ? `<h3 id="winSwitchTitle">Window switcher</h3>
+    <p class="muted" id="winSwitchHelp">Hold ⌥ and press Tab to see every window, then let go to switch. While it’s open, ⌥⇧← and ⌥⇧→ snap the chosen window to a half and ⌥S puts it beside the window you started from. Change the keys or turn it off in Toolbox.</p>
+    <div class="prefs" role="group" aria-labelledby="winSwitchTitle" aria-describedby="winSwitchHelp">
+      ${opt("mac_switcher_previews", "Show window previews", "Each window’s picture instead of its app icon. Needs Screen Recording for Capy Space.")}
+      ${opt("mac_switcher_offscreen", "Include minimized and hidden windows", "They come after the windows on screen.")}
+    </div>` : ""}
     <details class="pref-sub" id="snapLayoutsBox"><summary>Saved window layouts</summary>
       <div class="prefs"><div class="pref"><span class="pref-copy"><b>This set of displays</b><span class="muted" id="snapDisplays">One layout per set of displays.</span></span>
         <button type="button" class="btn" id="snapSaveLayout">Save layout for these displays</button></div></div>
@@ -583,12 +589,16 @@ function renderMorePrefs(p, shortcuts) {
     </details>
     <details class="pref-sub" id="prefs-briefings"><summary>Briefings &amp; notifications</summary>
     <div class="prefs">
-      ${tog("briefing_auto", "Brief me the first time I open Capy each morning", "Weather, your teams, headlines on your topics, what you worked on yesterday and your reminders. Or just say “good morning” anytime")}
+      ${tog("briefing_auto", "Brief me the first time I open Capy each morning", "Weather, your teams, headlines on your topics, what you worked on yesterday, your reminders and promises. Or just say “good morning” anytime")}
       <div class="pref"><div class="pref-copy"><label for="pref-briefing_time"><b>Briefing ready at</b></label><span class="muted" style="flex:1">A gentle toast at this time when you’re at your device. Leave blank to turn it off.</span></div>
         <input id="pref-briefing_time" data-pk="briefing_time" class="hkrec" style="width:120px" placeholder="07:30" value="${esc(p.briefing_time ?? "07:30")}"></div>
       ${mac ? tog("activity_images", "Image ready notifications", "Show a private macOS notification when an image job finishes.")
           + tog("activity_quiet_hours", "Quiet hours", "Mute image and followed-game notifications between 10 p.m. and 7 a.m. local time.")
         : tog("nudges", "Nudges", "A toast when your team's game is about to start or ends, and when rain is coming at home. Quiet during Do not disturb, presentations and full screen")}
+      ${tog("promises", "Keep track of my promises", `When you say “I’ll send the deck Friday”, Capy offers to add it to ${mac ? "Reminders" : "To Do"} and lists it in your briefing. Ask “what did I promise?” anytime. Nothing is added until you press Add`)}
+      ${tog("promises_meetings", "…from meetings", "Your own lines and the action items assigned to you in meeting notes")}
+      ${tog("promises_screen", "…from mail and chat on screen", "Lines like “I’ll get back to you tomorrow” that Capy reads in mail and chat windows saved to your history. Capy can’t always tell who wrote them, so it only offers")}
+      ${tog("promises_notify", "…and tell me when one turns up", "At most one notification every 20 minutes")}
     </div>
     <div class="prefs">
       ${tog("dnd", "Do not disturb", "Mute Capy Space notifications.")}
@@ -627,6 +637,7 @@ function renderMorePrefs(p, shortcuts) {
       ${windows ? tog("clicktodo", "Click to Do", "Hotkey overlay to act on anything on screen") : ""}
       ${tog("livecaptions", "Live captions", "Caption and translate audio")}
       ${tog("fileindex", "File search indexing", "Index documents and images in your folders")}
+      ${tog("screenshot_search", "Screenshot search", `Read the words in your screenshots on this device, so asking for “the screenshot with…” finds them. Recognized secrets are left out.${mac ? " macOS asks once to let Capy read the Desktop." : ""}`)}
       ${tog("clipboard_history", "Clipboard history", "Save copied text on this device. Capy skips excluded apps, private windows, and recognized secrets.")}
       ${tog("clipboard_auto_paste", "Paste when selecting in the Clipboard picker", "Paste into the app you opened the picker from. When off, Enter copies and Alt+Enter pastes.")}
       ${windows || mac ? tog("clipboard_images", "Save copied images", "Save copied images in Clipboard history. Images may contain private details.") : ""}
@@ -919,6 +930,7 @@ async function renderPrivacyDashboard() {
   const parts = d.storage.parts.filter(part => part.bytes > 0).sort((a, b) => b.bytes - a.bytes);
   const largest = parts.length ? parts[0].bytes : 1;
   const requests = net.requests || [];
+  const ai = d.ai_apps || {enabled: false, requests: []}, aiRows = ai.requests || [];
   el.innerHTML = `<div class="privacy-dashboard">
     <h3>What Capy records now</h3>
     <ul class="privacy-list">${d.recording.map(row => `<li><span class="pref-copy"><b>${esc(row.label)}</b><span class="muted">${esc(row.detail)}</span></span>${onOff(row.on)}</li>`).join("")}</ul>
@@ -944,6 +956,12 @@ async function renderPrivacyDashboard() {
       <tbody>${requests.map(r => `<tr><td>${esc(r.host)}${r.port && r.port !== 443 ? `:${r.port}` : ""}</td><td>${esc(r.reason)}</td><td>${r.count}</td><td>${esc(privacyTime(r.last))}</td></tr>`).join("")}</tbody></table>
       ${requests.length >= net.limit ? `<p class="muted">Showing the latest ${net.limit}.</p>` : ""}`
       : `<p class="privacy-empty">No web requests since ${esc(privacyTime(net.since))}.</p>`}
+    <h3>AI apps that asked to search your memory</h3>
+    <p class="muted">${ai.enabled ? "AI app access is on. Each request waits for your Allow or Deny in Capy Shield." : "AI app access is off. Other AI apps can’t search Capy."}
+      The latest 50 requests are listed. Search text is shown only in Capy Shield.</p>
+    ${aiRows.length ? `<table class="privacy-requests"><thead><tr><th scope="col">App</th><th scope="col">Searched</th><th scope="col">Your answer</th><th scope="col">Results</th><th scope="col">When</th></tr></thead>
+      <tbody>${aiRows.map(r => `<tr><td>${esc(r.client)}</td><td>${esc(r.what)}</td><td>${esc(aiAccessDecision(r.decision))}</td><td>${r.decision === "allowed" ? r.results : "–"}</td><td>${esc(privacyTime(r.ts))}</td></tr>`).join("")}</tbody></table>`
+      : `<p class="privacy-empty">No AI app has asked yet.</p>`}
     <div class="row"><button type="button" class="btn sm" id="privacyRefresh">Refresh</button></div>
   </div>`;
   $("#privacyRefresh").onclick = () => renderPrivacyDashboard().catch(() => {

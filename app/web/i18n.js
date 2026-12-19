@@ -18,13 +18,29 @@ const CapyI18n = (() => {
   const requested = () => [read("capyLang"), ...(globalThis.navigator?.languages || [])].filter(Boolean);
   let lang = SOURCE;
 
+  // Chinese is chosen by script, but systems often name only the region: zh-CN means Simplified, zh-TW Traditional.
+  const SCRIPTS = {CN: "Hans", SG: "Hans", MY: "Hans", TW: "Hant", HK: "Hant", MO: "Hant"};
+
+  // The most specific translation for a language tag: "zh-Hans-CN" then "zh-Hans" then "zh".
+  function match(want) {
+    const parts = want.split("-");
+    if (parts[0] === "zh" && SCRIPTS[parts[1]?.toUpperCase()]) parts.splice(1, 0, SCRIPTS[parts[1].toUpperCase()]);
+    for (let n = parts.length; n > 0; n--) {
+      const code = parts.slice(0, n).join("-");
+      const found = Object.keys(tables).find((have) => have.toLowerCase() === code.toLowerCase());
+      if (found) return found;
+    }
+    // Then another variety of the same language (pt-PT reads pt-BR), but never the other Chinese script.
+    if (parts[0] === "zh") return "";
+    return Object.keys(tables).find((have) => have.split("-")[0].toLowerCase() === parts[0].toLowerCase()) || "";
+  }
+
   function pick() {
     for (const want of requested()) {
       if (want === PSEUDO) return PSEUDO;
-      const base = want.split("-")[0];
-      if (want === SOURCE || base === SOURCE) return SOURCE;
-      if (tables[want]) return want;
-      if (tables[base]) return base;
+      if (want.split("-")[0] === SOURCE) return SOURCE;
+      const found = match(want);
+      if (found) return found;
     }
     return SOURCE;
   }
