@@ -315,7 +315,6 @@ body.overlay #main > .conversation-home.in-chat {
   align-content: start;
   padding-block: 0;
 }
-body.overlay .content:has(.conversation-home) .workspace-location { display: none; }
 #main .conversation-home:not(.in-chat) .chat-toolbar #chatDetailsToggle { display: none; }
 #main .conversation-home .ask {
   background: var(--panel);
@@ -353,10 +352,6 @@ body.overlay #main .conversation-home #homeRecent:not([open]) {
   padding: 6px 4px;
 }
 body.overlay #main .conversation-home #homeRecent > summary { color: var(--text); }
-@media (min-width: 761px) {
-  body.overlay .content:has(.conversation-home) > header { align-self: flex-end; }
-  body.overlay .content:has(.conversation-home) .workspace-trail:not(:has(button:enabled)) { display: none; }
-}
 @media (min-width: 761px) and (max-width: 1000px) {
   body:not(.nav-drawer) .shell { grid-template-columns: 72px minmax(0, 1fr); }
   #appNav { padding-inline: 6px; }

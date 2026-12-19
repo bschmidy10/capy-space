@@ -14,7 +14,7 @@ SETUP = r"""
       JSON.stringify(await page.locator('#main *').evaluateAll(nodes=>nodes.filter(n=>n.getBoundingClientRect().right>innerWidth+1).slice(0,8).map(n=>n.id||n.className))));
     async function tool(term){
       await page.setViewportSize({width:1050,height:740});
-      await get('#toolPickerBtn').click();await get('#toolQuery').fill(term);await get('#toolQuery').press('Enter');
+      await get('#commandTrigger').click();await get('#toolQuery').fill(term);await get('#toolQuery').press('Enter');
       await page.setViewportSize({width:360,height:740});
     }
     const reply=(route,value,status=200)=>route.fulfill({status,json:value});

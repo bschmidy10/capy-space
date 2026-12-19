@@ -557,3 +557,122 @@ body.overlay.mac-side-panel :is(#appNav, .content > header) {
   border: 1px solid var(--hairline); border-radius: var(--field-radius); background: var(--panel);
 }
 #main .msearch input:focus-visible { outline: 2px solid var(--workspace-focus); outline-offset: 1px; }
+
+/* Ask Capy: chat toolbar. New chat stays visible; Saved chats, Temporary chat and Answer details sit in one ⋯ menu,
+   so the toolbar never wraps into a second row, even at 360px or 200% zoom. */
+#main .home-hub .chat-toolbar { flex-wrap: nowrap; align-items: center; gap: 4px; }
+#main .home-hub .chat-toolbar .chat-tool { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+#main .home-hub:not(.in-chat) .chat-toolbar #chatNew { display: none; }
+#main .home-hub .chat-toolbar .chat-tool .ico { width: 16px; height: 16px; }
+#main .home-hub .chat-toolbar #chatMore { min-width: 35px; padding-inline: 0; justify-content: center; }
+#main .home-hub .chat-toolbar #chatBranches { max-width: 11rem; min-height: 32px; }
+#main .home-hub .chat-toolbar #chatMore:popover-open, #main .home-hub .chat-toolbar #chatMore[aria-expanded="true"] { background: var(--selected); }
+.chat-more-menu { position-area: bottom span-left; min-width: 13rem; }
+.chat-more-menu button .ico, #answerOptions button .ico { width: 16px; height: 16px; flex: none; color: var(--text2); }
+.chat-more-menu #chatArchiveOpen:disabled { color: var(--disabled-text); }
+#main .home-hub.in-chat .chat-header { flex-wrap: nowrap; }
+#main .home-hub.in-chat .chat-title { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 520px) {
+  #main .home-hub .chat-toolbar .chat-tool-label { display: none; }
+  #main .home-hub .chat-toolbar #chatNew { min-width: 35px; padding-inline: 0; justify-content: center; }
+}
+
+/* Composer: one "Auto" menu holds the answer mode and the answer options; window context is a compact icon. */
+.composer-mode {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 4px 8px 4px 9px;
+  border-color: transparent !important; background: transparent; box-shadow: none; color: var(--text); font-weight: 650;
+}
+.composer-mode:hover, .composer-mode:popover-open { background: var(--hover); }
+.composer-mode > .ico:first-child { width: 16px; height: 16px; color: var(--capy-accent-ink); }
+.composer-mode .composer-mode-chevron { width: 14px; height: 14px; color: var(--muted); }
+.askbar:has(.answer-options [id^="hub"][aria-pressed="true"]) .composer-mode .composer-mode-chevron { color: var(--capy-accent-ink); }
+#answerOptions { min-width: 15rem; }
+#answerOptions .answer-options-heading { margin: 4px 8px 2px; color: var(--muted); font-size: var(--type-label); font-weight: 600; }
+#answerOptions hr { margin: 5px 4px; border: 0; border-top: 1px solid var(--hairline); }
+#answerOptions .answer-options-policy { margin: 4px 8px 4px; color: var(--text2); font-size: var(--type-label); max-width: 15rem; }
+#answerOptions .answer-options-policy:empty { display: none; }
+.home-hub .askbar .row { flex-wrap: nowrap; align-items: center; gap: 2px; margin-inline-start: auto; }
+.home-hub .askbar .composer-context { min-width: 38px; padding: 0; justify-content: center; }
+.home-hub .askbar .composer-context[hidden] { display: none; }
+
+/* Send becomes Stop while Capy answers. With nothing to send it stays focusable but reads as unavailable. */
+#main .home-hub .askbar .btn.go { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+#main .home-hub .askbar .btn.go .ico { margin: 0; }
+#main .home-hub .askbar .btn.go[aria-disabled="true"] { opacity: .45; cursor: default; filter: none; }
+#main .home-hub .askbar .btn.go[data-state="stop"] {
+  background: var(--text) !important; color: var(--panel);
+}
+#main .home-hub .askbar .btn.go[data-state="stop"] .ico { width: 14px; height: 14px; fill: currentColor; }
+
+/* Attached image: a thumbnail chip in the composer. */
+.composer-attachment {
+  display: flex; align-items: center; gap: 8px; max-width: 100%; width: fit-content;
+  margin: 2px 0 6px; padding: 4px 4px 4px 4px; border: 1px solid var(--hairline); border-radius: 12px; background: var(--panel2);
+}
+.composer-attachment[hidden] { display: none; }
+.composer-attachment img { width: 40px; height: 40px; object-fit: cover; border-radius: 8px; display: block; }
+.composer-attachment-name { min-width: 0; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text2); }
+#main .home-hub .composer-attachment .btn.ib { min-width: 30px; min-height: 30px; padding: 0; border-color: transparent !important; background: transparent; box-shadow: none; color: var(--muted); }
+#main .home-hub .composer-attachment .btn.ib:hover { color: var(--text); background: var(--hover); }
+.draft-source-policy[hidden] { display: none; }
+
+/* Each finished answer has Copy beside it. */
+.answer-tools .answer-copy { display: inline-flex; align-items: center; gap: 5px; color: var(--text2); }
+.answer-tools .answer-copy[hidden] { display: none; }
+.answer-tools .ico { width: 15px; height: 15px; }
+.reply-note { margin: 8px 0 4px; color: var(--text2); font-size: 13px; }
+
+/* Replies render Markdown: paragraphs, lists, code with Copy, tables, quotes and links. */
+#conv .msg.ai .md { white-space: normal; }
+#conv .msg.ai .md > :first-child { margin-top: 0; }
+#conv .msg.ai .md > :last-child { margin-bottom: 0; }
+#conv .msg.ai .md p { margin: 0 0 .7em; }
+#conv .msg.ai .md .md-heading { margin: 1em 0 .4em; }
+#conv .msg.ai .md .md-h1, #conv .msg.ai .md .md-h2 { font-size: 1.08em; }
+#conv .msg.ai .md :is(ul, ol) { margin: 0 0 .7em; padding-inline-start: 1.4em; }
+#conv .msg.ai .md li + li { margin-top: .2em; }
+#conv .msg.ai .md li > :is(ul, ol) { margin: .2em 0 0; }
+#conv .msg.ai .md blockquote { margin: 0 0 .7em; padding: 2px 0 2px 12px; border-inline-start: 3px solid var(--hairline); color: var(--text2); }
+#conv .msg.ai .md hr { margin: 1em 0; border: 0; border-top: 1px solid var(--hairline); }
+#conv .msg.ai .md a { color: var(--capy-accent-ink); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+#conv .msg.ai .md :not(pre) > code {
+  padding: .1em .35em; border-radius: 5px; background: var(--space-inset); font: .9em var(--mono); overflow-wrap: anywhere;
+}
+#conv .msg.ai .md-code { margin: 0 0 .8em; border: 1px solid var(--hairline); border-radius: 10px; background: var(--space-inset); overflow: hidden; }
+#conv .msg.ai .md-code-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 3px 4px 3px 12px; border-bottom: 1px solid var(--hairline); color: var(--text2); font-size: 12px;
+}
+#conv .msg.ai .md-copy {
+  min-height: 28px; padding: 2px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--text2); font: inherit; font-weight: 600; cursor: pointer;
+}
+#conv .msg.ai .md-copy:hover { background: var(--hover); color: var(--text); }
+#conv .msg.ai .md-code pre {
+  margin: 0; padding: 10px 12px; overflow-x: auto; white-space: pre; tab-size: 4;
+  font: 12.5px/1.55 var(--mono); color: var(--text);
+}
+#conv .msg.ai .md-code pre code { padding: 0; background: none; border-radius: 0; font: inherit; }
+#conv .msg.ai .md-code pre:focus-visible, #conv .msg.ai .md-table:focus-visible { outline: 2px solid var(--workspace-focus); outline-offset: -2px; }
+#conv .msg.ai .md-table { max-width: 100%; margin: 0 0 .8em; overflow-x: auto; }
+#conv .msg.ai .md-table table { border-collapse: collapse; font-size: 13.5px; }
+#conv .msg.ai .md-table :is(th, td) { overflow-wrap: normal; min-width: 5ch; max-width: 28rem; padding: 6px 10px; border: 1px solid var(--hairline); text-align: start; vertical-align: top; }
+#conv .msg.ai .md-table th { background: var(--panel2); font-weight: 650; }
+@media (forced-colors: active) {
+  #conv .msg.ai :is(.md-code, .md-table :is(th, td)) { border-color: CanvasText; }
+  #main .home-hub .askbar .btn.go[data-state="stop"] { background: ButtonFace !important; color: ButtonText; }
+}
+
+/* Privacy pill: Shield's state is the icon, screen history's state the text. It opens Shield and history controls.
+   No red dot: red is reserved for recording audio. */
+.content > header #status.privacy-pill {
+  display: inline-flex; align-items: center; gap: 6px; border-radius: 9px; padding-inline: 10px 11px;
+}
+.content > header #status.privacy-pill::before { display: none; }
+#status .privacy-shield { display: inline-flex; }
+#status .privacy-shield .ico { width: 15px; height: 15px; }
+#status .privacy-shield[data-state="on"] .ico { color: var(--protected-ink); }
+#status .privacy-shield[data-state="off"] .ico { color: var(--warn); }
+.content > header #status .dot:not(.paused) { display: none; }
+.content > header #status .dot::after { animation: none; }
+#sessionControls #shieldIndicator { width: 100%; min-height: var(--control-height); border: 0; border-radius: var(--control-radius); font-size: 13px; }
+#sessionControls #shieldIndicator [data-shield-label] { display: inline; }

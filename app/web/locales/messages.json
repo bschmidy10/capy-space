@@ -21,6 +21,12 @@
     "filefix.js"
    ]
   },
+  "Add current window": {
+   "where": [
+    "hub-conversation.js",
+    "hub.js"
+   ]
+  },
   "Add this to the app’s MCP settings. It contains a key: anyone with it can ask you for searches, so keep it private. Setting up another app replaces this key.": {
    "where": [
     "aiaccess.js"
@@ -49,6 +55,31 @@
   "Already as small as Capy can make it.": {
    "where": [
     "filefix.js"
+   ]
+  },
+  "Answer details": {
+   "where": [
+    "hub.js"
+   ]
+  },
+  "answer options": {
+   "where": [
+    "hub.js"
+   ]
+  },
+  "Answer options": {
+   "where": [
+    "hub.js"
+   ]
+  },
+  "Answer text copied.": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
+  "Answer with": {
+   "where": [
+    "hub.js"
    ]
   },
   "App": {
@@ -97,6 +128,11 @@
     "index.html"
    ]
   },
+  "Ask about your screen, your files or anything you saw earlier.": {
+   "where": [
+    "hub.js"
+   ]
+  },
   "Ask Capy": {
    "where": [
     "index.html",
@@ -111,6 +147,11 @@
   "Asks for: {names}": {
    "where": [
     "snippets.js"
+   ]
+  },
+  "Attached image": {
+   "where": [
+    "hub.js"
    ]
   },
   "Balanced": {
@@ -163,6 +204,16 @@
     "hub-voice.js"
    ]
   },
+  "Capy is still answering": {
+   "where": [
+    "hub.js"
+   ]
+  },
+  "Capy is still answering. Wait for the reply or press Stop.": {
+   "where": [
+    "hub.js"
+   ]
+  },
   "Capy is still locked. You can try again.": {
    "where": [
     "hub-voice.js"
@@ -201,9 +252,24 @@
     "ui.js"
    ]
   },
+  "Change window": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Change Windows settings": {
    "where": [
     "index.html"
+   ]
+  },
+  "Chat options": {
+   "where": [
+    "hub.js"
+   ]
+  },
+  "Chat without saving, web lookups or learning": {
+   "where": [
+    "hub.js"
    ]
   },
   "Check Capy Shield": {
@@ -308,6 +374,11 @@
     "index.html"
    ]
   },
+  "Code copied.": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Collapse navigation": {
    "where": [
     "index.html",
@@ -349,9 +420,44 @@
     "filefix.js"
    ]
   },
+  "Copied": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
+  "Copy": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
+  "Copy answer text": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
+  "Copy answer {n}": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Copy text": {
    "where": [
     "index.html"
+   ]
+  },
+  "Couldn’t copy": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
+  "Couldn’t copy the answer text.": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
+  "Couldn’t copy the code.": {
+   "where": [
+    "hub-conversation.js"
    ]
   },
   "Couldn’t open the system unlock prompt: {error}": {
@@ -464,6 +570,11 @@
   "Done.": {
    "where": [
     "filefix.js"
+   ]
+  },
+  "Edit and retry": {
+   "where": [
+    "hub-conversation.js"
    ]
   },
   "Edit photo": {
@@ -628,6 +739,11 @@
     "filefix.js"
    ]
   },
+  "Image": {
+   "where": [
+    "hub.js"
+   ]
+  },
   "Image Creator": {
    "where": [
     "ui.js"
@@ -780,6 +896,16 @@
     "shieldclient.js"
    ]
   },
+  "Model, window and sources for each answer": {
+   "where": [
+    "hub.js"
+   ]
+  },
+  "More chat options": {
+   "where": [
+    "hub.js"
+   ]
+  },
   "Morning briefing": {
    "where": [
     "index.html"
@@ -803,6 +929,11 @@
   "New": {
    "where": [
     "snippets.js"
+   ]
+  },
+  "New chat": {
+   "where": [
+    "hub.js"
    ]
   },
   "New name": {
@@ -921,6 +1052,16 @@
     "ui.js"
    ]
   },
+  "Open as window": {
+   "where": [
+    "ui.js"
+   ]
+  },
+  "Open in a window": {
+   "where": [
+    "ui.js"
+   ]
+  },
   "Open navigation": {
    "where": [
     "index.html"
@@ -964,6 +1105,11 @@
   "Paste file paths": {
    "where": [
     "filefix.js"
+   ]
+  },
+  "Pasted image": {
+   "where": [
+    "hub.js"
    ]
   },
   "Pattern words: {name} the current name, {n} a number, {n:02} a two-digit number, {date} the date changed, {parent} the folder.": {
@@ -1034,6 +1180,11 @@
    ]
   },
   "Previous workspace": {
+   "where": [
+    "index.html"
+   ]
+  },
+  "Privacy controls": {
    "where": [
     "index.html"
    ]
@@ -1110,6 +1261,11 @@
     "index.html"
    ]
   },
+  "Remove image": {
+   "where": [
+    "hub.js"
+   ]
+  },
   "Remove {name}": {
    "where": [
     "filefix.js"
@@ -1138,6 +1294,12 @@
   "Replace with": {
    "where": [
     "filefix.js"
+   ]
+  },
+  "Reply stopped.": {
+   "where": [
+    "hub-conversation.js",
+    "hub.js"
    ]
   },
   "Report a problem": {
@@ -1192,6 +1354,21 @@
     "index.html"
    ]
   },
+  "Save this chat or open a saved one": {
+   "where": [
+    "hub.js"
+   ]
+  },
+  "Saved chats": {
+   "where": [
+    "hub.js"
+   ]
+  },
+  "Saved chats, Temporary chat and answer details": {
+   "where": [
+    "hub.js"
+   ]
+  },
   "Saved {size} in total.": {
    "where": [
     "filefix.js"
@@ -1211,11 +1388,6 @@
    "where": [
     "index.html",
     "ui.js"
-   ]
-  },
-  "Screen history controls": {
-   "where": [
-    "index.html"
    ]
   },
   "Screen history paused.": {
@@ -1281,6 +1453,11 @@
   "See how much time you spent in each app and website this week.": {
    "where": [
     "index.html"
+   ]
+  },
+  "Send": {
+   "where": [
+    "hub.js"
    ]
   },
   "Set up another app": {
@@ -1364,7 +1541,13 @@
   "Stop": {
    "where": [
     "filefix.js",
-    "hub-voice.js"
+    "hub-voice.js",
+    "hub.js"
+   ]
+  },
+  "Stop reply": {
+   "where": [
+    "hub.js"
    ]
   },
   "Stop the computer sleeping for a while, or while you download, call or present.": {
@@ -1402,6 +1585,11 @@
     "index.html"
    ]
   },
+  "Switch conversation branch": {
+   "where": [
+    "hub.js"
+   ]
+  },
   "Take a tour": {
    "where": [
     "index.html"
@@ -1410,6 +1598,11 @@
   "Talk to Capy": {
    "where": [
     "index.html"
+   ]
+  },
+  "Temporary chat": {
+   "where": [
+    "hub.js"
    ]
   },
   "Text": {
@@ -1532,6 +1725,11 @@
   "Type": {
    "where": [
     "snippets.js"
+   ]
+  },
+  "Type a question to send": {
+   "where": [
+    "hub.js"
    ]
   },
   "Type a short trigger like ;sig and Capy types the rest.": {

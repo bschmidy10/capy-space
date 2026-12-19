@@ -47,8 +47,9 @@ async function checkMotionAndFeedback(page) {
     await page.keyboard.press("Escape");
     assert.equal(await el("#toolPicker").evaluate(e => e.open), false);
     assert.equal(await command.evaluate(e => e === document.activeElement), true);
-    assert.equal(await el("#status .dot").evaluate(e => getComputedStyle(e, "::after").animationName),
-      motion ? "recording-pulse" : "none");
+    // The privacy pill shows no red recording dot: red is reserved for recording audio.
+    assert.deepEqual(await el("#status .dot").evaluate(e => [e.className, getComputedStyle(e).display,
+      getComputedStyle(e, "::after").animationName]), ["dot rec", "none", "none"]);
 
     await page.evaluate(() => {
       const transfer = new DataTransfer();
@@ -124,7 +125,7 @@ async function checkDesignAccessibility(page, proof) {
     await dismiss("#toolPicker");
     await el("#status").press("Enter");
     await el("#sessionControls:popover-open").waitFor();
-    await scan(`Screen history controls · ${theme}`);
+    await scan(`Privacy controls · ${theme}`);
     await dismiss("#sessionControls");
     if (width < 760) {
       const targetsFit = await el(".workspace-nav button:visible").evaluateAll(buttons => buttons.every(button => {
@@ -182,7 +183,15 @@ async function checkOverlayConversation(page, shot) {
   await el("#hubq").waitFor();
   await page.addScriptTag({path: axePath()});
   assert.equal(await focus(), "hubq");
-  assert.equal(await el("#workspaceTitle").isVisible(), false);
+  // Ask Capy uses the same toolbar as every other overlay page: history arrows and the page's name.
+  assert.equal(await el("#workspaceTitle").isVisible(), true);
+  assert.equal(await el("#workspaceTitle").textContent(), "Ask Capy");
+  assert.equal(await el("#toolPickerBtn").count(), 0, "One Go to control: the toolbar's");
+  assert.equal(await el("#commandTrigger").isVisible(), true);
+  assert.equal(await el("#ovpop").getAttribute("aria-label"), "Open as window");
+  assert.equal(await el("#chatMore").isVisible(), true);
+  assert.equal(await el("#chatNew").isVisible(), false);
+  assert.equal(await el("#hubsend").getAttribute("aria-disabled"), "true", "Send reads as unavailable before typing");
   assert.equal(await el("body.side-collapsed").count(), 1);
   assert.equal(await el(".home-shortcuts").count(), 0);
   assert.equal(await el("#chatDetails").isVisible(), false);
@@ -216,6 +225,11 @@ async function checkOverlayConversation(page, shot) {
   assert.ok(afterReply.y - initial.y < 200, "A short first reply should keep the composer near the starting position");
   await shot("overlay-first-reply-light");
 
+  await el("#chatMore").press("Enter");
+  await el("#chatMoreMenu:popover-open").waitFor();
+  assert.deepEqual(await el("#chatMoreMenu").getByRole("button").allTextContents(),
+    ["Saved chats", "Temporary chat", "Answer details"]);
+  assert.deepEqual(await scanAxe(page), [], "The chat ⋯ menu has accessibility violations");
   await el("#chatDetailsToggle").press("Enter");
   await el("#chatDetailsDock").press("Space");
   const sideBySide = () => el("#chatDetails").evaluate(panel => panel.open && !panel.matches(":modal") &&
@@ -233,7 +247,7 @@ async function checkOverlayConversation(page, shot) {
   const panel = el("#chatDetails");
   await page.keyboard.press("Escape");
   await panel.waitFor({state:"hidden"});
-  assert.equal(await focus(), "chatDetailsToggle");
+  assert.equal(await focus(), "chatMore");
   assert.equal((await framing()).width, initial.width);
   await page.setViewportSize({width:1512,height:940});
   await page.waitForFunction(() => {
@@ -241,8 +255,11 @@ async function checkOverlayConversation(page, shot) {
     return panel.open && !panel.matches(":modal");
   });
   assert.equal(await sideBySide(), true);
-  assert.equal(await focus(), "chatDetailsToggle");
+  assert.equal(await focus(), "chatMore");
   await page.setViewportSize({width:320,height:460});
+  const toolbarRows = await el(".chat-toolbar").evaluate(bar => new Set([...bar.children]
+    .filter(item => item.checkVisibility()).map(item => Math.round(item.getBoundingClientRect().top))).size);
+  assert.equal(toolbarRows, 1, "The chat toolbar stays on one row at 320px");
   await panel.waitFor({state:"hidden"});
   await page.getByRole("button", {name:"Actions for answer 1"}).click();
   const actions = el("#answerActions1:popover-open");
@@ -321,23 +338,25 @@ async function checkAccessibility(page, proof) {
   await el("#searchMode").selectOption("files");
   await sample("320px forced colors");
   check("button","Open navigation",{hasPopup:"dialog"});
-  check("button","Shield on. Open Capy Shield settings");
-  const historyName = "History on. Open screen history controls";
+  const historyName = "Shield on. History on. Open privacy controls";
   check("button",historyName,{expanded:false});
   assert.equal(check("combobox","Search mode").value.value,"Files");
   check("textbox","Search files",{focused:true});
   await el(".nav-trigger").press("Enter"); await sample("Navigation drawer");
-  modal("Navigation"); check("button","Ask Capy",{focused:true}); check("button","Tools"); check("button","Go to page or tool",{hasPopup:"dialog"});
+  modal("Navigation"); check("button","Ask Capy",{focused:true}); check("button","Tools");
   check("button","Close navigation");
-  await el("#toolPickerBtn").press("Enter"); await el("#toolQuery").fill("nonexistentfixture");
+  await page.keyboard.press("Escape"); await el("#navDrawer").waitFor({state:"hidden"});
+  await el("#commandTrigger").press("Enter"); await el("#toolQuery").fill("nonexistentfixture");
   await sample("Tool search without matches"); modal("Go to page or tool");check("heading","Go to page or tool",{level:2});
   check("searchbox","Search pages, tools, and actions",{focused:true}); check("button","Close command palette");
   check("StaticText","No matching tools.",{},children(check("status","",{live:"polite",atomic:true})));
-  await page.keyboard.press("Escape"); await sample("Tools dismissed"); check("button","Open navigation",{focused:true});
+  await page.keyboard.press("Escape"); await sample("Tools dismissed"); check("button","Find a page or tool",{focused:true});
   await el("#status").press("Enter"); await el("#menuBtn").press("Enter");
   await sample("History controls expanded");
   check("button",historyName,{expanded:true});
-  check("button","Delete recent…",{expanded:true,focused:true},children(check("group","Screen history controls")));
+  const controls = children(check("group","Privacy controls"));
+  check("button","Delete recent…",{expanded:true,focused:true},controls);
+  check("button","Shield on. Open Capy Shield settings",{},controls);
   check("button","Pause history"); check("button","Delete last hour");
   await page.keyboard.press("Escape"); await el("#q").focus();
   await page.evaluate(()=>{window.unlockFinished=requireUnlock().catch(()=>{});});
@@ -368,7 +387,11 @@ async function checkHistoryStatus(page, proof) {
   const button = page.locator("#status"), evidence = [];
   await button.focus();
   async function expectState(step, caption, dot, {detail="", expanded=false}={}) {
-    const name = caption + detail + ". Open screen history controls";
+    // The pill leads with Shield's state (unverified while Capy is offline), then screen history's.
+    const shield = await page.evaluate(() => ({on:"Shield on", off:"Shield off"})[
+      document.querySelector("#shieldIndicator").dataset.state] || "Shield unverified");
+    if (caption === "Offline") assert.equal(shield, "Shield unverified", step);
+    const name = shield + ". " + caption + detail + ". Open privacy controls";
     assert.equal(await button.innerText(),caption,step);
     assert.equal(await button.getAttribute("title"),name,step);
     assert.equal(await button.getAttribute("aria-label"),name,step);
@@ -699,7 +722,7 @@ async function checkHistoryStatus(page, proof) {
       await page.getByRole("heading",{name:"What's new",exact:true}).waitFor();
       assert.ok(await rail.locator('[data-nav=tools]').evaluate(b=>b.classList.contains("section-current")));
       await rail.locator('[data-nav=tools]').press("Enter"); await workspace.waitFor();
-      await rail.getByRole("button",{name:"Go to page or tool"}).press("Enter");
+      await el("#commandTrigger").press("Enter");
       assert.equal(await focus(),"toolQuery"); await page.keyboard.press("Escape");
       await el("#toolPicker").waitFor({state:"hidden"});
       await page.setViewportSize({width:320,height:720}); await compact.waitFor();
@@ -747,7 +770,7 @@ async function checkHistoryStatus(page, proof) {
       assert.equal(await el("header [data-mode=ask]").getAttribute("aria-pressed"),"true");
       assert.equal(await el("#searchMode").inputValue(),"ask");
       assert.match(await el("#q").getAttribute("placeholder"),/Ask about/);
-      await el("#toolPickerBtn").press("Enter"); assert.equal(await focus(),"toolQuery");
+      await el("#commandTrigger").press("Enter"); assert.equal(await focus(),"toolQuery");
       await shot("shell-desktop-tools");
       await el("#toolQuery").fill("clipboard");
       assert.equal(await el("#toolPicker").getByRole("button",{name:"Clipboard",exact:true}).count(),1);
@@ -756,7 +779,7 @@ async function checkHistoryStatus(page, proof) {
       await el("#toolQuery").fill("nonexistent fixture tool");
       assert.equal(await el("#noTools").isVisible(),true);
       await page.keyboard.press("Escape"); await el("#toolPicker").waitFor({state:"hidden"});
-      assert.equal(await focus(),"toolPickerBtn");
+      assert.equal(await focus(),"commandTrigger");
       await el("#status").press("Enter"); await el("#menuBtn").press("Enter");
       assert.equal(await el("#menuBtn").getAttribute("aria-expanded"),"true");
       await page.keyboard.press("Escape");
@@ -778,19 +801,19 @@ async function checkHistoryStatus(page, proof) {
         await page.evaluate(()=>document.querySelector("#q").focus());
         assert.ok(await contained("#navDrawer"));
         if(w===360) await shot("shell-narrow-navigation");
-        await el("#toolPickerBtn").press("Enter"); assert.equal(await focus(),"toolQuery");
-        assert.equal(await el("#navDrawer").isVisible(),false);
+        await el("#closeNav").press("Enter");
+        assert.ok(await el(".nav-trigger").evaluate(b=>b===document.activeElement));
+        // Go to stays in the toolbar at every width, so the drawer doesn't repeat it.
+        await el("#commandTrigger").press("Enter"); assert.equal(await focus(),"toolQuery");
         await el("#toolQuery").fill("captions"); assert.equal(await el('#toolPicker [data-nav=captions]').isVisible(),true);
         await page.keyboard.press("Escape"); await el("#toolPicker").waitFor({state:"hidden"});
-        assert.ok(await el(".nav-trigger").evaluate(b=>b===document.activeElement));
-        await el(".nav-trigger").press("Enter"); await el("#closeNav").press("Enter");
-        assert.ok(await el(".nav-trigger").evaluate(b=>b===document.activeElement));
+        assert.ok(await el("#commandTrigger").evaluate(b=>b===document.activeElement));
       }
       await el(".nav-trigger").press("Enter");
       await page.setViewportSize({width:1150,height:700});
       await page.waitForFunction(()=>document.querySelector(".shell > #appNav"));
       assert.equal(await el("#navDrawer").isVisible(),false); assert.ok(await contained("#appNav"));
-      await el("#toolPickerBtn").press("Enter");
+      await el("#commandTrigger").press("Enter");
       await el("#toolQuery").fill("What's new"); await el("#toolQuery").press("Enter");
       await page.waitForFunction(()=>document.activeElement.id==="main");
       assert.equal(await el("#wnBtn").getAttribute("aria-current"),"page"); assert.equal(await el("#toolPicker").isVisible(),false);
@@ -802,14 +825,14 @@ async function checkHistoryStatus(page, proof) {
         await page.waitForFunction(()=>document.documentElement.dataset.transparency==="reduced");
         assert.ok(await fits());
         assert.equal(await el("#status span:last-child").isVisible(),true);
-        assert.equal(await el("#shieldIndicator [data-shield-label]").isVisible(),true);
+        assert.equal(await el("#status [data-privacy-shield] svg").isVisible(),true);
         const still = await page.evaluate(()=>{
           const spinner=document.createElement("i"); spinner.className="spinner"; document.querySelector("main").append(spinner);
           return [getComputedStyle(spinner).animationName,getComputedStyle(document.querySelector("#status .dot")).animationName,
             getComputedStyle(document.querySelector("#status")).backdropFilter,document.documentElement.dataset.transparency];
         });
         assert.deepEqual(still,["none","none","none","reduced"]);
-        await el(".nav-trigger").press("Enter"); await el("#toolPickerBtn").press("Enter");
+        await el("#commandTrigger").press("Enter");
         for (const dir of ["Tab","Shift+Tab"]) {
           await page.keyboard.press(dir);
           const ring=await page.evaluate(()=>{const f=document.activeElement,s=getComputedStyle(f);
@@ -850,7 +873,8 @@ async function checkHistoryStatus(page, proof) {
       await page.evaluate(()=>fixture.pending.shift()({unlocked:true}));
       assert.equal(await page.evaluate(()=>second),true);assert.equal(await el(".lockov").count(),0);
     } else if (scenario === "mac-workspace") {
-      await page.getByRole("button",{name:"Switch between overlay and native window"}).press("Enter");
+      await page.getByRole("button",{name:"Open as window",exact:true}).press("Enter");
+      assert.equal(await page.locator("#ovpop").getAttribute("title"),"Switch between overlay and native window");
       assert.deepEqual(await page.evaluate(()=>fixture.host),["toggle-workspace"]);
       await page.evaluate(()=>showTools());
       const catalog = el(".tools-catalog");
