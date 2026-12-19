@@ -21,6 +21,7 @@ import io
 import json
 import meetingroutes
 import moment
+import organizeroutes
 import promiseroutes
 import os
 import re
@@ -331,6 +332,9 @@ def post(h, c, u, env, app):
             return routed
         routed = promiseroutes.post(h, u, body, env, app)
         if routed is not promiseroutes.NOT_HANDLED:
+            return routed
+        routed = organizeroutes.post(h, u, body, env, app)
+        if routed is not organizeroutes.NOT_HANDLED:
             return routed
         if u.path in ("/api/captions/start", "/api/captions/stop") and sys.platform == "darwin":
             if u.path.endswith("start") and not env.cfg.get("livecaptions", True):

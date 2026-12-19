@@ -24,6 +24,9 @@ const ICON_PATHS = {
   chat: '<path d="M12 3.2l1.7 4.4 4.4 1.7-4.4 1.7L12 15.4 10.3 11 5.9 9.3l4.4-1.7z"/><path d="M18.6 14.6l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/><path d="M5.6 15.6l.6 1.5 1.5.6-1.5.6-.6 1.5-.6-1.5-1.5-.6 1.5-.6z"/>',
   timeline: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.4"/><path d="M3.5 3.8v4.6h4.6"/><path d="M12 7.5V12l3.2 2"/>',
   timespent: '<path d="M4 20.5h16"/><path d="M6.5 17v-5M10.5 17V7M14.5 17v-7M18.5 17v-3"/>',
+  projects: '<path d="M3.5 8V6a1.5 1.5 0 0 1 1.5-1.5h4l1.8 2h8.2A1.5 1.5 0 0 1 20.5 8v1"/><rect x="3.5" y="9" width="17" height="10.5" rx="1.8"/><path d="M8 13.5h8"/>',
+  people: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5a5.5 5.5 0 0 1 11 0"/><circle cx="16.8" cy="9.5" r="2.5"/><path d="M15.8 14.2a4.6 4.6 0 0 1 4.7 4.8"/>',
+  recap: '<path d="M3 17.5h18"/><path d="M6.5 17.5a5.5 5.5 0 0 1 11 0"/><path d="M12 4v3M4.6 9.1l2 1.6M19.4 9.1l-2 1.6"/><path d="M8 21h8"/>',
   recall: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m20.5 20.5-5.2-5.2"/><path d="M10.5 7.6l.8 2.1 2.1.8-2.1.8-.8 2.1-.8-2.1-2.1-.8 2.1-.8z"/>',
   askfiles: '<path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5"/><path d="M9.6 12.2a2.4 2.4 0 1 1 3.2 2.3c-.5.2-.8.6-.8 1.1v.4"/><path d="M12 18.4h.01"/>',
   files: '<path d="M3 7V5.5A1.5 1.5 0 0 1 4.5 4H9l2 2.2h8.5A1.5 1.5 0 0 1 21 7.7V11"/><path d="M3 7v11.5A1.5 1.5 0 0 0 4.5 20H11"/><circle cx="16.5" cy="16" r="3.2"/><path d="m21 20.5-2.2-2.2"/>',
@@ -237,6 +240,7 @@ const workspaceNames = {
   scoreboard:T("Sports scores"), capysend:T("Capy Send"), filefix:T("Quick file fixes"), camera:T("Camera effects"), edit:T("Image Editor"), upscale:T("Upscale"),
   recall:T("Ask about history"), settings:T("Device settings"), whatsnew:T("What's new"),
   keepawake:T("Keep awake"), appcleaner:T("Uninstall apps"), timespent:T("Where my time went"),
+  projects:T("Projects"), people:T("People"), recap:T("Day in review"),
 };
 const otherDestinationNames = {context:T("Ask about a window"), clicktodo:T("Click to Do"), report:T("Report a problem")};
 // "Settings" alone is Capy's own; the computer's settings are named after the platform.
@@ -611,6 +615,7 @@ function openShellDestination(id, state = null) {
     files: () => openCapyUtility("files", state?.query || ""), meetings: () => showMeetings(state?.query || ""), clicktodo: () => openTile("clicktodo"),
     create: () => showCreate(), scoreboard: () => showScoreboard(),
     keepawake: () => showKeepAwake(), appcleaner: () => showAppCleaner(), timespent: () => showTimeSpent(""),
+    projects: () => showProjects(), people: () => showPeople(), recap: () => showRecap(""),
     captions: () => openTile("captions"), settings: () => openTile("settings"), camera: () => openTile("camera"),
     capyplugins: () => openTile("capyplugins"), capysend: () => openTile("capysend"), capyfind: () => openTile("capyfind"), capyshield: () => openTile("capyshield"),
     talk: () => showTalk(), prefs: () => showPrefs(), clipboard: () => showClipboard(state?.query || "", state?.selected), agent: () => showAgent(),
