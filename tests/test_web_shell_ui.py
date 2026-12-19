@@ -936,6 +936,29 @@ async function checkHistoryStatus(page, proof) {
       await page.evaluate(() => fixture.receive({type:"appearance", window:false, panel:false}));
       assert.equal(await page.evaluate(()=>document.body.classList.contains("mac-side-panel")),false);
       assert.equal(await dock.getAttribute("aria-pressed"),"false");
+      // Esc closes only the full-screen overlay: never the window or the docked side panel, and never while an input
+      // method is composing (Esc there cancels the composition).
+      const hides = () => page.evaluate(()=>fixture.host.filter(m=>m==="hide").length);
+      const esc = composing => page.evaluate(c => document.body.dispatchEvent(new KeyboardEvent("keydown",
+        {key:"Escape", isComposing:c, bubbles:true, cancelable:true})), composing);
+      const hidden = await hides();
+      for (const presentation of ["window", "side-panel"]) {
+        await page.evaluate(p => fixture.receive({type:"appearance", presentation:p}), presentation);
+        await esc(false);
+        assert.equal(await hides(), hidden, `Esc kept the ${presentation} open`);
+      }
+      await page.evaluate(() => fixture.receive({type:"appearance", presentation:"overlay"}));
+      await esc(true);
+      assert.equal(await hides(), hidden, "Esc during IME composition");
+      await esc(false);
+      assert.equal(await hides(), hidden + 1, "Esc closes the overlay");
+      // Reduce Transparency comes from the host (WebKit has no prefers-reduced-transparency) and outlasts the
+      // status poll's Windows-only flag.
+      await page.evaluate(() => fixture.receive({type:"appearance", reduceTransparency:true}));
+      await page.evaluate(() => window.applyWindowsTransparency(false));
+      assert.equal(await page.evaluate(()=>document.documentElement.dataset.transparency),"reduced");
+      await page.evaluate(() => fixture.receive({type:"appearance", reduceTransparency:false}));
+      assert.equal(await page.evaluate(()=>document.documentElement.dataset.transparency),undefined);
       await page.setViewportSize({width:1280,height:800});
       await page.evaluate(() => fixture.receive({type:"show", view:"create", job:"aabbccddeeff", bg:"native"}));
       await el("#cstatus").filter({hasText:"Waiting for power"}).waitFor();

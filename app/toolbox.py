@@ -235,7 +235,8 @@ def reserved(spec: str, platform: str) -> str | None:
 # Core Capy shortcuts that aren't Toolbox tools, by platform: config key -> (name, default).
 CORE = {
     MAC: {"mac_hotkey": ("Open Capy Space", "option+space"),
-          "mac_captions_hotkey": ("Live Captions", "ctrl+option+l"), "mac_clicktodo_hotkey": ("Click to Do", "ctrl+option+q")},
+          # Off unless chosen (myrecall.MAC_HOTKEY_DEFAULTS): a new Mac install has three global shortcuts on.
+          "mac_captions_hotkey": ("Live Captions", "off"), "mac_clicktodo_hotkey": ("Click to Do", "off")},
     WIN: {"hub_hotkey": ("Open Capy Space", "copilot"), "clicktodo_hotkey": ("Click to Do", "ctrl+alt+q"),
           "captions_hotkey": ("Live Captions", "ctrl+alt+l"), "files_hotkey": ("Files", "ctrl+alt+f")},
 }

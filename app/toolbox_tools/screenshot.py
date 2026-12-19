@@ -30,6 +30,6 @@ toolbox.register(toolbox.Tool(
 
 toolbox.register(toolbox.Tool(
     id="scrollshot", name="Scrolling screenshot", summary="Capture a long page while it scrolls, as one tall image.",
-    mac_hotkey="ctrl+option+r", win_hotkey="ctrl+alt+r", opener=lambda cfg, action: _open(cfg, "scroll"), order=41,
+    mac_hotkey="off", win_hotkey="ctrl+alt+r", opener=lambda cfg, action: _open(cfg, "scroll"), order=41,
     config_keys={"on": "screenshots", "mac": "mac_scrollshot_hotkey", "win": "scrollshot_hotkey"}, managed=False,
 ))

@@ -18,6 +18,7 @@ final class ClickToDo {
     private var keyMonitor: Any?
     private var previousApp: NSRunningApplication?
     private var opening = false
+    private var resignObserver: NSObjectProtocol?
     /// "Search Capy Space": hands the text to the hub.
     var onSearchCapy: ((String) -> Void)?
     /// Screen Recording isn't allowed yet.
@@ -28,7 +29,26 @@ final class ClickToDo {
 
     init(client: HubClient) {
         self.client = client
+        resignObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.appDidResignActive() }
+        }
     }
+
+    /// Switching to another app (⌘Tab, a click on a notification) puts the frozen screen away, so it never sits over
+    /// the app you went to while your keys go there. The system's own permission prompts (Calendar access) don't
+    /// count: Click to Do is waiting on them.
+    private func appDidResignActive() {
+        guard window != nil else { return }
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        if let front, Self.systemPrompts.contains(front) { return }
+        close(restoreFocus: false)
+    }
+
+    private static let systemPrompts: Set<String> = [
+        "com.apple.UserNotificationCenter", "com.apple.SecurityAgent", "com.apple.coreservices.uiagent",
+    ]
 
     var isShown: Bool { window != nil }
 
@@ -65,14 +85,19 @@ final class ClickToDo {
         }
     }
 
-    func close() {
+    /// Puts the frozen screen away and, unless you already went to another app, gives the keyboard back to the app
+    /// you were in.
+    func close(restoreFocus: Bool = true) {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         guard let window else { return }
         (window.contentView as? ClickToDoView)?.stop()
         window.orderOut(nil)
         self.window = nil
-        if let previousApp, !previousApp.isTerminated { previousApp.activate() }
+        if restoreFocus, let previousApp, !previousApp.isTerminated {
+            NSApp.yieldActivation(to: previousApp)
+            previousApp.activate()
+        }
         previousApp = nil
     }
 
@@ -105,7 +130,7 @@ final class ClickToDo {
             }
             return closed ? nil : event
         }
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(view)
         return view

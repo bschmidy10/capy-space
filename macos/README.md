@@ -46,7 +46,7 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   weather. Calendar access is asked the first time a widget is added. Clicking opens Ask Capy, Meetings or Screen
   history (`capy://open/<view>`). A Developer ID build uses the team-prefixed app group; set `CAPY_APP_GROUP` to override.
 - **Clipboard shortcut**: ⌃⌥V opens the clipboard view (`"mac_clipboard_hotkey"`, or `"off"`).
-- **Live Captions**: ⌃⌥L (`"mac_captions_hotkey"`, or `"off"`), the menu, or the hub's Captions button shows a
+- **Live Captions**: a shortcut you set in Settings (`"mac_captions_hotkey"`, off by default), the menu, or the hub's Captions button shows a
   floating caption bar (`CaptionPanel.swift`). The server listens and translates (`app/captions_mac.py`); the bar
   polls `/api/captions/state` while open and stops captions when closed. It never takes focus and is kept out of
   screenshots.
@@ -71,9 +71,14 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
 - **Global shortcut:** ⌥Space by default. Change it with `"mac_hotkey": "cmd+shift+space"` in `config.json`
   (modifiers `cmd`, `shift`, `option`, `ctrl`; F-keys may be used alone). It uses Carbon `RegisterEventHotKey`, so it
   needs no Accessibility or Input Monitoring permission. If another app already owns the shortcut, the menu says so.
-- **Double-tap Command:** Two quick taps on the same Command key open the current-window chooser or dismiss Capy
-  when it is already open. The shortcut uses a listen-only Input Monitoring permission and can be turned off in
-  the menu. Review the window label, choose **Use window**, and send a question to capture it. You can also open
+  It means "bring Capy to me": it hides Capy only when Capy is on screen and has the keyboard, and otherwise brings
+  the overlay, window or side panel forward. A shortcut or tile for another page switches to that page. A new install
+  has three global shortcuts on (⌥Space, ⌃⌥V clipboard, ⌃⌥S screenshot); Click to Do, Live Captions, Quick Ask and
+  Scrolling screenshot are off until set in Settings, and an install upgraded from before keeps the ones it had.
+  **Check Shortcuts…** also names clashes with macOS's own shortcuts (input sources, Spotlight) and with VoiceOver's ⌃⌥.
+- **Double-tap Command** (off until turned on in the menu's Keyboard shortcuts; an upgraded install keeps its
+  setting): Two quick taps on the same Command key open the current-window chooser, or close it when it is
+  already open and in front. The shortcut uses a listen-only Input Monitoring permission. Review the window label, choose **Use window**, and send a question to capture it. You can also open
   the chooser from the **Window** button in Ask Capy or through **Go to** (⇧⌘K).
 - **Hold Command to talk:** Hold one Command key on its own for a moment (0.4 s) and speak. The screen dims and
   blurs slightly while a glass card shows your words live; let go and Ask Capy opens with the question and answers or
@@ -81,7 +86,7 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   on-device recognizer only (Microphone and Speech Recognition permissions, asked on first use): Apple's
   SpeechAnalyzer on macOS 26 and later, once macOS has fetched its model for your language after the first hold, and
   SFSpeechRecognizer before that and on macOS 14-15. The microphone is on
-  only while you hold. It shares the double-tap listener and can be turned off in the menu
+  only while you hold. It shares the double-tap listener and, like it, is off until turned on in the menu
   (Advanced › Keyboard shortcuts).
 - **Permissions checkup**: Advanced › Setup › **Permissions checkup…** (or Settings › Privacy & recording) lists
   Screen Recording, Accessibility, Input Monitoring, Microphone, Speech Recognition, Automation and Notifications,

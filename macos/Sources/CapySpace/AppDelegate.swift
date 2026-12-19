@@ -142,6 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             return
         }
         hotkeySpec = HotkeySpec.fromConfig(data: try? Data(contentsOf: paths.config))
+        keepCommandGesturesOnUpgrade()
         let supervisor = ServiceSupervisor(paths: paths, port: hub.port)
         let client = HubClient(origin: hub) { [weak supervisor] in supervisor?.token }
         self.client = client
@@ -235,6 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         self.control = control
 
         registerShortcuts()
+        for line in systemShortcutClashes() { overlay.log(line) }
         let clashes = shortcutConflicts()
         if !clashes.isEmpty {
             overlay.log("\(hotkeySpec) is also the default shortcut of \(clashes.joined(separator: ", "))")
@@ -809,6 +811,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         // Once per start of the service: badge the icon if history is paused or notes are already being taken.
         defer { serviceWasUp = up }
         if up && !serviceWasUp { widgetFeed?.refresh() }
+        // The service may have just written shortcut settings (it keeps an upgraded install's old defaults on):
+        // register what config.json says now.
+        if up && !serviceWasUp { registerShortcuts() }
         if up && !serviceWasUp {
             client?.call("/api/native/status") { [weak self] reply in
                 guard let self, let status = CapyStatus(reply) else { return }
@@ -960,8 +965,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         hotkeySpec = HotkeySpec.fromConfig(data: config)
         hotKey = GlobalHotKey(hotkeySpec) { [weak self] in
             MainActor.assumeIsolated {
-                // With Active Overlay on, the Capy shortcut opens its panel about the window under the pointer.
-                if let companion = self?.companion, companion.isEnabled { companion.togglePanel() } else { self?.overlay?.toggle() }
+                // With Active Overlay on, the Capy shortcut opens its panel about the window under the pointer, unless
+                // the hub is up and focused: then it closes the hub, as it does without Active Overlay.
+                let hubFocused = self?.overlay?.isFocused ?? false
+                if let companion = self?.companion,
+                   OverlayToggle.shortcutOpensCompanion(companionEnabled: companion.isEnabled, hubOnScreenAndFocused: hubFocused) {
+                    companion.togglePanel()
+                } else {
+                    self?.overlay?.toggle()
+                }
             }
         }
         hotkeyTaken = hotKey == nil
@@ -1149,12 +1161,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
     @objc private func openPrefs() { overlay?.show(view: "prefs") }
 
+    // Double-tap ⌘ and hold ⌘ are opt-in: both need Input Monitoring, so a new install doesn't ask for it at once.
+    // Turn them on in the menu (Keyboard shortcuts).
     private var commandTapEnabled: Bool {
-        UserDefaults.standard.object(forKey: Self.commandTapPreference) as? Bool ?? true
+        UserDefaults.standard.object(forKey: Self.commandTapPreference) as? Bool ?? false
     }
 
     private var voiceModeEnabled: Bool {
-        UserDefaults.standard.object(forKey: Self.voiceModePreference) as? Bool ?? true
+        UserDefaults.standard.object(forKey: Self.voiceModePreference) as? Bool ?? false
+    }
+
+    /// Double-tap ⌘ and hold ⌘ used to be on unless turned off. Someone upgrading keeps them as they were, once: an
+    /// install that has run before (it has a config.json, or has seen the permissions checkup) and never chose gets
+    /// them switched on explicitly. A new install starts with both off.
+    private func keepCommandGesturesOnUpgrade() {
+        let defaults = UserDefaults.standard
+        let marker = "CommandGesturesOptIn"
+        guard !defaults.bool(forKey: marker) else { return }
+        defaults.set(true, forKey: marker)
+        let existingInstall = defaults.object(forKey: Self.checkupShownPreference) != nil
+            || FileManager.default.fileExists(atPath: paths.config.path)
+        guard existingInstall else { return }
+        for key in [Self.commandTapPreference, Self.voiceModePreference] where defaults.object(forKey: key) == nil {
+            defaults.set(true, forKey: key)
+        }
     }
 
     /// One listen-only event tap serves double-tap ⌘ and hold ⌘; it exists only while either is on and permitted.
@@ -1214,24 +1244,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         hotkeySpec.conflictingApps(running: NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
     }
 
+    /// Capy's global shortcuts that are on, with what each does, for the clash check.
+    private func activeShortcuts() -> [(spec: HotkeySpec, name: String)] {
+        let config = try? Data(contentsOf: paths.config)
+        var list: [(spec: HotkeySpec, name: String)] = [(hotkeySpec, "Open Capy Space")]
+        if let spec = minibarSpec { list.append((spec, "Quick Ask")) }
+        if let spec = HotkeySpec.clipboardFromConfig(data: config) { list.append((spec, "Clipboard")) }
+        if let spec = HotkeySpec.captionsFromConfig(data: config) { list.append((spec, "Live captions")) }
+        if let spec = HotkeySpec.clickToDoFromConfig(data: config) { list.append((spec, "Click to Do")) }
+        if let spec = HotkeySpec.screenshotFromConfig(data: config) { list.append((spec, "Screenshot")) }
+        if let spec = HotkeySpec.scrollshotFromConfig(data: config) { list.append((spec, "Scrolling screenshot")) }
+        return list
+    }
+
+    /// macOS's own shortcuts (input sources, Spotlight) and VoiceOver's ⌃⌥ that Capy's shortcuts collide with.
+    private func systemShortcutClashes() -> [String] {
+        let symbolic = UserDefaults(suiteName: "com.apple.symbolichotkeys")?.dictionary(forKey: "AppleSymbolicHotKeys")
+        return SystemShortcuts.clashes(activeShortcuts(), symbolicHotKeys: symbolic,
+                                       voiceOver: NSWorkspace.shared.isVoiceOverEnabled)
+    }
+
     @objc private func checkShortcuts() {
         overlay?.hide(restoreFocus: false)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         let command = refreshCommandTapShortcut()
         let primary = hotKey == nil ? "Unavailable" : "Ready"
         let alert = NSAlert()
         alert.messageText = "Capy Space keyboard shortcuts"
         let clickSpec = HotkeySpec.clickToDoFromConfig(data: try? Data(contentsOf: paths.config))
         let click = clickSpec.map { "\n\($0) Click to Do — " + (clickToDoHotKey == nil ? "Unavailable" : "Ready") } ?? ""
-        let ask = minibarSpec.map { "\n\($0) — Ask Capy (mini bar)" } ?? ""
+        let ask = minibarSpec.map { "\n\($0) — Quick Ask" } ?? ""
         let clashes = shortcutConflicts()
         let clash = clashes.isEmpty ? "" : "\n\n\(clashes.joined(separator: " and ")) also use\(clashes.count == 1 ? "s" : "") "
             + "\(hotkeySpec) by default. If \(hotkeySpec) opens \(clashes.count == 1 ? "it" : "them") instead of Capy, "
-            + "change the shortcut there, or set mac_hotkey (for example \"ctrl+option+space\") in Capy's config.json."
+            + "change the shortcut there, or choose another for Capy in Settings › Appearance & shortcuts."
+        let system = systemShortcutClashes()
+        let systemNote = system.isEmpty ? "" : "\n\n" + system.joined(separator: "\n")
+            + "\nChange the Capy shortcut in Settings › Appearance & shortcuts, or the macOS one in System Settings › Keyboard › "
+            + "Keyboard Shortcuts."
         let doubleTap = commandTapEnabled ? command.rawValue : CommandTapState.off.rawValue
         let hold = voiceModeEnabled ? command.rawValue : CommandTapState.off.rawValue
         alert.informativeText = "\(hotkeySpec) — \(primary)\(ask)\nDouble-tap ⌘ — \(doubleTap)\nHold ⌘ to talk — \(hold)"
-            + click + clash
+            + click + clash + systemNote
         alert.addButton(withTitle: "Done")
         if command == .needsPermission {
             alert.addButton(withTitle: "Open Input Monitoring")
@@ -1326,7 +1380,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     @objc private func openClickToDo() {
         guard let clickToDo else { return }
         if clickToDo.isShown { clickToDo.close(); return }
-        if overlay?.isShown == true {
+        // Only the full-screen overlay is in the way. The window and the docked side panel stay (Click to Do's
+        // capture leaves Capy's own windows out).
+        if overlay?.isShown == true, overlay?.presentation == .overlay {
             overlay?.hide(restoreFocus: true)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.clickToDo?.open() }
         } else {

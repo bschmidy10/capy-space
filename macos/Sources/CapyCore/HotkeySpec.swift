@@ -37,19 +37,31 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
         key = last
     }
 
+    /// A shortcut from a Carbon key code and modifier mask (macOS's own shortcuts are stored that way). Nil for keys
+    /// Capy has no name for.
+    public init?(keyCode code: UInt32, modifiers mods: UInt32) {
+        guard let name = Self.keyCodes.first(where: { $0.value == code })?.key else { return nil }
+        keyCode = code
+        modifiers = mods
+        key = name
+    }
+
     /// The clipboard shortcut (the Mac counterpart of clipboard_hotkey): `mac_clipboard_hotkey` in config.json.
     public static let defaultClipboardSpec = "ctrl+option+v"
 
-    /// The Live Captions shortcut (captions_hotkey on Windows): `mac_captions_hotkey` in config.json.
-    public static let defaultCaptionsSpec = "ctrl+option+l"
+    /// The Live Captions shortcut (captions_hotkey on Windows): `mac_captions_hotkey` in config.json. Off unless
+    /// chosen in Settings: a new install ships three global shortcuts (⌥Space, ⌃⌥V and ⌃⌥S). Installs from before
+    /// keep the ones they had (app/myrecall.py pins them in config.json).
+    public static let defaultCaptionsSpec = "off"
 
     /// Reads `mac_captions_hotkey`; "off" (or "") turns it off. Invalid values fall back to the default.
     public static func captionsFromConfig(data: Data?) -> HotkeySpec? {
         fromConfig(data: data, key: "mac_captions_hotkey", fallback: defaultCaptionsSpec)
     }
 
-    /// The Click to Do shortcut (clicktodo_hotkey on Windows): `mac_clicktodo_hotkey` in config.json.
-    public static let defaultClickToDoSpec = "ctrl+option+q"
+    /// The Click to Do shortcut (clicktodo_hotkey on Windows): `mac_clicktodo_hotkey` in config.json. Off unless
+    /// chosen in Settings, like captions.
+    public static let defaultClickToDoSpec = "off"
 
     /// Reads `mac_clicktodo_hotkey`; "off" (or "") turns it off, and so does Click to Do being off in Preferences
     /// (`clicktodo`: false). Invalid values fall back to the default.
@@ -60,9 +72,9 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
     }
 
     /// Capy Screenshot (screenshot_hotkey on Windows): `mac_screenshot_hotkey` in config.json captures an area or a
-    /// window, and `mac_scrollshot_hotkey` starts a scrolling capture.
+    /// window, and `mac_scrollshot_hotkey` starts a scrolling capture (off unless chosen in Settings).
     public static let defaultScreenshotSpec = "ctrl+option+s"
-    public static let defaultScrollshotSpec = "ctrl+option+r"
+    public static let defaultScrollshotSpec = "off"
 
     /// Reads `mac_screenshot_hotkey`; "off" (or "") turns it off, and so does Screenshots being off in Settings
     /// (`screenshots`: false). Invalid values fall back to the default.
@@ -80,9 +92,10 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
         return object?["screenshots"] as? Bool != false
     }
 
-    /// The launcher (mini bar) shortcut: `mac_minibar_hotkey` in config.json. ⌃⌥Space by default, next to ⌥Space
-    /// for the full overlay: the launcher opens apps, files and tools as well as asking.
-    public static let defaultMinibarSpec = "ctrl+option+space"
+    /// The launcher (Quick Ask, the mini bar) shortcut: `mac_minibar_hotkey` in config.json. Off unless chosen in
+    /// Settings: it used to be ⌃⌥Space, which is macOS's own "Select next source in Input menu". Quick Ask still
+    /// opens from the menu bar.
+    public static let defaultMinibarSpec = "off"
 
     /// Reads `mac_minibar_hotkey`; "off" or "" leaves the launcher without a shortcut, and a missing or invalid value
     /// falls back to the default.
