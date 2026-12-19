@@ -83,11 +83,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var serviceItem: NSMenuItem?
     private var loginItem: NSMenuItem?
     private var updatesItem: NSMenuItem?
-    private var windowModeItem: NSMenuItem?
-    private var sidePanelItem: NSMenuItem?
-    private var zoomInItem: NSMenuItem?
-    private var zoomOutItem: NSMenuItem?
-    private var actualSizeItem: NSMenuItem?
+    /// The menu's first line ("Capy Space is ready (⌥Space)") and the Restart item shown when that helps.
+    private var statusLineItem: NSMenuItem?
+    private var restartItem: NSMenuItem?
+    /// Show Capy Space as ▸ Full-screen overlay / Window / Side panel.
+    private var windowModeMenu: NSMenu?
     #if canImport(Sparkle)
     private var updater: SPUStandardUpdaterController?
     private let updateFeed = UpdateFeedDelegate()
@@ -97,7 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var statusItem: NSStatusItem?
     private var statusMenu: NSMenu?
     private var statusPopover: StatusPopover?
-    /// The tools the menu-bar hub and the menu's All Tools list show (Settings › Toolbox plus Capy's own).
+    /// The tools the menu-bar hub and the menu's Tools list show (Settings › Toolbox plus Capy's own).
     private var hubTools: HubToolList?
     private var allToolsMenu: NSMenu?
     private var allToolsTiles: [HubTile] = []
@@ -197,6 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             guard let self else { return [] }
             let failed = self.registerShortcuts()
             self.availabilityChanged(self.overlay?.isReady ?? false)  // the menu shows the new shortcut
+            self.hubTools?.refresh()  // a Toolbox change shows in the hub and the Tools menu at once
             return failed
         }
         overlay.onToggleCaptions = { [weak self] in self?.captions?.toggle() }
@@ -243,7 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             if !UserDefaults.standard.bool(forKey: key) {
                 UserDefaults.standard.set(true, forKey: key)
                 postActivity("\(clashes.joined(separator: " and ")) also use\(clashes.count == 1 ? "s" : "") \(hotkeySpec). "
-                             + "If it doesn't open Capy, see Advanced › Keyboard shortcuts › Check shortcuts… in the menu bar.",
+                             + "If it doesn't open Capy, see Help › Keyboard shortcuts › Check shortcuts… in the menu bar.",
                              view: "home")
             }
         }
@@ -303,6 +304,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             menuBarIcon?.notesEnded()
             if let app = command.app {
                 postActivity("Your \(app) call ended. Writing the notes on this Mac…", view: "meetings", unique: true)
+            }
+        // The menu-bar icon's state, pushed by the server whichever surface changed it (hubmac.watch_menubar).
+        case .history: updatePauseState(command.state == "paused")
+        case .permission:
+            historyNeedsPermission = command.state == "missing"
+            updatePauseState(paused)
+        case .notes:
+            if command.state == "on" { menuBarIcon?.notesStarted() } else { menuBarIcon?.notesEnded() }
+        case .service:
+            if command.state == "stopping" {
+                // Dim at once and drop an answer that can't finish; the supervisor brings it back.
+                menuBarIcon?.serviceChanged(.starting)
+            } else if overlay.isReady != true {
+                overlay.reload()
             }
         }
     }
@@ -622,18 +637,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     // MARK: Menu bar
 
+    /// The right-click menu, about ten items: what state Capy is in (in plain words, with Restart when that helps),
+    /// opening Capy Space and Quick Ask, every tool in one Tools submenu, how Capy Space opens, the screen history
+    /// switch, Settings, Help (updates, setup, shortcuts, troubleshooting) and Quit.
     private func buildStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
-            if let image = Bundle.main.image(forResource: "tray-normal") {
-                image.size = NSSize(width: 18, height: 18)
-                button.image = image
-            } else {
-                button.image = NSImage(systemSymbolName: "pawprint.fill", accessibilityDescription: "Capy Space")
-            }
             button.toolTip = "Capy Space"
             button.setAccessibilityLabel("Capy Space")
-            button.setAccessibilityHelp("Open status, updates, and controls. Secondary click opens the app menu.")
+            button.setAccessibilityHelp("Opens Capy Space’s menu-bar hub. Control-click or right-click for more commands.")
+            // VoiceOver's "show menu" (VO-Shift-M) reaches the menu, which a status item with a popover doesn't have.
+            button.setAccessibilityCustomActions([
+                NSAccessibilityCustomAction(name: "Show menu") { [weak self] in
+                    self?.statusPopover?.close()
+                    self?.showStatusMenu()
+                    return true
+                },
+            ])
             button.target = self
             button.action = #selector(statusItemPressed)
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -644,83 +664,84 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         menu.delegate = self
         menu.autoenablesItems = false
 
+        let statusLine = NSMenuItem(title: MenuBarService.starting.statusLine(shortcut: nil), action: nil, keyEquivalent: "")
+        statusLine.isEnabled = false
+        menu.addItem(statusLine)
+        statusLineItem = statusLine
+        restartItem = add(menu, "Restart Capy Space", #selector(restartService))
+        restartItem?.isHidden = true
+        menu.addItem(.separator())
+
         let open = add(menu, "Open Capy Space", #selector(openHome))
         if hotkeySpec.modifiers != 0 && !(hotkeySpec.key.hasPrefix("f") && hotkeySpec.key.count > 1) {
             open.keyEquivalent = hotkeySpec.key == "space" ? " " : hotkeySpec.key
             open.keyEquivalentModifierMask = modifierMask(hotkeySpec)
         }
         openItem = open
-        minibarItem = add(menu, "Ask Capy…", #selector(toggleMinibar))
+        minibarItem = add(menu, "Quick Ask…", #selector(toggleMinibar))
         refreshMinibarItem()
-        windowModeItem = add(menu, "Open as Window", #selector(toggleWorkspace))
-        sidePanelItem = add(menu, "Dock as Side Panel", #selector(toggleSidePanel))
-        clickToDoItem = add(menu, "Click to Do", #selector(openClickToDo))
         if let client {
             let keepAwake = KeepAwakeMenu(client: client) { [weak self] in self?.overlay?.show(view: "keepawake") }
-            menu.addItem(keepAwake.item)
-            keepAwakeMenu = keepAwake
-        }
-        screenshotItem = add(menu, "Take Screenshot", #selector(takeScreenshot))
-        scrollshotItem = add(menu, "Scrolling Screenshot", #selector(takeScrollingScreenshot))
-        if let snapper = windowSnapper {
-            let layouts = NSMenuItem(title: "Window Layouts", action: nil, keyEquivalent: "")
-            layouts.submenu = snapper.makeMenu()
-            menu.addItem(layouts)
-            windowLayoutsItem = layouts
+            keepAwakeMenu = keepAwake  // shown inside Tools, while the Keep awake tool is on
         }
         // Every switched-on tool, from the Toolbox registry, so a new tool shows up here without touching this menu.
-        allToolsMenu = addSubmenu(menu, "All Tools")
+        allToolsMenu = addSubmenu(menu, "Tools")
+        let modes = addSubmenu(menu, "Show Capy Space as")
+        for mode in WindowMode.allCases {
+            let entry = add(modes, mode.title, #selector(windowModePicked(_:)))
+            entry.representedObject = mode.title
+        }
+        windowModeMenu = modes
         menu.addItem(.separator())
         pauseItem = add(menu, "Pause screen history", #selector(togglePause))
         add(menu, "Settings…", #selector(openPrefs), key: ",")
-        updatesItem = add(menu, "Check for Updates…", #selector(checkForUpdates))
-        menu.addItem(.separator())
-        let advanced = addSubmenu(menu, "Advanced")
-        let view = addSubmenu(advanced, "Zoom")
-        zoomInItem = add(view, "Zoom In", #selector(zoomIn), key: "+")
-        zoomOutItem = add(view, "Zoom Out", #selector(zoomOut), key: "-")
-        actualSizeItem = add(view, "Actual Size", #selector(resetZoom), key: "0")
-        let shortcuts = addSubmenu(advanced, "Keyboard shortcuts")
+        let help = addSubmenu(menu, "Help")
+        let version = NSMenuItem(title: "Capy Space " + AppBuild.installed.label, action: nil, keyEquivalent: "")
+        version.isEnabled = false
+        version.isHidden = AppBuild.installed.label.isEmpty
+        help.addItem(version)
+        updatesItem = add(help, "Check for updates…", #selector(checkForUpdates))
+        betaItem = add(help, "Get beta updates", #selector(toggleBetaUpdates))
+        help.addItem(.separator())
+        permissionsItem = add(help, "Permissions checkup…", #selector(openPermissionsCheckup))
+        let shortcuts = addSubmenu(help, "Keyboard shortcuts")
         commandTapItem = add(shortcuts, "Double-tap ⌘ for window context", #selector(toggleCommandTapShortcut))
         voiceModeItem = add(shortcuts, "Hold ⌘ to talk to Capy", #selector(toggleVoiceMode))
         commandTapPermissionItem = add(shortcuts, "Allow Input Monitoring…",
                                        #selector(requestCommandTapPermission))
         add(shortcuts, "Check shortcuts…", #selector(checkShortcuts))
-        advanced.addItem(.separator())
-        let state = NSMenuItem(title: "Waiting for the Capy Space service…", action: nil, keyEquivalent: "")
-        state.isEnabled = false
-        advanced.addItem(state)
-        stateItem = state
-        let setup = addSubmenu(advanced, "Setup")
-        let download = add(setup, "Download AI models…", #selector(downloadModels))
+        let download = add(help, "Download AI models…", #selector(downloadModels))
         download.isHidden = !(models?.canInstall ?? false) || !(models?.modelsMissing ?? false)
         modelsItem = download
-        imageModelsItem = add(setup, "Media setup…", #selector(downloadImageModels))
+        imageModelsItem = add(help, "Media setup…", #selector(downloadImageModels))
         refreshModelsItem()
-        permissionsItem = add(setup, "Permissions checkup…", #selector(openPermissionsCheckup))
-        loginItem = add(setup, "Open at login", #selector(toggleLogin))
-        betaItem = add(setup, "Get beta updates", #selector(toggleBetaUpdates))
-        let support = addSubmenu(advanced, "Troubleshooting")
+        loginItem = add(help, "Open at login", #selector(toggleLogin))
+        help.addItem(.separator())
+        // Diagnostics, with the technical detail (log paths, how the service was started), stay down here.
+        let support = addSubmenu(help, "Troubleshooting")
+        let state = NSMenuItem(title: "Waiting for the Capy Space service…", action: nil, keyEquivalent: "")
+        state.isEnabled = false
+        support.addItem(state)
+        stateItem = state
         serviceItem = add(support, "Restart the Capy Space service", #selector(restartService))
         add(support, "Show logs in Finder", #selector(showLogs))
-        add(support, "Report a Problem…", #selector(reportProblem))
-        advanced.addItem(.separator())
-        add(advanced, "Remove Capy Space from This Mac…", #selector(removeCapy))
+        add(support, "Report a problem…", #selector(reportProblem))
+        help.addItem(.separator())
+        add(help, "Remove Capy Space from this Mac…", #selector(removeCapy))
         menu.addItem(.separator())
         add(menu, "Quit Capy Space", #selector(quit), key: "q")
         // Symbols beside the everyday commands, as in macOS's own menus, so they're found at a glance.
-        let symbols = ["Open Capy Space": "macwindow", "Ask Capy…": "sparkles", "Click to Do": "cursorarrow.rays",
-                       "Keep Awake": "cup.and.saucer", "Take Screenshot": "camera.viewfinder",
-                       "Scrolling Screenshot": "arrow.down.doc", "Window Layouts": "rectangle.split.2x1",
-                       "All Tools": "square.grid.2x2", "Open as Window": "macwindow.on.rectangle",
-                       "Dock as Side Panel": "sidebar.right", "Pause screen history": "pause.circle",
-                       "Settings…": "gearshape", "Check for Updates…": "arrow.triangle.2.circlepath"]
+        let symbols = ["Open Capy Space": "macwindow", "Quick Ask…": "sparkles", "Tools": "square.grid.2x2",
+                       "Show Capy Space as": "macwindow.on.rectangle", "Pause screen history": "pause.circle",
+                       "Settings…": "gearshape", "Help": "questionmark.circle",
+                       "Restart Capy Space": "arrow.clockwise"]
         for item in menu.items {
             if let name = symbols[item.title] { item.image = NSImage(systemSymbolName: name, accessibilityDescription: nil) }
         }
 
         statusMenu = menu
         statusItem = item
+        installViewMenu()
         if let client {
             let tools = HubToolList(client: client)
             tools.coreTiles = { [weak self] in
@@ -728,8 +749,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             }
             hubTools = tools
             let panel = StatusPopover(client: client, tools: tools)
+            // The Tools submenu follows a Toolbox change at once, not one menu-open later.
+            let popoverFollows = tools.onChange
+            tools.onChange = { [weak self] in
+                popoverFollows?()
+                self?.rebuildAllToolsMenu()
+            }
             panel.runTile = { [weak self] tile in self?.runHubTile(tile) }
-            panel.askCapy = { [weak self] in self?.toggleMinibar() }
+            panel.quickAsk = { [weak self] text in self?.minibar?.show(typed: text) }
             panel.askShortcut = { [weak self] in self?.minibarSpec?.description }
             panel.windowMenu = { [weak self] in
                 guard let snapper = self?.windowSnapper, snapper.settings.enabled else { return nil }
@@ -739,37 +766,124 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             panel.open = { [weak self] view in self?.overlay?.show(view: view) }
             panel.openImageJob = { [weak self] job in self?.overlay?.show(view: "create", imageJob: job) }
             panel.showMenu = { [weak self] in self?.showStatusMenu() }
-            panel.checkForUpdates = { [weak self] in self?.checkForUpdates(nil) }
             panel.openRecordingSettings = { [weak self] in self?.openPrivacySettings() }
+            panel.service = { [weak self] in self?.menuBarService ?? .starting }
+            panel.shortcutTaken = { [weak self] in
+                guard let self, self.hotkeyTaken else { return nil }
+                return self.hotkeySpec.description
+            }
+            panel.fixProblem = { [weak self] fix in self?.fixMenuBarProblem(fix) }
+            panel.readyReply = { [weak self] in self?.menuBarIcon?.readyPreview }
+            panel.openReply = { [weak self] in
+                self?.menuBarIcon?.takeReadyAnswer()
+                self?.overlay?.show(view: "home")
+            }
+            panel.onStatus = { [weak self] status in self?.statusSeen(status) }
             panel.changeHistory = { [weak self] pause, completion in
                 guard let self else { completion("The Capy Space service is unavailable."); return }
                 self.setHistoryPaused(pause, completion: completion)
             }
             panel.pasteNextLabel = { ToolboxHub.shared.bindings.first { $0.handlerID == "clipboard.next" }?.spec.description }
             statusPopover = panel
+            menuBarIcon?.onChange = { [weak panel] in panel?.iconChanged() }
         }
         availabilityChanged(false)
     }
 
+    /// A click on the icon always opens the hub (a waiting reply is its top row, so the click is predictable); a
+    /// right-click or control-click opens the menu, as with any menu-bar item.
     @objc private func statusItemPressed() {
         guard let button = statusItem?.button else { return }
-        // A reply finished while Ask Capy was closed (the icon has a dot): a click opens it.
-        if NSApp.currentEvent?.type != .rightMouseUp, menuBarIcon?.takeReadyAnswer() == true {
-            statusPopover?.close()
-            overlay?.show(view: "home")
-            return
-        }
-        if NSApp.currentEvent?.type == .rightMouseUp || statusPopover == nil {
+        let event = NSApp.currentEvent
+        let secondary = event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true
+        if secondary || statusPopover == nil {
             statusPopover?.close()
             showStatusMenu()
             return
         }
-        statusPopover?.toggle(from: button)
+        statusPopover?.toggle(from: button, fromClick: true)
     }
 
     private func showStatusMenu() {
         guard let menu = statusMenu, let button = statusItem?.button else { return }
         menu.popUp(positioning: nil, at: NSPoint(x: button.bounds.minX, y: button.bounds.minY), in: button)
+    }
+
+    /// Zoom belongs to the window, not the menu-bar menu: a View menu in the app's (hidden) main menu, so ⌘+, ⌘− and
+    /// ⌘0 work while Ask Capy, the window or the side panel is in front.
+    private func installViewMenu() {
+        guard NSApp.mainMenu == nil else { return }
+        let main = NSMenu()
+        let appItem = NSMenuItem()
+        appItem.submenu = NSMenu(title: "Capy Space")
+        main.addItem(appItem)
+        let view = addSubmenu(main, "View")
+        add(view, "Zoom in", #selector(zoomIn), key: "+")
+        add(view, "Zoom out", #selector(zoomOut), key: "-")
+        add(view, "Actual size", #selector(resetZoom), key: "0")
+        NSApp.mainMenu = main
+    }
+
+    /// The local service's state for the menu bar: the supervisor's status, and "ready" only once the page loaded.
+    private var menuBarService: MenuBarService {
+        let pageReady = overlay?.isReady == true
+        switch supervisor?.status {
+        case .running?: return pageReady ? .ready : .starting
+        case .external?: return pageReady ? .external : .starting
+        case .starting?, nil: return pageReady ? .ready : .starting
+        case .waitingForKeychain?: return .waitingForKeychain
+        case .migratingIndexes?: return .migratingIndexes
+        case .portInUse?: return .portInUse
+        case .crashed?: return .crashed
+        case .notInstalled?: return .notInstalled
+        case .stopped?: return .stopped
+        }
+    }
+
+    /// The menu's first line and Restart item, and the icon's dimming, from the service's state.
+    private func refreshServiceState() {
+        let service = menuBarService
+        statusLineItem?.title = service.statusLine(shortcut: hotkeyTaken ? nil : hotkeySpec.description)
+        restartItem?.isHidden = !service.canRestart
+        menuBarIcon?.serviceChanged(service.iconState)
+        statusPopover?.iconChanged()
+    }
+
+    /// The popover banner's button.
+    private func fixMenuBarProblem(_ fix: MenuBarBanner.Fix) {
+        switch fix {
+        case .restartService: restartService()
+        case .openRecordingSettings: openPrivacySettings()
+        case .openShortcutSettings: overlay?.show(view: "prefs")
+        case .openReleases:
+            if let releases = URL(string: "https://github.com/bschmidy10/capy-space/releases") { NSWorkspace.shared.open(releases) }
+        case .resumeHistory: setHistoryPaused(false) { _ in }
+        case .none: break
+        }
+    }
+
+    /// A status reply (the popover's, the menu's or the service coming up): the icon and the Pause item follow it.
+    private func statusSeen(_ status: CapyStatus) {
+        historyNeedsPermission = status.needsRecordingPermission
+        updatePauseState(status.paused)
+        if status.recording != (menuBarIcon?.model.notes ?? false) {
+            if status.recording { menuBarIcon?.notesStarted() } else { menuBarIcon?.notesEnded() }
+        }
+    }
+
+    @objc private func windowModePicked(_ sender: NSMenuItem) {
+        guard let overlay, let mode = WindowMode.allCases.first(where: { $0.title == sender.representedObject as? String })
+        else { return }
+        switch mode {
+        case .window:
+            if !overlay.workspace { overlay.toggleWorkspace() } else { overlay.show(view: "home") }
+        case .sidePanel:
+            if !overlay.isSidePanel { overlay.toggleSidePanel() } else { overlay.show(view: "home") }
+        case .overlay:
+            if overlay.isSidePanel { overlay.toggleSidePanel() }
+            if overlay.workspace { overlay.toggleWorkspace() }
+            if !overlay.isShown { overlay.show(view: "home") }
+        }
     }
 
     @discardableResult
@@ -805,16 +919,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         if !hotkeyTaken && !(models?.isRunning ?? false), up || supervisor?.status == .starting {
             stateItem?.title = up ? "Ready (\(hotkeySpec))" : "Waiting for the Capy Space service…"
         }
-        menuBarIcon?.serviceChanged(up: up)
+        refreshServiceState()
         // Once per start of the service: badge the icon if history is paused or notes are already being taken.
         defer { serviceWasUp = up }
         if up && !serviceWasUp { widgetFeed?.refresh() }
         if up && !serviceWasUp {
             client?.call("/api/native/status") { [weak self] reply in
                 guard let self, let status = CapyStatus(reply) else { return }
-                self.historyNeedsPermission = status.needsRecordingPermission
-                self.updatePauseState(status.paused)
-                if status.recording { self.menuBarIcon?.notesStarted() }
+                self.statusSeen(status)
             }
         }
     }
@@ -832,7 +944,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         default:
             break
         }
-        guard !hotkeyTaken else { return }
+        guard !hotkeyTaken else { refreshServiceState(); return }
         switch status {
         case .notInstalled:
             stateItem?.title = "Not installed: download Capy Space from the GitHub release, or run install-mac.sh"
@@ -851,6 +963,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         serviceItem?.title = status == .external ? "Service started outside the app (./myrecall.sh)" : "Restart the Capy Space service"
         serviceItem?.isEnabled = status != .external
+        refreshServiceState()
     }
 
     private func refreshModelsItem() {
@@ -860,16 +973,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     func menuWillOpen(_ menu: NSMenu) {
         guard menu === statusMenu else { return }
-        keepAwakeMenu?.refresh()
         rebuildAllToolsMenu()
-        hubTools?.refresh()
+        hubTools?.refresh()  // a change rebuilds the Tools list again (tools.onChange)
+        if allToolsTiles.contains(where: { $0.id == "keep-awake" }) { keepAwakeMenu?.refresh() }
         refreshCommandTapShortcut()
         refreshModelsItem()
-        windowModeItem?.title = overlay?.workspace == true ? "Use Full-Screen Overlay" : "Open as Window"
-        sidePanelItem?.title = overlay?.isSidePanel == true ? "Undock Side Panel" : "Dock as Side Panel"
-        zoomInItem?.isEnabled = overlay?.canZoomIn ?? false
-        zoomOutItem?.isEnabled = overlay?.canZoomOut ?? false
-        actualSizeItem?.isEnabled = (overlay?.zoomPercent ?? 100) != 100
+        refreshServiceState()
+        let mode = WindowMode.current(workspace: overlay?.workspace == true, sidePanel: overlay?.isSidePanel == true)
+        for item in windowModeMenu?.items ?? [] {
+            item.state = item.representedObject as? String == mode.title ? .on : .off
+        }
         loginItem?.state = SMAppService.mainApp.status == .enabled ? .on : .off
         betaItem?.state = UpdateChannel.current() == .beta ? .on : .off
         #if canImport(Sparkle)
@@ -881,25 +994,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         pauseItem?.isEnabled = false
         client?.call("/api/native/status") { [weak self] reply in
             guard let self, let status = CapyStatus(reply) else { return }
-            self.historyNeedsPermission = status.needsRecordingPermission
-            self.updatePauseState(status.paused)
+            self.statusSeen(status)
             self.pauseItem?.isEnabled = status.captureAvailable || status.needsRecordingPermission || !status.paused
         }
     }
 
     @objc private func openHome() { showCapy() }
 
-    /// The menu's All Tools submenu: the hub's tiles, in the same order.
+    /// The menu's Tools submenu: the hub's tiles, in the same order and with the same names. Keep awake and Window
+    /// layouts open their own submenus; a tool switched off in Settings › Toolbox isn't listed.
     private func rebuildAllToolsMenu() {
         guard let menu = allToolsMenu, let tools = hubTools else { return }
         menu.removeAllItems()
         allToolsTiles = tools.menuTiles
         for (index, tile) in allToolsTiles.enumerated() {
+            let image = NSImage(systemSymbolName: tile.symbol, accessibilityDescription: nil)
+            if tile.id == "keep-awake", let keepAwake = keepAwakeMenu?.item {
+                keepAwake.title = tile.name
+                keepAwake.image = image
+                keepAwake.toolTip = tile.summary
+                menu.addItem(keepAwake)
+                continue
+            }
             let item = NSMenuItem(title: tile.name, action: #selector(allToolsPicked(_:)), keyEquivalent: "")
             item.target = self
             item.tag = index
-            item.toolTip = tile.summary
-            item.image = NSImage(systemSymbolName: tile.symbol, accessibilityDescription: nil)
+            item.toolTip = tile.shortcut.isEmpty ? tile.summary : tile.summary + " (" + tile.shortcut + ")"
+            item.image = image
             if tile.id == "snap", let snapper = windowSnapper, snapper.settings.enabled {
                 item.action = nil
                 item.submenu = snapper.makeMenu()
@@ -907,7 +1028,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             menu.addItem(item)
         }
         menu.addItem(.separator())
-        add(menu, "Customize Tools…", #selector(openToolSettings))
+        add(menu, "Customize tools…", #selector(openToolSettings))
     }
 
     @objc private func allToolsPicked(_ sender: NSMenuItem) {
@@ -917,7 +1038,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     @objc private func openToolSettings() { overlay?.show(view: "tools") }
 
-    /// Runs a tile from the menu-bar hub or All Tools: Capy's own features directly, a Toolbox tool the way its
+    /// Runs a tile from the menu-bar hub or the Tools menu: Capy's own features directly, a Toolbox tool the way its
     /// shortcut would (natively when the app handles it, else its hub page, else through the server).
     private func runHubTile(_ tile: HubTile) {
         switch tile.action {
@@ -1457,7 +1578,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         if joining {
             alert.messageText = "Get beta updates?"
             alert.informativeText = "Capy Space will offer test builds before they’re released to everyone. Betas can have "
-                + "bugs: use Report a Problem if something breaks. You’ll still get every regular release."
+                + "bugs: use Help › Troubleshooting › Report a problem if something breaks. You’ll still get every regular release."
             alert.addButton(withTitle: "Get Beta Updates")
         } else {
             alert.messageText = "Stop getting beta updates?"
