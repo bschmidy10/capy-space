@@ -1167,6 +1167,11 @@
     "index.html"
    ]
   },
+  "See how much time you spent in each app and website this week.": {
+   "where": [
+    "index.html"
+   ]
+  },
   "Settings": {
    "where": [
     "index.html",
@@ -1505,6 +1510,12 @@
    ]
   },
   "What's new": {
+   "where": [
+    "index.html",
+    "ui.js"
+   ]
+  },
+  "Where my time went": {
    "where": [
     "index.html",
     "ui.js"

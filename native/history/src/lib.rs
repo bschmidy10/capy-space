@@ -12,7 +12,7 @@ pub mod store;
 #[serde(rename_all = "snake_case")]
 enum Operation {
     Timeline, Detail, Selected, Identity, Rewind, Stats,
-    Matches, MatchesFiltered, Filtered, FilterMeta, SearchMeta, Timestamps, Evidence, HasVectors, Vectors, LastBefore, Day,
+    Matches, MatchesFiltered, Filtered, FilterMeta, SearchMeta, Timestamps, Evidence, HasVectors, Vectors, LastBefore, Day, TimeSpent,
 }
 
 struct Query {
@@ -57,6 +57,7 @@ impl Operation {
             Vectors => ("SELECT id,emb FROM frames WHERE typeof(emb)='blob' AND length(emb)=? ORDER BY id", 1, 1),
             LastBefore => ("SELECT max(ts) FROM frames WHERE ts<?", 1, 1),
             Day => ("SELECT app,title,ts FROM frames WHERE ts>=? AND ts<? ORDER BY ts,id", 2, 3),
+            TimeSpent => ("SELECT app,site,ts FROM frames WHERE ts>=? AND ts<? ORDER BY ts,id", 2, 3),
         };
         Query { sql, arguments, columns }
     }

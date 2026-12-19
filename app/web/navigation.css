@@ -288,7 +288,8 @@ body.native-backdrop #main .home-hub :is(.home-shortcuts, #homeRecent) {
   border-radius: var(--surface-radius);
 }
 body.native-backdrop #main .home-shortcuts { width: fit-content; padding: 3px 4px; }
-.history-page > h1 { color:var(--text); font-size:clamp(1.7rem, 3vw, 2.6rem); letter-spacing:-.045em; margin:8px 0 18px; }
+.history-page > h1, .history-head > h1 { color:var(--text); font-size:clamp(1.7rem, 3vw, 2.6rem); letter-spacing:-.045em; margin:8px 0 18px; }
+.history-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
 #main .home-recent summary { margin:0; cursor: pointer; font-weight: 650; }
 #main .home-recent[open] summary { margin-bottom: 10px; }
 #main .home-hub:not(.in-chat) .chat-composer { grid-row:auto; }

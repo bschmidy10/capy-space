@@ -6,6 +6,7 @@ utilities…) and `app` reads myrecall's module globals when used, so tests that
 import capyplatform
 import capyutilities
 import clipstore
+import datetime
 import editsessions
 import history as historydb
 import json
@@ -180,6 +181,17 @@ def get(h, c, u, qs, env, app):
             return h._json([row[0] for row in c.execute(
                 "SELECT app FROM frames WHERE ts >= ? AND app != '' GROUP BY app COLLATE NOCASE "
                 "ORDER BY MAX(ts) DESC LIMIT 40", [time.time() - 30 * 86400])])
+        if u.path == "/api/history/week":
+            # Where my time went: active minutes per day, app and website for one Monday-to-Sunday week.
+            import timereport
+            raw = qs.get("week", [""])[0]
+            try:
+                day = datetime.date.fromisoformat(raw) if raw else None
+                if day is not None and (not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw) or not 2000 <= day.year <= 2100):
+                    raise ValueError
+            except ValueError:
+                return h._json({"error": "Choose a valid week."}, 400)
+            return h._json(timereport.week(c, day))
         if u.path == "/api/history/sites":
             # Websites seen in the last 90 days, most recent first, for the History filter suggestions.
             return h._json([row[0] for row in c.execute(
@@ -408,7 +420,7 @@ def get(h, c, u, qs, env, app):
         if u.path in ("/app.js", "/app-images.js", "/app-status.js", "/settings.js", "/hub.js", "/hub-voice.js",
                      "/hub-conversation.js", "/hub-web.js", "/hub-routing.js", "/meetings.js", "/i18n.js", "/translations.js",
                      "/ui.js", "/features.js", "/toolsview.js", "/devicechecks.js", "/snippets.js", "/keepawake.js",
-                     "/appcleaner.js", "/toolbox.js") or u.path in capyutilities.ASSETS:
+                     "/appcleaner.js", "/toolbox.js", "/timespent.js") or u.path in capyutilities.ASSETS:
             return h._send(200, (app.WEB_DIR / u.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
         if u.path in ("/icon-192.png", "/favicon-32.png", "/favicon.ico"):
             p = app.WEB_DIR / ("favicon-32.png" if u.path == "/favicon.ico" else u.path[1:])
