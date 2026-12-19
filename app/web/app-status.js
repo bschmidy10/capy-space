@@ -181,6 +181,8 @@ function syncPrivacyPill() {
 }
 
 function displayHistoryStatus(status) {
+  window.setCapyMood?.("offline", !status);
+  window.setCapyMood?.("asleep", !!status?.paused);
   let label = "Offline", detail = "", dotClass = "dot", explanation = "";
   const mode = status?.capture_state;
   if (Object.hasOwn(capturePresentation, mode)) {

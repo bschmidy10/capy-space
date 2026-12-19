@@ -83,9 +83,63 @@ async function checkMotionAndFeedback(page) {
     await page.waitForFunction(() => !!fixture.reply);
     assert.equal(await page.evaluate(() => fixture.questionMotion), motion ? "question-enter" : "none");
     assert.equal(await el("#conv .msg.me").last().textContent(), "Tell me a joke.");
-    await page.evaluate(() => { fixture.reply(); fixture.reply = null; });
+    // Capy thinks while the reply is written, and its first words fade in once (not with Reduce Motion).
+    assert.equal(await page.evaluate(() => document.body.dataset.capyMood), "thinking");
+    assert.equal(await el(".brand-mood .mood-badge").isVisible(), true);
+    assert.match(await el(".brand-home").getAttribute("aria-label"), /Capy is thinking/);
+    await page.evaluate(() => {
+      fixture.replyMotion = false;
+      document.querySelector("#conv").addEventListener("animationstart", event => {
+        if (event.animationName === "reply-enter") fixture.replyMotion = true;
+      });
+      fixture.reply(); fixture.reply = null;
+    });
     await el("#conv .msg.ai").last().getByText("A fixture reply.").waitFor();
+    await page.waitForFunction(() => document.body.dataset.capyMood === "idle");
+    if (motion) await page.waitForFunction(() => fixture.replyMotion);
+    else assert.equal(await page.evaluate(() => fixture.replyMotion), false);
+    assert.equal(await el(".brand-mood .mood-badge").isVisible(), false);
+    assert.equal(await el(".brand-home").getAttribute("aria-label"), "Capy Space home");
   }
+}
+
+// Empty pages show Capy, one line and one "try this" button; Capy's mood follows paused history and a lost service.
+async function checkEmptyStatesAndMoods(page, shot) {
+  const el = selector => page.locator(selector);
+  await page.addScriptTag({path: axePath()});
+  await page.emulateMedia({reducedMotion:"reduce"});  // axe reads settled pages, not a fade in progress
+  const mood = () => page.evaluate(() => document.body.dataset.capyMood);
+  await page.evaluate(() => refreshStatus());
+  assert.equal(await mood(), "idle");
+  await el("#appNav [data-nav=timeline]").click();
+  const empty = el("#main .empty-state");
+  await empty.getByRole("heading", {name:"No snapshots yet"}).waitFor();
+  assert.equal(await empty.getByRole("button", {name:"Choose apps Capy skips"}).isVisible(), true);
+  assert.equal(await el("#main .empty-state .capy").getAttribute("aria-hidden"), "true");
+  await shot("empty-history");
+  assert.deepEqual(await scanAxe(page), []);
+
+  await page.evaluate(async () => { fixture.status = {paused:true}; await refreshStatus(); });
+  assert.equal(await mood(), "asleep");
+  assert.match(await el(".brand-home").getAttribute("aria-label"), /asleep while screen history is paused/);
+  await el("#appNav [data-nav=home]").click();
+  await el("#appNav [data-nav=timeline]").click();
+  await empty.getByRole("heading", {name:"Screen history is paused"}).waitFor();
+  await empty.getByRole("button", {name:"Resume screen history"}).click();
+  await empty.getByRole("heading", {name:"No snapshots yet"}).waitFor();
+  assert.equal(await mood(), "idle");
+
+  await page.evaluate(async () => { fixture.status = null; await refreshStatus(); });
+  assert.equal(await mood(), "offline");
+  assert.equal(await el('.brand-mood[data-mood="offline"] .mood-badge').isVisible(), true);
+  await page.evaluate(async () => { fixture.status = {}; await refreshStatus(); });
+  assert.equal(await mood(), "idle");
+
+  await el("#appNav [data-nav=meetings]").click();
+  await empty.getByRole("heading", {name:"No meetings yet"}).waitFor();
+  await empty.getByRole("button", {name:"Name your next meeting"}).click();
+  assert.equal(await page.evaluate(() => document.activeElement.id), "mtitle");
+  assert.deepEqual(await scanAxe(page), []);
 }
 
 async function checkDesignAccessibility(page, proof) {
@@ -518,7 +572,7 @@ async function checkHistoryStatus(page, proof) {
         window.chrome.webview = bridge;
         fixture.receive = data => bridge.dispatchEvent(new MessageEvent("message", {data}));
       }
-      if (audit || scenario === "motion") localStorage.mrOnboarded = "1";
+      if (audit || scenario === "motion" || scenario === "empty-moods") localStorage.mrOnboarded = "1";
       // These fixtures answer /api/status as Windows. Make the browser agree, or on a Mac runner the tool catalog
       // drawn before that reply hides the Windows-only tools while #toolGroups still lists them.
       if (["tools-workspace","quick-access","workspace-restore"].includes(scenario))
@@ -550,6 +604,10 @@ async function checkHistoryStatus(page, proof) {
           }
           if (scenario === "workspace-restore" && pathname === "/api/pause") {
             fixture.status.paused = true;
+            return Response.json({ok:true});
+          }
+          if (scenario === "empty-moods" && pathname === "/api/resume") {
+            fixture.status.paused = false;
             return Response.json({ok:true});
           }
           if (pathname === "/api/unlock") return new Promise(resolve => fixture.pending.push(value=>resolve(Response.json(value))));
@@ -590,6 +648,8 @@ async function checkHistoryStatus(page, proof) {
       await checkDesignAccessibility(page, proof);
     } else if (scenario === "overlay-conversation") {
       await checkOverlayConversation(page, shot);
+    } else if (scenario === "empty-moods") {
+      await checkEmptyStatesAndMoods(page, shot);
     } else if (scenario === "motion") {
       await checkMotionAndFeedback(page);
     } else if (scenario === "workspace-restore") {
@@ -1066,7 +1126,7 @@ async function checkHistoryStatus(page, proof) {
     const expectedWrites = {
       unlock:Array(3).fill("/api/unlock"), accessibility:["/api/unlock"],
       "tools-workspace":["/api/utilities/plugins/status"], motion:Array(2).fill("/api/webchat"),
-      "workspace-restore":["/api/pause"],
+      "workspace-restore":["/api/pause"], "empty-moods":["/api/resume"],
       "overlay-conversation":["/api/webchat"],
     };
     assert.deepEqual(await page.evaluate(()=>fixture.writes), expectedWrites[scenario] || []);
@@ -1117,6 +1177,9 @@ class WebShellTests(unittest.TestCase):
 
     def test_motion_and_immediate_interaction_feedback(self):
         self.exercise("motion")
+
+    def test_empty_states_and_capy_moods(self):
+        self.exercise("empty-moods")
 
     def test_overlay_first_prompt_window_review_and_docking(self):
         self.exercise("overlay-conversation")

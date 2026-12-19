@@ -306,8 +306,16 @@ async function showCapyFind(initialQuery = "") {
       next = page.next_offset;
       more.hidden = next == null;
       const n = results.children.length;
+      if (!n && !appliedRoots.length) results.replaceChildren(emptyState({scene:"files", title:T("Pick folders to search"),
+        text:T("Choose the folders Capy indexes, then find any file by its name or by what’s inside it."),
+        action:T("Choose folders"), run:() => {
+          const scope = el("Scope");
+          scope.open = true;
+          scope.scrollIntoView({block:"nearest"});
+          (el("Browse").disabled ? el("Roots") : el("Browse")).focus();
+        }}));
       el("Message").textContent = [page.notice, n ? n + (next == null ? " shown" : " shown, more available")
-        : appliedRoots.length ? "No matching entries." : "Choose folders to search by filename."].filter(Boolean).join(" ");
+        : appliedRoots.length ? "No matching entries." : ""].filter(Boolean).join(" ");
     } catch (error) {
       if (serial === id) failure(error);
     } finally {

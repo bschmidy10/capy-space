@@ -608,6 +608,18 @@ function renderReply(message, entry) {
   syncAnswerActions(message, entry.row);
   if (content === entry.content) return;
   const bubble = entry.row.querySelector(".msg.ai");
+  // The reply's first words fade in once, where "Preparing a reply…" stood; the rest streams in steadily.
+  const writing = content.includes('class="capythink"');
+  if (entry.writing && !writing && matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+    bubble.classList.add("reply-enter");
+    const settle = event => {
+      if (event.target !== bubble) return;
+      bubble.classList.remove("reply-enter");
+      bubble.removeEventListener("animationend", settle);
+    };
+    bubble.addEventListener("animationend", settle);
+  }
+  entry.writing = writing;
   bubble.innerHTML = content;
   entry.content = content;
   if (message.settingCards) wireSettingCards(bubble);
@@ -619,6 +631,7 @@ function appendChatTurn(question, answer) {
 }
 
 function renderConv(changed = null, newQuestion = null) {
+  window.setCapyMood?.("thinking", hub.chat.some(message => message.pending));
   const c = $("#conv"); if (!c) return;
   if (newQuestion) c.querySelector(".new-question")?.classList.remove("new-question");
   const home = c.closest(".home-hub");

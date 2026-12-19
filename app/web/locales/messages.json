@@ -707,9 +707,24 @@
     "hub.js"
    ]
   },
+  "Capy is asleep while screen history is paused": {
+   "where": [
+    "ui.js"
+   ]
+  },
+  "Capy is listening": {
+   "where": [
+    "ui.js"
+   ]
+  },
   "Capy is locked": {
    "where": [
     "hub-voice.js"
+   ]
+  },
+  "Capy is offline": {
+   "where": [
+    "ui.js"
    ]
   },
   "Capy is still answering": {
@@ -727,6 +742,16 @@
     "hub-voice.js"
    ]
   },
+  "Capy is thinking": {
+   "where": [
+    "ui.js"
+   ]
+  },
+  "Capy isn’t saving snapshots right now. Resume it and your day starts showing up here.": {
+   "where": [
+    "app.js"
+   ]
+  },
   "Capy leaves your Windows power plan and power mode alone.": {
    "where": [
     "settings.js"
@@ -740,6 +765,11 @@
   "Capy returned an incomplete reply. Try again.": {
    "where": [
     "hub-routing.js"
+   ]
+  },
+  "Capy saves one whenever your screen changes. Keep working and your day shows up here.": {
+   "where": [
+    "app.js"
    ]
   },
   "Capy Send": {
@@ -780,7 +810,13 @@
   },
   "Capy Space home": {
    "where": [
-    "index.html"
+    "index.html",
+    "ui.js"
+   ]
+  },
+  "Capy Space home. {mood}": {
+   "where": [
+    "ui.js"
    ]
   },
   "Capy Space is locked": {
@@ -994,6 +1030,11 @@
     "capyshield.js"
    ]
   },
+  "Choose apps Capy skips": {
+   "where": [
+    "app.js"
+   ]
+  },
   "Choose dates": {
    "where": [
     "app.js"
@@ -1002,6 +1043,11 @@
   "Choose files…": {
    "where": [
     "filefix.js"
+   ]
+  },
+  "Choose folders": {
+   "where": [
+    "capyfind.js"
    ]
   },
   "Choose pictures or videos, not both, to convert together.": {
@@ -1014,9 +1060,19 @@
     "index.html"
    ]
   },
+  "Choose the folders Capy indexes, then find any file by its name or by what’s inside it.": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
   "Choose this question": {
    "where": [
     "capyshield.js"
+   ]
+  },
+  "Choose what Capy keeps": {
+   "where": [
+    "features.js"
    ]
   },
   "Choose which window to include in your next question.": {
@@ -1419,6 +1475,11 @@
    "where": [
     "features.js",
     "index.html"
+   ]
+  },
+  "Copy text, links or images in any app and Capy keeps them here, ready to search.": {
+   "where": [
+    "features.js"
    ]
   },
   "Copy transcript": {
@@ -3240,6 +3301,11 @@
     "app.js"
    ]
   },
+  "Name your next meeting": {
+   "where": [
+    "meetings.js"
+   ]
+  },
   "Names notes after the Calendar event on at the time and lists who was invited. macOS asks for Calendar access the first time. Read on this Mac only": {
    "where": [
     "settings.js"
@@ -3436,7 +3502,7 @@
     "meetings.js"
    ]
   },
-  "No meetings yet. Start one above when your next call begins.": {
+  "No meetings yet": {
    "where": [
     "meetings.js"
    ]
@@ -3476,7 +3542,7 @@
     "app.js"
    ]
   },
-  "No snapshots yet. Capy Space saves one whenever your screen changes.": {
+  "No snapshots yet": {
    "where": [
     "app.js"
    ]
@@ -3570,6 +3636,11 @@
   "Nothing changes until you press Apply. Windows default puts your own plan back.": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Nothing copied yet": {
+   "where": [
+    "features.js"
    ]
   },
   "Nothing saved yet.": {
@@ -3999,6 +4070,11 @@
   "Photos and images": {
    "where": [
     "index.html"
+   ]
+  },
+  "Pick folders to search": {
+   "where": [
+    "capyfind.js"
    ]
   },
   "Pick list": {
@@ -4710,6 +4786,11 @@
     "app-status.js"
    ]
   },
+  "Resume screen history": {
+   "where": [
+    "app.js"
+   ]
+  },
   "Retry rewriting notes": {
    "where": [
     "meetings.js"
@@ -5023,6 +5104,11 @@
     "index.html",
     "settings.js",
     "ui.js"
+   ]
+  },
+  "Screen history is paused": {
+   "where": [
+    "app.js"
    ]
   },
   "Screen history paused.": {
@@ -5621,6 +5707,11 @@
   "Start notes automatically": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Start notes when a call begins. Capy writes the summary, decisions and action items when it ends.": {
+   "where": [
+    "meetings.js"
    ]
   },
   "Start taking notes": {
@@ -6708,11 +6799,6 @@
    "where": [
     "aiaccess.js",
     "settings.js"
-   ]
-  },
-  "Your clipboard history is empty.": {
-   "where": [
-    "features.js"
    ]
   },
   "Your files are locked. Unlock Capy to ask about them.": {
