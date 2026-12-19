@@ -54,6 +54,8 @@ const FIXTURES = {
     app_suggestions:["Zoom", "Microsoft Teams", "Keynote"], rules:{downloads:true, apps:false, presenting:true},
     battery_floor:20, rules_on_battery:false, pause_rules_in_low_power:true},
   "/api/agent/status": {state:"idle", steps:[]},
+  "/api/recipes": {recipes:[{id:"r1", name:"Weekly report folder", task:"Move this week's reports into Reports/2026",
+    steps:[{tool:"move_file"}, {tool:"move_file"}, {tool:"rename_file"}], runs:3}]},
   "/api/convo/status": {active:false, state:"off", turns:[]},
   "/api/convo/start": {ok:true},
   "/api/context/window": {source:"s".repeat(32), app:"Safari", title:"Roadmap – Example"},
