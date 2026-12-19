@@ -359,6 +359,126 @@ async function replies(page) {
   assert.doesNotMatch(await failed.textContent(), /\u2063/);
 }
 
+async function sourcesAndActions(page) {
+  await page.setViewportSize({width:1200,height:900});
+  if (cfg.shots) {  // the real icons, for screenshots a person looks at
+    const ui = fs.readFileSync(path.join(cfg.web, "ui.js"), "utf8");
+    await page.evaluate(code => { window.icon = new Function(code + "; return icon;")(); },
+      ui.match(/const ICON_PATHS = \{[\s\S]*?\n\};/)[0] + "\n" + ui.match(/const icon = .*\n/)[0]);
+  }
+  await page.evaluate(() => showHome(null, true));
+  await page.evaluate(() => {
+    window.opened = []; window.posted = [];
+    window.exportTargets = async () => ({apple_notes:true, reminders:"Reminders", open_app:true});
+    window.openLifeSource = async source => { opened.push(source); };
+    const read = api;
+    window.api = async (p, b) => {
+      if (["/api/answers/reminder", "/api/answers/open-app", "/api/files/open", "/api/export/notes"].includes(p)) {
+        posted.push([p, b]);
+        if (p === "/api/answers/reminder") return {ok:true, message:`Added “${b.task}” to Reminders.`};
+        return {ok:true};
+      }
+      return read(p, b);
+    };
+    window.fetch = async () => new Response('{"t":"Hi Sam, the flight lands at 6:40 PM."}\n');
+    appendChatTurn({role:"user", content:"When does my flight land?"}, {role:"assistant",
+      content:"Your flight **lands at 6:40 PM** on Friday [1]. Sam said he'd pick you up [3].\u2063\n\nThe receipt is in the PDF [2].",
+      evidence:[
+        {type:"screen", id:11, ts:1766160000, app:"Safari", label:"Safari · Flight confirmation · Alaska Airlines", n:1},
+        {type:"file", id:7, ts:1766100000, page:4, kind:"pdf", label:"Trip receipt.pdf, page 4", text:"Total", n:2},
+        {type:"meeting", id:"a1b2c3d4e5f6", ts:1766050000, offset:754, label:"Weekly sync", n:3},
+        {type:"clip", id:9, ts:1766000000, label:"copied from Notes", n:4},
+        {type:"screen", id:404, ts:1766000001, app:"Mail", label:"Mail · Gone", n:5}]});
+  });
+  const answer = page.locator(".airow").last();
+  const cards = answer.locator(".source-card");
+  await cards.first().waitFor();
+  assert.equal(await cards.count(), 5);
+  assert.deepEqual(await answer.locator(".source-name").allTextContents(),
+    ["Flight confirmation · Alaska Airlines", "Trip receipt.pdf", "Weekly sync", "copied from Notes", "Gone"]);
+  assert.match(await cards.nth(1).locator(".source-meta").textContent(), /^Page 4 · \w+ \d+$/);
+  assert.equal(await cards.nth(1).locator(".source-badge").textContent(), "PDF");
+  assert.match(await cards.nth(2).locator(".source-meta").textContent(), /^12:34 in · /);
+  assert.equal(await cards.nth(0).locator("img").getAttribute("src"), "/img/11_t?captured_at=1766160000");
+  assert.match(await cards.nth(2).getAttribute("aria-label"), /^Meeting: Weekly sync, 12:34 in · .*open the meeting here$/);
+  // A deleted screenshot keeps its card, with an icon instead of a broken picture.
+  await page.waitForFunction(() => document.querySelectorAll(".source-card")[4]?.classList.contains("source-missing"));
+  assert.equal(await cards.nth(4).locator("img").count(), 0);
+  await cards.nth(2).press("Enter");
+  await page.waitForFunction(() => opened.length === 1);
+  assert.deepEqual(await page.evaluate(() => [opened[0].id, opened[0].offset]), ["a1b2c3d4e5f6", 754]);
+
+  // Next steps: only what works on this computer, beside the answer they act on.
+  const next = answer.getByRole("group", {name:"Next steps for answer 1"});
+  assert.deepEqual(await next.getByRole("button").allTextContents(), ["Add reminder", "Draft reply", "Open Safari", "Save to Notes"]);
+  await next.getByRole("button", {name:"Open Safari"}).click();
+  await textIs(page, "#answerActionStatus1", "Opened Safari.");
+  assert.deepEqual(await page.evaluate(() => posted.at(-1)), ["/api/answers/open-app", {id:11}]);
+
+  await next.getByRole("button", {name:"Add reminder"}).click();
+  const reminder = answer.getByRole("textbox", {name:"Remind me to"});
+  assert.equal(await reminder.inputValue(), "Your flight lands at 6:40 PM on Friday.");
+  assert.ok(await reminder.evaluate(el => el === document.activeElement));
+  assert.equal(await next.getByRole("button", {name:"Add reminder"}).getAttribute("aria-expanded"), "true");
+  await reminder.fill("Leave for the airport");
+  await reminder.press("Enter");
+  await textIs(page, "#answerActionStatus1", "Added “Leave for the airport” to Reminders.");
+  assert.deepEqual(await page.evaluate(() => posted.at(-1)),
+    ["/api/answers/reminder", {task:"Leave for the airport", notes:"You asked Capy: When does my flight land?"}]);
+  assert.equal(await reminder.isVisible(), false);
+  assert.ok(await next.getByRole("button", {name:"Add reminder"}).evaluate(el => el === document.activeElement));
+  await next.getByRole("button", {name:"Add reminder"}).click();
+  await answer.getByRole("button", {name:"Cancel"}).click();
+  assert.equal(await reminder.isVisible(), false);
+
+  await next.getByRole("button", {name:"Save to Notes"}).click();
+  await page.waitForFunction(() => posted.at(-1)[0] === "/api/export/notes");
+  assert.match(await page.evaluate(() => posted.at(-1)[1].markdown), /## Capy\n\nYour flight \*\*lands/);
+  let axeSource = process.env.CAPY_AXE_SOURCE;
+  try { axeSource ??= require.resolve("axe-core/axe.min.js"); } catch { /* axe runs where CI installs it */ }
+  if (axeSource) {
+    await page.addScriptTag({path:axeSource});
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
+      const violations = await page.evaluate(async () => (await axe.run(".airow", {
+        runOnly:{type:"tag", values:["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]}})).violations
+        .map(({id, nodes}) => ({id, nodes:nodes.map(node => node.target)})));
+      assert.deepEqual(violations, [], theme);
+    }
+    await page.evaluate(() => delete document.documentElement.dataset.theme);
+  }
+  await checkLayout(page, ".source-cards,.answer-next");
+  await page.setViewportSize({width:1200,height:900});
+  await page.evaluate(() => document.documentElement.style.zoom = 1);
+
+  // Draft reply asks a follow-up in the conversation, and leaves a draft alone.
+  await get(page, "hubq").fill("half-written");
+  await next.getByRole("button", {name:"Draft reply"}).click();
+  await textIs(page, "#answerActionStatus1", "Send or clear your current draft first.");
+  await get(page, "hubq").fill("");
+  await next.getByRole("button", {name:"Draft reply"}).click();
+  await textIs(page, ".msg.me", "Draft a reply I can send, based on your answer.");
+  await textIs(page, ".msg.ai", "Hi Sam");
+  // A plain chat answer has no source cards and no Open button.
+  const second = page.locator(".airow").last();
+  assert.equal(await second.locator(".source-card").count(), 0);
+  assert.deepEqual(await second.getByRole("group", {name:"Next steps for answer 2"}).getByRole("button").allTextContents(),
+    ["Add reminder", "Draft reply", "Save to Notes"]);
+  if (cfg.shots) {
+    await page.evaluate(() => { discardChatFrom(2); document.querySelectorAll(".answer-tools output").forEach(o => o.textContent = ""); });
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => document.activeElement?.blur());
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
+      await page.waitForTimeout(100);
+      await page.locator(".airow").last().screenshot({path:path.join(cfg.shots, `answer-sources-${theme}.png`)});
+    }
+    await next.getByRole("button", {name:"Add reminder"}).click();
+    await page.mouse.move(0, 0);
+    await page.locator(".airow").last().screenshot({path:path.join(cfg.shots, "answer-reminder-dark.png")});
+  }
+}
+
 async function chatLayout(page) {
   await page.setViewportSize({width:1512,height:640});
   await page.evaluate(() => showHome());
@@ -771,6 +891,9 @@ async function screenshots(page) {
       if (r.request().url() === new URL("/icon-192.png", url).href) return r.fulfill({path:path.join(cfg.web, "icon-192.png")});
       // Screenshot thumbnails: a synthetic image (the real ones come from the user's Desktop).
       if (/\/api\/screenshots\/thumb\/\d+$/.test(r.request().url())) return r.fulfill({path:cfg.thumb || path.join(cfg.web, "icon-192.png")});
+      // Source card thumbnails: a saved moment (or one history has since deleted) and an indexed image file.
+      if (/\/img\/404_t\?/.test(r.request().url())) return r.fulfill({status:404, body:""});
+      if (/\/(img\/\d+_t\?|api\/files\/thumb\/\d+$)/.test(r.request().url())) return r.fulfill({path:cfg.sourceThumb || path.join(cfg.web, "icon-192.png")});
       unexpected.push(r.request().url()); return r.abort();
     });
     await page.goto(url);
@@ -821,7 +944,7 @@ async function screenshots(page) {
     for (const script of ["markdown.js", "hub.js", "hub-voice.js", "hub-conversation.js", "hub-web.js", "hub-routing.js"]) {
       await page.addScriptTag({path:path.join(cfg.web, script)});
     }
-    await ({home,temporaryAndBranches,conversation,chatLifecycle,replies,chatLayout,settings,macSettings,tools,jobs,screenshots})[cfg.case](page);
+    await ({home,temporaryAndBranches,conversation,chatLifecycle,replies,sourcesAndActions,chatLayout,settings,macSettings,tools,jobs,screenshots})[cfg.case](page);
     assert.deepEqual(errors, []);
     assert.deepEqual(unexpected, []);
   } finally { await browser.close(); }

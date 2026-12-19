@@ -110,7 +110,7 @@ MANAGE = r"""
     await manage();await get('[data-clear-all]').click();assert.equal(await get('[data-erase]').isDisabled(),true);
     await get('[data-typed] input').fill('Delete');assert.equal(await get('[data-erase]').isDisabled(),true);
     await get('[data-typed] input').fill('DELETE');await get('[data-erase]').click();
-    await expectPost('clear',{confirm:'DELETE'});await get('#clstate').getByText(/history is empty/).waitFor();
+    await expectPost('clear',{confirm:'DELETE'});await get('#clstate').getByText(/Nothing copied yet/).waitFor();
 """
 
 PRIVACY = r"""

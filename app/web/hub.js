@@ -580,6 +580,7 @@ window.addEventListener("capy-shield-protection", updateDraftSourcePolicy);
 // One button sends and stops. While a reply is on its way it reads Stop and ends that reply; with nothing to send it
 // stays focusable but reads as unavailable.
 function syncSendButton() {
+  window.setCapyMood?.("thinking", hub.chat.some(message => message.pending));
   const send = $("#hubsend"), q = $("#hubq");
   if (!send || !q || $("#localItemChip")) return;
   const busy = hub.chat.some(message => message.pending);

@@ -25,9 +25,10 @@ async function doLifeInline(q, msg) {
     if (el) el.innerHTML = cite(text) + list() + `<div class="via">${esc(msg.via)}</div>`;
   });
   const used = new Set([...text.matchAll(/\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]/g)].flatMap((m) => m[1].split(/\s*,\s*/).map(Number)));
-  msg.evidence = src.filter((_, i) => used.has(i + 1));
+  // The cited sources become source cards under the answer (sourceCards in hub-conversation.js).
+  msg.evidence = src.map((s, i) => ({...s, n: i + 1})).filter(s => used.has(s.n));
   msg.content = text; msg.spoken = text.replace(/\[\d+\]/g, "");
-  msg.html = cite(text.trim()) + (used.size ? `<div class="muted" style="margin-top:10px;font-size:12.5px">${TH("Sources")}</div>` + list(used) : "");
+  msg.html = cite(text.trim());
   renderConv();
 }
 document.addEventListener("click", (e) => {  // open a cited source: snapshot, file, meeting or clip
@@ -358,8 +359,13 @@ function showClipboard(q = "", focus = null) {
           (list.querySelector('[aria-pressed="true"]') || query).focus({preventScroll:true});
         }
       }
-      setText(state, rows.length ? "" : linked ? T("This saved clip is no longer available.") :
-        query.value.trim() ? T("No matching clips.") : T("Your clipboard history is empty."));
+      if (!rows.length && !linked && !query.value.trim()) {
+        if (!state.querySelector(".empty-state")) state.replaceChildren(emptyState({scene:"clipboard",
+          title:T("Nothing copied yet"), text:T("Copy text, links or images in any app and Capy keeps them here, ready to search."),
+          action:T("Choose what Capy keeps"), run:() => find("[data-capture-settings]")?.click()}));
+      } else {
+        setText(state, rows.length ? "" : linked ? T("This saved clip is no longer available.") : T("No matching clips."));
+      }
       allowClear(!!rows.length || !!query.value || !!linked);
       find("[data-all]").hidden = !linked;
       setText(find("[data-list-title]"), linked ? T("Linked clip") : query.value.trim() ? T("Search results") : T("Saved clips"));
