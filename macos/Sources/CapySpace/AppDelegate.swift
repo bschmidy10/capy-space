@@ -778,6 +778,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             }
             panel.fixProblem = { [weak self] fix in self?.fixMenuBarProblem(fix) }
             panel.readyReply = { [weak self] in self?.menuBarIcon?.readyPreview }
+            panel.mood = { [weak self] in self?.menuBarIcon.map { CapyMood.current($0.model) } ?? .idle }
             panel.openReply = { [weak self] in
                 self?.menuBarIcon?.takeReadyAnswer()
                 self?.overlay?.show(view: "home")

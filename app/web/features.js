@@ -358,8 +358,13 @@ function showClipboard(q = "", focus = null) {
           (list.querySelector('[aria-pressed="true"]') || query).focus({preventScroll:true});
         }
       }
-      setText(state, rows.length ? "" : linked ? T("This saved clip is no longer available.") :
-        query.value.trim() ? T("No matching clips.") : T("Your clipboard history is empty."));
+      if (!rows.length && !linked && !query.value.trim()) {
+        if (!state.querySelector(".empty-state")) state.replaceChildren(emptyState({scene:"clipboard",
+          title:T("Nothing copied yet"), text:T("Copy text, links or images in any app and Capy keeps them here, ready to search."),
+          action:T("Choose what Capy keeps"), run:() => find("[data-capture-settings]")?.click()}));
+      } else {
+        setText(state, rows.length ? "" : linked ? T("This saved clip is no longer available.") : T("No matching clips."));
+      }
       allowClear(!!rows.length || !!query.value || !!linked);
       find("[data-all]").hidden = !linked;
       setText(find("[data-list-title]"), linked ? T("Linked clip") : query.value.trim() ? T("Search results") : T("Saved clips"));

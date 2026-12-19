@@ -676,3 +676,82 @@ body.overlay.mac-side-panel :is(#appNav, .content > header) {
 .content > header #status .dot::after { animation: none; }
 #sessionControls #shieldIndicator { width: 100%; min-height: var(--control-height); border: 0; border-radius: var(--control-radius); font-size: 13px; }
 #sessionControls #shieldIndicator [data-shield-label] { display: inline; }
+
+/* ---------- Motion pass: pages settle in with a short fade, a reply's first words fade in where "Preparing a
+   reply…" stood, and tiles and cards give way a little under the pointer. All of it is skipped with Reduce Motion,
+   where state still changes at once. */
+@media (prefers-reduced-motion: no-preference) {
+  #conv .msg.ai.reply-enter { animation: reply-enter 240ms var(--ease-out); }
+  #main :is(.history-list .card, .mitem, .tile, .tools-feature, .plugin-card, .wcard[role="button"], .empty-try) {
+    transition: scale var(--control-settle) var(--ease-out);
+  }
+  #main :is(.history-list .card, .mitem, .tile, .tools-feature, .plugin-card, .wcard[role="button"]):active:not(:disabled, [aria-disabled="true"]) {
+    scale: .985; transition-duration: var(--press-in);
+  }
+  #main .empty-state { animation: page-enter var(--surface-enter) var(--ease-out); }
+  #main .empty-state .empty-art .capy svg { animation: capyfloat 4.2s ease-in-out infinite; }
+}
+@keyframes page-enter { from { translate: 0 6px; opacity: .001; } }
+@keyframes reply-enter { from { opacity: .001; translate: 0 3px; } }
+
+/* ---------- Capy's mood, beside the brand name (see setCapyMood in ui.js): one pose and one small badge. */
+#appNav .brand-mood { position: relative; display: inline-grid; flex: none; width: 28px; height: 28px; }
+#appNav .brand-mood .capy { width: 100% !important; height: 100% !important; transition: filter var(--control-settle), opacity var(--control-settle); }
+.brand-mood .mood-badge {
+  position: absolute; inset-inline-end: -4px; inset-block-end: -3px; display: none; place-items: center;
+  width: 14px; height: 14px; border-radius: 50%; color: var(--capy-on-accent); background: var(--capy-accent);
+  box-shadow: 0 0 0 2px var(--side-bg);
+}
+.brand-mood .mood-badge svg { width: 12px; height: 12px; fill: currentColor; }
+.brand-mood:not([data-mood="idle"]) .mood-badge { display: grid; }
+.brand-mood[data-mood="asleep"] .mood-badge { color: #2b2350; background: #c5b7ef; }
+.brand-mood[data-mood="offline"] .mood-badge { color: var(--capy-on-accent); background: var(--muted); }
+.capy.asleep .eyes { transform: scaleY(.12); }
+.brand-mood[data-mood="asleep"] .capy { filter: saturate(.75) brightness(.92); }
+.brand-mood[data-mood="offline"] .capy { filter: grayscale(1); opacity: .6; }
+@media (prefers-reduced-motion: no-preference) {
+  .brand-mood[data-mood="thinking"] .mood-badge circle { animation: capydot 1.2s infinite; opacity: .45; }
+  .brand-mood[data-mood="thinking"] .mood-badge circle:nth-child(2) { animation-delay: .2s; }
+  .brand-mood[data-mood="thinking"] .mood-badge circle:nth-child(3) { animation-delay: .4s; }
+  .brand-mood[data-mood="listening"] .mood-badge { animation: mood-listen 1.6s ease-out infinite; }
+  .brand-mood[data-mood="asleep"] .mood-badge svg { animation: mood-doze 3.2s ease-in-out infinite; }
+  .brand-mood[data-mood="asleep"] .capy svg { animation: mood-breathe 4.8s ease-in-out infinite; }
+}
+@keyframes mood-listen { 0% { box-shadow: 0 0 0 2px var(--side-bg), 0 0 0 2px color-mix(in srgb, var(--capy-accent) 55%, transparent); }
+  100% { box-shadow: 0 0 0 2px var(--side-bg), 0 0 0 8px transparent; } }
+@keyframes mood-doze { 50% { translate: 1px -2px; opacity: .55; } }
+@keyframes mood-breathe { 50% { scale: 1.03; } }
+body.side-collapsed #appNav .brand-mood { width: 26px; height: 26px; }
+@media (forced-colors: active) {
+  .brand-mood .mood-badge { forced-color-adjust: none; background: CanvasText; color: Canvas; box-shadow: none; }
+}
+
+/* ---------- Friendly empty states (emptyState in ui.js): Capy with the page's prop, a title, one line and one
+   "try this" button. Search misses and loading stay the quiet one-line .empty. */
+#main .empty-state {
+  display: grid; justify-items: center; gap: 6px; max-width: 26rem; margin: clamp(24px, 9dvh, 88px) auto 24px;
+  padding: 0 16px; text-align: center; text-wrap: balance;
+}
+#main .empty-state .empty-art { position: relative; display: inline-grid; margin-bottom: 8px; }
+#main .empty-state .empty-prop {
+  position: absolute; inset-inline-end: -10px; inset-block-end: -6px; display: grid; place-items: center;
+  width: 30px; height: 30px; border-radius: 50%; color: var(--capy-accent-ink);
+  background: var(--panel); box-shadow: var(--shadow-float);
+}
+#main .empty-state .empty-prop .ico { width: 17px; height: 17px; }
+#main .empty-state .empty-title {
+  margin: 4px 0 0 !important; font: 650 1.0625rem/1.3 var(--rounded) !important; letter-spacing: -.01em !important;
+  color: var(--text) !important; text-transform: none !important;
+}
+#main .empty-state .empty-text { margin: 0; color: var(--text2); font-size: 13.5px; line-height: 1.5; }
+#main .empty-state .empty-try {
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; padding-inline: 12px 14px;
+  color: var(--capy-accent-ink); background: var(--workspace-accent-bg); border-color: transparent; font-weight: 600;
+}
+#main .empty-state .empty-try:hover { background: color-mix(in srgb, var(--capy-accent) 20%, transparent); }
+#main .empty-state .empty-try .ico { width: 15px; height: 15px; }
+@media (forced-colors: active) {
+  #main .empty-state .empty-try { border: 1px solid ButtonText; }
+}
+.brand-mood .capy::after { display: none; }
+#main .cl-library .empty-state, #main #findResults .empty-state { margin-block: 20px 24px; }
