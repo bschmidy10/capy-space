@@ -1102,7 +1102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             MainActor.assumeIsolated {
                 // With Active Overlay on, the Capy shortcut opens its panel about the window under the pointer, unless
                 // the hub is up and focused: then it closes the hub, as it does without Active Overlay.
-                let hubFocused = self?.overlay?.isFocused ?? false
+                let hubFocused = self?.overlay?.isInFront ?? false
                 if let companion = self?.companion,
                    OverlayToggle.shortcutOpensCompanion(companionEnabled: companion.isEnabled, hubOnScreenAndFocused: hubFocused) {
                     companion.togglePanel()

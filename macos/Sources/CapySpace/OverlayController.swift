@@ -142,6 +142,12 @@ final class OverlayController: NSObject {
     var isOnScreen: Bool { isShown && panel.isVisible && (!workspace || NSApp.isActive) }
     /// On screen and taking the keyboard: the only time the Capy shortcut hides it.
     var isFocused: Bool { isOnScreen && NSApp.isActive && panel.isKeyWindow }
+    /// What a toggle treats as "Capy has you": focused, or the full-screen overlay up at all. It covers every other
+    /// window, so seeing it means it's in front, even when macOS didn't let the show take the keyboard (activation
+    /// is cooperative, and a show from the double-tap ⌘ event tap or the wake word can be refused). Counting only
+    /// the keyboard there made the first shortcut press merely "focus" an overlay you were looking at, and it took
+    /// a second press to close it.
+    var isInFront: Bool { isFocused || (presentation == .overlay && isOnScreen && !awaitingReveal) }
     /// The full-screen overlay sits just below the Dock and the menu bar, so when either is set to hide itself, it
     /// still slides in over Capy (the system's visible frame leaves them out when they stay put).
     private static let overlayLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) - 1)
@@ -316,14 +322,17 @@ final class OverlayController: NSObject {
     /// comes forward, and a page other than the one showing opens instead. Nil is the Capy shortcut itself, which
     /// leaves the page as it was.
     func toggle(view: String? = nil) {
-        apply(OverlayToggle.decide(requested: view, shown: isShown, onScreen: isOnScreen, focused: isFocused,
+        apply(OverlayToggle.decide(requested: view, shown: isShown, onScreen: isOnScreen, focused: isInFront,
                                    currentView: currentView))
     }
 
     /// Double-tap ⌘: open the window-context page, or close the hub if it's up with the keyboard, on any page.
     func toggleWindowContext() {
-        apply(OverlayToggle.decideWindowContext(shown: isShown, onScreen: isOnScreen, focused: isFocused,
-                                                currentView: currentView))
+        let decision = OverlayToggle.decideWindowContext(shown: isShown, onScreen: isOnScreen, focused: isInFront,
+                                                         currentView: currentView)
+        log("double-tap ⌘: \(decision) shown=\(isShown) onScreen=\(isOnScreen) focused=\(isFocused) "
+            + "active=\(NSApp.isActive) key=\(panel.isKeyWindow) view=\(currentView ?? "-")")
+        apply(decision)
     }
 
     private func apply(_ decision: OverlayToggle) {
