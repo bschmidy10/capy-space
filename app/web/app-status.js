@@ -447,7 +447,7 @@ $("#vbookmark")?.addEventListener("click", async () => {
 });
 $("#vcopy").addEventListener("click", () => navigator.clipboard.writeText($("#vtext").textContent));
 $("#vdel").addEventListener("click", async () => {
-  if (!viewing || !confirm(T("Permanently delete this snapshot?"))) return;
+  if (!viewing || !confirm(T("Delete this snapshot? You can restore it from Recently deleted for 7 days."))) return;
   const frame = viewing, request = viewerRequest, revision = navRevision;
   const next = frame.prev || frame.next;
   ++deletingFrames; syncMoment();

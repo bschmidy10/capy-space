@@ -159,6 +159,11 @@ original working name). It asks before every download and shows its source and s
 - `.\myrecall.ps1 start | stop | status`
 - Private data (history, files, meetings) is locked behind **Windows Hello**
 
+**Browser (Safari, Chrome, Edge)**
+
+- The [browser extension](browser-extension/README.md) adds **Ask about this page** to the toolbar and the right-click
+  menu. It sends the page's text and address (not a screenshot) to Capy on this computer, only when you ask
+
 ## Privacy
 
 Everything Capy records stays on your computer, in `~/Library/Application Support/MyRecall/data` on a Mac and

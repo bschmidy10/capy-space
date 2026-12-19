@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Capy Space extension settings</title>
+  <link rel="stylesheet" href="ui.css">
+</head>
+<body class="options">
+  <header><img src="icons/icon-32.png" alt="" width="20" height="20"><h1>Capy Space</h1></header>
+  <p>The extension sends the page you're reading to Capy Space on this computer when you press <b>Ask about this page</b>,
+    use the right-click menu or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>. It sends the page's text and address, not a screenshot.
+    Capy keeps the page in memory for 10 minutes and never saves it.</p>
+  <form id="form">
+    <label for="key">Connection key</label>
+    <input id="key" autocomplete="off" spellcheck="false" placeholder="capy-browser-…">
+    <p class="muted small">In Capy, open Settings › Answers &amp; memory › Browser extension and press <b>Connect a browser</b>. Leave this empty to keep the saved key.</p>
+    <label for="port">Capy's port</label>
+    <input id="port" type="number" min="1024" max="65535" step="1">
+    <p class="muted small">18200 unless you changed <code>web_port</code> in Capy's settings file.</p>
+    <div class="row"><button type="submit" class="primary">Save</button><button type="button" id="test">Test the connection</button></div>
+  </form>
+  <p id="status" role="status" aria-live="polite"></p>
+  <script src="capy.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>
