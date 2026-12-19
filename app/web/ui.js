@@ -618,8 +618,10 @@ sessionControls.addEventListener("click", e => {
 const reducedTransparency = matchMedia("(prefers-reduced-transparency: reduce)");
 const forcedColors = matchMedia("(forced-colors: active)");
 let windowsTransparencyReduced = false;
+// The Mac host reports Reduce Transparency itself: WebKit doesn't support prefers-reduced-transparency.
+let hostTransparencyReduced = false;
 function syncTransparency() {
-  if (windowsTransparencyReduced || forcedColors.matches || reducedTransparency.matches) {
+  if (windowsTransparencyReduced || hostTransparencyReduced || forcedColors.matches || reducedTransparency.matches) {
     document.documentElement.dataset.transparency = "reduced";
   } else {
     delete document.documentElement.dataset.transparency;
@@ -655,7 +657,14 @@ function readableOn(color, background, toward) {
   return toward;
 }
 let titlebarObserver = null;
+// How the Mac host presents the page: "overlay" (full screen), "window" or "side-panel". Only the overlay closes on Esc.
+let hostPresentation = null;
 function applyHostAppearance(m) {
+  if (typeof m.presentation === "string") hostPresentation = m.presentation;
+  if (typeof m.reduceTransparency === "boolean") {
+    hostTransparencyReduced = m.reduceTransparency;
+    syncTransparency();
+  }
   if (typeof m.panel === "boolean") {
     document.body.classList.toggle("mac-side-panel", m.panel);
     const dock = document.getElementById("ovdock");
@@ -716,7 +725,11 @@ if (OVERLAY) {
       body: JSON.stringify({ view: ["tools", "prefs", "meetings", "files", "capysend", "capyfind", "capyshield", "capyplugins", "filefix"].includes(on) ? on : "home" }) });
   });
   window.addEventListener("keydown", (e) => {  // capture phase: runs before pages close their own pop-ups
-    if (e.key !== "Escape" || e.defaultPrevented) return;
+    // Esc while composing (Japanese, Chinese, Korean input) cancels the composition, not Capy.
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    // A normal window and the docked side panel stay put; only the full-screen overlay closes on Esc.
+    if (hasNativeWindow && (hostPresentation ? hostPresentation !== "overlay"
+      : document.body.classList.contains("mac-window") || document.body.classList.contains("mac-side-panel"))) return;
     const busy = document.querySelector(":popover-open, .tour, .viewer.open, dialog[open]:not(#chatDetails), #chatDetails:modal") ||
       (typeof viewing !== "undefined" && viewing);
     if (!busy) { e.preventDefault(); hideOverlay(); }
@@ -771,6 +784,7 @@ if (OVERLAY) {
       return;
     }
     if (!["prep", "show", "hide"].includes(m.type)) return;
+    if (hasNativeWindow && typeof m.presentation === "string") hostPresentation = m.presentation;
     const revision = ++handoff;
     if (m.type === "hide") {
       clearWorkspaceState();
