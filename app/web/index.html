@@ -795,6 +795,7 @@
 <link rel="stylesheet" href="/clipboard-workspace.css">
 <link rel="stylesheet" href="/workspace.css">
 <link rel="stylesheet" href="/navigation.css">
+<link rel="stylesheet" href="/overlay-home.css">
 <link rel="stylesheet" href="/theme.css">
 <script src="/i18n.js"></script>
 <script src="/translations.js"></script>
@@ -812,7 +813,14 @@
     <button type="button" data-nav="timeline" data-icon="timeline"><span class="lbl">Screen history</span></button>
     <button type="button" data-nav="files" data-icon="files"><span class="lbl">Files</span></button>
     <button type="button" data-nav="clipboard" data-icon="clipboard"><span class="lbl">Clipboard</span></button>
-    <button type="button" data-nav="tools" data-icon="tools"><span class="lbl">Tools</span></button>
+    <p class="nav-group-label" id="navToolsLabel">Tools</p>
+    <div class="nav-group" role="group" aria-labelledby="navToolsLabel">
+      <button type="button" data-nav="snippets" data-icon="snippets"><span class="lbl">Snippets</span></button>
+      <button type="button" data-nav="meetings" data-icon="meetings"><span class="lbl">Meeting notes</span></button>
+      <button type="button" data-nav="filefix" data-icon="filefix"><span class="lbl">Quick file fixes</span></button>
+      <button type="button" data-nav="keepawake" data-icon="awake"><span class="lbl">Keep awake</span></button>
+      <button type="button" data-nav="tools" data-icon="tools"><span class="lbl">All tools</span></button>
+    </div>
   </nav>
   <div class="sidefoot">
     <nav class="nav" aria-label="App settings">
@@ -979,6 +987,7 @@
 <script src="/settings.js"></script>
 <script src="/toolbox.js"></script>
 <script src="/hub.js"></script>
+<script src="/overlay-home.js"></script>
 <script src="/hub-voice.js"></script>
 <script src="/hub-conversation.js"></script>
 <script src="/hub-web.js"></script>

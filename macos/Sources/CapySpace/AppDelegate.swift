@@ -200,6 +200,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             return failed
         }
         overlay.onToggleCaptions = { [weak self] in self?.captions?.toggle() }
+        overlay.onRunTool = { [weak self] id in self?.runToolFromOverlay(id) }
+        overlay.captionsShown = { [weak self] in self?.captions?.isShown ?? false }
         // "Open in Capy Space" from the mini bar: the question goes to the hub's inbox, then the hub opens.
         minibar.openInCapy = { [weak self, weak client] question in
             guard let client else { return }
@@ -933,6 +935,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 ToolboxHub.shared.open(id)
             }
         }
+    }
+
+    /// A tile on the overlay's Ask Capy page, run the way the menu-bar hub runs it (runHubTile). Tools that act on
+    /// the screen (Screenshot, Scrolling screenshot, Drop shelf…) wait for the overlay to get out of the way first;
+    /// Click to Do hides it itself. Tiles with a hub page never come here: the page opens them in place.
+    private func runToolFromOverlay(_ id: String) {
+        let action: HubTile.Action = id == "clicktodo" ? .clickToDo : id == "captions" ? .captions : .tool(id)
+        let tile = HubTile(id: id, title: id, symbol: "", action: action, order: 0)
+        guard case .tool = action else { runHubTile(tile); return }
+        overlay?.hide(restoreFocus: true)
+        // Let the previous app take focus before a capture starts.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in self?.runHubTile(tile) }
     }
 
     @objc private func toggleMinibar() {
