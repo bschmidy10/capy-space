@@ -2,11 +2,14 @@ import AppKit
 import ImageIO
 import CapyCore
 
-/// The clipboard list at the top of the menu-bar popover: a search field and Capy's clipboard history (text, files
-/// and images, pins first, then newest first), all from the same store as the Clipboard page. Type to search;
-/// ↑↓ choose; Return copies; ⌥Return copies and pastes into the app you were in; ⇧ copies as plain text; ⌘1–⌘9 paste
-/// the first nine; ⌥P pins; ⌥S adds a clip to the paste stack (Paste next pastes them one by one); ⌥⌫ in an empty
-/// search deletes. Right-click a row for the same commands.
+/// The clipboard list in the menu-bar popover: a search field and Capy's clipboard history (text, files and images,
+/// pins first, then newest first), all from the same store as the Clipboard page. Type to search; ↑↓ choose; Return
+/// copies; ⌥Return copies and pastes into the app you were in; ⇧ copies as plain text; ⌘1–⌘9 paste the first nine;
+/// ⌥P pins; ⌥S adds a clip to the paste stack (Paste next pastes them one by one); ⌥⌫ in an empty search deletes the
+/// arrowed clip, with Undo. Right-click a row for the same commands.
+///
+/// In the full hub the search is the hub's one field at the top ("Quick Ask or search clipboard", `use(field:)`):
+/// typed text filters the clips, ↓ moves into them, and Return with no clip chosen hands the text to Quick Ask.
 ///
 /// Copying goes through the server (/api/clips/<id>/copy) like the Clipboard page, so locks, the privacy rules and
 /// "copy moves the clip to the top" all stay in one place.
@@ -14,6 +17,8 @@ import CapyCore
 final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate, NSMenuDelegate {
     private let client: HubClient
     let searchField = NSSearchField()
+    /// The field whose text filters the list: `searchField`, or the hub's Quick Ask field (`use(field:)`).
+    private(set) lazy var field: NSTextField = searchField
     private let table = ClipboardTableView()
     private let scroll = NSScrollView()
     private let message = NSTextField(wrappingLabelWithString: "")
@@ -21,6 +26,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
     private let hint = NSTextField(labelWithString: ClipboardMenuView.defaultHint)
     private static let defaultHint = "↩ Copy    ⌘1 Paste    ⇧ Plain    ⌥P Pin    ⌥S Stack"
     private let imagesButton = NSButton(title: "Copied images aren’t saved. Turn on in Clipboard settings…", target: nil, action: nil)
+    private let undoButton = NSButton(title: "Undo", target: nil, action: nil)
     private var scrollHeight: NSLayoutConstraint!
 
     private var entries: [ClipboardEntry] = []
@@ -37,6 +43,18 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
     private var busy = false
     private let thumbnails = NSCache<NSNumber, NSImage>()
     private var thumbnailsLoading = Set<Int64>()
+    /// The row ↑↓ chose. The pointer also highlights rows, but only a row chosen from the keyboard is what Return
+    /// copies (in the hub, Return otherwise asks), what ⌥⌫ deletes, and what VoiceOver reads.
+    private var arrowedID: Int64?
+    /// A note under the list (a failed copy, "Deleted"), kept until `noteUntil` so a quiet reload doesn't wipe it.
+    private var note = ""
+    private var noteUntil = Date.distantPast
+    private var noteTimer: Timer?
+    /// A clip deleted with ⌥⌫ or the menu, hidden now and removed from the store when Undo is no longer offered.
+    private var pendingDelete: ClipboardEntry?
+    private var deleteTimer: Timer?
+    /// Counts closings, so a reply that arrives after the popover closed is dropped.
+    private var openings = 0
 
     private enum State: Equatable { case loading, ready, locked, off(String), unavailable }
 
@@ -48,8 +66,12 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
     var onCancel: (() -> Void)?
     /// The view's height changed (the popover follows it).
     var onResize: (() -> Void)?
+    /// Return with typed text and no clip chosen, in the hub: ask Quick Ask (nil in the clipboard-only popover).
+    var onAsk: ((String) -> Void)?
+    /// The search text changed (the hub hides its tools while you type, so matches sit under the field).
+    var onQueryChange: (() -> Void)?
 
-    var query: String { searchField.stringValue }
+    var query: String { field.stringValue }
 
     /// The tallest the list grows before it scrolls: shorter in the full menu-bar hub, taller when the clipboard
     /// shortcut opens the popover on the clipboard alone.
@@ -108,8 +130,14 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         imagesButton.font = .systemFont(ofSize: 11)
         imagesButton.contentTintColor = .linkColor
         imagesButton.isHidden = true
+        undoButton.target = self
+        undoButton.action = #selector(undoDelete)
+        undoButton.bezelStyle = .rounded
+        undoButton.controlSize = .small
+        undoButton.isHidden = true
+        undoButton.setAccessibilityLabel("Undo delete")
 
-        let stack = NSStackView(views: [searchField, scroll, message, messageButton, hint, imagesButton])
+        let stack = NSStackView(views: [searchField, scroll, message, undoButton, messageButton, hint, imagesButton])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 6
@@ -132,12 +160,23 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+    /// Filter by `external` (the hub's Quick Ask field) instead of the list's own search field, or by the own field
+    /// again with nil.
+    func use(field external: NSTextField?) {
+        if field !== searchField, field !== external { field.delegate = nil }
+        field = external ?? searchField
+        field.delegate = self
+        searchField.isHidden = external != nil
+        render()
+    }
+
     // MARK: Loading
 
     /// The popover opened: start from an empty search at the newest clip.
     func reset() {
         searchWork?.cancel()
-        searchField.stringValue = ""
+        field.stringValue = ""
+        arrowedID = nil
         table.deselectAll(nil)
         busy = false
         if entries.isEmpty { state = .loading }
@@ -152,9 +191,13 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
 
     /// The popover closed: forget the clips so nothing private lingers in memory.
     func clear() {
+        commitDelete()
+        openings += 1
         generation += 1
         loading = false
         searchWork?.cancel()
+        arrowedID = nil
+        clearNote()
         entries = []
         stack = []
         thumbnails.removeAllObjects()
@@ -172,28 +215,42 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         client.call(ClipboardMenu.path(query: query), includeErrors: true) { [weak self] reply in
             guard let self, request == self.generation else { return }
             self.loading = false
-            self.apply(reply)
+            self.apply(reply, quiet: quiet)
         }
     }
 
-    private func apply(_ reply: [String: Any]?) {
+    /// Shows a reply. A quiet refresh (the popover's 2 s timer) leaves the table alone when nothing changed, and
+    /// never moves the selection or scrolls, so the list doesn't jump while you scroll it or VoiceOver reads it.
+    private func apply(_ reply: [String: Any]?, quiet: Bool = false) {
         let selectedID = selectedEntry?.id
         let previous = table.selectedRow >= 0 ? table.selectedRow : nil
-        imagesButton.isHidden = true
+        let before = (entries, state)
+        var fresh: [ClipboardEntry] = []
+        var imagesHidden = true
         if reply?["locked"] as? Bool == true {
-            entries = []
             state = .locked
         } else if let page = ClipboardMenu.page(from: reply) {
-            entries = page.entries
+            fresh = ClipboardMenu.hiding(pendingDelete?.id, from: page.entries)
             state = page.historyOn ? .ready : .off(page.notice.isEmpty ? "Clipboard history is off." : page.notice)
             skipNotice = page.historyOn ? page.notice : ""
-            imagesButton.isHidden = page.imagesOn || !page.historyOn
+            imagesHidden = page.imagesOn || !page.historyOn
         } else {
-            entries = []
             state = .unavailable
         }
+        imagesButton.isHidden = imagesHidden
+        if quiet, before.0 == fresh, before.1 == state {
+            render()
+            return
+        }
+        entries = fresh
+        if let id = arrowedID, !entries.contains(where: { $0.id == id }) { arrowedID = nil }
         table.reloadData()
-        if let row = ClipboardMenu.reselect(selectedID, previous: previous ?? 0, in: entries) {
+        if quiet {
+            // Keep the same clip highlighted if it is still there; never pick one or scroll for the person.
+            if let id = selectedID, let row = entries.firstIndex(where: { $0.id == id }) {
+                table.selectRowIndexes([row], byExtendingSelection: false)
+            }
+        } else if let row = ClipboardMenu.reselect(selectedID, previous: previous ?? 0, in: entries) {
             select(row)
         }
         render()
@@ -203,7 +260,8 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         let rows = entries.indices.reduce(CGFloat(0)) { $0 + rowHeight($1) + table.intercellSpacing.height }
         scrollHeight.constant = min(max(rows, 0) + (entries.isEmpty ? 0 : 6), maxListHeight)
         scroll.isHidden = entries.isEmpty
-        hint.isHidden = entries.isEmpty
+        hint.isHidden = entries.isEmpty && !(onAsk != nil && !query.isEmpty)
+        refreshHint()
         messageButton.isHidden = true
         switch state {
         case .loading:
@@ -226,15 +284,41 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
                 message.stringValue = message.stringValue.isEmpty ? skipNotice : message.stringValue + "\n" + skipNotice
             }
         }
+        if !note.isEmpty, Date() < noteUntil { message.stringValue = note }
+        undoButton.isHidden = pendingDelete == nil || note.isEmpty || message.stringValue != note
         message.isHidden = message.stringValue.isEmpty
         onResize?()
     }
 
-    /// A short note under the list (a failed copy, or why paste needs Accessibility), cleared by the next reload.
-    func show(note: String) {
-        message.stringValue = note
-        message.isHidden = note.isEmpty
-        onResize?()
+    /// A short note under the list (a failed copy, why paste needs Accessibility), kept for `seconds` even while
+    /// the list refreshes, then the list's own message comes back.
+    func show(note text: String, seconds: TimeInterval = 7) {
+        note = text
+        noteUntil = Date().addingTimeInterval(seconds)
+        noteTimer?.invalidate()
+        noteTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.clearNote(); self?.render() }
+        }
+        render()
+        NSAccessibility.post(element: message, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+
+    private func clearNote() {
+        note = ""
+        noteUntil = .distantPast
+        noteTimer?.invalidate()
+        noteTimer = nil
+    }
+
+    /// The hint under the list follows what Return does now.
+    private func refreshHint() {
+        guard stack.isEmpty else { return }  // refreshStack writes the paste stack's hint
+        if onAsk != nil, !query.trimmingCharacters(in: .whitespaces).isEmpty, arrowedID == nil {
+            hint.stringValue = entries.isEmpty ? "↩ Quick Ask" : "↩ Quick Ask    ↓ Choose a clip    ⌘1 Paste"
+        } else {
+            hint.stringValue = Self.defaultHint
+        }
     }
 
     // MARK: Table
@@ -296,6 +380,20 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         table.scrollRowToVisible(row)
     }
 
+    /// ↑↓ chose a row: remember it as the keyboard's, and have VoiceOver read it (focus stays in the field).
+    private func arrow(to row: Int) {
+        guard entries.indices.contains(row) else { return }
+        select(row)
+        arrowedID = entries[row].id
+        refreshHint()
+        NSAccessibility.post(element: table, notification: .selectedRowsChanged)
+        let label = (ClipboardMenu.shortcutLabel(row: row).map { "\($0), " } ?? "") + entries[row].accessibilityLabel()
+        NSAccessibility.post(element: table, notification: .announcementRequested,
+                             userInfo: [.announcement: label, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+
+    private var arrowedRow: Int? { arrowedID.flatMap { id in entries.firstIndex { $0.id == id } } }
+
     @objc private func rowClicked() {
         let row = table.clickedRow
         guard entries.indices.contains(row) else { return }
@@ -307,6 +405,9 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
 
     func controlTextDidChange(_ obj: Notification) {
         searchWork?.cancel()
+        arrowedID = nil
+        refreshHint()
+        onQueryChange?()
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
                 self?.table.deselectAll(nil)
@@ -321,23 +422,33 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         let flags = NSApp.currentEvent?.modifierFlags ?? []
         switch selector {
         case #selector(NSResponder.moveDown(_:)):
-            if let row = ClipboardMenu.move(table.selectedRow >= 0 ? table.selectedRow : nil, by: 1, count: entries.count) { select(row) }
+            if let row = ClipboardMenu.move(table.selectedRow >= 0 ? table.selectedRow : nil, by: 1, count: entries.count) { arrow(to: row) }
             return true
         case #selector(NSResponder.moveUp(_:)):
-            if let row = ClipboardMenu.move(table.selectedRow >= 0 ? table.selectedRow : nil, by: -1, count: entries.count) { select(row) }
+            if let row = ClipboardMenu.move(table.selectedRow >= 0 ? table.selectedRow : nil, by: -1, count: entries.count) { arrow(to: row) }
             return true
         case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
-            let row = table.selectedRow >= 0 ? table.selectedRow : 0
-            if entries.indices.contains(row) {
+            switch ClipboardMenu.returnAction(query: query, arrowed: arrowedRow, count: entries.count, asks: onAsk != nil) {
+            case .pick(let row):
                 pick(row: row, ClipboardMenu.pick(option: flags.contains(.option), shift: flags.contains(.shift)))
+            case .ask(let text):
+                onAsk?(text)
+            case .nothing:
+                break
             }
             return true
         case #selector(NSResponder.cancelOperation(_:)):
-            guard query.isEmpty else { return false }  // the search field clears itself first
+            if !query.isEmpty {
+                guard !(control is NSSearchField) else { return false }  // a search field clears itself first
+                field.stringValue = ""
+                controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+                return true
+            }
             onCancel?()
             return true
         case #selector(NSResponder.deleteWordBackward(_:)) where query.isEmpty && flags.contains(.option):
-            if let entry = selectedEntry { delete(entry) }
+            // Only the clip chosen with the arrow keys: the pointer resting on a row must not decide what goes.
+            if let row = arrowedRow { delete(entries[row]) } else { NSSound.beep() }
             return true
         default:
             return false
@@ -396,17 +507,52 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         }
     }
 
+    /// Hides the clip at once and offers Undo; the store forgets it when Undo goes away (after a few seconds, the
+    /// next delete, or when the popover closes).
     private func delete(_ entry: ClipboardEntry) {
         guard !busy else { return }
-        busy = true
+        commitDelete()
+        pendingDelete = entry
+        let row = entries.firstIndex(of: entry)
+        entries = ClipboardMenu.hiding(entry.id, from: entries)
+        if arrowedID == entry.id { arrowedID = nil }
+        table.reloadData()
+        if let row, !entries.isEmpty {
+            let next = min(row, entries.count - 1)
+            select(next)
+            arrowedID = entries[next].id
+        }
+        show(note: "Deleted “\(ClipboardMenu.preview(entry.title, limit: 40))”.", seconds: 6)
+        deleteTimer = Timer.scheduledTimer(withTimeInterval: 6, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.commitDelete() }
+        }
+    }
+
+    @objc private func undoDelete() {
+        guard pendingDelete != nil else { return }
+        deleteTimer?.invalidate()
+        deleteTimer = nil
+        pendingDelete = nil
+        clearNote()
+        reload()
+        NSAccessibility.post(element: table, notification: .announcementRequested,
+                             userInfo: [.announcement: "Clip restored", .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+
+    private func commitDelete() {
+        deleteTimer?.invalidate()
+        deleteTimer = nil
+        guard let entry = pendingDelete else { return }
+        pendingDelete = nil
+        let opening = openings
         client.call(ClipboardMenu.deletePath(entry.id), body: [:], includeErrors: true) { [weak self] reply in
-            guard let self else { return }
-            self.busy = false
-            if reply?["ok"] as? Bool != true {
-                self.show(note: reply?["error"] as? String ?? "Capy Space couldn’t delete that clip.")
-            }
+            // Nothing to say once the popover closed (its list is forgotten), or when the delete went through.
+            guard let self, opening == self.openings, reply?["ok"] as? Bool != true else { return }
+            self.show(note: reply?["error"] as? String ?? "Capy Space couldn’t delete that clip.")
             self.reload()
         }
+        if note.hasPrefix("Deleted") { clearNote() }
+        render()
     }
 
     private func toggleStack(_ entry: ClipboardEntry) {
@@ -428,7 +574,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
     private func refreshStack() {
         if !entries.isEmpty { table.reloadData(forRowIndexes: IndexSet(entries.indices), columnIndexes: [0]) }
         if stack.isEmpty {
-            hint.stringValue = Self.defaultHint
+            refreshHint()
         } else if let key = pasteNextLabel?() {
             hint.stringValue = "Paste stack: \(stack.count)    \(key) pastes the next    ⌥S Remove"
         } else {
