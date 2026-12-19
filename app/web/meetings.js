@@ -168,7 +168,13 @@ async function renderMeetingList(q) {
   }
   if (!current()) return;
   MT.listBusy = rows.some((r) => r.status === "processing" || r.phase);
-  if (!rows.length) { list.innerHTML = `<div class="empty">${q ? T("No meetings match that.") : T("No meetings yet. Start one above when your next call begins.")}</div>`; return; }
+  if (!rows.length && q) { list.innerHTML = `<div class="empty">${TH("No meetings match that.")}</div>`; return; }
+  if (!rows.length) {
+    list.replaceChildren(emptyState({scene:"meetings", title:T("No meetings yet"),
+      text:T("Start notes when a call begins. Capy writes the summary, decisions and action items when it ends."),
+      action:T("Name your next meeting"), run:() => { const name = $("#mtitle"); name?.scrollIntoView({block:"nearest"}); name?.focus(); }}));
+    return;
+  }
   list.innerHTML = rows.map((r) => {
     const chip = r.status === "recording" ? `<span class="chip err">● recording</span>`
       : (r.phase || r.status === "processing") ? `<span class="chip busy"><span class="spinner" style="width:9px;height:9px"></span>${esc(r.phase || "writing notes")}</span>`
