@@ -58,6 +58,7 @@ const cfg = JSON.parse(fs.readFileSync(0,"utf8"));
       const json = (data,status=200)=>route.fulfill({json:data,status});
       if (p==="/api/status") return json({ui_version:1, frames:0, lock:{locked}, shield:{enabled:true,healthy:true}, power:{}});
       if (p==="/api/lock/status") return json({locked});
+      if (p==="/api/export/targets") return json({apple_notes:false,reminders:"",open_app:false});
       if (cfg.emptyRoots && p==="/api/unlock") {locked=false;return json({unlocked:true});}
       if (cfg.emptyRoots && p==="/api/files/passages") {
         assert.equal(locked,false);
@@ -113,7 +114,7 @@ const cfg = JSON.parse(fs.readFileSync(0,"utf8"));
       assert.equal(await get("#localItemChip").count(),0);
       assert.deepEqual(contentCalls(),[]);
       await get("#hubq").press("Enter");
-      await get("#conv").getByText("Sources",{exact:true}).waitFor();
+      await get("#conv").getByRole("list",{name:"Sources"}).getByRole("button",{name:/^File: /}).waitFor();
       assert.deepEqual(contentCalls().map(c=>[c.p,c.q??c.body.q]),[
         ["/api/files/passages",question],["/api/files/answer",question]]);
       await get("#conv").getByRole("button",{name:"[1]",exact:true}).press("Enter");
