@@ -530,6 +530,10 @@ async function checkHistoryStatus(page, proof) {
           fixture.prepared = (fixture.prepared || 0) + 1;
           return Response.json({started:true});
         }
+        if (pathname === "/api/context/prefetch") {  // the panel opened: the window underneath is read ahead
+          fixture.readAhead = (fixture.readAhead || 0) + 1;
+          return Response.json({started:true});
+        }
         if ((init.method || "GET") !== "GET") {
           fixture.writes.push(pathname);
           if (scenario === "overlay-conversation" && pathname === "/api/webchat") {
@@ -1006,6 +1010,7 @@ async function checkHistoryStatus(page, proof) {
     };
     assert.deepEqual(await page.evaluate(()=>fixture.writes), expectedWrites[scenario] || []);
     if (scenario === "overlay-conversation") assert.equal(await page.evaluate(()=>fixture.prepared), 1);  // once a minute
+    if (scenario === "overlay-conversation") assert.ok(await page.evaluate(()=>fixture.readAhead) >= 1);  // every show
     assert.deepEqual(errors,[]); assert.deepEqual(blocked,[]);
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

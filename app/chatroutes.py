@@ -4,7 +4,6 @@ Moved out of myrecall.make_handler. `env` holds the handler's state (cfg, embedd
 myrecall's module globals when used, so tests that patch myrecall still reach this code.
 """
 from contextlib import closing
-from datetime import datetime
 from pathlib import Path
 import json
 import re
@@ -128,8 +127,7 @@ def post(h, c, u, body, env, app):
                           else promises.reply_text(promises.open_items()))
                 else:
                     answer(env.cfg, [{"role": "user", "content": q}], write,
-                                system=app.CAPY + " Be concise and direct. " + f"Today is {datetime.now():%A %B %d, %Y}." +
-                                app.memory_block(env.cfg, q))
+                                system=app.chat_system(app.memory_block(env.cfg, q)))
         except Exception as e:
             write(f"\n[error: {e}]")
         return
@@ -280,8 +278,7 @@ def post(h, c, u, body, env, app):
                 if memory:
                     emit({"private_context": True})
                 work = app.stream_chat(env.cfg, msgs, write, deep=deep, ordinary_chat=True,
-                                   system=app.CAPY + " Be concise and direct. " + f"Today is {datetime.now():%A %B %d, %Y}." +
-                                   memory)
+                                   system=app.chat_system(memory))
             if work:
                 emit({"model_work": work})
         except (ConnectionError, OSError):

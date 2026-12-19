@@ -1,0 +1,113 @@
+// ---------------------------------------------------------------- the first five minutes
+// Someone who has never asked Capy anything sees Ask Capy open with a card about the window they just left: its name,
+// and three first questions that fit it ("Summarize this page" in a browser, "Draft a reply" in Mail…). Picking one
+// asks about that window straight away, so the first thing Capy does is useful on their own screen. When no window is
+// available it says why, with the fix (Screen Recording, unlock, turn window context on), and offers general questions.
+// The card goes away for good after the first question, by any route, or "Not now".
+const FIRST_RUN_KEY = "capy.firstRunDone";
+
+function firstRunDone() {
+  try { return localStorage.getItem(FIRST_RUN_KEY) === "1" || !!localStorage.getItem(FOOTNOTE_SEEN); } catch { return true; }
+}
+function finishFirstRun() {
+  try { localStorage.setItem(FIRST_RUN_KEY, "1"); } catch { /* private mode: shown again next time */ }
+  document.getElementById("firstRun")?.remove();
+}
+
+// Three first questions for the kind of window, by app name and title.
+function firstRunQuestions(app, title) {
+  const s = `${app || ""} ${title || ""}`.toLowerCase();
+  if (/\b(mail|outlook|messages|slack|teams|gmail|discord|whatsapp|telegram|signal)\b/.test(s))
+    return [T("Summarize this conversation"), T("What is being asked of me here?"), T("Draft a reply to this")];
+  if (/\.pdf\b|\b(preview|acrobat|pages|word|docs|notion|obsidian|bear|notes)\b/.test(s))
+    return [T("Summarize this document"), T("List the action items in this document"), T("Explain the hardest part simply")];
+  if (/\b(xcode|visual studio|code|cursor|terminal|iterm|intellij|pycharm|android studio|warp)\b/.test(s))
+    return [T("Explain what this code does"), T("Find a likely bug here"), T("What does this error mean?")];
+  if (/\b(excel|numbers|sheets)\b/.test(s))
+    return [T("Summarize this spreadsheet"), T("What stands out in this table?"), T("Explain these numbers simply")];
+  if (/\b(safari|chrome|edge|firefox|arc|brave|opera|vivaldi)\b/.test(s))
+    return [T("Summarize this page"), T("What are the key points here?"), T("What should I do next on this page?")];
+  return [T("What’s on my screen?"), T("Summarize this window"), T("What should I do next here?")];
+}
+const FIRST_RUN_GENERAL = () => [T("What can you do?"), T("What did I work on yesterday?"), T("Remember that I prefer short answers")];
+
+function mountFirstRun(home, revision) {
+  if (!home || firstRunDone() || hub.temporary || hub.chat.length || document.getElementById("firstRun")) return;
+  const card = document.createElement("section");
+  card.id = "firstRun";
+  card.className = "first-run";
+  card.setAttribute("aria-labelledby", "firstRunTitle");
+  card.innerHTML = `<style>
+      .first-run { margin: 14px auto 4px; max-width: 640px; padding: 16px 18px; border: 1px solid var(--line);
+        border-radius: 14px; background: var(--panel); }
+      .first-run h2 { font-size: 16px; margin: 0 0 4px; }
+      .first-run p { margin: 0 0 10px; }
+      .first-run-asks { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+      .first-run-asks button { border-radius: 999px; }
+      .first-run .row { justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .first-run-note { font-size: 12px; }
+    </style>
+    <h2 id="firstRunTitle">${TH("Try Capy on what you’re looking at")}</h2>
+    <p class="first-run-window muted" role="status">${TH("Checking the window you were using…")}</p>
+    <div class="first-run-asks" role="group" aria-label="${TH("Suggested first questions")}"></div>
+    <div class="row"><span class="first-run-note muted">${TH("Answers come from Capy’s model on this device.")}</span>
+      <span><button type="button" class="btn sm" data-first-run="fix" hidden></button>
+      <button type="button" class="btn sm" data-first-run="tour">${TH("Take the tour")}</button>
+      <button type="button" class="btn sm" data-first-run="skip">${TH("Not now")}</button></span></div>`;
+  const form = home.querySelector("#hubform");
+  if (form) form.after(card); else home.prepend(card);
+  const status = card.querySelector(".first-run-window"), asks = card.querySelector(".first-run-asks");
+  const fix = card.querySelector('[data-first-run="fix"]');
+  const alive = () => card.isConnected && navRevision === revision;
+  const busy = () => hub.chat.some(message => message.pending);
+
+  const offer = (questions, source) => {
+    asks.innerHTML = questions.map(q => `<button type="button" class="btn sm" data-first-question>${esc(q)}</button>`).join("");
+    asks.onclick = event => {
+      const button = event.target.closest("[data-first-question]");
+      if (!button || busy()) return;
+      const question = button.textContent;
+      finishFirstRun();
+      try { localStorage.setItem(FOOTNOTE_SEEN, "1"); } catch { /* the footnote shows again */ }
+      if (source) {
+        handle(question, hub.mode, false, null, source);  // picking the question is the choice to use that window
+      } else {
+        handle(question, hub.mode);
+      }
+      document.getElementById("hubq")?.focus({preventScroll:true});
+    };
+  };
+  const fallback = (reason, action) => {
+    status.textContent = reason || T("Capy couldn’t identify a window.");
+    fix.hidden = !action;
+    if (action) { fix.textContent = action.label; fix.onclick = action.run; }
+    offer(FIRST_RUN_GENERAL(), null);
+  };
+  async function look() {
+    let result;
+    try { result = await api("/api/context/window"); } catch { result = null; }
+    if (!alive()) return;
+    if (!result) return fallback(T("Window context is unavailable right now."));
+    if (result.source) {
+      fix.hidden = true;
+      status.textContent = T("You were just in {app} · {title}", {app:result.app, title:result.title});
+      return offer(firstRunQuestions(result.app, result.title), result.source);
+    }
+    const bridge = window.chrome?.webview;
+    if (result.permission === "screen" && bridge?.platform === "macos")
+      return fallback(result.reason, {label:T("Open Mac privacy settings"), run:() => bridge.postMessage("open-privacy")});
+    if (result.locked)
+      return fallback(result.reason, {label:T("Unlock"), run:async () => { try { await requireUnlock(); } catch { return; } look(); }});
+    if (/Privacy settings/.test(result.reason || ""))
+      return fallback(result.reason, {label:T("Open Settings"), run:() => openShellDestination("prefs")});
+    fallback(result.reason);
+  }
+  card.querySelector('[data-first-run="skip"]').onclick = () => {
+    finishFirstRun();
+    document.getElementById("hubq")?.focus({preventScroll:true});
+  };
+  card.querySelector('[data-first-run="tour"]').onclick = () => { finishFirstRun(); startTour(0); };
+  // The composer's own submit handler marks the first question asked; it may run after this one.
+  form?.addEventListener("submit", () => setTimeout(() => { if (firstRunDone()) finishFirstRun(); }));
+  look();
+}

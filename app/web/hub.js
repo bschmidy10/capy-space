@@ -303,6 +303,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   $("#hubscr").hidden = hub.temporary || !!hub.image;
   renderConv();
   if (typeof mountOverlayDashboard === "function") mountOverlayDashboard(main.querySelector(".conversation-home"), revision);
+  if (typeof mountFirstRun === "function") mountFirstRun(main.querySelector(".conversation-home"), revision);
   q.focus();
   // The ⋯ menu closes once one of its commands runs, so focus moves to what the command opened.
   $("#chatMoreMenu").addEventListener("click", event => {

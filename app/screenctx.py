@@ -123,6 +123,7 @@ def _consume_source(token, window, grant):
 def revoke_sources():
     with _sources_lock:
         _sources.clear()
+    clear_prefetch()
 
 
 def source_preview(cfg, excluded, *, grant=None):
@@ -238,26 +239,9 @@ def _mask(text: str) -> str:
     return text
 
 
-def context(q: str, cfg: dict, ocr_lines, excluded, *, source=None, grant=None, authorized=lambda: True) -> dict:
-    """Read pixels and text from one verified window, with a recheck before and after OCR."""
-    unavailable = {"none": "Switch to the window you want to use, then reopen Capy."}
+def _read(window, cfg: dict, ocr_lines, current):
+    """Capture one window and read its text: (redacted image, text) or {"none": why}. current() rechecks the window."""
     changed = {"none": "The window changed or expired. Choose it again in Context & sources."}
-    if not authorized() or cfg.get("config_recovery_required"):
-        return {"none": "Window context is unavailable. Check Capy’s privacy settings."}
-    window = _window_for_use()
-    if not window:
-        return unavailable
-    if excluded(cfg, window, capture=True):
-        return {"private": True}
-    if source is not None and not _consume_source(source, window, grant):
-        return changed
-
-    def current():
-        live = _window_for_use()
-        return (authorized() and live and not excluded(cfg, live, capture=True)
-                and source_identity(live) == source_identity(window))
-
-    started = time.monotonic()
     img = window_image(window["hwnd"])
     if img is None:
         return {"none": "Capy couldn’t capture that window. Check that it’s visible and try again."}
@@ -285,10 +269,115 @@ def context(q: str, cfg: dict, ocr_lines, excluded, *, source=None, grant=None, 
 
     if not current():
         return changed
+    return img, text
+
+
+# --------------------------------------------------------------------------- reading ahead when Capy opens
+# Opening Capy with its shortcut means a question is coming, often about the window underneath. Reading that window
+# (capture + OCR + redaction, the slowest part of a window answer) starts then, so the answer doesn't wait for it. The
+# result stays in memory only, for one answer about that same window within PREFETCH_AGE seconds, and is dropped on
+# lock, when the window changes, or once used. Nothing is read unless window context is on and Capy is unlocked.
+PREFETCH_AGE = 20
+_prefetch: dict = {}
+_prefetch_lock = threading.Lock()
+
+
+def _prefetch_key(window, grant):
+    return source_identity(window), grant
+
+
+def clear_prefetch():
+    with _prefetch_lock:
+        _prefetch.clear()
+
+
+def prefetch(cfg: dict, ocr_lines, excluded, *, grant=None, authorized=lambda: True) -> bool:
+    """Start reading the current window in the background. False when there is nothing to do."""
+    if not authorized() or cfg.get("config_recovery_required") or not cfg.get("screen_aware", True):
+        return False
+    window = _window_for_use()
+    if not window or excluded(cfg, window, capture=True):
+        return False
+    key = _prefetch_key(window, grant)
+    now = time.monotonic()
+    with _prefetch_lock:
+        if _prefetch.get("key") == key and (not _prefetch["done"].is_set() or now - _prefetch["at"] < 5):
+            return False  # already reading this window, or just read it
+        entry = {"key": key, "at": now, "done": threading.Event(), "result": None}
+        _prefetch.clear()
+        _prefetch.update(entry)
+
+    def current():
+        live = _window_for_use()
+        return (authorized() and live is not None and not excluded(cfg, live, capture=True)
+                and source_identity(live) == key[0])
+
+    def work():
+        started = time.monotonic()
+        try:
+            result = _read(window, cfg, ocr_lines, current)
+        except Exception:
+            log.exception("window read-ahead")
+            result = None
+        with _prefetch_lock:
+            if _prefetch.get("done") is entry["done"]:
+                _prefetch["result"] = result if isinstance(result, tuple) else None
+                _prefetch["at"] = time.monotonic()
+                _prefetch["read_ms"] = round(1000 * (time.monotonic() - started))
+        entry["done"].set()
+
+    threading.Thread(target=work, name="window-read-ahead", daemon=True).start()
+    return True
+
+
+def _take_prefetch(window, grant, wait: float = 2.5):
+    """The read-ahead result for this window, once: waits briefly if it is still being read."""
+    key = _prefetch_key(window, grant)
+    with _prefetch_lock:
+        done = _prefetch.get("done") if _prefetch.get("key") == key else None
+    if done is None or not done.wait(wait):
+        return None
+    with _prefetch_lock:
+        if _prefetch.get("key") != key or _prefetch.get("done") is not done:
+            return None
+        result, at = _prefetch.get("result"), _prefetch.get("at", 0)
+        _prefetch.clear()
+    if not result or time.monotonic() - at > PREFETCH_AGE:
+        return None
+    return result
+
+
+def context(q: str, cfg: dict, ocr_lines, excluded, *, source=None, grant=None, authorized=lambda: True) -> dict:
+    """Read pixels and text from one verified window, with a recheck before and after OCR."""
+    unavailable = {"none": "Switch to the window you want to use, then reopen Capy."}
+    changed = {"none": "The window changed or expired. Choose it again in Context & sources."}
+    if not authorized() or cfg.get("config_recovery_required"):
+        return {"none": "Window context is unavailable. Check Capy’s privacy settings."}
+    window = _window_for_use()
+    if not window:
+        return unavailable
+    if excluded(cfg, window, capture=True):
+        return {"private": True}
+    if source is not None and not _consume_source(source, window, grant):
+        return changed
+
+    def current():
+        live = _window_for_use()
+        return (authorized() and live and not excluded(cfg, live, capture=True)
+                and source_identity(live) == source_identity(window))
+
+    started = time.monotonic()
+    read = _take_prefetch(window, grant)
+    ahead = read is not None and bool(current())
+    if not ahead:
+        read = _read(window, cfg, ocr_lines, current)
+    if isinstance(read, dict):
+        return read
+    img, text = read
     title = _mask(window["title"])
     text = text[:9000]
     out = {"app": window["app"], "title": title, "text": text, "how": "OCR", "thumb": _data_url(img, 360, 70),
-           "ms": round(1000 * (time.monotonic() - started))}
+           "ms": round(1000 * (time.monotonic() - started)), "read_ahead": ahead}
     if VISUAL.search(q) or len(text) < 150:
         out["image"] = _data_url(img, 1280)
     return out
