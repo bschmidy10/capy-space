@@ -717,7 +717,7 @@ def _words(t: str) -> set[str]:
     return set(re.findall(r"\w{3,}", t.lower()))
 
 
-def excluded(cfg, fg: dict, *, capture=False) -> str | None:
+def excluded(cfg, fg: dict, *, capture=False, clip=False) -> str | None:
     if cfg.get("config_recovery_required"):
         return "privacy settings are unavailable"
     if capture and (not fg.get("hwnd") or not fg.get("app") or not fg.get("title")):
@@ -726,8 +726,12 @@ def excluded(cfg, fg: dict, *, capture=False) -> str | None:
     if any(p.lower() in names for p in cfg["exclude_processes"]):
         return f"excluded app {fg['app']}"
     title = fg["title"].lower()
-    # Saved keyword lists can predate either branding; never capture our own branded windows.
-    for k in (*cfg["exclude_title_keywords"], *DISPLAY_NAMES):
+    # Saved keyword lists can predate either branding; never capture our own branded windows. A copy is different:
+    # Capy's own windows are recognised by app (clip_capture_source), so copying from a browser tab, editor or chat
+    # whose title merely mentions Capy Space is still saved, as in any clipboard manager.
+    if clip and fg["app"] in DISPLAY_NAMES:
+        return "Capy Space's own window"
+    for k in (*cfg["exclude_title_keywords"], *(() if clip else DISPLAY_NAMES)):
         if k.lower() in title:
             return f"excluded title keyword '{k}'"
     sites = cfg.get("exclude_sites") or []
@@ -1639,6 +1643,8 @@ def clip_capture_status(cfg, state):
         reason = "Capture is paused."
     elif not listening:
         reason = "The Windows clipboard listener is unavailable."
+    elif skipped == "ignored copy" and isinstance(getattr(state, "clip_skip_detail", None), str):
+        reason = state.clip_skip_detail
     else:
         reason = CLIP_SKIP_FEEDBACK.get(skipped, "")
     return {"history": history, "images": clip_images_enabled(cfg), "media": cfg.get("clipboard_media") is True,
@@ -1653,9 +1659,34 @@ def clip_capture_source(cfg, state, kind):
     if kind in ("rich", "files") and not cfg.get("clipboard_media", False):
         return None
     fg = foreground_window()
-    if not fg or not fg.get("app") or fg.get("title") in HUB_TITLES or excluded(cfg, fg):
+    if not fg or not fg.get("app") or fg.get("title") in HUB_TITLES:
+        return None
+    why = excluded(cfg, fg, clip=True)
+    if why:
+        try:  # remembered (as a fixed description) so the clipboard can say why the last copy wasn't saved
+            state.clip_skip_detail = clip_skip_description(why)
+        except AttributeError:
+            pass
         return None
     return fg
+
+
+def clip_skip_description(why: str) -> str:
+    """A fixed description of why `excluded` skipped a copy: never the app name, title or site it named."""
+    if why == "private browsing window":
+        return "The last copy came from a private browsing window, so it wasn’t saved."
+    if why.startswith("can't confirm"):
+        return ("The last copy came from a browser window Capy couldn’t confirm isn’t private, so it wasn’t saved. "
+                "Allow Capy to control your browser in System Settings › Privacy & Security › Automation.")
+    if why.startswith("excluded app"):
+        return "The last copy came from an app you excluded in Settings, so it wasn’t saved."
+    if why.startswith("excluded website"):
+        return "The last copy came from a website you excluded in Settings, so it wasn’t saved."
+    if why.startswith("excluded title keyword"):
+        return "The last copy came from a window whose title matches one of your excluded keywords."
+    if why == "Capy Space's own window":
+        return "The last copy came from Capy Space itself."
+    return "The last copy was skipped by your capture or privacy rules."
 
 
 def make_clip_handler(cfg, state, source=None):
@@ -1693,7 +1724,13 @@ def make_clip_watcher(cfg, state, *, ignore_next=None):
     def begin_copy():
         nonlocal origin
         origin = None
-        if consume_skip and consume_skip():
+        own = bool(consume_skip and consume_skip())
+        try:
+            state.clip_skip_detail = ("The last copy was Capy’s own, so it isn’t listed twice." if own
+                                      else "The last copy was skipped by your capture or privacy rules.")
+        except AttributeError:
+            pass
+        if own:
             return True
         origin = identity(clip_capture_source(cfg, state, "text"))
         return origin is None
