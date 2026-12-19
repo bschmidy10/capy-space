@@ -25,7 +25,7 @@ function mountWindowContext(composer) {
   function showSelection() {
     chip.hidden = actions.hidden = !selected;
     label.textContent = selected ? `${selected.app} · ${selected.title}` : "";
-    pickLabel.textContent = selected ? "Change window" : "Add current window";
+    pickLabel.textContent = selected ? T("Change window") : T("Add current window");
     actions.querySelector('[data-context-kind="pdf"]').hidden = !selected || !/preview|acrobat|\.pdf\b/i.test(label.textContent);
     actions.querySelector('[data-context-kind="message"]').hidden = !selected || !/mail|message|slack|teams|outlook/i.test(label.textContent);
     updateDraftSourcePolicy();
@@ -47,13 +47,13 @@ function mountWindowContext(composer) {
     candidate = null;
     confirm.hidden = consent.hidden = retry.hidden = permission.hidden = true;
     if (hub.temporary || hub.image) {
-      status.textContent = hub.temporary ? "End Temporary chat to use a window." : "Remove your image attachment to use a window.";
+      status.textContent = hub.temporary ? T("End Temporary chat to use a window.") : T("Remove your image attachment to use a window.");
       if (!review.open) showShellDialog(review);
       return;
     }
     const request = ++generation;
     checking = true;
-    status.textContent = "Checking the current window…";
+    status.textContent = T("Checking the current window…");
     if (!review.open) showShellDialog(review);
     const current = () => request === generation && !signal.aborted && review.open;
     try {
@@ -62,10 +62,10 @@ function mountWindowContext(composer) {
       if (result.locked && await requireUnlock() && current()) result = await api("/api/context/window");
       if (!current()) return;
       candidate = result.source ? result : null;
-      status.textContent = candidate ? `${candidate.app} · ${candidate.title}` : result.reason || "Capy couldn’t identify a window.";
+      status.textContent = candidate ? `${candidate.app} · ${candidate.title}` : result.reason || T("Capy couldn’t identify a window.");
       permission.hidden = !(result.permission === "screen" && bridge?.platform === "macos");
     } catch {
-      if (current()) status.textContent = "Window context is unavailable. Try again.";
+      if (current()) status.textContent = T("Window context is unavailable. Try again.");
     } finally {
       if (current()) {
         checking = false;
@@ -101,7 +101,7 @@ function mountWindowContext(composer) {
     const action = event.target.closest("[data-context-question]");
     if (!action || !selected) return;
     if (composer.value.trim()) {
-      $("#attachmentStatus").textContent = "Send or clear your draft before starting another question.";
+      $("#attachmentStatus").textContent = T("Send or clear your draft before starting another question.");
       return;
     }
     hub.draft = composer.value = action.dataset.contextQuestion;
@@ -188,7 +188,7 @@ function mountChatDetails() {
     layout();
     reflect();
   });
-  dock.title = "Keep answer details beside the conversation on wide displays";
+  dock.title = T("Keep answer details beside the conversation on wide displays");
   picker.addEventListener("change", updateChatDetails);
   $("#chatDetailsSearch").addEventListener("input", () => {
     state.turnCount = -1;
@@ -204,7 +204,7 @@ function mountChatDetails() {
         !inspectedAnswer(picker)?.evidence?.includes(source)) return;
     if (panel.matches(":modal")) close();
     try { await openLifeSource(source); }
-    catch { status.textContent = "Couldn’t open this source."; }
+    catch { status.textContent = T("Couldn’t open this source."); }
   });
   $("#chatDetailsJump").addEventListener("click", () => {
     const bubble = conversationRows.get(inspectedAnswer(picker))?.row.querySelector(".msg.ai");
@@ -236,49 +236,49 @@ function mountChatDetails() {
       open();
       $("#chatDetailsTitle").focus({preventScroll:true});
     } else if (action === "copy" && answer.content?.trim()) {
-      let message = "Answer text copied.";
+      let message = T("Answer text copied.");
       try { await navigator.clipboard.writeText(answer.content.trim()); }
-      catch { message = "Couldn’t copy the answer text."; }
+      catch { message = T("Couldn’t copy the answer text."); }
       if (row.isConnected) report(message);
     } else if (action === "regenerate" && answer.generation && !answer.generation.windowSource && !answer.pending && answer === hub.chat.at(-1)) {
       $("#hubq").focus({preventScroll:true});
       restartChatAnswer(answer);
     } else if (action === "branch" && answer.content && !hub.temporary && !hub.chat.some(message => message.pending)) {
       if (hub.branches.length >= 6) {
-        report("Save or start a new conversation before making another branch.");
+        report(T("Save or start a new conversation before making another branch."));
         return;
       }
       if (!hub.branches.length) branchSerial = 0;
-      if (!conversationNames.has(hub.chat)) conversationNames.set(hub.chat, "Original conversation");
+      if (!conversationNames.has(hub.chat)) conversationNames.set(hub.chat, T("Original conversation"));
       hub.branches.push(hub.chat);
       hub.chat = hub.chat.slice(0, hub.chat.indexOf(answer) + 1).map(message => ({...message, liveTimer:null}));
-      conversationNames.set(hub.chat, `Branch ${++branchSerial}`);
+      conversationNames.set(hub.chat, T("Branch {number}", {number: ++branchSerial}));
       picker.value = "latest";
       renderConv();
       hub.chat.forEach(watchLive);  // the copy's live scores keep refreshing too
       $("#hubq").focus({preventScroll:true});
-      announcement.textContent = "Branch started. Use the conversation selector to return to the original.";
+      announcement.textContent = T("Branch started. Use the conversation selector to return to the original.");
     } else if (action === "copy-markdown" && answer.content && !answer.pending) {
       let message = "Question, answer and sources copied as Markdown.";
       try { await navigator.clipboard.writeText(chatAnswerMarkdown(answer).markdown); }
-      catch { message = "Couldn’t copy the answer."; }
+      catch { message = T("Couldn’t copy the answer."); }
       if (row.isConnected) report(message);
     } else if (action === "notes" && answer.content && !answer.pending) {
-      report("Sending to Apple Notes…");
-      let message = "Added to Apple Notes, in the Capy Space folder.";
+      report(T("Sending to Apple Notes…"));
+      let message = T("Added to Apple Notes, in the Capy Space folder.");
       try { await api("/api/export/notes", chatAnswerMarkdown(answer)); }
-      catch (error) { message = error.message || "Couldn’t reach Apple Notes. Try again."; }
+      catch (error) { message = error.message || T("Couldn’t reach Apple Notes. Try again."); }
       if (row.isConnected) report(message);
     } else if (action === "export" && answer.content && !answer.pending && !hub.temporary) {
       exportChatAnswer(answer);
-      report("Markdown export requested.");
+      report(T("Markdown export requested."));
     } else if (action === "pin") {
       answer.pinned = !answer.pinned;
       state.turnCount = -1;
       if (answer.pinned) picker.value = String(hub.chat.indexOf(answer));
       updateChatDetails();
       syncAnswerActions(answer, row);
-      report(answer.pinned ? "Answer pinned." : "Answer unpinned.");
+      report(answer.pinned ? T("Answer pinned.") : T("Answer unpinned."));
     }
   });
   const observer = new ResizeObserver(layout);
@@ -291,10 +291,10 @@ function chatAnswerMarkdown(answer) {
   const prior = hub.chat[hub.chat.indexOf(answer) - 1];
   const web = (answer.web?.sources || []).filter(source => /^https?:\/\/[^\s<>]+$/i.test(source.url));
   const local = (answer.evidence || []).map(source => `${source.label || source.type}${source.page ? ` · page ${source.page}` : ""}`);
-  const refs = web.map(source => `${source.title || source.site || "Web source"} <${source.url}>`).concat(local);
+  const refs = web.map(source => `${source.title || source.site || T("Web source")} <${source.url}>`).concat(local);
   const markdown = [`## You\n\n${prior?.content || ""}`, `## Capy\n\n${answer.content}`,
     ...(refs.length ? ["### Sources\n\n" + refs.map(ref => "- " + ref.replace(/[\r\n]/g, " ")).join("\n")] : [])].join("\n\n");
-  return {markdown, title: (prior?.content || "Capy answer").replace(/\s+/g, " ").trim().slice(0, 80)};
+  return {markdown, title: (prior?.content || T("Capy answer")).replace(/\s+/g, " ").trim().slice(0, 80)};
 }
 
 function exportChatAnswer(answer) {
@@ -354,14 +354,14 @@ function updateChatDetails() {
     const pinned = [], options = [];
     for (let i = hub.chat.length - 1; i >= 0; i--) {
       if (hub.chat[i].role !== "assistant") continue;
-      const question = hub.chat[i - 1]?.content?.trim().replace(/\s+/g, " ") || "Image question";
+      const question = hub.chat[i - 1]?.content?.trim().replace(/\s+/g, " ") || T("Image question");
       if (search && !question.toLowerCase().includes(search) && String(i) !== selected) continue;
       const label = question.length > 64 ? question.slice(0, 64) + "…" : question;
       const choice = `<option value="${i}">${Math.ceil(i / 2)}. ${esc(label)}</option>`;
       (hub.chat[i].pinned ? pinned : options).push(choice);
     }
     picker.innerHTML = '<option value="latest">Latest answer</option>' +
-      (pinned.length ? `<optgroup label="Pinned answers">${pinned.join("")}</optgroup>` : "") + options.join("");
+      (pinned.length ? `<optgroup label="${TH("Pinned answers")}">${pinned.join("")}</optgroup>` : "") + options.join("");
     picker.value = hub.chat[Number(selected)]?.role === "assistant" ? selected : "latest";
     state.turnCount = hub.chat.length;
   }
@@ -371,7 +371,7 @@ function updateChatDetails() {
     state.answer = answer;
   }
   const provider = $("#chatDetailsAnswer");
-  const via = [answer?.via, answer?.workLabel].filter(Boolean).join(" · ") || (answer?.pending ? "Answer in progress…" : "");
+  const via = [answer?.via, answer?.workLabel].filter(Boolean).join(" · ") || (answer?.pending ? T("Answer in progress…") : "");
   if (provider.textContent !== via) provider.textContent = via;
   $("#chatDetailsJump").disabled = !answer;
   const screen = $("#chatDetailsWindow");
@@ -454,7 +454,7 @@ function syncAnswerActions(message, row) {
   action("regenerate").hidden = !message.generation || !!message.generation.windowSource ||
     message.pending || message !== hub.chat.at(-1);
   const pin = action("pin");
-  const pinLabel = message.pinned ? "Unpin answer" : "Pin answer";
+  const pinLabel = message.pinned ? T("Unpin answer") : T("Pin answer");
   if (pin.textContent !== pinLabel) pin.textContent = pinLabel;
 }
 
@@ -489,8 +489,8 @@ function renderConv(changed = null, newQuestion = null) {
     branches.hidden = hub.temporary || !hub.branches.length;
     branches.disabled = hub.chat.some(message => message.pending);
     // Each conversation keeps its own name ("Original conversation", "Branch 1"...) however often you switch.
-    const name = chat => conversationNames.get(chat) || "Conversation";
-    const labels = [`Current: ${name(hub.chat)}`, ...hub.branches.map(name)];
+    const name = chat => conversationNames.get(chat) || T("Conversation");
+    const labels = [T("Current: {name}", {name: name(hub.chat)}), ...hub.branches.map(name)];
     if ([...branches.options].map(o => o.text).join("\n") !== labels.join("\n")) {
       branches.replaceChildren(new Option(labels[0], ""), ...hub.branches.map((chat, i) => new Option(labels[i + 1], i)));
     }
@@ -510,21 +510,21 @@ function renderConv(changed = null, newQuestion = null) {
       const row = document.createElement("div");
       row.className = m.role === "user" ? "msg me" : "airow";
       row.innerHTML = m.role === "user"
-        ? (m.image ? `<img class="msgimg" src="${esc(m.image)}" alt="Attached image">` : "") + esc(m.content)
+        ? (m.image ? `<img class="msgimg" src="${esc(m.image)}" alt="${TH("Attached image")}">` : "") + esc(m.content)
         : `<div class="msg ai" id="m${i}" role="group" aria-label="Answer ${Math.ceil(i / 2)} from Capy" tabindex="-1"></div>
           <div class="answer-tools">
             <button type="button" class="btn sm answer-sources" data-answer-action="sources" hidden></button>
             <output id="answerActionStatus${i}"></output>
-            <button type="button" class="btn sm" popovertarget="answerActions${i}" aria-label="Actions for answer ${Math.ceil(i / 2)}" title="Answer actions">•••</button>
-            <div class="answer-options answer-action-menu" id="answerActions${i}" popover="auto" role="group" aria-label="Answer actions">
-              <button type="button" data-answer-action="copy">Copy text</button>
-              <button type="button" data-answer-action="sources">Inspect answer</button>
-              <button type="button" data-answer-action="branch">Branch here</button>
-              <button type="button" data-answer-action="copy-markdown">Copy as Markdown</button>
-              <button type="button" data-answer-action="export">Export Markdown</button>
-              <button type="button" data-answer-action="notes" hidden>Send to Apple Notes</button>
-              <button type="button" data-answer-action="regenerate" hidden>Regenerate</button>
-              <button type="button" data-answer-action="pin">Pin answer</button>
+            <button type="button" class="btn sm" popovertarget="answerActions${i}" aria-label="Actions for answer ${Math.ceil(i / 2)}" title="${TH("Answer actions")}">•••</button>
+            <div class="answer-options answer-action-menu" id="answerActions${i}" popover="auto" role="group" aria-label="${TH("Answer actions")}">
+              <button type="button" data-answer-action="copy">${TH("Copy text")}</button>
+              <button type="button" data-answer-action="sources">${TH("Inspect answer")}</button>
+              <button type="button" data-answer-action="branch">${TH("Branch here")}</button>
+              <button type="button" data-answer-action="copy-markdown">${TH("Copy as Markdown")}</button>
+              <button type="button" data-answer-action="export">${TH("Export Markdown")}</button>
+              <button type="button" data-answer-action="notes" hidden>${TH("Send to Apple Notes")}</button>
+              <button type="button" data-answer-action="regenerate" hidden>${TH("Regenerate")}</button>
+              <button type="button" data-answer-action="pin">${TH("Pin answer")}</button>
             </div>
           </div>`;
       if (m === newQuestion && matchMedia("(prefers-reduced-motion: no-preference)").matches) {
@@ -555,13 +555,13 @@ function renderConv(changed = null, newQuestion = null) {
 function aiBody(m) {
   const text = m.html || (m.web ? citeLinks(mdLite(m.content || ""), m.web.sources) : mdLite(m.content || ""));
   const fb = m.trace && !m.html ? `<span class="fb">${m.fb
-    ? `<span role="status">Feedback saved</span><button type="button" data-fb="remove" data-tr="${esc(m.trace)}" title="Remove this feedback from Capy’s learning history">Remove feedback</button>`
-    : `<button type="button" data-fb="good" data-tr="${esc(m.trace)}">Helpful</button><button type="button" data-fb="bad" data-tr="${esc(m.trace)}">Not helpful</button>`}${m.fbError ? `<span role="status">${esc(m.fbError)}</span>` : ""}</span>` : "";
-  const mem = (m.mem || []).map((x) => `<div class="memchip ${x.undone ? "undone" : ""}">${x.undone ? "Forgotten" : x.learned ? "Saved to memory" : "Remembered"}: ${esc(x.text)}
-    ${x.undone ? "" : `<button type="button" data-memundo="${esc(x.id)}">Undo</button>`}</div>`).join("");
+    ? `<span role="status">${TH("Feedback saved")}</span><button type="button" data-fb="remove" data-tr="${esc(m.trace)}" title="${TH("Remove this feedback from Capy’s learning history")}">${TH("Remove feedback")}</button>`
+    : `<button type="button" data-fb="good" data-tr="${esc(m.trace)}">${TH("Helpful")}</button><button type="button" data-fb="bad" data-tr="${esc(m.trace)}">${TH("Not helpful")}</button>`}${m.fbError ? `<span role="status">${esc(m.fbError)}</span>` : ""}</span>` : "";
+  const mem = (m.mem || []).map((x) => `<div class="memchip ${x.undone ? "undone" : ""}">${x.undone ? "Forgotten" : x.learned ? T("Saved to memory") : "Remembered"}: ${esc(x.text)}
+    ${x.undone ? "" : `<button type="button" data-memundo="${esc(x.id)}">${TH("Undo")}</button>`}</div>`).join("");
   if (m.briefing) return briefingCard(m.briefing, text) + mem + (m.via || fb ? `<div class="via">${esc(m.via || "")}${fb}</div>` : "");
   if (m.promises) return text + promiseCard(m.promises.items, m.promises.target, "") + mem;
-  const see = m.screen ? `<div class="seechip">${m.screen.thumb ? `<img src="${m.screen.thumb}" alt="">` : ""}<span>Window source
+  const see = m.screen ? `<div class="seechip">${m.screen.thumb ? `<img src="${m.screen.thumb}" alt="">` : ""}<span>${TH("Window source")}
     <b>${esc((m.screen.title || "").slice(0, 70))}</b><i>${esc((m.screen.app || "").replace(/\.exe$/i, ""))}</i></span></div>` : "";
   const scoresSetup = m.web?.kind === "scoreboard" && m.web.outcome === "source_disabled" ?
     '<div class="row"><button type="button" class="btn" data-scoreboard-settings>Choose leagues</button></div>' : "";
@@ -579,10 +579,10 @@ function briefingCard(b, intro) {  // ☀️ the morning briefing: Capy's opener
       <div class="briefrow">${y.apps.map(([a, m]) => `<span class="pill2">${esc(a)} · ${m >= 60 ? (m / 60).toFixed(1) + " h" : m + " min"}</span>`).join("")}</div>
       ${y.last ? `<div class="muted" style="margin-top:6px">Last thing open: ${esc(y.last)}</div>` : ""}
       ${y.meetings && y.meetings.length ? `<div class="muted">Meetings: ${y.meetings.map(esc).join(", ")}</div>` : ""}</div>` : ""}
-    ${b.reminders && b.reminders.length ? `<div class="wcard"><div class="wh">Reminders</div>${b.reminders.map((r) => `<div class="remrow ${r.done ? "done" : ""}">
-      <span>${esc(r.text.replace(/^Reminder:\s*/, ""))}</span>${r.done ? "" : `<button type="button" class="btn" data-remdone="${esc(r.id)}">Done</button>`}</div>`).join("")}</div>` : ""}
-    ${b.promises && b.promises.length ? promiseCard(b.promises, b.promise_target, "Promises you made") : ""}
-    ${b.locked ? `<div class="muted">Unlock Capy Space to add what you worked on yesterday, your reminders and your promises.</div>` : ""}
+    ${b.reminders && b.reminders.length ? `<div class="wcard"><div class="wh">${TH("Reminders")}</div>${b.reminders.map((r) => `<div class="remrow ${r.done ? "done" : ""}">
+      <span>${esc(r.text.replace(/^Reminder:\s*/, ""))}</span>${r.done ? "" : `<button type="button" class="btn" data-remdone="${esc(r.id)}">${TH("Done")}</button>`}</div>`).join("")}</div>` : ""}
+    ${b.promises && b.promises.length ? promiseCard(b.promises, b.promise_target, T("Promises you made")) : ""}
+    ${b.locked ? `<div class="muted">${TH("Unlock Capy Space to add what you worked on yesterday, your reminders and your promises.")}</div>` : ""}
     ${b.setup && b.setup.length ? `<div class="muted">Set your ${b.setup.map(esc).join(", ")} in Settings → Web answers.</div>` : ""}</div>`;
 }
 
@@ -596,8 +596,8 @@ function promiseCard(items, target, title) {
     const meta = [p.due_label, where(p)].filter(Boolean).map(esc).join(" · ");
     const state = p.status === "done" ? "Done" : p.status === "dismissed" ? "Removed" : p.status === "added" ? `In ${esc(p.added_to || target)}` : "";
     const buttons = closed ? "" : `${p.status === "new" && target ? `<button type="button" class="btn" data-promise="add" data-pid="${esc(p.id)}">Add to ${esc(target)}</button>` : ""}
-      <button type="button" class="btn" data-promise="done" data-pid="${esc(p.id)}">Done</button>
-      ${p.status === "new" ? `<button type="button" class="btn" data-promise="dismiss" data-pid="${esc(p.id)}" title="Not a promise of yours">Not mine</button>` : ""}`;
+      <button type="button" class="btn" data-promise="done" data-pid="${esc(p.id)}">${TH("Done")}</button>
+      ${p.status === "new" ? `<button type="button" class="btn" data-promise="dismiss" data-pid="${esc(p.id)}" title="${TH("Not a promise of yours")}">${TH("Not mine")}</button>` : ""}`;
     return `<div class="remrow promiserow ${closed ? "done" : ""} ${p.overdue && !closed ? "overdue" : ""}" title="${esc(p.quote || "")}">
       <span><b>${esc(p.task)}</b>${meta ? `<br><span class="muted">${meta}</span>` : ""}${state ? ` <span class="pill2">${state}</span>` : ""}
       ${p.error ? `<br><span class="muted" role="alert">${esc(p.error)}</span>` : ""}</span>
@@ -630,7 +630,7 @@ document.addEventListener("click", async (e) => {  // a reminder in the briefing
   if (!b || b.disabled) return;
   b.disabled = true;
   try { await api("/api/memory/delete", { id: b.dataset.remdone }); }
-  catch (error) { b.disabled = false; return showActionError(b, error, "Couldn’t mark the reminder done. Try again."); }
+  catch (error) { b.disabled = false; return showActionError(b, error, T("Couldn’t mark the reminder done. Try again.")); }
   hub.chat.forEach((m) => (m.briefing?.reminders || []).forEach((r) => { if (r.id === b.dataset.remdone) r.done = true; }));
   renderConv();
 });
@@ -640,7 +640,7 @@ document.addEventListener("click", async (e) => {  // undo a memory right from t
   if (!b || b.disabled) return;
   b.disabled = true;
   try { await api("/api/memory/delete", { id: b.dataset.memundo }); }
-  catch (error) { b.disabled = false; return showActionError(b, error, "Couldn’t undo. Try again."); }
+  catch (error) { b.disabled = false; return showActionError(b, error, T("Couldn’t undo. Try again.")); }
   hub.chat.forEach((m) => (m.mem || []).forEach((x) => { if (x.id === b.dataset.memundo) x.undone = true; }));
   renderConv();
 });
@@ -651,15 +651,15 @@ document.addEventListener("click", async (e) => {  // 👍 / 👎 on an answer -
   const m = hub.chat.find((x) => x.trace === b.dataset.tr);
   if (!m) return;
   const remove = b.dataset.fb === "remove";
-  if (remove && !confirm("Remove this answer and its feedback from Capy’s learning data?")) return;
+  if (remove && !confirm(T("Remove this answer and its feedback from Capy’s learning data?"))) return;
   const good = b.dataset.fb === "good";
-  const note = remove || good ? "" : prompt("What was wrong with this answer? (optional)");
+  const note = remove || good ? "" : prompt(T("What was wrong with this answer? (optional)"));
   if (note === null) return;
   b.disabled = true;
   try {
     const r = remove ? await api("/api/sim/feedback/remove", {trace: m.trace})
                      : await api("/api/sim/feedback", {trace: m.trace, good, note});
-    if (!r.ok) throw Error(r.error || "The feedback change could not be saved.");
+    if (!r.ok) throw Error(r.error || T("The feedback change could not be saved."));
     m.fbError = "";
     if (remove) { m.trace = null; m.fb = null; }
     else m.fb = good ? "good" : "bad";

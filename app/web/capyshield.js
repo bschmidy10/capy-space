@@ -2,14 +2,14 @@
 
 async function showCapyShield(initialText = "", initialImage = null) {
   setNav("capyshield");
-  main.innerHTML = `<section class="capytools" aria-label="Capy Shield">
-    <h1>Capy Shield</h1>
-    <p>Prepare a copy on this device and review the exact content and recipient.</p>
-    <p id="shield-policy" role="status">Checking Shield protection. Sending is disabled.</p>
-    <button class="btn" id="shield-status-retry" hidden>Retry Shield status</button>
+  main.innerHTML = `<section class="capytools" aria-label="${TH("Capy Shield")}">
+    <h1>${TH("Capy Shield")}</h1>
+    <p>${TH("Prepare a copy on this device and review the exact content and recipient.")}</p>
+    <p id="shield-policy" role="status">${TH("Checking Shield protection. Sending is disabled.")}</p>
+    <button class="btn" id="shield-status-retry" hidden>${TH("Retry Shield status")}</button>
     <section id="shield-ai" aria-label="AI apps"></section>
     <style>
-      .capytools[aria-label="Capy Shield"] :is([tabindex],select):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+      .capytools[aria-label="${TH("Capy Shield")}"] :is([tabindex],select):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
       .shield-workspace {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:16px;align-items:start;margin:16px 0}
       .shield-workspace .mrec {margin:0;min-width:0}
       .shield-workspace h2,#shield-custom-review h2 {margin:0 0 8px;font-size:1.12rem;text-transform:none;color:var(--text)}
@@ -35,7 +35,7 @@ async function showCapyShield(initialText = "", initialImage = null) {
       #shield-custom-final-text,#shield-custom-wire,#shield-wire,#shield-custom-answer,#shield-private-answer,#shield-public-answer {
         background:Canvas;color:CanvasText;padding:12px;border-radius:8px;white-space:pre-wrap}
       #shield-custom-answer:empty,#shield-private-answer:empty,#shield-public-answer:empty {display:none}
-      #shield-custom-final-text:empty::before {content:"No text included";color:var(--muted)}
+      #shield-custom-final-text:empty::before {content:"${TH("No text included")}";color:var(--muted)}
       #shield-custom-image-frame {background:Canvas;overflow:auto;max-height:65vh;margin:8px 0;border:1px solid var(--space-rim)}
       #shield-custom-final-image {display:block;max-width:100%;height:auto}
       #shield-custom-visual:has(#shield-custom-actual:checked) #shield-custom-final-image {max-width:none;width:auto}
@@ -47,111 +47,111 @@ async function showCapyShield(initialText = "", initialImage = null) {
     </style>
     <div class="rows">
       <div class="shield-workspace"><section class="mrec glass-surface" aria-labelledby="shield-source-title">
-        <h2 id="shield-source-title">Private original</h2>
-        <label for="shield-text">Original text or question</label>
+        <h2 id="shield-source-title">${TH("Private original")}</h2>
+        <label for="shield-text">${TH("Original text or question")}</label>
         <textarea class="glass-inset" id="shield-text" rows="5" maxlength="12000" autocomplete="off" spellcheck="false"></textarea>
         <div class="row">
-          <label for="shield-custom-scan">Local scan</label>
-          <select class="glass-inset" id="shield-custom-scan"><option value="gemma">Rules + on-device review</option><option value="rules">Quick rules only</option></select>
-          <button class="btn" id="shield-custom-prepare">Prepare redacted copy</button>
+          <label for="shield-custom-scan">${TH("Local scan")}</label>
+          <select class="glass-inset" id="shield-custom-scan"><option value="gemma">${TH("Rules + on-device review")}</option><option value="rules">${TH("Quick rules only")}</option></select>
+          <button class="btn" id="shield-custom-prepare">${TH("Prepare redacted copy")}</button>
         </div>
-        <section id="shield-image" aria-label="Image masks"></section>
-        <button class="btn primary" id="shield-custom-recheck" hidden>Recheck and preview exact request</button>
+        <section id="shield-image" aria-label="${TH("Image masks")}"></section>
+        <button class="btn primary" id="shield-custom-recheck" hidden>${TH("Recheck and preview exact request")}</button>
       </section>
       <section class="mrec glass-surface" id="shield-custom" aria-labelledby="shield-custom-title">
-        <h2 id="shield-custom-title">Editable redacted copy</h2>
-        <p class="muted">Check for names and secrets the scan missed. Edits here apply only to the copy.</p>
+        <h2 id="shield-custom-title">${TH("Editable redacted copy")}</h2>
+        <p class="muted">${TH("Check for names and secrets the scan missed. Edits here apply only to the copy.")}</p>
         <div>
-          <label for="shield-custom-text">Text for the provider</label>
+          <label for="shield-custom-text">${TH("Text for the provider")}</label>
           <textarea class="glass-inset" id="shield-custom-text" rows="4" maxlength="12000" autocomplete="off" spellcheck="false"
-            aria-describedby="shield-custom-prep-status" placeholder="Prepare the original to edit its copy here." disabled></textarea>
+            aria-describedby="shield-custom-prep-status" placeholder="${TH("Prepare the original to edit its copy here.")}" disabled></textarea>
           <p class="muted" id="shield-custom-prep-status" role="status"></p>
         </div>
         <div>
-          <label><input type="checkbox" id="shield-custom-include-image" aria-describedby="shield-custom-image-status" disabled> Include the masked image</label>
+          <label><input type="checkbox" id="shield-custom-include-image" aria-describedby="shield-custom-image-status" disabled> ${TH("Include the masked image")}</label>
           <p class="muted" id="shield-custom-image-status"></p>
         </div>
         <div class="shield-targets">
-          <label>Provider<select class="glass-inset" id="shield-custom-provider"><option value="">Choose a provider</option></select></label>
-          <label>Model<select class="glass-inset" id="shield-custom-model" disabled></select></label>
+          <label>${TH("Provider")}<select class="glass-inset" id="shield-custom-provider"><option value="">${TH("Choose a provider")}</option></select></label>
+          <label>${TH("Model")}<select class="glass-inset" id="shield-custom-model" disabled></select></label>
         </div>
-        <div class="row"><button class="btn primary" id="shield-custom-preview" disabled>Preview exact request</button></div>
+        <div class="row"><button class="btn primary" id="shield-custom-preview" disabled>${TH("Preview exact request")}</button></div>
         <p class="muted" role="status" id="shield-custom-status"></p>
       </section></div>
       <section id="shield-custom-review" class="mrec glass-surface" aria-labelledby="shield-custom-review-title" hidden>
-        <h2 id="shield-custom-review-title" tabindex="-1">Review exact outgoing request</h2>
-        <h3>Recipient</h3>
+        <h2 id="shield-custom-review-title" tabindex="-1">${TH("Review exact outgoing request")}</h2>
+        <h3>${TH("Recipient")}</h3>
         <dl id="shield-custom-destination">
-          <dt>Provider</dt><dd id="shield-custom-final-provider"></dd>
-          <dt>Model</dt><dd id="shield-custom-final-model"></dd>
-          <dt>Endpoint</dt><dd id="shield-custom-endpoint"></dd>
+          <dt>${TH("Provider")}</dt><dd id="shield-custom-final-provider"></dd>
+          <dt>${TH("Model")}</dt><dd id="shield-custom-final-model"></dd>
+          <dt>${TH("Endpoint")}</dt><dd id="shield-custom-endpoint"></dd>
         </dl>
-        <h3>Outgoing text</h3><pre id="shield-custom-final-text"></pre>
+        <h3>${TH("Outgoing text")}</h3><pre id="shield-custom-final-text"></pre>
         <div id="shield-custom-visual" hidden>
-          <h3>Outgoing image</h3>
-          <label><input id="shield-custom-actual" type="checkbox"> Inspect at actual size</label>
-          <div id="shield-custom-image-frame" tabindex="0" aria-label="Outgoing image detail">
-            <img id="shield-custom-final-image" alt="Exact image prepared for this provider">
+          <h3>${TH("Outgoing image")}</h3>
+          <label><input id="shield-custom-actual" type="checkbox"> ${TH("Inspect at actual size")}</label>
+          <div id="shield-custom-image-frame" tabindex="0" aria-label="${TH("Outgoing image detail")}">
+            <img id="shield-custom-final-image" alt="${TH("Exact image prepared for this provider")}">
           </div>
           <p id="shield-custom-image-notice"></p>
-          <p class="muted">Check faces, text and the background. If you spot a private detail, mask it and review a fresh copy.</p>
+          <p class="muted">${TH("Check faces, text and the background. If you spot a private detail, mask it and review a fresh copy.")}</p>
           <div class="row" style="margin-top:8px">
-            <button class="btn" id="shield-custom-edit-image">Mask a missed detail</button>
-            <button class="btn" id="shield-custom-omit-image">Leave image out</button>
+            <button class="btn" id="shield-custom-edit-image">${TH("Mask a missed detail")}</button>
+            <button class="btn" id="shield-custom-omit-image">${TH("Leave image out")}</button>
           </div>
         </div>
         <details id="shield-custom-raw"><summary>Exact request JSON</summary>
           <div class="row" id="shield-custom-wire-nav" hidden>
-            <button class="btn" id="shield-custom-wire-prev">Previous page</button>
+            <button class="btn" id="shield-custom-wire-prev">${TH("Previous page")}</button>
             <span id="shield-custom-wire-page" role="status"></span>
-            <button class="btn" id="shield-custom-wire-next">Next page</button>
+            <button class="btn" id="shield-custom-wire-next">${TH("Next page")}</button>
           </div>
           <pre id="shield-custom-wire" tabindex="0" aria-label="Exact request JSON"></pre>
         </details>
-        <p class="muted">Sending reveals the reviewed content, your IP address and any account used to the provider. Shield collects no analytics.</p>
+        <p class="muted">${TH("Sending reveals the reviewed content, your IP address and any account used to the provider. Shield collects no analytics.")}</p>
         <p id="shield-custom-permission"></p>
         <p class="muted" id="shield-custom-expiry"></p>
         <div class="row" style="margin-top:12px">
-          <button class="btn" id="shield-custom-confirm" aria-describedby="shield-custom-final-provider shield-custom-final-model shield-custom-endpoint shield-custom-permission shield-custom-expiry" disabled>Confirm and send once</button>
-          <button class="btn" id="shield-custom-open-library" hidden>Open public plugin library</button>
-          <button class="btn" id="shield-custom-dismiss">Dismiss preview</button>
+          <button class="btn" id="shield-custom-confirm" aria-describedby="shield-custom-final-provider shield-custom-final-model shield-custom-endpoint shield-custom-permission shield-custom-expiry" disabled>${TH("Confirm and send once")}</button>
+          <button class="btn" id="shield-custom-open-library" hidden>${TH("Open public plugin library")}</button>
+          <button class="btn" id="shield-custom-dismiss">${TH("Dismiss preview")}</button>
         </div>
       </section>
-      <section class="mrec glass-surface" id="shield-custom-result" hidden><h2>Provider reply</h2><pre id="shield-custom-answer"></pre></section>
+      <section class="mrec glass-surface" id="shield-custom-result" hidden><h2>${TH("Provider reply")}</h2><pre id="shield-custom-answer"></pre></section>
       <details class="mtrans glass-surface" id="shield-local-tools">
-        <summary id="shield-local-summary">Local tools for the original text</summary>
-        <div class="row"><button class="btn go" id="shield-ask">Ask privately</button>
-          <button class="btn" id="shield-redact">Preview redactions</button>
-          <button class="btn" id="shield-suggest" disabled>Suggest a public question</button></div>
-        <p class="muted">Private questions and redaction previews stay on this device.</p>
+        <summary id="shield-local-summary">${TH("Local tools for the original text")}</summary>
+        <div class="row"><button class="btn go" id="shield-ask">${TH("Ask privately")}</button>
+          <button class="btn" id="shield-redact">${TH("Preview redactions")}</button>
+          <button class="btn" id="shield-suggest" disabled>${TH("Suggest a public question")}</button></div>
+        <p class="muted">${TH("Private questions and redaction previews stay on this device.")}</p>
         <div id="shield-private-status" role="status"></div>
         <pre id="shield-private-answer"></pre>
-        <button class="btn" id="shield-choose" hidden>Choose this question</button>
+        <button class="btn" id="shield-choose" hidden>${TH("Choose this question")}</button>
       </details>
       <details class="mtrans glass-surface" id="shield-library">
-        <summary>Public plugin library</summary>
+        <summary>${TH("Public plugin library")}</summary>
         <p>Choose a fixed request for a provider. You can inspect the exact JSON before sending it once.
           Sending a question reveals its topic to the provider. The provider also sees connection and authentication information.</p>
-        <div class="row"><label for="shield-provider">Provider</label>
-        <select class="glass-inset" id="shield-provider"><option value="">Choose a provider</option></select>
-        <label for="shield-model">Model</label><select class="glass-inset" id="shield-model" disabled></select>
-        <label for="shield-request">Public request</label>
-        <select class="glass-inset" id="shield-request"><option value="">Choose a request</option></select></div>
+        <div class="row"><label for="shield-provider">${TH("Provider")}</label>
+        <select class="glass-inset" id="shield-provider"><option value="">${TH("Choose a provider")}</option></select>
+        <label for="shield-model">${TH("Model")}</label><select class="glass-inset" id="shield-model" disabled></select>
+        <label for="shield-request">${TH("Public request")}</label>
+        <select class="glass-inset" id="shield-request"><option value="">${TH("Choose a request")}</option></select></div>
         <p id="shield-setup" class="muted"></p><p id="shield-prompt"></p>
-        <button class="btn" id="shield-preview" disabled>Preview outgoing request</button>
+        <button class="btn" id="shield-preview" disabled>${TH("Preview outgoing request")}</button>
         <div id="shield-export-status" role="status"></div>
         <div id="shield-review" hidden>
           <p id="shield-destination" tabindex="-1"></p><pre id="shield-wire" tabindex="0" aria-label="Exact public request JSON"></pre>
-          <button class="btn go" id="shield-confirm" disabled>Confirm and send once</button>
-          <button class="btn" id="shield-dismiss">Dismiss preview</button>
+          <button class="btn go" id="shield-confirm" disabled>${TH("Confirm and send once")}</button>
+          <button class="btn" id="shield-dismiss">${TH("Dismiss preview")}</button>
         </div>
         <section id="shield-result" hidden>
-          <h3>Provider reply</h3><pre id="shield-public-answer"></pre>
-          <button class="btn" id="shield-combine">Combine privately</button>
+          <h3>${TH("Provider reply")}</h3><pre id="shield-public-answer"></pre>
+          <button class="btn" id="shield-combine">${TH("Combine privately")}</button>
         </section>
       </details>
       <section id="shield-client"></section>
-      <details class="mtrans glass-surface"><summary>Connecting an agent</summary>
+      <details class="mtrans glass-surface"><summary>${TH("Connecting an agent")}</summary>
         <p>Hermes, OpenClaw and Codex CLI manage their own context and tools. A client that supports
           a custom OpenAI-compatible chat endpoint can use the optional local text bridge with its
           session key. Client-specific compatibility depends on the API and features it requires.</p>
@@ -202,9 +202,9 @@ async function showCapyShield(initialText = "", initialImage = null) {
   function applyProtection(value) {
     const next = value?.healthy === true && typeof value.enabled === "boolean"
       ? (value.enabled ? "protected" : "unprotected") : "unavailable";
-    note("policy", next === "protected" ? "Shield protection is on. Custom requests are local previews. Use the public plugin library to send a fixed request." :
-      next === "unprotected" ? "Shield protection is off. Custom requests require an exact preview and your approval." :
-      "Shield protection status is unavailable. You can preview locally. Sending is disabled.");
+    note("policy", next === "protected" ? T("Shield protection is on. Custom requests are local previews. Use the public plugin library to send a fixed request.") :
+      next === "unprotected" ? T("Shield protection is off. Custom requests require an exact preview and your approval.") :
+      T("Shield protection status is unavailable. You can preview locally. Sending is disabled."));
     el("status-retry").hidden = next !== "unavailable" && !!catalog;
     if (next === protection) return;
     protection = next;
@@ -266,13 +266,13 @@ async function showCapyShield(initialText = "", initialImage = null) {
   if (navButton) observer.observe(navButton, {attributes: true, attributeFilter: ["class"]});
   if (typeof document !== "undefined") observer.observe(document.body, {childList: true});
   try { disposeImage = mountShieldImage(el("image"), initialImage, custom.imageChanged); }
-  catch { note("image", "The local image editor is unavailable."); }
+  catch { note("image", T("The local image editor is unavailable.")); }
   initialImage = null;
   custom.imageChanged();
   try { mountAiAccess(el("ai")); }
   catch { note("ai", "AI app access is unavailable."); }
   try { mountShieldClient(el("client")); }
-  catch { note("client", "The local client bridge is unavailable."); }
+  catch { note("client", T("The local client bridge is unavailable.")); }
 
   function syncPrivateButtons(busy) {
     el("ask").disabled = el("redact").disabled = el("combine").disabled = busy;
@@ -287,14 +287,14 @@ async function showCapyShield(initialText = "", initialImage = null) {
     privateRevision++;
     if (suggested || privateBody) {
       note("private-answer", "");
-      note("private-status", privateBody ? "Text changed. Run again for the edited text." : "");
+      note("private-status", privateBody ? T("Text changed. Run again for the edited text.") : "");
     }
     forgetSuggestion();
   };
   async function runPrivate(action, withReference = false) {
     if (!active() || privateBody) return;
     if (!privateInput.value.trim()) {
-      note("private-status", "Enter your text or question first.");
+      note("private-status", T("Enter your text or question first."));
       privateInput.focus();
       return;
     }
@@ -303,14 +303,14 @@ async function showCapyShield(initialText = "", initialImage = null) {
     privateBody = {text: privateInput.value};
     if (withReference) privateBody.reference = reference;
     syncPrivateButtons(true);
-    note("private-status", action === "redact" ? "Checking locally…" : "Preparing an on-device reply…");
+    note("private-status", action === "redact" ? T("Checking locally…") : T("Preparing an on-device reply…"));
     note("private-answer", "");
     try {
       const result = await request(action, privateBody);
       if (!active() || current !== privateRevision) return;
       if (action === "suggest") {
         const entry = catalog.library.find(item => item.id === result.request);
-        if (!entry) throw new Error("Choose a question from the public library.");
+        if (!entry) throw new Error(T("Choose a question from the public library."));
         suggested = entry.id;
         note("private-status", `Local suggestion · ${entry.label}`);
         note("private-answer", entry.request);
@@ -320,7 +320,7 @@ async function showCapyShield(initialText = "", initialImage = null) {
         note("private-answer", result.text);
       }
     } catch (error) {
-      if (active() && current === privateRevision) note("private-status", error.message || "Private request failed.");
+      if (active() && current === privateRevision) note("private-status", error.message || T("Private request failed."));
     } finally {
       releasePrivateBody();
       if (active()) syncPrivateButtons(false);
@@ -386,12 +386,12 @@ async function showCapyShield(initialText = "", initialImage = null) {
   function expirePublicPreview() {
     const restoreFocus = typeof document !== "undefined" && el("review").contains(document.activeElement);
     clearPreview();
-    note("export-status", "Preview expired. Preview the request again to send.");
+    note("export-status", T("Preview expired. Preview the request again to send."));
     if (restoreFocus) el("preview").focus();
   }
   el("dismiss").onclick = () => {
     clearPreview();
-    note("export-status", "Preview dismissed.");
+    note("export-status", T("Preview dismissed."));
     el("preview").focus();
   };
   el("preview").onclick = async () => {
@@ -399,7 +399,7 @@ async function showCapyShield(initialText = "", initialImage = null) {
     selectionChanged();
     const current = revision, started = Date.now();
     el("preview").disabled = true;
-    note("export-status", "Preparing preview…");
+    note("export-status", T("Preparing preview…"));
     try {
       const body = {provider: provider.value, request: library.value};
       if (model.value && model.value !== selectedProvider()?.model) body.model = model.value;
@@ -418,11 +418,11 @@ async function showCapyShield(initialText = "", initialImage = null) {
         publicTimer = setTimeout(expirePublicPreview, publicDeadline - Date.now());
       }
       el("confirm").disabled = protection === "unavailable" || !pending;
-      if (protection === "unavailable") note("export-status", "Local preview only. Shield status is unavailable.");
+      if (protection === "unavailable") note("export-status", T("Local preview only. Shield status is unavailable."));
       el("review").hidden = false;
       el("destination").focus();
     } catch (error) {
-      if (current === revision && active()) note("export-status", error.message || "Preview failed.");
+      if (current === revision && active()) note("export-status", error.message || T("Preview failed."));
     } finally {
       if (current === revision && active()) el("preview").disabled = false;
     }
@@ -435,16 +435,16 @@ async function showCapyShield(initialText = "", initialImage = null) {
     sending = true;
     provider.disabled = model.disabled = library.disabled = true;
     clearPreview();
-    note("export-status", "Sending the reviewed request…");
+    note("export-status", T("Sending the reviewed request…"));
     try {
       const result = await request("confirm", {token});
       if (!active()) return;
       reference = result.text;
       note("public-answer", reference);
       el("result").hidden = false;
-      note("export-status", "Request complete.");
+      note("export-status", T("Request complete."));
     } catch (error) {
-      if (active()) note("export-status", error.message || "Request failed. Preview again to retry.");
+      if (active()) note("export-status", error.message || T("Request failed. Preview again to retry."));
     } finally {
       sending = false;
       if (active()) {
@@ -475,8 +475,8 @@ async function showCapyShield(initialText = "", initialImage = null) {
       if (!active() || id !== statusRevision) return;
       publishProtection(null);
       if (!catalog) {
-        note("custom-status", "Provider choices could not be loaded.");
-        note("export-status", error.message || "Public library unavailable.");
+        note("custom-status", T("Provider choices could not be loaded."));
+        note("export-status", error.message || T("Public library unavailable."));
       }
     }
   }
@@ -501,7 +501,7 @@ function fillShieldModels(select, provider, options) {
 // Read the serialized provider request, including any prompt or raster produced by final preparation.
 function shieldOutgoingContent(wire, expectImage) {
   const body = JSON.parse(wire);
-  const unsupported = () => { throw new Error("Shield could not display the complete outgoing request."); };
+  const unsupported = () => { throw new Error(T("Shield could not display the complete outgoing request.")); };
   const texts = [];
   let image = "";
   function addImage(url) {
@@ -560,9 +560,9 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
     const selected = providers.find(p => p.id === provider.value)?.models?.find(m => m.id === model.value);
     const textOnly = selected?.images === false;
     include.disabled = !include.checked && (!readyImage() || textOnly);
-    field("image-status").textContent = textOnly ? (include.checked ? "Clear the image checkbox or choose an image-capable model." : "This model accepts text only.") :
-      readyImage() ? "Leave the text copy blank for an image-only request." :
-      imageEditor()?.hasImage?.() ? "Finish editing or choose another image to include it." : "Choose an image in Image masks to include it.";
+    field("image-status").textContent = textOnly ? (include.checked ? T("Clear the image checkbox or choose an image-capable model.") : T("This model accepts text only.")) :
+      readyImage() ? T("Leave the text copy blank for an image-only request.") :
+      imageEditor()?.hasImage?.() ? T("Finish editing or choose another image to include it.") : T("Choose an image in Image masks to include it.");
     preview.disabled = preparing || previewing || sending || !provider.value || !model.value ||
       (include.checked ? (textOnly || !readyImage()) : !text.value.trim());
     recheck.hidden = !include.checked || !imageEditor()?.editingReviewed?.();
@@ -591,15 +591,15 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
   function expireReview() {
     const restoreFocus = review.contains(document.activeElement);
     clearReview();
-    status.textContent = "Preview expired. Preview again to send.";
+    status.textContent = T("Preview expired. Preview again to send.");
     sync();
     if (restoreFocus) preview.focus();
   }
   function changed() {
     const wasReviewing = previewing || !review.hidden;
     clearReview();
-    status.textContent = sending ? "The confirmed request is in progress. Preview your changes separately." :
-      wasReviewing ? "Draft changed. Preview the request again." : "";
+    status.textContent = sending ? T("The confirmed request is in progress. Preview your changes separately.") :
+      wasReviewing ? T("Draft changed. Preview the request again.") : "";
     sync();
   }
   function sourceChanged() {
@@ -608,7 +608,7 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
     preparing = false;
     text.value = "";
     text.disabled = true;
-    prepStatus.textContent = hadDraft ? "Prepare again to use the current private text." : "";
+    prepStatus.textContent = hadDraft ? T("Prepare again to use the current private text.") : "";
     changed();
   }
   function imageChanged() {
@@ -629,19 +629,19 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
     const id = prepRevision;
     preparing = true;
     const smart = scan.value === "gemma";
-    prepStatus.textContent = smart ? "Checking with rules and on-device review…" : "Checking local rules…";
+    prepStatus.textContent = smart ? T("Checking with rules and on-device review…") : T("Checking local rules…");
     sync();
     try {
       const result = await request("custom-redact", {text: source.value, smart});
       if (!active() || id !== prepRevision) return;
-      if (typeof result.text !== "string") throw new Error("The local scan returned no editable text.");
+      if (typeof result.text !== "string") throw new Error(T("The local scan returned no editable text."));
       text.value = result.text;
       text.disabled = false;
       const count = result.count;
       prepStatus.textContent = [count === 1 ? "1 region redacted." : count + " regions redacted.", result.notice].filter(Boolean).join(" ");
       text.focus();
     } catch (error) {
-      if (active() && id === prepRevision) prepStatus.textContent = error.message || "Local preparation failed.";
+      if (active() && id === prepRevision) prepStatus.textContent = error.message || T("Local preparation failed.");
     } finally {
       if (active() && id === prepRevision) { preparing = false; sync(); }
     }
@@ -675,7 +675,7 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
   field("dismiss").onclick = () => {
     if (!active()) return;
     clearReview();
-    status.textContent = "Preview dismissed.";
+    status.textContent = T("Preview dismissed.");
     sync();
     preview.focus();
   };
@@ -686,10 +686,10 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
       // which retires this token and clears the outgoing body before returning.
       const frame = field("image-frame");
       imageEditor().editReviewed(img, {actual: field("actual").checked, left: frame.scrollLeft, top: frame.scrollTop});
-      status.textContent = "Preview closed for masking. Recheck to review the new request.";
+      status.textContent = T("Preview closed for masking. Recheck to review the new request.");
     } catch (error) {
       clearReview();
-      status.textContent = error.message || "Preview again to edit the image.";
+      status.textContent = error.message || T("Preview again to edit the image.");
       sync();
       preview.focus();
     }
@@ -698,8 +698,8 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
     if (!active() || review.hidden || !include.checked) return;
     include.checked = false;
     changed();
-    status.textContent = text.value.trim() ? "Image left out. Preview again to review the text-only request." :
-      "Image left out. Add a text question to prepare a text-only request.";
+    status.textContent = text.value.trim() ? T("Image left out. Preview again to review the text-only request.") :
+      T("Image left out. Add a text question to prepare a text-only request.");
     (preview.disabled ? (text.disabled ? source : text) : preview).focus();
   };
   recheck.onclick = () => { if (!recheck.hidden && !recheck.disabled) return preview.onclick(); };
@@ -709,13 +709,13 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
     const id = revision, withImage = include.checked;
     previewing = true;
     sync();
-    status.textContent = "Preparing the exact request on this device…";
+    status.textContent = T("Preparing the exact request on this device…");
     try {
       const body = {provider: provider.value, model: model.value, text: text.value};
       if (withImage) {
         body.image = await imageEditor().snapshot();
         if (!current(id)) return;
-        if (!readyImage() || !body.image) throw new Error("Finish editing the image, then preview again.");
+        if (!readyImage() || !body.image) throw new Error(T("Finish editing the image, then preview again."));
       }
       const result = await request("custom-preview", body);
       if (!current(id)) { discard(result.token); return; }
@@ -729,7 +729,7 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
         !!token && protection() === "unprotected";
       if (!result.endpoint || !result.provider || !result.model ||
           typeof result.body !== "string" || (token && !(Number.isFinite(result.expires_in) && result.expires_in > 0))) {
-        throw new Error("Incomplete request preview.");
+        throw new Error(T("Incomplete request preview."));
       }
       const outgoing = shieldOutgoingContent(result.body, withImage);
       wire = result.body;
@@ -756,17 +756,17 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
       review.hidden = false;
       confirm.disabled = !sendAllowed;
       field("permission").textContent = sendAllowed ? "" : !imageChecked ?
-        "Local preview only. The image could not be verified for sending. Mask the missed detail and recheck, or leave the image out." :
+        T("Local preview only. The image could not be verified for sending. Mask the missed detail and recheck, or leave the image out.") :
         protection() === "unavailable" ?
-        "Local preview only. Sending is disabled while Shield status is unavailable." :
-        "Local preview only. To send a fixed public request, use the public plugin library.";
+        T("Local preview only. Sending is disabled while Shield status is unavailable.") :
+        T("Local preview only. To send a fixed public request, use the public plugin library.");
       field("open-library").hidden = protection() !== "protected";
       field("review-title").focus();
-      status.textContent = "Review the recipient and outgoing content below.";
+      status.textContent = T("Review the recipient and outgoing content below.");
     } catch (error) {
       if (current(id)) {
         clearReview();
-        status.textContent = error.message || "Shield could not prepare this preview.";
+        status.textContent = error.message || T("Shield could not prepare this preview.");
         sync();
       }
     } finally {
@@ -781,20 +781,20 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
     sending = true;
     clearReview();
     const id = revision;
-    status.textContent = "Sending the reviewed request once…";
+    status.textContent = T("Sending the reviewed request once…");
     sync();
     try {
       const result = await request("confirm", {token: reviewed});
       if (!current(id)) return;
       field("answer").textContent = result.text;
       field("result").hidden = false;
-      status.textContent = "Request complete.";
+      status.textContent = T("Request complete.");
     } catch (error) {
-      if (current(id)) status.textContent = (error.message || "Request failed.") + " Preview again to make another attempt.";
+      if (current(id)) status.textContent = (error.message || T("Request failed.")) + " Preview again to make another attempt.";
     } finally {
       sending = false;
       if (active()) {
-        if (!current(id)) status.textContent = "Draft changed. Preview the current request to continue.";
+        if (!current(id)) status.textContent = T("Draft changed. Preview the current request to continue.");
         sync();
       }
     }
@@ -810,7 +810,7 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
     policyChanged() {
       const hadReview = previewing || !review.hidden;
       clearReview();
-      if (hadReview) status.textContent = "Protection changed. Preview the request again.";
+      if (hadReview) status.textContent = T("Protection changed. Preview the request again.");
       sync();
     },
     dispose() {

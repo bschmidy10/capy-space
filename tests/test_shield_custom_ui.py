@@ -14,7 +14,7 @@ const assert = require("node:assert/strict");
 const {chromium} = require("playwright");
 const path = require("node:path");
 const [browserPath, web] = process.argv.slice(2);
-const cfg = {browser: browserPath, assets:["shieldimage.js", "capyshield.js"].map(name => path.join(web, name)),
+const cfg = {browser: browserPath, assets:["i18n.js", "shieldimage.js", "capyshield.js"].map(name => path.join(web, name)),
   css:fs.readFileSync(path.join(web, "index.html"), "utf8").split("<style>")[1].split("</style>")[0]};
 (async () => {
   const browser = await chromium.launch({executablePath: cfg.browser, headless: true,

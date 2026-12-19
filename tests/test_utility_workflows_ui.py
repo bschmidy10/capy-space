@@ -24,7 +24,7 @@ async function exercise(browser) {
   await page.setContent('<html data-theme="dark"><body><main id="main" tabindex="-1"></main></body></html>');
   await page.addStyleTag({content:cfg.css});
   await page.addStyleTag({path:path.join(cfg.web,'liquid.css')});
-  for (const script of ['capyfind','capysend','capyplugins','scoreboard','shieldimage','capyshield'])
+  for (const script of ['i18n','capyfind','capysend','capyplugins','scoreboard','shieldimage','capyshield'])
     await page.addScriptTag({path:path.join(cfg.web,script + '.js')});
   await page.clock.install();
   await page.evaluate(() => {

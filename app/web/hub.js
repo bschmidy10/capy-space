@@ -3,7 +3,7 @@
 // Part 1 of 5: shared state, attachments, the home view and asking about an image. The rest follows in load order:
 // hub-voice.js, hub-conversation.js, hub-web.js, hub-routing.js (index.html loads all five, in that order).
 const hub = { mode: "auto", chat: [], branches: [], temporary: false, prefs: null };
-const HOTKEY_LABEL = (k) => !k ? "" : k === "copilot" ? "Copilot key" : k.split("+").map((p) => p.length === 1 ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1)).join("+");
+const HOTKEY_LABEL = (k) => !k ? "" : k === "copilot" ? T("Copilot key") : k.split("+").map((p) => p.length === 1 ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1)).join("+");
 
 // Windows and Mac can search, change and open device settings; Linux can't yet.
 const settingsHere = () => !window.capyRuntimePlatform || ["windows", "macos"].includes(window.capyRuntimePlatform);
@@ -11,11 +11,11 @@ const settingsHere = () => !window.capyRuntimePlatform || ["windows", "macos"].i
 const MODES = [["auto", T("Auto")], ["chat", T("Chat")], ["files", capyDestinationName("files")], ["recall", capyDestinationName("timeline")],
   ["create", capyDestinationName("create")], ["settings", ""]];
 const PLACEHOLDER = {
-  files: "Find a file or ask about its contents…",
-  recall: "Ask about something you saw or saved…",
-  settings: "What would you like to change?",
+  files: T("Find a file or ask about its contents…"),
+  recall: T("Ask about something you saw or saved…"),
+  settings: T("What would you like to change?"),
 };
-const DEFAULT_PLACEHOLDER = "Type a question…";
+const DEFAULT_PLACEHOLDER = T("Type a question…");
 
 function mdLite(s) {
   return esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>").replace(/^#{1,4}\s+(.*)$/gm, "<b>$1</b>")
@@ -23,7 +23,7 @@ function mdLite(s) {
 }
 
 let clearLocalComposer = null;
-window.clearCapyAttachment = () => clearLocalComposer?.("Attachment cleared for privacy.");
+window.clearCapyAttachment = () => clearLocalComposer?.(T("Attachment cleared for privacy."));
 
 window.useInCapy = item => {
   if (!item || !["clip", "file", "moment", "selection"].includes(item.kind) || document.hidden || document.querySelector(".lockov")) return false;
@@ -47,7 +47,7 @@ window.useInCapy = item => {
 function mountLocalComposer(item, revision, q, status) {
   const form = q.form, reply = $("#localItemReply"), chip = $("#localItemChip");
   const send = form.querySelector('[type="submit"]');
-  const type = {clip:"Clipboard clip", file:"File", moment:"History moment", selection:"Selection"}[item.attachment.kind];
+  const type = {clip:T("Clipboard clip"), file:"File", moment:T("History moment"), selection:"Selection"}[item.attachment.kind];
   const events = new AbortController(), signal = events.signal;
   const options = {mode:"same-origin", credentials:"same-origin", redirect:"error", cache:"no-store", signal};
   const bridge = window.chrome?.webview;
@@ -73,7 +73,7 @@ function mountLocalComposer(item, revision, q, status) {
     status.textContent = message;
     if (message && status.isConnected && revision === navRevision) {
       const home = document.createElement("button");
-      home.className = "btn"; home.textContent = "Back to Ask Capy";
+      home.className = "btn"; home.textContent = T("Back to Ask Capy");
       home.onclick = () => showHome(null, true);
       status.append(" ", home);
       if (!document.hidden && !document.querySelector("dialog:modal")) home.focus();
@@ -87,9 +87,9 @@ function mountLocalComposer(item, revision, q, status) {
   lifecycle.observe(main, {childList:true});
   lifecycle.observe($("#appNav"), {subtree:true, attributes:true, attributeFilter:["aria-current"]});
   lifecycle.observe(document.body, {childList:true});
-  document.addEventListener("visibilitychange", () => { if (document.hidden) clear("Attachment cleared."); }, {signal});
-  window.addEventListener("pagehide", () => clear("Attachment cleared."), {signal});
-  window.addEventListener("capy-shield-protection", () => clear("Attachment cleared after a privacy change."), {signal});
+  document.addEventListener("visibilitychange", () => { if (document.hidden) clear(T("Attachment cleared.")); }, {signal});
+  window.addEventListener("pagehide", () => clear(T("Attachment cleared.")), {signal});
+  window.addEventListener("capy-shield-protection", () => clear(T("Attachment cleared after a privacy change.")), {signal});
   bridge?.addEventListener("message", handoff);
 
   chip.querySelector("button").onclick = () => {
@@ -100,18 +100,18 @@ function mountLocalComposer(item, revision, q, status) {
   q.placeholder = "Ask about this " + ({clip:"clip", file:"file", moment:"moment", selection:"selection"})[item.attachment.kind] + "…";
   let ready = false, asking = false;
   send.disabled = q.disabled = true;
-  status.textContent = "Checking access…";
+  status.textContent = T("Checking access…");
   (async () => {
     try {
       const allowed = await unlocked();
       if (!current()) return;
-      if (!allowed) return clear("Unlock Capy and choose the item again.");
+      if (!allowed) return clear(T("Unlock Capy and choose the item again."));
       ready = true;
       chip.querySelector("[data-item-label]").textContent = item.label ? type + " · " + item.label : type;
       send.disabled = q.disabled = false;
       status.textContent = "";
       q.focus();
-    } catch { if (current()) clear("Couldn’t verify access. Choose the item again."); }
+    } catch { if (current()) clear(T("Couldn’t verify access. Choose the item again.")); }
   })();
 
   form.addEventListener("submit", async event => {
@@ -119,32 +119,32 @@ function mountLocalComposer(item, revision, q, status) {
     const question = q.value.trim();
     if (!current() || !ready || asking || !question) return;
     if ([...question].length > 1800) {
-      status.textContent = "Shorten your question to 1,800 characters and try again.";
+      status.textContent = T("Shorten your question to 1,800 characters and try again.");
       q.focus();
       return;
     }
     if (document.activeElement === send) q.focus();
     asking = send.disabled = q.readOnly = true;
-    status.textContent = "Reading the selected item…";
+    status.textContent = T("Reading the selected item…");
     let result;
     try {
       const response = await _fetch("/api/attachments/ask", {...options, method:"POST",
         headers:{"Content-Type":"application/json", "X-MyRecall":"1"},
         body:JSON.stringify({question, attachment:item.attachment})});
       if (!current()) return;
-      if ([401,403,423].includes(response.status)) return clear("Access changed. Unlock Capy and choose the item again.");
-      if ([404,409,410].includes(response.status)) return clear("This item is no longer available. Choose it again.");
-      if ([413,415,422].includes(response.status)) return clear("Capy couldn’t read this item. Choose another item.");
+      if ([401,403,423].includes(response.status)) return clear(T("Access changed. Unlock Capy and choose the item again."));
+      if ([404,409,410].includes(response.status)) return clear(T("This item is no longer available. Choose it again."));
+      if ([413,415,422].includes(response.status)) return clear(T("Capy couldn’t read this item. Choose another item."));
       if (response.ok) result = await response.json();
     } catch { /* A temporary failure leaves the draft available if access still holds. */ }
     if (!current()) return;
     let allowed = false;
     try { allowed = await unlocked(); } catch { /* Unknown access clears the private view. */ }
     if (!current()) return;
-    if (!allowed) return clear("Couldn’t verify access. Choose the item again.");
+    if (!allowed) return clear(T("Couldn’t verify access. Choose the item again."));
     asking = send.disabled = q.readOnly = false;
     if (typeof result?.answer !== "string" || !result.answer.trim()) {
-      status.textContent = "Couldn’t answer from this item. Your question is ready to retry.";
+      status.textContent = T("Couldn’t answer from this item. Your question is ready to retry.");
       return;
     }
     const prompt = document.createElement("p"), answer = document.createElement("p");
@@ -168,7 +168,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   const revision = navRevision;
   const preferences = localItem ? null : api("/api/hub/prefs").catch(() => null);
   const hr = new Date().getHours();
-  const homeTitle = mode => ({files:"Ask your files",recall:"Ask about your history",settings:"Change a device setting"}[mode] || "Ask Capy");
+  const homeTitle = mode => ({files:T("Ask your files"),recall:T("Ask about your history"),settings:T("Change a device setting")}[mode] || T("Ask Capy"));
   main.innerHTML = `<div class="hub home-hub${localItem ? "" : " conversation-home"}">
     <style>
       #recentbox button.doc {min-width:0;text-align:left;color:inherit;font:inherit}
@@ -184,19 +184,19 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
       #localItemReply .msg {flex:none;margin:0;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
       #localSelectionPreview blockquote {max-height:8rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}
     </style>
-    ${localItem ? `<h1 class="chat-title">${localItem.attachment.kind === "selection" ? "Ask about this selection" : "Ask about a saved item"}</h1>
-      ${localItem.preview ? `<details id="localSelectionPreview"><summary>Selected text preview</summary><blockquote>${esc(localItem.preview)}</blockquote></details>` : ""}
-      <div id="localItemReply" role="log" aria-label="Questions and answers about this item" aria-relevant="additions"></div>` : `
+    ${localItem ? `<h1 class="chat-title">${localItem.attachment.kind === "selection" ? T("Ask about this selection") : T("Ask about a saved item")}</h1>
+      ${localItem.preview ? `<details id="localSelectionPreview"><summary>${TH("Selected text preview")}</summary><blockquote>${esc(localItem.preview)}</blockquote></details>` : ""}
+      <div id="localItemReply" role="log" aria-label="${TH("Questions and answers about this item")}" aria-relevant="additions"></div>` : `
       <div class="chat-thread">
         <div class="chat-header"><h1 class="chat-title">${homeTitle(hub.mode)}</h1>
-        <p class="home-lede">Ask about your screen, your files or anything you saw earlier.</p>
+        <p class="home-lede">${TH("Ask about your screen, your files or anything you saw earlier.")}</p>
         <div class="chat-toolbar">
-          <button class="btn sm" id="chatArchiveOpen" type="button">Saved chats</button>
-          <button class="btn sm" id="chatNew" type="button">New chat</button>
-          <button class="btn sm" id="chatTemporary" type="button" aria-pressed="${hub.temporary}">Temporary chat</button>
-          <select class="hkrec" id="chatBranches" aria-label="Switch conversation branch" hidden></select>
-          <button class="btn sm" id="chatStop" type="button" hidden>Stop reply</button>
-          <button class="btn sm chat-details-toggle" id="chatDetailsToggle" type="button" aria-controls="chatDetails" aria-expanded="false">Answer details</button>
+          <button class="btn sm" id="chatArchiveOpen" type="button">${TH("Saved chats")}</button>
+          <button class="btn sm" id="chatNew" type="button">${TH("New chat")}</button>
+          <button class="btn sm" id="chatTemporary" type="button" aria-pressed="${hub.temporary}">${TH("Temporary chat")}</button>
+          <select class="hkrec" id="chatBranches" aria-label="${TH("Switch conversation branch")}" hidden></select>
+          <button class="btn sm" id="chatStop" type="button" hidden>${TH("Stop reply")}</button>
+          <button class="btn sm chat-details-toggle" id="chatDetailsToggle" type="button" aria-controls="chatDetails" aria-expanded="false">${TH("Answer details")}</button>
         </div></div>
         <div id="chatTranscript" class="chat-transcript" role="region" aria-label="Conversation" tabindex="0"><div id="conv"></div></div>
         <button type="button" class="btn chat-latest" id="chatLatest" hidden>↓ Jump to latest</button>
@@ -205,69 +205,69 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
       ${localItem ? "" : `<div class="composer-drop-hint" aria-hidden="true">${icon("attach")}Drop an image here</div>`}
       ${localItem ? '<div id="localItemChip"><span id="localItemLabel" data-item-label>Local attachment</span><button class="btn sm" type="button" aria-label="Remove attachment">Remove</button></div>' : ""}
       ${localItem ? "" : `<div id="windowContextChip" hidden>
-        <div class="window-context-label"><b id="windowContextLabel"></b><span>Included for the next message</span></div>
-        <button type="button" class="btn sm" aria-label="Remove window context">Remove</button>
+        <div class="window-context-label"><b id="windowContextLabel"></b><span>${TH("Included for the next message")}</span></div>
+        <button type="button" class="btn sm" aria-label="${TH("Remove window context")}">${TH("Remove")}</button>
       </div>
       <div id="windowContextActions" class="chat-detail-actions" hidden>
-        <button type="button" class="btn sm" data-context-question="Summarize this window.">Summarize</button>
-        <button type="button" class="btn sm" data-context-question="What are the main points I should know from this window?">Find key points</button>
-        <button type="button" class="btn sm" data-context-kind="pdf" data-context-question="Find one short, relevant quote from this document.">Find a quote</button>
-        <button type="button" class="btn sm" data-context-kind="message" data-context-question="Draft a reply based on this window.">Draft a reply</button>
+        <button type="button" class="btn sm" data-context-question="${TH("Summarize this window.")}">${TH("Summarize")}</button>
+        <button type="button" class="btn sm" data-context-question="${TH("What are the main points I should know from this window?")}">${TH("Find key points")}</button>
+        <button type="button" class="btn sm" data-context-kind="pdf" data-context-question="${TH("Find one short, relevant quote from this document.")}">${TH("Find a quote")}</button>
+        <button type="button" class="btn sm" data-context-kind="message" data-context-question="${TH("Draft a reply based on this window.")}">${TH("Draft a reply")}</button>
       </div>`}
-      <textarea id="hubq" aria-label="Ask Capy" aria-describedby="${localItem ? "localItemLabel draftSourcePolicy" : "draftSourcePolicy"}" rows="2" placeholder="${esc(PLACEHOLDER[hub.mode] || DEFAULT_PLACEHOLDER)}"></textarea>
+      <textarea id="hubq" aria-label="${TH("Ask Capy")}" aria-describedby="${localItem ? "localItemLabel draftSourcePolicy" : "draftSourcePolicy"}" rows="2" placeholder="${esc(PLACEHOLDER[hub.mode] || DEFAULT_PLACEHOLDER)}"></textarea>
       <div class="askbar">
         ${localItem ? "" : `<div class="composer-source-controls">
-          <label class="mode-picker">${icon("chat")}<select class="compact-mode" id="compactMode" aria-label="Answer mode">${modes.map(([v, label]) => `<option value="${v}" ${hub.mode === v ? "selected" : ""}>${esc(label || capyDestinationName(v))}</option>`).join("")}</select></label>
-          <button class="btn composer-context" type="button" id="hubscr" aria-haspopup="dialog" aria-controls="windowContextReview">${icon("screen")}<span>Add current window</span></button>
+          <label class="mode-picker">${icon("chat")}<select class="compact-mode" id="compactMode" aria-label="${TH("Answer mode")}">${modes.map(([v, label]) => `<option value="${v}" ${hub.mode === v ? "selected" : ""}>${esc(label || capyDestinationName(v))}</option>`).join("")}</select></label>
+          <button class="btn composer-context" type="button" id="hubscr" aria-haspopup="dialog" aria-controls="windowContextReview">${icon("screen")}<span>${TH("Add current window")}</span></button>
         </div>`}
         <div class="row">${localItem ? "" : `<span id="hubimg"></span>
-        <button class="btn ib" type="button" id="hubatt" aria-label="Attach an image" title="Attach an image (or paste one into the box)">${icon("attach")}</button>
+        <button class="btn ib" type="button" id="hubatt" aria-label="${TH("Attach an image")}" title="${TH("Attach an image (or paste one into the box)")}">${icon("attach")}</button>
         <input type="file" id="hubfile" accept="image/*" hidden>
-        <button class="btn ib" type="button" id="hubmic" aria-label="Dictate a message" title="Dictate a message">${icon("mic")}</button>
-        <button class="btn ib" type="button" popovertarget="answerOptions" aria-label="Answer options" title="Answer options">${icon("settings")}</button>
-        <div class="answer-options" id="answerOptions" popover="auto" role="group" aria-label="Answer options">
-          <button type="button" id="hubweb" class="${hub.web ? "on" : ""}" aria-pressed="${!!hub.web}" title="Request web sources when Shield permits">${icon("globe")} Use web sources</button>
+        <button class="btn ib" type="button" id="hubmic" aria-label="${TH("Dictate a message")}" title="${TH("Dictate a message")}">${icon("mic")}</button>
+        <button class="btn ib" type="button" popovertarget="answerOptions" aria-label="${TH("Answer options")}" title="${TH("Answer options")}">${icon("settings")}</button>
+        <div class="answer-options" id="answerOptions" popover="auto" role="group" aria-label="${TH("Answer options")}">
+          <button type="button" id="hubweb" class="${hub.web ? "on" : ""}" aria-pressed="${!!hub.web}" title="${TH("Request web sources when Shield permits")}">${icon("globe")} Use web sources</button>
           <button type="button" id="hubdeep" aria-pressed="${!!hub.deep}" ${window.capyReviewModelAvailable === false ? "hidden" : ""}>${icon("brain")} Deep think</button>
           <button type="button" id="hubspk" aria-pressed="${!!hub.speak}">${icon("speaker")} Read aloud</button>
           <button type="button" id="hubtalk">${icon("talk")} ${esc(capyDestinationName("talk"))}</button>
         </div>`}
-        <button class="btn go" type="submit">Send<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button></div></div>
+        <button class="btn go" type="submit">${TH("Send")}<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button></div></div>
       <div id="attachmentStatus" class="muted" role="status"></div>
-      <p class="draft-source-policy" id="draftSourcePolicy">${localItem ? "On-device answer from the attached item" : "Checking answer sources…"}</p>
+      <p class="draft-source-policy" id="draftSourcePolicy">${localItem ? "On-device answer from the attached item" : T("Checking answer sources…")}</p>
     </form>
-    ${localItem || document.body.classList.contains("overlay") ? "" : `<nav class="home-shortcuts" aria-label="Quick access">
+    ${localItem || document.body.classList.contains("overlay") ? "" : `<nav class="home-shortcuts" aria-label="${TH("Quick access")}">
       ${["files", "meetings", "create"].map(id => `<button type="button" data-home-destination="${id}">${icon(id)}${esc(capyDestinationName(id))}</button>`).join("")}
     </nav>`}</div>
     ${localItem ? "" : `<dialog id="windowContextReview" aria-labelledby="windowContextTitle">
-        <h2 id="windowContextTitle">Add current window</h2>
-        <p id="windowContextStatus" role="status">Choose which window to include in your next question.</p>
-        <p id="windowContextConsent" class="muted" hidden>Use this window for your next message?</p>
+        <h2 id="windowContextTitle">${TH("Add current window")}</h2>
+        <p id="windowContextStatus" role="status">${TH("Choose which window to include in your next question.")}</p>
+        <p id="windowContextConsent" class="muted" hidden>${TH("Use this window for your next message?")}</p>
         <div class="chat-detail-actions">
-          <button type="button" class="btn sm go" id="confirmWindowContext" hidden>Use window</button>
-          <button type="button" class="btn sm" id="chooseWindowContext" hidden>Try again</button>
-          <button type="button" class="btn sm" id="windowContextPermission" hidden>Open Mac privacy settings</button>
-          <button type="button" class="btn sm" id="clearWindowContext" autofocus>Cancel</button>
+          <button type="button" class="btn sm go" id="confirmWindowContext" hidden>${TH("Use window")}</button>
+          <button type="button" class="btn sm" id="chooseWindowContext" hidden>${TH("Try again")}</button>
+          <button type="button" class="btn sm" id="windowContextPermission" hidden>${TH("Open Mac privacy settings")}</button>
+          <button type="button" class="btn sm" id="clearWindowContext" autofocus>${TH("Cancel")}</button>
         </div>
     </dialog>
     <dialog id="chatDetails" aria-labelledby="chatDetailsTitle">
-      <div class="chat-details-heading"><h2 id="chatDetailsTitle" tabindex="-1">Answer details</h2>
+      <div class="chat-details-heading"><h2 id="chatDetailsTitle" tabindex="-1">${TH("Answer details")}</h2>
         <div class="chat-detail-actions">
-          <button type="button" class="btn sm" id="chatDetailsDock" aria-pressed="false">Dock</button>
-          <button type="button" class="btn sm" id="chatDetailsClose" aria-label="Close answer details">×</button>
+          <button type="button" class="btn sm" id="chatDetailsDock" aria-pressed="false">${TH("Dock")}</button>
+          <button type="button" class="btn sm" id="chatDetailsClose" aria-label="${TH("Close answer details")}">×</button>
         </div></div>
-      <section><label for="chatDetailsTurn"><b>Answer to inspect</b></label>
-        <input type="search" id="chatDetailsSearch" class="hkrec" aria-label="Search conversation questions" placeholder="Search questions…">
-        <select id="chatDetailsTurn" class="hkrec"><option value="latest">Latest answer</option></select>
+      <section><label for="chatDetailsTurn"><b>${TH("Answer to inspect")}</b></label>
+        <input type="search" id="chatDetailsSearch" class="hkrec" aria-label="${TH("Search conversation questions")}" placeholder="${TH("Search questions…")}">
+        <select id="chatDetailsTurn" class="hkrec"><option value="latest">${TH("Latest answer")}</option></select>
         <p class="muted" id="chatDetailsAnswer"></p>
-        <button type="button" class="btn sm" id="chatDetailsJump">Jump to answer</button>
+        <button type="button" class="btn sm" id="chatDetailsJump">${TH("Jump to answer")}</button>
         <p class="muted" id="chatDetailsSourceStatus" role="status"></p></section>
-      <section><h3>Sources</h3>
+      <section><h3>${TH("Sources")}</h3>
         <p id="chatDetailsWindow" hidden></p>
-        <p class="muted" id="chatDetailsNoSources">No linked sources for this answer.</p>
+        <p class="muted" id="chatDetailsNoSources">${TH("No linked sources for this answer.")}</p>
         <ul id="chatDetailSources" class="chat-detail-sources" hidden></ul></section>
     </dialog>`}
-    ${localItem ? "" : `<details id="homeRecent" class="home-recent home-start"><summary>Recent activity</summary><div id="recentbox"></div>
-      <section id="chatImageQueue" hidden><h3>Image jobs</h3><ul class="chat-detail-sources"></ul></section>
+    ${localItem ? "" : `<details id="homeRecent" class="home-recent home-start"><summary>${TH("Recent activity")}</summary><div id="recentbox"></div>
+      <section id="chatImageQueue" hidden><h3>${TH("Image jobs")}</h3><ul class="chat-detail-sources"></ul></section>
     </details>`}<p id="chatAnnouncement" class="sr-only" role="status" aria-atomic="true"></p></div>`;
   const q = $("#hubq");
   q.value = draft ?? (localItem ? "" : hub.draft || "");
@@ -291,7 +291,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   q.focus();
   $("#chatArchiveOpen").onclick = showChatArchive;
   $("#chatNew").onclick = () => {
-    if (hub.branches.length && !confirm("Start a new chat and close the current branches?")) return;
+    if (hub.branches.length && !confirm(T("Start a new chat and close the current branches?"))) return;
     hub.branches.forEach(branch => branch.forEach(stopLive));
     hub.branches = [];
     discardChatFrom(0);
@@ -299,7 +299,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   };
   $("#chatTemporary").onclick = () => {
     if (hub.chat.length && !hub.temporary) {
-      attachmentStatus.textContent = "Start a new chat before turning on Temporary chat.";
+      attachmentStatus.textContent = T("Start a new chat before turning on Temporary chat.");
       return;
     }
     if (hub.temporary) { discardChatFrom(0); setImage(null); hub.draft = q.value = ""; }
@@ -307,7 +307,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     hub.temporary = !hub.temporary;
     $("#chatTemporary").setAttribute("aria-pressed", String(hub.temporary));
     updateDraftSourcePolicy();
-    attachmentStatus.textContent = hub.temporary ? "Temporary chat uses the local model without saved chats, web lookups, or learning." : "Temporary chat ended.";
+    attachmentStatus.textContent = hub.temporary ? T("Temporary chat uses the local model without saved chats, web lookups, or learning.") : T("Temporary chat ended.");
     renderConv();
     q.focus({preventScroll:true});
   };
@@ -324,7 +324,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     const message = hub.chat.findLast(item => item.request && !item.request.signal.aborted);
     if (!message) return;
     message.request.abort();
-    message.html = mdLite(message.content) + '<p class="muted" role="status">Reply stopped.</p>';
+    message.html = mdLite(message.content) + `<p class="muted" role="status">${TH("Reply stopped.")}</p>`;
     renderConv(message);
     q.focus({preventScroll:true});
   };
@@ -358,10 +358,10 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     try {
       const image = await load();
       if (!current()) return;
-      if (image === null) { attachmentStatus.textContent = "Attachment cancelled."; return; }
+      if (image === null) { attachmentStatus.textContent = T("Attachment cancelled."); return; }
       if (!/^data:image\/(?:png|jpeg|webp);base64,/i.test(image || "")) throw Error();
       setImage(image);
-      attachmentStatus.textContent = "Image attached.";
+      attachmentStatus.textContent = T("Image attached.");
     } catch {
       if (current()) attachmentStatus.textContent = failure;
     } finally {
@@ -372,7 +372,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     const image = await shrinkImage(file);
     if (!preview) return image;
     return previewChatAttachment(image, file.name);
-  }, "Reading image…", "Couldn’t read or attach that image.");
+  }, T("Reading image…"), T("Couldn’t read or attach that image."));
   $("#hubfile").addEventListener("change", e => {
     const file = e.target.files[0];
     e.target.value = "";
@@ -401,7 +401,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     event.preventDefault();
     const [file] = event.dataTransfer.files;
     if (file.type.startsWith("image/")) attachFile(file, true);
-    else attachmentStatus.textContent = "Use Files to ask about documents. This attachment accepts images.";
+    else attachmentStatus.textContent = T("Use Files to ask about documents. This attachment accepts images.");
   });
   q.addEventListener("paste", e => {
     const file = [...(e.clipboardData?.files || [])].find(x => x.type.startsWith("image/"));
@@ -415,7 +415,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     const msg = hub.chat[Number(button.dataset.reuseTurn)];
     if (!msg?.retry) return;
     if (q.value.trim() || hub.image || attaching) {
-      attachmentStatus.textContent = "Send or clear your current draft before reusing this question.";
+      attachmentStatus.textContent = T("Send or clear your current draft before reusing this question.");
       q.focus();
       return;
     }
@@ -425,7 +425,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     // A window question asks about the window again. Its source can be used only once, so Capy checks the
     // current window and you confirm it, as when you first added it.
     if (msg.retry.window) {
-      attachmentStatus.textContent = "Confirm the window to ask about it again.";
+      attachmentStatus.textContent = T("Confirm the window to ask about it again.");
       q.openWindowContext();
     }
   });
@@ -452,7 +452,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     setTimeout(() => {
       if (revision !== navRevision || !q.isConnected || hub.chat.length || q.value.trim() || hub.image || windowContext.active()) return;
       localStorage.mrBriefed = today;
-      handle("Good morning", "auto");
+      handle("Good morning", "auto")  // the server recognizes this English phrase;
     }, 300);
   }
 }
@@ -464,7 +464,7 @@ async function renderRecent() {
   const version = String(Number(box.dataset.load || 0) + 1);
   box.dataset.load = version;
   const current = () => box.isConnected && details.open && box.dataset.load === version;
-  box.innerHTML = '<span class="muted" role="status">Loading recent activity…</span>';
+  box.innerHTML = `<span class="muted" role="status">${TH("Loading recent activity…")}</span>`;
   let incomplete = false;
   const read = async path => {
     try {
@@ -485,7 +485,7 @@ async function renderRecent() {
   if (!current()) return;
   const row = (attr, id, art, name, where) => `<button type="button" class="doc" data-${attr}="${esc(id)}">${art}<span class="body"><span class="name">${esc(name)}</span><span class="where">${esc(where)}</span></span></button>`;
   const cards = images.slice(0, 2).map(i => row("gen", i.name,
-    `<img src="/api/create/img/${encodeURIComponent(i.name)}" alt="" width="44" height="44">`, i.prompt || i.name, "Created image"));
+    `<img src="/api/create/img/${encodeURIComponent(i.name)}" alt="" width="44" height="44">`, i.prompt || i.name, T("Created image")));
   if (typeof status?.lock?.locked !== "boolean") incomplete = true;
   const canReadPrivate = status?.lock?.locked === false && !box.dataset.locked;
   if (canReadPrivate) {
@@ -500,9 +500,9 @@ async function renderRecent() {
   }
   const locked = status?.lock?.locked || box.dataset.locked;
   box.innerHTML = (cards.length ? `<div class="recent">${cards.join("")}</div>` : "") +
-    (locked ? '<p class="muted">Unlock Capy to see recent meetings and copies.</p>' : "") +
-    (incomplete ? '<p role="status">Some recent activity couldn’t be loaded.</p><button type="button" class="btn" data-recent-retry>Try again</button>'
-      : !cards.length && !locked ? '<span role="status">No recent activity.</span>' : "");
+    (locked ? `<p class="muted">${TH("Unlock Capy to see recent meetings and copies.")}</p>` : "") +
+    (incomplete ? `<p role="status">${TH("Some recent activity couldn’t be loaded.")}</p><button type="button" class="btn" data-recent-retry>${TH("Try again")}</button>`
+      : !cards.length && !locked ? `<span role="status">${TH("No recent activity.")}</span>` : "");
   box.querySelector("[data-recent-retry]")?.addEventListener("click", () => { details.querySelector("summary").focus(); renderRecent(); });
   box.querySelectorAll("[data-meet]").forEach(e => e.onclick = () => showMeeting(e.dataset.meet));
   box.querySelectorAll("[data-clipgo]").forEach(e => e.onclick = () => showClipboard("", +e.dataset.clipgo));
@@ -542,7 +542,7 @@ function setImage(dataUrl) {
   }
   slot.querySelector("button")?.addEventListener("click", () => {
     setImage(null);
-    $("#attachmentStatus").textContent = "Image removed.";
+    $("#attachmentStatus").textContent = T("Image removed.");
     $("#hubatt").focus();
   });
   updateDraftSourcePolicy();
@@ -552,11 +552,11 @@ function previewChatAttachment(image, name) {
   return new Promise(resolve => {
     const dialog = document.createElement("dialog");
     dialog.id = "chatAttachmentPreview";
-    dialog.setAttribute("aria-label", "Preview attachment");
-    dialog.innerHTML = `<form method="dialog"><h2>Preview attachment</h2><p>${esc(name)}</p>
-      <img alt="Selected attachment" style="max-width:min(75vw,600px);max-height:60vh">
-      <div class="chat-detail-actions"><button class="btn" value="cancel">Cancel</button>
-      <button class="btn primary" value="attach">Attach image</button></div></form>`;
+    dialog.setAttribute("aria-label", T("Preview attachment"));
+    dialog.innerHTML = `<form method="dialog"><h2>${TH("Preview attachment")}</h2><p>${esc(name)}</p>
+      <img alt="${TH("Selected attachment")}" style="max-width:min(75vw,600px);max-height:60vh">
+      <div class="chat-detail-actions"><button class="btn" value="cancel">${TH("Cancel")}</button>
+      <button class="btn primary" value="attach">${TH("Attach image")}</button></div></form>`;
     dialog.querySelector("img").src = image;
     dialog.addEventListener("close", () => { dialog.remove(); resolve(dialog.returnValue === "attach" ? image : null); }, {once:true});
     document.body.append(dialog);
@@ -565,11 +565,11 @@ function previewChatAttachment(image, name) {
 }
 
 function failedReply(msg, error, question, mode, image = null) {
-  const message = error.message || "The request failed.";
+  const message = error.message || T("The request failed.");
   msg.spoken = message;
   msg.retry = {question, mode, image, window: !!msg.generation?.windowSource};
   const partial = msg.content ? mdLite(msg.content) + "<br>" : "";
-  msg.html = partial + `<p role="status">${esc(message)}</p><button type="button" class="btn" data-reuse-turn="${hub.chat.indexOf(msg)}">Edit and retry</button>`;
+  msg.html = partial + `<p role="status">${esc(message)}</p><button type="button" class="btn" data-reuse-turn="${hub.chat.indexOf(msg)}">${TH("Edit and retry")}</button>`;
   renderConv();
 }
 
@@ -608,11 +608,11 @@ async function showChatArchive() {
   const dialog = document.createElement("dialog");
   dialog.id = "chatArchiveDialog";
   dialog.setAttribute("aria-labelledby", "chatArchiveTitle");
-  dialog.innerHTML = `<div class="chat-details-heading"><h2 id="chatArchiveTitle">Saved chats</h2>
-    <button class="btn sm" type="button" data-close>Close</button></div>
-    <form><label>Title <input class="hkrec" name="title" maxlength="100" required></label>
-      <button class="btn" type="submit">Save current chat</button></form>
-    <label>Search saved chats <input type="search" class="hkrec" maxlength="200"></label>
+  dialog.innerHTML = `<div class="chat-details-heading"><h2 id="chatArchiveTitle">${TH("Saved chats")}</h2>
+    <button class="btn sm" type="button" data-close>${TH("Close")}</button></div>
+    <form><label>${TH("Title")} <input class="hkrec" name="title" maxlength="100" required></label>
+      <button class="btn" type="submit">${TH("Save current chat")}</button></form>
+    <label>${TH("Search saved chats")} <input type="search" class="hkrec" maxlength="200"></label>
     <p class="muted" role="status"></p><ul class="chat-detail-sources"></ul>`;
   const form = dialog.querySelector("form"), list = dialog.querySelector("ul");
   const status = dialog.querySelector("[role=status]");
@@ -631,17 +631,17 @@ async function showChatArchive() {
     if (!active() || version !== loadVersion || query !== search.value.trim()) return;
     list.innerHTML = chats.map(chat => `<li><b>${esc(chat.title)}</b>
       <div class="chat-detail-actions">
-      <button type="button" class="btn sm" data-action="open" data-id="${esc(chat.id)}">Open</button>
-      <button type="button" class="btn sm" data-action="copy" data-id="${esc(chat.id)}">Copy transcript</button>
-      <button type="button" class="btn sm" data-action="delete" data-id="${esc(chat.id)}">Delete</button></div></li>`).join("");
-    if (!chats.length) list.innerHTML = query ? "<li>No matching saved conversations.</li>" : "<li>No saved conversations.</li>";
+      <button type="button" class="btn sm" data-action="open" data-id="${esc(chat.id)}">${TH("Open")}</button>
+      <button type="button" class="btn sm" data-action="copy" data-id="${esc(chat.id)}">${TH("Copy transcript")}</button>
+      <button type="button" class="btn sm" data-action="delete" data-id="${esc(chat.id)}">${TH("Delete")}</button></div></li>`).join("");
+    if (!chats.length) list.innerHTML = `<li>${query ? TH("No matching saved conversations.") : TH("No saved conversations.")}</li>`;
   }
-  search.addEventListener("input", debounce(() => loadList().catch(() => { if (active()) status.textContent = "Couldn’t search saved chats."; }), 220));
+  search.addEventListener("input", debounce(() => loadList().catch(() => { if (active()) status.textContent = T("Couldn’t search saved chats."); }), 220));
   form.addEventListener("submit", async event => {
     event.preventDefault();
     if (hub.temporary) return;
     if (hub.chat.some(message => message.pending)) {
-      status.textContent = "Wait for the current reply before saving.";
+      status.textContent = T("Wait for the current reply before saving.");
       return;
     }
     const button = form.querySelector("button");
@@ -650,9 +650,9 @@ async function showChatArchive() {
       const messages = hub.chat.map(({role, content}) => ({role, content}));
       await api("/api/chat-archive", {action:"save", title:form.elements.title.value, messages});
       form.reset();
-      status.textContent = "Chat saved.";
+      status.textContent = T("Chat saved.");
       await loadList();
-    } catch { status.textContent = "Couldn’t save this chat."; }
+    } catch { status.textContent = T("Couldn’t save this chat."); }
     finally { button.disabled = false; }
   });
   list.addEventListener("click", async event => {
@@ -660,15 +660,15 @@ async function showChatArchive() {
     if (!button || !active()) return;
     const {action, id} = button.dataset;
     if (action === "open" && (hub.chat.length || hub.temporary)) {
-      status.textContent = "Start a regular new chat before opening a saved conversation.";
+      status.textContent = T("Start a regular new chat before opening a saved conversation.");
       return;
     }
-    if (action === "delete" && !confirm("Permanently delete this saved conversation?")) return;
+    if (action === "delete" && !confirm(T("Permanently delete this saved conversation?"))) return;
     button.disabled = true;
     try {
       if (action === "delete") {
         await api("/api/chat-archive", {action, id});
-        status.textContent = "Saved chat deleted.";
+        status.textContent = T("Saved chat deleted.");
         await loadList();
         return;
       }
@@ -677,7 +677,7 @@ async function showChatArchive() {
       if (action === "copy") {
         const text = chat.messages.map(message => (message.role === "user" ? "You: " : "Capy: ") + message.content).join("\n\n");
         await navigator.clipboard.writeText(text);
-        status.textContent = "Transcript copied.";
+        status.textContent = T("Transcript copied.");
         return;
       }
       if (hub.chat.length) return;
@@ -685,11 +685,11 @@ async function showChatArchive() {
       dialog.close();
       renderConv();
       $("#hubq")?.focus({preventScroll:true});
-    } catch { status.textContent = "Couldn’t complete that saved chat action."; }
+    } catch { status.textContent = T("Couldn’t complete that saved chat action."); }
     finally { button.disabled = false; }
   });
   try { await loadList(); }
-  catch { if (active()) status.textContent = "Couldn’t load saved chats."; }
+  catch { if (active()) status.textContent = T("Couldn’t load saved chats."); }
 }
 
 async function handleVision(q, image) {
@@ -715,7 +715,7 @@ async function finishAnswer(msg, run, q, mode, image, readAloud) {
     msg.request = null;
     if (hub.chat.includes(msg)) {
       renderConv(msg);
-      if ($("#chatAnnouncement")) $("#chatAnnouncement").textContent = stopped ? "Reply stopped." : "Capy’s reply is ready.";
+      if ($("#chatAnnouncement")) $("#chatAnnouncement").textContent = stopped ? T("Reply stopped.") : T("Capy’s reply is ready.");
       if (!stopped && readAloud) speak(msg.spoken || msg.content);
     }
     const reply = String(msg.spoken || msg.content || "").slice(0, 400);

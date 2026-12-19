@@ -94,7 +94,7 @@ function snapshotImageUrl(id, capturedAt, thumbnail = false) {
 }
 
 async function readToolAnswer(response, render) {
-  if (!response.ok || !response.body) throw new Error("Answer unavailable");
+  if (!response.ok || !response.body) throw new Error(T("Answer unavailable"));
   const reader = response.body.getReader(), decoder = new TextDecoder();
   let answer = "";
   for (;;) {
@@ -104,7 +104,7 @@ async function readToolAnswer(response, render) {
     render(answer);
   }
   answer += decoder.decode();
-  if (!answer.trim()) throw new Error("Empty answer");
+  if (!answer.trim()) throw new Error(T("Empty answer"));
   render(answer);
   return answer;
 }
@@ -149,13 +149,13 @@ function historyFilterSummary(f = historyFilter) {
 // The app, website and date fields shared by the History page and search results.
 function historyFilterFields(f = historyFilter) {
   const custom = Boolean(f.from || f.to);
-  return `<label>App <input name="app" class="hkrec" maxlength="120" list="historyApps" placeholder="Any app" value="${esc(f.app)}"></label>
-      <label>Website <input name="site" class="hkrec" maxlength="253" list="historySites" placeholder="Any website" value="${esc(f.site)}"
+  return `<label>${TH("App")} <input name="app" class="hkrec" maxlength="120" list="historyApps" placeholder="${TH("Any app")}" value="${esc(f.app)}"></label>
+      <label>${TH("Website")} <input name="site" class="hkrec" maxlength="253" list="historySites" placeholder="${TH("Any website")}" value="${esc(f.site)}"
         autocapitalize="off" spellcheck="false"></label>
-      <label>Period <select name="days" class="hkrec">${[[0,"Any time"],[1,"Last day"],[7,"Last week"],[30,"Last month"],["custom","Choose dates"]].map(([value,label]) =>
+      <label>${TH("Period")} <select name="days" class="hkrec">${[[0,T("Any time")],[1,T("Last day")],[7,T("Last week")],[30,T("Last month")],["custom",T("Choose dates")]].map(([value,label]) =>
         `<option value="${value}" ${(custom ? value === "custom" : f.days === value) ? "selected" : ""}>${label}</option>`).join("")}</select></label>
-      <span class="history-dates" ${custom ? "" : "hidden"}><label>From <input name="from" type="date" class="hkrec" value="${esc(f.from)}"></label>
-      <label>To <input name="to" type="date" class="hkrec" value="${esc(f.to)}"></label></span>
+      <span class="history-dates" ${custom ? "" : "hidden"}><label>${TH("From")} <input name="from" type="date" class="hkrec" value="${esc(f.from)}"></label>
+      <label>${TH("To")} <input name="to" type="date" class="hkrec" value="${esc(f.to)}"></label></span>
       <datalist id="historyApps"></datalist><datalist id="historySites"></datalist>`;
 }
 function wireHistoryFilterForm(form) {
@@ -196,7 +196,7 @@ function mountWorkspaceFilters(details, kind, read, apply) {
       const state = await api("/api/workspaces", body);
       if (!details.isConnected || !details.open || version !== revision) return;
       entries = state[kind] || {};
-      select.replaceChildren(new Option("Choose a saved filter", ""), ...Object.keys(entries).sort().map(name => new Option(name, name)));
+      select.replaceChildren(new Option(T("Choose a saved filter"), ""), ...Object.keys(entries).sort().map(name => new Option(name, name)));
       status.textContent = label;
       if (!bookmarks) return;
       bookmarks.replaceChildren();
@@ -207,11 +207,11 @@ function mountWorkspaceFilters(details, kind, read, apply) {
         open.textContent = name; remove.textContent = "Remove";
         open.onclick = () => openViewer(snapshot.id, snapshot.ts);
         remove.setAttribute("aria-label", `Remove bookmark ${name}`);
-        remove.onclick = () => run("Bookmark removed.", {kind:"bookmarks", action:"remove", name});
+        remove.onclick = () => run(T("Bookmark removed."), {kind:"bookmarks", action:"remove", name});
         row.append(open, remove); bookmarks.append(row);
       }
       filterBookmarks();
-    } catch { if (details.isConnected) status.textContent = "Unlock Capy or try loading the saved filters again."; }
+    } catch { if (details.isConnected) status.textContent = T("Unlock Capy or try loading the saved filters again."); }
   };
   details.addEventListener("capy-clear-filters", () => {
     revision++; entries = {}; select.replaceChildren(); status.textContent = "";
@@ -228,11 +228,11 @@ function mountWorkspaceFilters(details, kind, read, apply) {
   details.addEventListener("capy-refresh-filters", () => { if (details.open) run(""); });
   select.onchange = () => { if (Object.hasOwn(entries, select.value)) apply(entries[select.value]); };
   details.querySelector("[data-filter-save]").onclick = () => {
-    const name = prompt("Name this filter");
-    if (name?.trim()) run("Filter saved.", {kind, action:"save", name, value:read()});
+    const name = prompt(T("Name this filter"));
+    if (name?.trim()) run(T("Filter saved."), {kind, action:"save", name, value:read()});
   };
   details.querySelector("[data-filter-remove]").onclick = () => {
-    if (select.value) run("Saved filter removed.", {kind, action:"remove", name:select.value});
+    if (select.value) run(T("Saved filter removed."), {kind, action:"remove", name:select.value});
   };
 }
 
@@ -257,13 +257,13 @@ function appendHistoryCards(list, rows) {
 async function timeline(append = false, selectedId = null) {
   if (!append) {
     setNav("timeline");
-    main.innerHTML = `<section class="history-page" aria-labelledby="historyTitle"><div class="history-head"><h1 id="historyTitle">Screen history</h1><button type="button" class="btn sm" id="historyWeek">Where my time went</button></div><details id="historyFilters"><summary>Filters and bookmarks</summary>
+    main.innerHTML = `<section class="history-page" aria-labelledby="historyTitle"><div class="history-head"><h1 id="historyTitle">${TH("Screen history")}</h1><button type="button" class="btn sm" id="historyWeek">${TH("Where my time went")}</button></div><details id="historyFilters"><summary>${TH("Filters and bookmarks")}</summary>
       <form id="historyFilterForm" class="row">${historyFilterFields()}
-      <button class="btn">Apply filter</button>${historyFiltered() ? '<button type="button" class="btn" data-filter-clear>Clear filter</button>' : ""}</form>
-      <div class="row"><select class="hkrec" data-saved-options aria-label="Saved History filters"></select><button class="btn" data-filter-save>Save filter</button><button class="btn" data-filter-remove>Remove saved filter</button></div>
-      <label>Find a bookmark <input type="search" class="hkrec" maxlength="80" data-bookmark-query></label>
-      <ul data-bookmarks class="chat-detail-sources" aria-label="Snapshot bookmarks"></ul><p role="status" data-filter-status></p></details><div class="history-list"></div>
-      <section class="rewind-dock" aria-label="Rewind history" hidden></section></section>`;
+      <button class="btn">${TH("Apply filter")}</button>${historyFiltered() ? '<button type="button" class="btn" data-filter-clear>Clear filter</button>' : ""}</form>
+      <div class="row"><select class="hkrec" data-saved-options aria-label="${TH("Saved History filters")}"></select><button class="btn" data-filter-save>${TH("Save filter")}</button><button class="btn" data-filter-remove>${TH("Remove saved filter")}</button></div>
+      <label>${TH("Find a bookmark")} <input type="search" class="hkrec" maxlength="80" data-bookmark-query></label>
+      <ul data-bookmarks class="chat-detail-sources" aria-label="${TH("Snapshot bookmarks")}"></ul><p role="status" data-filter-status></p></details><div class="history-list"></div>
+      <section class="rewind-dock" aria-label="${TH("Rewind history")}" hidden></section></section>`;
     $("#historyWeek").onclick = () => showTimeSpent("");
     const form = $("#historyFilterForm");
     const read = wireHistoryFilterForm(form);
@@ -285,7 +285,7 @@ async function timeline(append = false, selectedId = null) {
     if (!list.isConnected) return;
     more?.remove();
     if (!rows.length && !append) {
-      list.innerHTML = `<div class="empty">${filter ? "No snapshots match this filter." : "No snapshots yet. Capy Space saves one whenever your screen changes."}</div>`;
+      list.innerHTML = `<div class="empty">${filter ? T("No snapshots match this filter.") : T("No snapshots yet. Capy Space saves one whenever your screen changes.")}</div>`;
       return;
     }
     appendHistoryCards(list, rows);
@@ -322,17 +322,17 @@ async function mountRewind(dock, selectedId) {
   const firstDay = time(frames[0][1]).toDateString();
   const oneDay = firstDay === time(frames.at(-1)[1]).toDateString();
   const endLabel = ts => oneDay ? fmtTime(ts) : time(ts).toLocaleDateString([], {month:"short",day:"numeric"});
-  dock.innerHTML = `<div class="rewind-head"><b>Rewind</b><div class="rewind-moment"></div>
-    <details class="rewind-search"><summary aria-label="Search the timeline" title="Search the timeline">${icon("search")}</summary>
-      <div class="rewind-options"><input id="rwq" class="hkrec" type="search" aria-label="Find a moment" placeholder="Find a moment…">
-      <button type="button" class="btn" id="rwnext" disabled>Next match</button>
-      <small class="rewind-markers"><span>Meeting</span><span>Clipboard</span><span>Search match</span></small></div></details></div>
-    <div class="rewind-controls"><button type="button" class="rewind-preview" id="rwopen" title="Open selected snapshot" aria-label="Open selected snapshot"><img id="rwimg" alt=""></button>
+  dock.innerHTML = `<div class="rewind-head"><b>${TH("Rewind")}</b><div class="rewind-moment"></div>
+    <details class="rewind-search"><summary aria-label="${TH("Search the timeline")}" title="${TH("Search the timeline")}">${icon("search")}</summary>
+      <div class="rewind-options"><input id="rwq" class="hkrec" type="search" aria-label="${TH("Find a moment")}" placeholder="${TH("Find a moment…")}">
+      <button type="button" class="btn" id="rwnext" disabled>${TH("Next match")}</button>
+      <small class="rewind-markers"><span>${TH("Meeting")}</span><span>${TH("Clipboard")}</span><span>${TH("Search match")}</span></small></div></details></div>
+    <div class="rewind-controls"><button type="button" class="rewind-preview" id="rwopen" title="${TH("Open selected snapshot")}" aria-label="${TH("Open selected snapshot")}"><img id="rwimg" alt=""></button>
     <div class="rewind-track"><div class="rewind-selection"><b id="rwwhen"></b><span id="rwapp"></span></div>
     <div class="rewind-line"><canvas aria-hidden="true"></canvas><span class="rewind-cursor" aria-hidden="true"></span>
-    <input id="rwr" aria-label="Snapshot timeline" type="range" min="0" max="${frames.length - 1}" value="${pos.get(selectedId) ?? frames.length - 1}"></div>
+    <input id="rwr" aria-label="${TH("Snapshot timeline")}" type="range" min="0" max="${frames.length - 1}" value="${pos.get(selectedId) ?? frames.length - 1}"></div>
     <div class="rewind-ends" aria-hidden="true"><span>${esc(endLabel(frames[0][1]))}</span><span>${esc(endLabel(frames.at(-1)[1]))}</span></div></div>
-    <button class="btn rewind-play" id="rwplay" type="button" aria-label="Play history" title="Play history">${icon("play")}</button></div>`;
+    <button class="btn rewind-play" id="rwplay" type="button" aria-label="${TH("Play history")}" title="${TH("Play history")}">${icon("play")}</button></div>`;
   dock.hidden = false;
   const get = selector => dock.querySelector(selector);
   const range = get("#rwr"), canvas = get("canvas"), play = get("#rwplay"), query = get("#rwq"), next = get("#rwnext");
@@ -429,13 +429,13 @@ async function mountRewind(dock, selectedId) {
   }
   function stop() {
     clearInterval(playing); playing = 0;
-    play.innerHTML = icon("play"); play.title = "Play history"; play.setAttribute("aria-label", play.title);
+    play.innerHTML = icon("play"); play.title = T("Play history"); play.setAttribute("aria-label", play.title);
   }
   play.disabled = frames.length < 2;
   play.onclick = () => {
     if (playing) return stop();
     if (+range.value === frames.length - 1) select(0);
-    play.innerHTML = icon("pause"); play.title = "Pause history"; play.setAttribute("aria-label", play.title);
+    play.innerHTML = icon("pause"); play.title = T("Pause history"); play.setAttribute("aria-label", play.title);
     playing = setInterval(() => {
       if (!dock.isConnected) return stop();
       select(+range.value + 1);
@@ -449,7 +449,7 @@ async function mountRewind(dock, selectedId) {
   query.oninput = () => {
     clearTimeout(debounceId);
     const version = ++searchVersion, term = query.value.trim();
-    matches = []; next.disabled = true; next.textContent = "Next match"; draw();
+    matches = []; next.disabled = true; next.textContent = T("Next match"); draw();
     if (!term) return;
     debounceId = setTimeout(async () => {
       try {
@@ -457,10 +457,10 @@ async function mountRewind(dock, selectedId) {
         if (!dock.isConnected || version !== searchVersion) return;
         matches = hits.map(h => pos.get(h.id)).filter(i => i !== undefined).sort((a,b) => a-b);
         next.disabled = !matches.length;
-        next.textContent = matches.length ? `Next match (${matches.length})` : "No matches";
+        next.textContent = matches.length ? `Next match (${matches.length})` : T("No matches");
         draw();
       } catch {
-        if (dock.isConnected && version === searchVersion) next.textContent = "Search unavailable";
+        if (dock.isConnected && version === searchVersion) next.textContent = T("Search unavailable");
       }
     }, 300);
   };
@@ -476,15 +476,15 @@ async function mountRewind(dock, selectedId) {
 
 // ---------------------------------------------------------------- search / ask
 async function doSearch(q) {
-  main.innerHTML = `<div class="empty"><span class="spinner"></span>Searching…</div>`;
+  main.innerHTML = `<div class="empty"><span class="spinner"></span>${TH("Searching…")}</div>`;
   const pending = main.firstElementChild;
   let rows;
   try { rows = await api(`/api/search?q=${encodeURIComponent(q)}${historyFilterQuery()}`); }
-  catch { if (pending.isConnected) pending.textContent = "Couldn’t search History. Check the filter and try again."; return; }
+  catch { if (pending.isConnected) pending.textContent = T("Couldn’t search History. Check the filter and try again."); return; }
   if (!pending.isConnected) return;
   const summary = historyFilterSummary();
-  const filters = `<details class="search-filters" ${summary ? "open" : ""}><summary>${summary ? `Filtered: ${esc(summary)}` : "Filter by app, website or date"}</summary>
-    <form class="row" data-search-filter>${historyFilterFields()}<button class="btn">Apply</button>${summary ? '<button type="button" class="btn" data-filter-clear>Clear</button>' : ""}</form></details>`;
+  const filters = `<details class="search-filters" ${summary ? "open" : ""}><summary>${summary ? `Filtered: ${esc(summary)}` : T("Filter by app, website or date")}</summary>
+    <form class="row" data-search-filter>${historyFilterFields()}<button class="btn">${TH("Apply")}</button>${summary ? '<button type="button" class="btn" data-filter-clear>Clear</button>' : ""}</form></details>`;
   const badge = (m) => `<span class="badge ${m}">${m === "both" ? "keyword + meaning" : m}</span>`;
   const within = summary ? " with this filter" : "";
   main.innerHTML = filters + (rows.length
@@ -496,17 +496,17 @@ async function doSearch(q) {
 }
 
 async function doAsk(q) {
-  main.innerHTML = `<div class="answer"><span class="spinner"></span>Searching saved history…</div>`;
+  main.innerHTML = `<div class="answer"><span class="spinner"></span>${TH("Searching saved history…")}</div>`;
   const pending = main.firstElementChild;
   try {
     const r = await api("/api/ask", { q });
     if (!pending.isConnected) return;
     const text = esc(r.answer).replace(/\[#(\d+)\]/g, (m, id) => `<a data-id="${id}">[#${id}]</a>`);
-    const foot = r.seconds ? `<div class="foot">Answered from saved history</div>` : "";
+    const foot = r.seconds ? `<div class="foot">${TH("Answered from saved history")}</div>` : "";
     main.innerHTML = `<div class="answer">${text}${foot}</div>` +
-      (r.sources?.length ? `<h2>Snapshots used</h2><div class="grid">${r.sources.map((f) => card(f, `<span class="badge">#${f.id}</span>`)).join("")}</div>` : "");
+      (r.sources?.length ? `<h2>${TH("Snapshots used")}</h2><div class="grid">${r.sources.map((f) => card(f, `<span class="badge">#${f.id}</span>`)).join("")}</div>` : "");
   } catch (e) {
-    if (pending.isConnected) pending.textContent = "Couldn’t answer the History question. Try again.";
+    if (pending.isConnected) pending.textContent = T("Couldn’t answer the History question. Try again.");
   }
 }
 
@@ -516,7 +516,7 @@ const fmtSize = (b) => b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, M
 const fmtDate = (ts) => new Date(ts * 1000).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
 
 async function doFiles(q) {
-  main.innerHTML = `<div class="empty"><span class="spinner"></span>Searching your files…</div>`;
+  main.innerHTML = `<div class="empty"><span class="spinner"></span>${TH("Searching your files…")}</div>`;
   const [r, st] = await Promise.all([api(`/api/files?q=${encodeURIComponent(q)}`), api("/api/files/status")]);
   const badge = (m) => `<span class="badge ${m === "both" ? "both" : m === "meaning" || m === "looks like" ? "meaning" : ""}">${m === "both" ? "keyword + meaning" : esc(m)}</span>`;
   let html = "";
@@ -529,7 +529,7 @@ async function doFiles(q) {
           <div class="where">${esc(f.folder)} · ${fmtSize(f.size)} · ${fmtDate(f.mtime)} · ${badge(f.match)}</div>
           ${f.snippet ? `<div class="snip">${esc(f.snippet).replace(/\[\[/g, "<mark>").replace(/\]\]/g, "</mark>")}</div>` : ""}
         </div>
-        <div class="acts"><button class="btn" data-open="${f.id}">Open</button><button class="btn" data-reveal="${f.id}">Show in folder</button></div>
+        <div class="acts"><button class="btn" data-open="${f.id}">${TH("Open")}</button><button class="btn" data-reveal="${f.id}">${TH("Show in folder")}</button></div>
       </div>`).join("") + `</div>`;
   }
   if (r.images.length) {
@@ -538,8 +538,8 @@ async function doFiles(q) {
         <img loading="lazy" src="/api/files/thumb/${f.id}" alt="">
         <div class="meta"><div class="t"><span>${fmtDate(f.mtime)}</span>${badge(f.match)}</div>
         <div class="title">${esc(f.name)}</div>
-        <div class="t"><span></span><span><button class="btn" data-editfile="${f.id}" data-name="${esc(f.name)}" style="padding:3px 9px;font-size:12px">Edit</button>
-        <button class="btn" data-upscale="${f.id}" style="padding:3px 9px;font-size:12px">Upscale</button></span></div></div></div>`).join("") + `</div>`;
+        <div class="t"><span></span><span><button class="btn" data-editfile="${f.id}" data-name="${esc(f.name)}" style="padding:3px 9px;font-size:12px">${TH("Edit")}</button>
+        <button class="btn" data-upscale="${f.id}" style="padding:3px 9px;font-size:12px">${TH("Upscale")}</button></span></div></div></div>`).join("") + `</div>`;
   }
   const idx = st.state === "indexing" ? ` · indexing ${st.done}/${st.total} (${esc(st.current)})` : st.total ? ` · ${st.total} files indexed` : "";
   main.innerHTML = (html || `<div class="empty">No files match “${esc(q)}”.</div>`) +

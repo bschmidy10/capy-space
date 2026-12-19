@@ -180,13 +180,13 @@ async function conversation(page) {
   assert.ok(await apply.isDisabled());
   await page.evaluate(() => { hub.chat.push({role:"user",content:"Another turn"}); renderConv(); });
   await page.evaluate(() => commit());
-  await textIs(page,".sres","Applied");
-  await card.getByRole("button", {name:"Open Settings page"}).press("Enter");
-  await textIs(page, ".card.setting", "Couldn’t open Settings");
+  await textIs(page,".sres","Changed from Light to Dark.");
+  await card.getByRole("button", {name:"Open Device settings"}).press("Enter");
+  await textIs(page, ".card.setting", "Couldn’t open Device settings");
   await page.evaluate(async () => { await showPrefs(); await showHome(); });
   const undo = card.getByRole("button",{name:"Undo"});
   await undo.press("Space"); await textIs(page, ".card.setting", "Couldn’t undo");
-  await undo.press("Enter"); await textIs(page, ".sres", "Restored to light");
+  await undo.press("Enter"); await textIs(page, ".sres", "Back to Light.");
   assert.equal(await page.evaluate(() => applyCount), 3);
   await checkLayout(page,"#conv,.msg.ai,.card.setting");
 
@@ -640,6 +640,13 @@ async function screenshots(page) {
     await page.evaluate(platform => {
       window.$ = s => document.querySelector(s);
       window.main = $("main"); window.navRevision = 0;
+      // Shell helpers from ui.js and app.js, which this fixture doesn't load.
+      window.capyDestinationName = id => ({home:"Ask Capy", timeline:"Screen history", files:"Files", create:"Image Creator",
+        meetings:"Meeting notes", talk:"Voice conversation", settings:"Device settings"})[id] || "";
+      window.capyOnScreen = () => !document.hidden;
+      window.schedulePoll = (task, ms) => { const timer = setInterval(task, ms); return {stop: () => clearInterval(timer), now() {}}; };
+      window.showActionError = (control, error, fallback) => control?.after(String(error?.message || fallback));
+      window.reportError = (error, target, fallback) => { if (target) target.textContent = error?.message || fallback; };
       window.setNav = () => ++navRevision;
       window.meetingRoute = () => null;
       window.icon = window.capy = () => "";

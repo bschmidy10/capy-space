@@ -13,7 +13,7 @@ function showViewerFrame(f) {
   if (bookmarkStatus) bookmarkStatus.textContent = "";
   const image = document.createElement("img");
   image.id = "vimg";
-  image.alt = "Screen snapshot";
+  image.alt = T("Screen snapshot");
   image.src = snapshotImageUrl(f.id, f.ts);
   $("#viewerStage").replaceChildren(image);
   $("#vwhen").textContent = fmtFull(f.ts);
@@ -72,14 +72,14 @@ function updatePrefsShield() {
   const state = shieldIndicator.dataset.state || "unknown";
   if (card.dataset.state === state) return;
   card.dataset.state = state;
-  $("#prefShieldState").textContent = {on:"Protection on", off:"Protection off", unknown:"Protection unverified"}[state];
+  $("#prefShieldState").textContent = {on:T("Protection on"), off:T("Protection off"), unknown:T("Protection unverified")}[state];
 }
 
 function displayShield(policy) {
   const previous = confirmedShield;
   confirmedShield = policy?.healthy === true && typeof policy.enabled === "boolean" ? policy.enabled : null;
   const state = confirmedShield === true ? "on" : confirmedShield === false ? "off" : "unknown";
-  const label = confirmedShield === null ? "Shield unverified" : "Shield " + state;
+  const label = confirmedShield === null ? T("Shield unverified") : "Shield " + state;
   if (shieldIndicator.dataset.state !== state) {
     shieldIndicator.dataset.state = state;
     shieldIndicator.querySelector("[data-shield-icon]").innerHTML = icon(state === "on" ? "lock" : state === "off" ? "shieldoff" : "capyshield");
@@ -98,10 +98,10 @@ function displayShield(policy) {
   $("#applyShield").disabled = applyingShield || shieldSwitch.disabled || (!editingShield && confirmedShield !== null) ||
     (confirmedShield === null ? !shieldSwitch.checked : shieldSwitch.checked === confirmedShield);
   $("#shieldPolicyHelp").textContent = confirmedShield === null
-    ? "Protection could not be verified. Check that Capy is running."
+    ? T("Protection could not be verified. Check that Capy is running.")
     : confirmedShield
-      ? "Cloud plugins send only the prompts you review and approve. Sports Scores can refresh leagues you enable in Plugins. General web lookups, nearby transfers, live translation and meeting transcription are paused."
-      : "Web lookups and nearby transfers are available. To send a custom question or image to a cloud model, review the exact request and approve it.";
+      ? T("Cloud plugins send only the prompts you review and approve. Sports Scores can refresh leagues you enable in Plugins. General web lookups, nearby transfers, live translation and meeting transcription are paused.")
+      : T("Web lookups and nearby transfers are available. To send a custom question or image to a cloud model, review the exact request and approve it.");
 }
 
 function showShieldSettings() {
@@ -109,13 +109,13 @@ function showShieldSettings() {
   editingShield = false;
   main.innerHTML = `<section class="shield-settings" id="shieldSettings" aria-labelledby="appShieldTitle">
     <button type="button" class="btn" id="shieldPrefsBack">‹ Settings</button>
-    <h1 id="appShieldTitle">Capy Shield</h1>
-    <div class="policy-card"><div class="policy-title"><label><input type="checkbox" role="switch" id="shieldSwitch" disabled> Protect outgoing data</label>
-      <button type="button" class="btn go" id="applyShield" disabled>Apply</button></div>
-      <p id="shieldPolicyHelp">Checking protection on this device…</p><span id="shieldFeedback" role="status"></span></div>
-    <details class="policy-card"><summary>Advanced request review</summary>
-      <p>Inspect a locally redacted copy of your question or image and the exact request a provider would receive.</p>
-      <button type="button" class="btn" id="openShieldReview">Open request inspector</button></details></section>`;
+    <h1 id="appShieldTitle">${TH("Capy Shield")}</h1>
+    <div class="policy-card"><div class="policy-title"><label><input type="checkbox" role="switch" id="shieldSwitch" disabled> ${TH("Protect outgoing data")}</label>
+      <button type="button" class="btn go" id="applyShield" disabled>${TH("Apply")}</button></div>
+      <p id="shieldPolicyHelp">${TH("Checking protection on this device…")}</p><span id="shieldFeedback" role="status"></span></div>
+    <details class="policy-card"><summary>${TH("Advanced request review")}</summary>
+      <p>${TH("Inspect a locally redacted copy of your question or image and the exact request a provider would receive.")}</p>
+      <button type="button" class="btn" id="openShieldReview">${TH("Open request inspector")}</button></details></section>`;
   const panel = $("#shieldSettings"), toggle = $("#shieldSwitch"), apply = $("#applyShield"), feedback = $("#shieldFeedback");
   $("#shieldPrefsBack").onclick = showPrefs;
   $("#openShieldReview").onclick = () => openCapyUtility("capyshield");
@@ -133,11 +133,11 @@ function showShieldSettings() {
       applyingShield = editingShield = false;
       ++shieldCheckVersion;
       displayShield(p);
-      if (panel.isConnected) feedback.textContent = p.healthy ? "Setting saved." : "Protection requires attention.";
+      if (panel.isConnected) feedback.textContent = p.healthy ? T("Setting saved.") : T("Protection requires attention.");
     } catch {
       applyingShield = editingShield = false;
       displayShield(null);
-      if (panel.isConnected) feedback.textContent = "Could not verify the change. Check Capy’s connection and try again.";
+      if (panel.isConnected) feedback.textContent = T("Could not verify the change. Check Capy’s connection and try again.");
     }
   };
   const check = ++shieldCheckVersion;
@@ -147,18 +147,18 @@ function showShieldSettings() {
 shieldIndicator.onclick = showShieldSettings;
 
 const capturePresentation = {
-  permission: ["Access needed", "Screen Recording access needed. If Capy Space is already enabled, remove and re-add it from Applications, then reopen it."],
-  viewer: ["History viewer", "Screen recording is unavailable on this platform."],
-  unavailable: ["History unavailable", "Screen recording is unavailable on this device."],
-  settings: ["History unavailable", "Restore your Capy Space settings before resuming recording."],
+  permission: [T("Access needed"), T("Screen Recording access needed. If Capy Space is already enabled, remove and re-add it from Applications, then reopen it.")],
+  viewer: [T("History viewer"), T("Screen recording is unavailable on this platform.")],
+  unavailable: [T("History unavailable"), T("Screen recording is unavailable on this device.")],
+  settings: [T("History unavailable"), T("Restore your Capy Space settings before resuming recording.")],
   paused: ["Paused", "", "dot paused"],
-  low_power: ["Paused for energy saver", "Recording will resume when energy saver ends."],
-  idle: ["History idle", "Recording will resume when you use your computer."],
-  unchanged: ["History on", "No screen changes to save."],
-  waiting: ["History on", "Waiting for a capturable window."],
-  retrying: ["History waiting", "A capture failed. Capy Space will retry."],
-  skipped: ["History on", "Current window skipped by your privacy settings."],
-  on: ["History on", "", "dot rec"],
+  low_power: [T("Paused for energy saver"), T("Recording will resume when energy saver ends.")],
+  idle: [T("History idle"), T("Recording will resume when you use your computer.")],
+  unchanged: [T("History on"), T("No screen changes to save.")],
+  waiting: [T("History on"), T("Waiting for a capturable window.")],
+  retrying: [T("History waiting"), T("A capture failed. Capy Space will retry.")],
+  skipped: [T("History on"), T("Current window skipped by your privacy settings.")],
+  on: [T("History on"), "", "dot rec"],
 };
 const captureDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -168,20 +168,20 @@ function displayHistoryStatus(status) {
   if (Object.hasOwn(capturePresentation, mode)) {
     [label, explanation, dotClass = "dot"] = capturePresentation[mode];
   } else if (status?.capture_available === false) {
-    label = "History viewer";
+    label = T("History viewer");
   } else if (status?.paused) {
     label = "Paused";
     dotClass = "dot paused";
   } else if (status) {
     const reason = status.skip_reason;
-    if (reason === "energy saver") label = "Paused for energy saver";
+    if (reason === "energy saver") label = T("Paused for energy saver");
     else if (/Capy (?:Space|Here)/i.test(reason || "")) {
-      label = "History on";
+      label = T("History on");
       detail = " (not this window)";
     } else if (reason && reason !== "no visual change" && reason !== "no text change") {
       label = "Skipping: " + reason;
     } else {
-      label = "History on";
+      label = T("History on");
       dotClass = "dot rec";
     }
   }
@@ -201,7 +201,7 @@ function displayHistoryStatus(status) {
   summary.hidden = !explanation;
   if (status) {
     const message = lastSaved && !Number.isNaN(lastSaved.getTime())
-      ? `Last saved ${captureDateFormat.format(lastSaved)}` : "No captures saved yet";
+      ? `Last saved ${captureDateFormat.format(lastSaved)}` : T("No captures saved yet");
     if (saved.textContent !== message) saved.textContent = message;
   }
   saved.hidden = !status;
@@ -248,7 +248,7 @@ async function refreshStatus() {
     window._uiv = window._uiv || s.ui_version;
     if (s.ui_version !== window._uiv && !(typeof hub !== "undefined" && hub.chat.length) && !document.querySelector("#localItemChip, #edstage, #cstatus .spinner, #shield-custom, #capy-plugins, #shieldSettings") && !$("#hubq")?.value) location.reload();
     displayHistoryStatus(s);
-    $("#toggleLbl").textContent = s.paused ? "Resume history" : "Pause history";
+    $("#toggleLbl").textContent = s.paused ? T("Resume history") : T("Pause history");
     if ($("#toggle").dataset.paused !== (s.paused ? "1" : "") || !$("#toggle .tgl").innerHTML) $("#toggle .tgl").innerHTML = icon(s.paused ? "play" : "pause");
     $("#toggle").dataset.paused = s.paused ? "1" : "";
     const since = s.oldest ? `since ${new Date(s.oldest * 1000).toLocaleDateString()}` : "";
@@ -283,7 +283,7 @@ async function refreshStatus() {
     if (s.capture_available === false) {
       $("#stats").textContent = Number.isSafeInteger(s.frames)
         ? `${s.frames.toLocaleString()} saved snapshots · Screen capture is off in this host`
-        : "Screen capture is off in this host";
+        : T("Screen capture is off in this host");
       return;
     }
     const pw = s.power || {};
@@ -312,14 +312,14 @@ document.querySelectorAll(".modes button").forEach((b) => b.addEventListener("cl
   mode = b.dataset.mode;
   document.querySelectorAll(".modes button").forEach((x) => x.classList.toggle("on", x === b));
   $("#q").placeholder = mode === "ask" ? "Ask about anything you've seen… e.g. what was the price on that page yesterday?"
-    : mode === "files" ? "Describe the file or picture you want… e.g. old photo of a building, tax PDF from last year"
-    : "Search your screen history… (Ctrl+K)";
+    : mode === "files" ? T("Describe the file or picture you want… e.g. old photo of a building, tax PDF from last year")
+    : T("Search your screen history… (Ctrl+K)");
   $("#q").focus();
 }));
 $("#form").addEventListener("submit", (e) => {
   e.preventDefault();
   const q = $("#q").value.trim();
-  if (!q) return mode === "files" ? (main.innerHTML = `<div class="empty">Type what you're looking for.</div>`) : timeline();
+  if (!q) return mode === "files" ? (main.innerHTML = `<div class="empty">${TH("Type what you're looking for.")}</div>`) : timeline();
   (mode === "ask" ? doAsk : mode === "files" ? doFiles : doSearch)(q);
 });
 $("#q").addEventListener("input", (e) => { if (!e.target.value.trim()) timeline(); });
@@ -385,7 +385,7 @@ $("#toggle").addEventListener("click", async () => {
   try {
     await setScreenHistoryPaused(!$("#toggle").dataset.paused);
   } catch (error) {
-    feedback.textContent = error.message || "Couldn’t change screen history.";
+    feedback.textContent = error.message || T("Couldn’t change screen history.");
   }
 });
 $("#menuBtn").addEventListener("click", () => $("#menu").classList.toggle("open"));
@@ -417,16 +417,16 @@ $("#vbookmark")?.addEventListener("click", async () => {
   const snapshot = viewing;
   const status = $("#vbookmarkStatus");
   if (!snapshot || !status) return;
-  const name = prompt("Bookmark label", snapshot.title?.slice(0, 80) || "Snapshot");
+  const name = prompt(T("Bookmark label"), snapshot.title?.slice(0, 80) || "Snapshot");
   if (!name?.trim() || snapshot !== viewing) return;
   try { await api("/api/workspaces", {kind:"bookmarks", action:"save", name, id:snapshot.id, ts:snapshot.ts}); }
-  catch { if (snapshot === viewing) status.textContent = "Couldn’t save the bookmark."; return; }
-  if (snapshot === viewing) status.textContent = "Bookmark saved.";
+  catch { if (snapshot === viewing) status.textContent = T("Couldn’t save the bookmark."); return; }
+  if (snapshot === viewing) status.textContent = T("Bookmark saved.");
   $("#historyFilters")?.dispatchEvent(new Event("capy-refresh-filters"));
 });
 $("#vcopy").addEventListener("click", () => navigator.clipboard.writeText($("#vtext").textContent));
 $("#vdel").addEventListener("click", async () => {
-  if (!viewing || !confirm("Permanently delete this snapshot?")) return;
+  if (!viewing || !confirm(T("Permanently delete this snapshot?"))) return;
   const frame = viewing, request = viewerRequest, revision = navRevision;
   const next = frame.prev || frame.next;
   ++deletingFrames; syncMoment();
@@ -476,7 +476,7 @@ if (params.get("mode") === "files") document.querySelector('.modes button[data-m
 if (params.has("upscale")) { window.addEventListener("DOMContentLoaded", () => upscaleIndexed(params.get("upscale")), {once:true}); } else
 if (params.get("view") === "upscale") { showUpscale(); } else
 if (startQ && !["files","find","capyfind","askfiles"].includes(params.get("view"))) { $("#q").value = startQ; (mode === "files" ? doFiles : doSearch)(startQ); }
-else if (mode === "files") main.innerHTML = `<div class="empty">Describe the file or picture you want, then press Enter.</div>`;
+else if (mode === "files") main.innerHTML = `<div class="empty">${TH("Describe the file or picture you want, then press Enter.")}</div>`;
 else if (!params.get("view")) window.addEventListener("DOMContentLoaded", () => showHome(), {once:true});  // open on Ask Capy
 refreshStatus();
 schedulePoll(refreshStatus, 5000);  // paused while Capy is hidden; runs as soon as it shows again
