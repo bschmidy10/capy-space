@@ -22,6 +22,7 @@ import json
 import meetingroutes
 import moment
 import promiseroutes
+import recentlydeleted
 import os
 import re
 import secrets
@@ -30,6 +31,7 @@ import subprocess
 import sys
 import threading
 import time
+import trashroutes
 import trustedlocal
 import urllib.error
 import urllib.parse
@@ -320,6 +322,9 @@ def post(h, c, u, env, app):
                 return h._json({"error": "natural voice not installed"}, 404)
             wav = tts.wav_bytes(str(body.get("text", ""))[:600], str(body.get("voice") or env.cfg.get("voice_name") or "af_heart"))
             return h._send(200, wav, "audio/wav")
+        routed = trashroutes.post(h, u, body, env, app)  # before controlroutes, which owns the rest of /api/agent/
+        if routed is not trashroutes.NOT_HANDLED:
+            return routed
         routed = controlroutes.post(h, c, u, body, env, app)
         if routed is not controlroutes.NOT_HANDLED:
             return routed
@@ -447,14 +452,18 @@ def post(h, c, u, env, app):
                 capyplatform.open_path(r["path"])
             return h._json({"ok": True})
         if u.path == "/api/delete":
-            if "id" in body:
-                where, values = "id = ?", (int(body["id"]),)
-            elif "minutes" in body:
-                where, values = "ts >= ?", (time.time() - float(body["minutes"]) * 60,)
-            else:
-                return h._json({"error": "id or minutes required"}, 400)
-            with app.closing(app.db()) as history:
-                return h._json({"deleted": app.delete_frames(history, where, values)})
+            if "id" in body:  # one moment: kept in Recently deleted for 7 days
+                with app.closing(app.db()) as history:
+                    return h._json({"deleted": recentlydeleted.trash_frame(history, int(body["id"]), app.encrypt,
+                                                                           invalidate=app.VEC.invalidate),
+                                    "recoverable_days": recentlydeleted.KEEP_DAYS})
+            if "minutes" in body:  # an erasure request: permanent, including moments from then already in the bin
+                since = time.time() - float(body["minutes"]) * 60
+                with app.closing(app.db()) as history:
+                    deleted = app.delete_frames(history, "ts >= ?", (since,))
+                    recentlydeleted._purge_rows(history, app.FRAMES, "kind='moment' AND item_ts>=?", (since,))
+                    return h._json({"deleted": deleted})
+            return h._json({"error": "id or minutes required"}, 400)
         return h._send(404, b"not found", "text/plain")
     except historydb.Locked:
         return h._json({"locked": True}, 423)

@@ -8,6 +8,7 @@ import clipprivacy
 import clipstack
 import clipstore
 import json
+import recentlydeleted
 import re
 import time
 
@@ -102,12 +103,13 @@ def handle(h, method, u, qs, env, app):
                 return h._json(locked, 423)
             if cid is not None and op not in ("delete", "pin"):
                 cid = clipstore.canonical_id(c, cid)
-            if op == "clear":
+            if op == "clear":  # an erasure request: permanent, and it empties clips from Recently deleted too
                 result = {"deleted": clipstore.clear(c, body.get("keep_pinned", False))}
-            elif op == "delete":
-                if not clipstore.delete(c, cid):
+                c.execute("DELETE FROM recently_deleted WHERE kind='clip'")
+            elif op == "delete":  # one clip: kept in Recently deleted for 7 days
+                if not recentlydeleted.trash_clip(c, cid, app.encrypt, app.decrypt):
                     raise KeyError(cid)
-                result = {"ok": True}
+                result = {"ok": True, "recoverable_days": recentlydeleted.KEEP_DAYS}
             elif op == "pin":
                 key = clipstore.set_pin(c, cid, body["pinned"])
                 result = {"ok": True, "pinned": body["pinned"], "pin_key": key}

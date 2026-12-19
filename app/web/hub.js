@@ -744,12 +744,12 @@ async function showChatArchive() {
       status.textContent = T("Start a regular new chat before opening a saved conversation.");
       return;
     }
-    if (action === "delete" && !confirm(T("Permanently delete this saved conversation?"))) return;
+    if (action === "delete" && !confirm(T("Delete this saved conversation? You can restore it from Recently deleted for 7 days."))) return;
     button.disabled = true;
     try {
       if (action === "delete") {
         await api("/api/chat-archive", {action, id});
-        status.textContent = T("Saved chat deleted.");
+        status.textContent = T("Saved chat moved to Recently deleted.");
         await loadList();
         return;
       }

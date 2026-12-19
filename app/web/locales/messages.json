@@ -123,6 +123,11 @@
     "snippets.js"
    ]
   },
+  "All": {
+   "where": [
+    "recentlydeleted.js"
+   ]
+  },
   "All categories": {
    "where": [
     "toolsview.js"
@@ -1100,7 +1105,12 @@
     "meetings.js"
    ]
   },
-  "Clip deleted.": {
+  "Clip": {
+   "where": [
+    "recentlydeleted.js"
+   ]
+  },
+  "Clip moved to Recently deleted.": {
    "where": [
     "features.js"
    ]
@@ -1108,6 +1118,11 @@
   "Clip pinned.": {
    "where": [
     "features.js"
+   ]
+  },
+  "Clip restored to Clipboard.": {
+   "where": [
+    "recentlydeleted.js"
    ]
   },
   "Clip unpinned.": {
@@ -1157,6 +1172,11 @@
   "Clipboard settings": {
    "where": [
     "features.js"
+   ]
+  },
+  "Clips": {
+   "where": [
+    "recentlydeleted.js"
    ]
   },
   "Close": {
@@ -1778,6 +1798,11 @@
     "settings.js"
    ]
   },
+  "Delete everything in Recently deleted now? This can’t be undone.": {
+   "where": [
+    "recentlydeleted.js"
+   ]
+  },
   "Delete history": {
    "where": [
     "settings.js"
@@ -1798,9 +1823,19 @@
     "index.html"
    ]
   },
+  "Delete now": {
+   "where": [
+    "recentlydeleted.js"
+   ]
+  },
   "Delete recent…": {
    "where": [
     "index.html"
+   ]
+  },
+  "Delete recipe {name}": {
+   "where": [
+    "features.js"
    ]
   },
   "Delete this clip (Alt+Delete)": {
@@ -1808,9 +1843,34 @@
     "features.js"
    ]
   },
+  "Delete this saved conversation? You can restore it from Recently deleted for 7 days.": {
+   "where": [
+    "hub.js"
+   ]
+  },
   "Delete this snapshot": {
    "where": [
     "index.html"
+   ]
+  },
+  "Delete this snapshot? You can restore it from Recently deleted for 7 days.": {
+   "where": [
+    "app-status.js"
+   ]
+  },
+  "Delete {name} now": {
+   "where": [
+    "recentlydeleted.js"
+   ]
+  },
+  "Deleted for good.": {
+   "where": [
+    "recentlydeleted.js"
+   ]
+  },
+  "Deleted {when}": {
+   "where": [
+    "recentlydeleted.js"
    ]
   },
   "Deleted.": {
@@ -2004,6 +2064,11 @@
   "Empty answer": {
    "where": [
     "app.js"
+   ]
+  },
+  "Empty Recently deleted": {
+   "where": [
+    "recentlydeleted.js"
    ]
   },
   "Empty until the first round finds something to fix.": {
@@ -3452,6 +3517,11 @@
     "settings.js"
    ]
   },
+  "Nothing here. Items you delete show up for 7 days.": {
+   "where": [
+    "recentlydeleted.js"
+   ]
+  },
   "Nothing saved yet.": {
    "where": [
     "settings.js"
@@ -3520,6 +3590,11 @@
   "One app name per line": {
    "where": [
     "settings.js"
+   ]
+  },
+  "One click repeats a task that worked. Capy still asks before each change.": {
+   "where": [
+    "features.js"
    ]
   },
   "One full folder path per line. An empty list indexes no folders.": {
@@ -3801,16 +3876,6 @@
   "Permanently delete ALL screen history? This cannot be undone.": {
    "where": [
     "settings.js"
-   ]
-  },
-  "Permanently delete this saved conversation?": {
-   "where": [
-    "hub.js"
-   ]
-  },
-  "Permanently delete this snapshot?": {
-   "where": [
-    "app-status.js"
    ]
   },
   "Permissions checkup": {
@@ -4230,9 +4295,26 @@
     "settings.js"
    ]
   },
+  "Recently deleted": {
+   "where": [
+    "index.html",
+    "recentlydeleted.js",
+    "ui.js"
+   ]
+  },
+  "Recently deleted is empty.": {
+   "where": [
+    "recentlydeleted.js"
+   ]
+  },
   "Recheck and preview exact request": {
    "where": [
     "capyshield.js"
+   ]
+  },
+  "Recipe name": {
+   "where": [
+    "features.js"
    ]
   },
   "Recipient": {
@@ -4389,6 +4471,7 @@
   },
   "Rename": {
    "where": [
+    "features.js",
     "filefix.js"
    ]
   },
@@ -4479,7 +4562,13 @@
   },
   "Restore": {
    "where": [
+    "recentlydeleted.js",
     "settings.js"
+   ]
+  },
+  "Restore a snapshot, clip or saved chat you deleted in the last 7 days.": {
+   "where": [
+    "index.html"
    ]
   },
   "Restore from another file…": {
@@ -4495,6 +4584,16 @@
   "Restore your Capy Space settings before resuming recording.": {
    "where": [
     "app-status.js"
+   ]
+  },
+  "Restore {name}": {
+   "where": [
+    "recentlydeleted.js"
+   ]
+  },
+  "Restored.": {
+   "where": [
+    "recentlydeleted.js"
    ]
   },
   "Restore…": {
@@ -4597,6 +4696,11 @@
     "capyshield.js"
    ]
   },
+  "Run": {
+   "where": [
+    "features.js"
+   ]
+  },
   "Run a round now": {
    "where": [
     "settings.js"
@@ -4607,6 +4711,12 @@
     "settings.js"
    ]
   },
+  "run {count} time": {
+   "where": [
+    "features.js"
+   ],
+   "plural": "run {count} times"
+  },
   "Running the approved step…": {
    "where": [
     "features.js"
@@ -4614,6 +4724,7 @@
   },
   "Save": {
    "where": [
+    "features.js",
     "snippets.js",
     "toolsview.js"
    ]
@@ -4621,6 +4732,11 @@
   "Save a report with recent logs.": {
    "where": [
     "index.html"
+   ]
+  },
+  "Save as recipe": {
+   "where": [
+    "features.js"
    ]
   },
   "Save battery": {
@@ -4688,14 +4804,25 @@
     "settings.js"
    ]
   },
-  "Saved chat deleted.": {
+  "Saved chat": {
+   "where": [
+    "recentlydeleted.js"
+   ]
+  },
+  "Saved chat moved to Recently deleted.": {
    "where": [
     "hub.js"
    ]
   },
+  "Saved chat restored.": {
+   "where": [
+    "recentlydeleted.js"
+   ]
+  },
   "Saved chats": {
    "where": [
-    "hub.js"
+    "hub.js",
+    "recentlydeleted.js"
    ]
   },
   "Saved chats, Temporary chat and answer details": {
@@ -4728,6 +4855,11 @@
     "app.js"
    ]
   },
+  "Saved recipes": {
+   "where": [
+    "features.js"
+   ]
+  },
   "Saved to memory": {
    "where": [
     "hub-conversation.js"
@@ -4741,6 +4873,11 @@
   "Saved {size} in total.": {
    "where": [
     "filefix.js"
+   ]
+  },
+  "Saved. Find it under Saved recipes.": {
+   "where": [
+    "features.js"
    ]
   },
   "Saved. Type {trigger} in any app.": {
@@ -5166,6 +5303,7 @@
   },
   "Show": {
    "where": [
+    "recentlydeleted.js",
     "settings.js"
    ]
   },
@@ -5252,9 +5390,19 @@
     "settings.js"
    ]
   },
+  "Snapshot": {
+   "where": [
+    "recentlydeleted.js"
+   ]
+  },
   "Snapshot bookmarks": {
    "where": [
     "app.js"
+   ]
+  },
+  "Snapshot restored to Screen history.": {
+   "where": [
+    "recentlydeleted.js"
    ]
   },
   "Snapshot timeline": {
@@ -5262,9 +5410,19 @@
     "app.js"
    ]
   },
+  "Snapshots": {
+   "where": [
+    "recentlydeleted.js"
+   ]
+  },
   "Snapshots used": {
    "where": [
     "app.js"
+   ]
+  },
+  "Snapshots, clips and saved chats you delete one at a time stay here for 7 days, then Capy deletes them for good. Deleting a time range or everything at once skips this list.": {
+   "where": [
+    "recentlydeleted.js"
    ]
   },
   "Snippet": {
@@ -6488,11 +6646,23 @@
     "aiaccess.js"
    ]
   },
+  "{count} day left": {
+   "where": [
+    "recentlydeleted.js"
+   ],
+   "plural": "{count} days left"
+  },
   "{count} result": {
    "where": [
     "aiaccess.js"
    ],
    "plural": "{count} results"
+  },
+  "{count} step": {
+   "where": [
+    "features.js"
+   ],
+   "plural": "{count} steps"
   },
   "{count} tool": {
    "where": [
