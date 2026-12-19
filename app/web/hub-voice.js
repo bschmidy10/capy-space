@@ -12,6 +12,7 @@ function micIdle(b) {
 }
 function endRecording(b) {
   hub.recording = false;
+  window.setCapyMood?.("listening", false);
   hub.meter?.stop(); hub.meter = null;
   hub.micWatch?.disconnect(); hub.micWatch = null;
   micIdle(b);
@@ -25,7 +26,7 @@ async function micToggle() {
   const b = $("#hubmic");
   if (!b || b.disabled) return;
   if (!hub.recording) {
-    hub.recording = true; b.classList.add("rec"); b.innerHTML = icon("stop") + `<span style="margin-left:6px">${TH("Stop")}</span>`;
+    hub.recording = true; window.setCapyMood?.("listening", true); b.classList.add("rec"); b.innerHTML = icon("stop") + `<span style="margin-left:6px">${TH("Stop")}</span>`;
     try { await api("/api/voice/start", {}); } catch (e) { endRecording(b); return alert(e.message); }
     if (!hub.recording) return;
     if (!b.isConnected || !capyOnScreen()) return abandonRecording();

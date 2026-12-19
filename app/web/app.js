@@ -254,6 +254,20 @@ function appendHistoryCards(list, rows) {
   if (rows.length === 96) list.insertAdjacentHTML("beforeend", '<button class="btn more" id="more">Load older</button>');
 }
 
+// Screen history with no snapshots: paused, it offers to resume; otherwise it offers the apps Capy never records.
+function historyEmptyState() {
+  if (document.getElementById("toggle")?.dataset.paused) return emptyState({scene:"timeline", title:T("Screen history is paused"),
+    text:T("Capy isn’t saving snapshots right now. Resume it and your day starts showing up here."),
+    action:T("Resume screen history"), run:async event => {
+      event.currentTarget.disabled = true;
+      try { await setScreenHistoryPaused(false); } catch {}
+      timeline();
+    }});
+  return emptyState({scene:"timeline", title:T("No snapshots yet"),
+    text:T("Capy saves one whenever your screen changes. Keep working and your day shows up here."),
+    action:T("Choose apps Capy skips"), run:() => openPrefsField("prefs-privacy", "pref-exclude_processes")});
+}
+
 async function timeline(append = false, selectedId = null) {
   if (!append) {
     setNav("timeline");
@@ -285,7 +299,8 @@ async function timeline(append = false, selectedId = null) {
     if (!list.isConnected) return;
     more?.remove();
     if (!rows.length && !append) {
-      list.innerHTML = `<div class="empty">${filter ? T("No snapshots match this filter.") : T("No snapshots yet. Capy Space saves one whenever your screen changes.")}</div>`;
+      if (filter) list.innerHTML = `<div class="empty">${TH("No snapshots match this filter.")}</div>`;
+      else list.replaceChildren(historyEmptyState());
       return;
     }
     appendHistoryCards(list, rows);

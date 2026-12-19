@@ -1838,13 +1838,14 @@ def life_sources(c, embedder: Embedder, q: str) -> list[dict]:
         r = evidence.get(h["id"])
         if r:
             out.append({"type": "screen", "id": r["id"], "ts": r["ts"], "label": f"{r['app']} · {r['title']}"[:90],
-                        "text": (r["text"] or "")[:900]})
+                        "app": (r["app"] or "")[:60], "text": (r["text"] or "")[:900]})
     for p in files_passages(embedder, q, k=3):
-        out.append({"type": "file", "id": p["file_id"], "ts": p["mtime"], "page": p.get("page"),
+        out.append({"type": "file", "id": p["file_id"], "ts": p["mtime"], "page": p.get("page"), "kind": p.get("kind"),
                     "label": p["name"] + (f", page {p['page']}" if p.get("page") else ""), "text": p["text"][:900]})
     for m in [m for m in meetings.search(q, limit=2) if m.get("status") == "done" and m.get("score", 0) > 1]:
         mt = meetings.load(m["id"])
         out.append({"type": "meeting", "id": m["id"], "ts": mt["started"], "label": mt.get("title") or "Meeting",
+                    "offset": meetings.best_moment(mt, q),
                     "text": meetings.ask_context(mt, q, budget_words=350)[:2000]})
     for k in clips_search(c, embedder, q, limit=3):
         out.append({"type": "clip", "id": k["id"], "ts": k["ts"], "label": f"copied from {k['app']}", "text": (k["text"] or "")[:700]})

@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import CapyCore
+import Symbols
 
 struct CapyStatus {
     let paused: Bool
@@ -92,6 +93,11 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     private let askField = HubAskField()
     private let notice = NSTextField(wrappingLabelWithString: "")
     private let toolsGrid = NSStackView()
+    /// Capy in the header, its mood badge and the mood's word beside the brand name (see CapyMood).
+    private let moodIcon = NSImageView()
+    private let moodBadge = NSImageView()
+    private let moodCaption = NSTextField(labelWithString: "")
+    private var shownMood: CapyMood?
     private var toolsHeader: NSStackView?
     /// Shown in the full hub only (hidden for the clipboard shortcut).
     private var hubOnly: [NSView] = []
@@ -144,6 +150,8 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     var readyReply: (() -> String?)?
     /// "Reply ready — Open" was clicked: clear the dot and open Ask Capy.
     var openReply: (() -> Void)?
+    /// Capy's mood (thinking, listening, offline, asleep), from the menu-bar icon's model.
+    var mood: (() -> CapyMood)?
     /// Every status reply, so the menu-bar icon follows changes the popover sees.
     var onStatus: ((CapyStatus) -> Void)?
 
@@ -514,14 +522,22 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         let window = popover.contentViewController?.view.window
         let wasTyping = isShown && window?.firstResponder === clipboard.field.currentEditor()
         usesSolidBackground = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-        let appIcon: NSImage? = NSApp.applicationIconImage
-        let icon = NSImageView(image: appIcon ?? NSImage())
+        let icon = moodIcon
+        icon.image = NSApp.applicationIconImage ?? NSImage()
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.setAccessibilityElement(false)
         icon.translatesAutoresizingMaskIntoConstraints = false
+        moodBadge.imageScaling = .scaleProportionallyUpOrDown
+        moodBadge.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 9, weight: .bold)
+        moodBadge.setAccessibilityElement(false)
+        moodBadge.translatesAutoresizingMaskIntoConstraints = false
+        if moodBadge.superview !== icon { icon.addSubview(moodBadge) }
+        moodCaption.font = .systemFont(ofSize: 12, weight: .medium)
+        moodCaption.textColor = Self.quietText
+        shownMood = nil
         let settings = hubIconButton("gearshape", label: "Settings (⌘,)", target: self, action: #selector(openSettings))
         let more = hubIconButton("ellipsis.circle", label: "More Capy Space commands", target: self, action: #selector(openMenu))
-        let header = NSStackView(views: [icon, hubBrandLabel(), NSView(), settings, more])
+        let header = NSStackView(views: [icon, hubBrandLabel(), moodCaption, NSView(), settings, more])
         header.distribution = .fill
         header.spacing = 6
         header.setCustomSpacing(2, after: settings)
@@ -595,6 +611,10 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
             content.widthAnchor.constraint(equalToConstant: 342),
             icon.widthAnchor.constraint(equalToConstant: 20),
             icon.heightAnchor.constraint(equalToConstant: 20),
+            moodBadge.widthAnchor.constraint(equalToConstant: 11),
+            moodBadge.heightAnchor.constraint(equalToConstant: 11),
+            moodBadge.trailingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 3),
+            moodBadge.bottomAnchor.constraint(equalTo: icon.bottomAnchor, constant: 3),
         ]
         let fullWidth: [NSView] = [header, banner, replyRow, askField, toolsHeader, clipboardHeader, historyRow,
                                    historyDetail, clipboard, statusDivider, notice, footer]
@@ -691,8 +711,30 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         } else {
             replyRow.isHidden = true
         }
+        renderMood()
         renderTileStates()
         renderNotice()
+    }
+
+    /// Capy's pose in the header: dimmed while offline or asleep, a badge for the mood and its word beside the name.
+    /// The badge pulses for thinking and listening unless Reduce Motion is on; nothing else moves.
+    private func renderMood() {
+        let current = mode == .hub ? (mood?() ?? .idle) : .idle
+        guard current != shownMood else { return }
+        shownMood = current
+        moodIcon.alphaValue = current.iconAlpha
+        moodBadge.removeAllSymbolEffects()
+        moodBadge.image = current.symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
+        moodBadge.contentTintColor = current == .offline ? .secondaryLabelColor
+            : current == .asleep ? .systemIndigo : .controlAccentColor
+        moodBadge.isHidden = moodBadge.image == nil
+        moodCaption.stringValue = current.caption ?? ""
+        moodCaption.isHidden = current.caption == nil
+        moodIcon.toolTip = current.summary
+        if current.pulses && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            moodBadge.addSymbolEffect(.pulse, options: .repeating)
+        }
+        moodCaption.setAccessibilityLabel(current.summary)
     }
 
     @objc private func toggleHistory() {

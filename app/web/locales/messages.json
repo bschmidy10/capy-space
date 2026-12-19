@@ -77,6 +77,11 @@
     "hub.js"
    ]
   },
+  "Add reminder": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Add something for Capy to remember…": {
    "where": [
     "settings.js"
@@ -85,6 +90,11 @@
   "Add this to the app’s MCP settings. It contains a key: anyone with it can ask you for searches, so keep it private. Setting up another app replaces this key.": {
    "where": [
     "aiaccess.js"
+   ]
+  },
+  "Add to {app}": {
+   "where": [
+    "hub-conversation.js"
    ]
   },
   "Added to Apple Notes, in the Capy Space folder.": {
@@ -646,6 +656,7 @@
   "Cancel": {
    "where": [
     "features.js",
+    "hub-conversation.js",
     "hub.js",
     "toolsview.js"
    ]
@@ -695,9 +706,24 @@
     "hub.js"
    ]
   },
+  "Capy is asleep while screen history is paused": {
+   "where": [
+    "ui.js"
+   ]
+  },
+  "Capy is listening": {
+   "where": [
+    "ui.js"
+   ]
+  },
   "Capy is locked": {
    "where": [
     "hub-voice.js"
+   ]
+  },
+  "Capy is offline": {
+   "where": [
+    "ui.js"
    ]
   },
   "Capy is still answering": {
@@ -715,6 +741,16 @@
     "hub-voice.js"
    ]
   },
+  "Capy is thinking": {
+   "where": [
+    "ui.js"
+   ]
+  },
+  "Capy isn’t saving snapshots right now. Resume it and your day starts showing up here.": {
+   "where": [
+    "app.js"
+   ]
+  },
   "Capy leaves your Windows power plan and power mode alone.": {
    "where": [
     "settings.js"
@@ -728,6 +764,11 @@
   "Capy returned an incomplete reply. Try again.": {
    "where": [
     "hub-routing.js"
+   ]
+  },
+  "Capy saves one whenever your screen changes. Keep working and your day shows up here.": {
+   "where": [
+    "app.js"
    ]
   },
   "Capy Send": {
@@ -768,7 +809,13 @@
   },
   "Capy Space home": {
    "where": [
-    "index.html"
+    "index.html",
+    "ui.js"
+   ]
+  },
+  "Capy Space home. {mood}": {
+   "where": [
+    "ui.js"
    ]
   },
   "Capy Space is locked": {
@@ -982,6 +1029,11 @@
     "capyshield.js"
    ]
   },
+  "Choose apps Capy skips": {
+   "where": [
+    "app.js"
+   ]
+  },
   "Choose dates": {
    "where": [
     "app.js"
@@ -990,6 +1042,11 @@
   "Choose files…": {
    "where": [
     "filefix.js"
+   ]
+  },
+  "Choose folders": {
+   "where": [
+    "capyfind.js"
    ]
   },
   "Choose pictures or videos, not both, to convert together.": {
@@ -1002,9 +1059,19 @@
     "index.html"
    ]
   },
+  "Choose the folders Capy indexes, then find any file by its name or by what’s inside it.": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
   "Choose this question": {
    "where": [
     "capyshield.js"
+   ]
+  },
+  "Choose what Capy keeps": {
+   "where": [
+    "features.js"
    ]
   },
   "Choose which window to include in your next question.": {
@@ -1399,6 +1466,11 @@
     "index.html"
    ]
   },
+  "Copy text, links or images in any app and Capy keeps them here, ready to search.": {
+   "where": [
+    "features.js"
+   ]
+  },
   "Copy transcript": {
    "where": [
     "hub.js"
@@ -1422,6 +1494,11 @@
   "Couldn't start.": {
    "where": [
     "meetings.js"
+   ]
+  },
+  "Couldn’t add the reminder.": {
+   "where": [
+    "hub-conversation.js"
    ]
   },
   "Couldn’t answer from this item. Your question is ready to retry.": {
@@ -2000,6 +2077,16 @@
     "hub.js"
    ]
   },
+  "Draft a reply I can send, based on this: {answer}": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
+  "Draft a reply I can send, based on your answer.": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Draft and review": {
    "where": [
     "settings.js"
@@ -2017,7 +2104,8 @@
   },
   "Draft reply": {
    "where": [
-    "features.js"
+    "features.js",
+    "hub-conversation.js"
    ]
   },
   "Drag a window by its title bar to an edge for a half, a corner for a quarter, the top to fill the screen.": {
@@ -2184,6 +2272,16 @@
   "file": {
    "where": [
     "filefix.js"
+   ]
+  },
+  "File": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
+  "FILE": {
+   "where": [
+    "hub-conversation.js"
    ]
   },
   "File fix": {
@@ -3101,7 +3199,8 @@
   },
   "Meeting": {
    "where": [
-    "app.js"
+    "app.js",
+    "hub-conversation.js"
    ]
   },
   "Meeting name": {
@@ -3200,6 +3299,11 @@
     "app.js"
    ]
   },
+  "Name your next meeting": {
+   "where": [
+    "meetings.js"
+   ]
+  },
   "Names notes after the Calendar event on at the time and lists who was invited. macOS asks for Calendar access the first time. Read on this Mac only": {
    "where": [
     "settings.js"
@@ -3295,6 +3399,11 @@
     "capyshield.js"
    ]
   },
+  "Next steps for answer {n}": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Next workspace": {
    "where": [
     "index.html"
@@ -3381,7 +3490,7 @@
     "meetings.js"
    ]
   },
-  "No meetings yet. Start one above when your next call begins.": {
+  "No meetings yet": {
    "where": [
     "meetings.js"
    ]
@@ -3421,7 +3530,7 @@
     "app.js"
    ]
   },
-  "No snapshots yet. Capy Space saves one whenever your screen changes.": {
+  "No snapshots yet": {
    "where": [
     "app.js"
    ]
@@ -3517,6 +3626,11 @@
     "settings.js"
    ]
   },
+  "Nothing copied yet": {
+   "where": [
+    "features.js"
+   ]
+  },
   "Nothing here. Items you delete show up for 7 days.": {
    "where": [
     "recentlydeleted.js"
@@ -3569,7 +3683,8 @@
   },
   "On screen": {
    "where": [
-    "features.js"
+    "features.js",
+    "hub-conversation.js"
    ]
   },
   "On-device voice for spoken answers": {
@@ -3666,9 +3781,19 @@
     "ui.js"
    ]
   },
+  "open in Clipboard": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Open Mac privacy settings": {
    "where": [
     "hub.js"
+   ]
+  },
+  "Open meeting": {
+   "where": [
+    "hub-conversation.js"
    ]
   },
   "Open navigation": {
@@ -3716,6 +3841,11 @@
     "meetings.js"
    ]
   },
+  "open the meeting here": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Open the Windows camera settings.": {
    "where": [
     "index.html"
@@ -3726,6 +3856,16 @@
     "meetings.js"
    ]
   },
+  "open this moment": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
+  "open this passage": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Open your reminders and morning briefing.": {
    "where": [
     "index.html"
@@ -3733,7 +3873,13 @@
   },
   "Open {name}": {
    "where": [
+    "hub-conversation.js",
     "hub-routing.js"
+   ]
+  },
+  "Opened {name}.": {
+   "where": [
+    "hub-conversation.js"
    ]
   },
   "Opening tool…": {
@@ -3779,6 +3925,16 @@
   "Outgoing text": {
    "where": [
     "capyshield.js"
+   ]
+  },
+  "p. {page}": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
+  "Page {page}": {
+   "where": [
+    "hub-conversation.js"
    ]
   },
   "Pages": {
@@ -3886,6 +4042,11 @@
   "Photos and images": {
    "where": [
     "index.html"
+   ]
+  },
+  "Pick folders to search": {
+   "where": [
+    "capyfind.js"
    ]
   },
   "Pick list": {
@@ -4382,6 +4543,16 @@
     "settings.js"
    ]
   },
+  "Remind me to": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
+  "Reminder added.": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Reminders": {
    "where": [
     "hub-conversation.js"
@@ -4611,6 +4782,11 @@
     "app-status.js"
    ]
   },
+  "Resume screen history": {
+   "where": [
+    "app.js"
+   ]
+  },
   "Retry rewriting notes": {
    "where": [
     "meetings.js"
@@ -4804,6 +4980,11 @@
     "settings.js"
    ]
   },
+  "Save to Notes": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Saved chat": {
    "where": [
     "recentlydeleted.js"
@@ -4957,6 +5138,11 @@
     "index.html",
     "settings.js",
     "ui.js"
+   ]
+  },
+  "Screen history is paused": {
+   "where": [
+    "app.js"
    ]
   },
   "Screen history paused.": {
@@ -5197,6 +5383,11 @@
     "hub.js"
    ]
   },
+  "Send or clear your current draft first.": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Send or clear your draft before starting another question.": {
    "where": [
     "hub-conversation.js"
@@ -5204,7 +5395,6 @@
   },
   "Send to Apple Notes": {
    "where": [
-    "hub-conversation.js",
     "meetings.js"
    ]
   },
@@ -5467,10 +5657,14 @@
     "hub-routing.js"
    ]
   },
+  "Source": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Sources": {
    "where": [
-    "features.js",
-    "hub-routing.js",
+    "hub-conversation.js",
     "hub.js"
    ]
   },
@@ -5538,6 +5732,11 @@
   "Start notes automatically": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Start notes when a call begins. Capy writes the summary, decisions and action items when it ends.": {
+   "where": [
+    "meetings.js"
    ]
   },
   "Start taking notes": {
@@ -5820,6 +6019,7 @@
   },
   "The source could not be opened.": {
    "where": [
+    "hub-conversation.js",
     "hub-web.js"
    ]
   },
@@ -6600,6 +6800,11 @@
     "meetings.js"
    ]
   },
+  "You asked Capy: {question}": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "You can also say “start meeting notes”. Headphones give the cleanest separation between your microphone and system audio.": {
    "where": [
     "meetings.js"
@@ -6614,11 +6819,6 @@
    "where": [
     "aiaccess.js",
     "settings.js"
-   ]
-  },
-  "Your clipboard history is empty.": {
-   "where": [
-    "features.js"
    ]
   },
   "Your files are locked. Unlock Capy to ask about them.": {
@@ -6644,6 +6844,11 @@
   "{app} wants to search your {what}": {
    "where": [
     "aiaccess.js"
+   ]
+  },
+  "{clock} in": {
+   "where": [
+    "hub-conversation.js"
    ]
   },
   "{count} day left": {
