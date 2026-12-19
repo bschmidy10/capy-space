@@ -101,7 +101,7 @@ function displayShield(policy) {
   $("#shieldPolicyHelp").textContent = confirmedShield === null
     ? T("Protection could not be verified. Check that Capy is running.")
     : confirmedShield
-      ? T("Cloud plugins send only the prompts you review and approve. Sports Scores can refresh leagues you enable in Plugins. General web lookups, nearby transfers, live translation and meeting transcription are paused.")
+      ? T("Cloud plugins send only the prompts you review and approve. General web lookups, nearby transfers, live translation and meeting transcription are paused.")
       : T("Web lookups and nearby transfers are available. To send a custom question or image to a cloud model, review the exact request and approve it.");
 }
 
@@ -346,28 +346,6 @@ $("#form").addEventListener("submit", (e) => {
 $("#q").addEventListener("input", (e) => { if (!e.target.value.trim()) timeline(); });
 main.addEventListener("click", (e) => {
   if (e.target.id === "more") return timeline(true);
-  const ups = e.target.closest("[data-upscale]");
-  if (ups) return upscaleIndexed(ups.dataset.upscale);
-  const ef = e.target.closest("[data-editfile]"), ge = e.target.closest("[data-genedit]");
-  if (ef) return editFromUrl(`/api/files/raw/${ef.dataset.editfile}`, ef.dataset.name || "image");
-  if (ge) return editFromUrl(`/api/create/img/${encodeURIComponent(ge.dataset.genedit)}`, ge.dataset.genedit);
-  const gu = e.target.closest("[data-genup]"), gr = e.target.closest("[data-genreveal]"), gs = e.target.closest("[data-genseed]");
-  if (gu) return editFromUrl(`/api/create/img/${encodeURIComponent(gu.dataset.genup)}`, gu.dataset.genup, true);
-  if (gr) return api("/api/create/reveal", { name: gr.dataset.genreveal });
-  if (gs) {
-    cr.seed = +gs.dataset.genseed;
-    const seed = $("#cseed");
-    if (seed) {
-      seed.value = cr.seed;
-      seed.closest("details").open = true;
-      seed.focus();
-    }
-    return;
-  }
-  const gc = e.target.closest("[data-gen]");
-  if (gc) return window.open(`/api/create/img/${encodeURIComponent(gc.dataset.gen)}`, "_blank");
-  if (e.target.closest(".create")) return;
-  if (e.target.closest(".drop, .opts, #upout")) return;
   if (e.target.closest("[data-shots-enable]")) {
     const button = e.target.closest("[data-shots-enable]");
     button.disabled = true;
@@ -391,8 +369,6 @@ main.addEventListener("keydown", event => {
     event.target.click();
   }
 });
-$("#createBtn").addEventListener("click", showCreate);
-$("#editBtn").addEventListener("click", () => showEditor());
 async function setScreenHistoryPaused(paused) {
   await api(paused ? "/api/pause" : "/api/resume", {});
   await refreshStatus();
@@ -494,8 +470,6 @@ document.addEventListener("keydown", (e) => {
 const params = new URLSearchParams(location.search);
 const startQ = params.get("q");
 if (params.get("mode") === "files") document.querySelector('.modes button[data-mode="files"]').click();
-if (params.has("upscale")) { window.addEventListener("DOMContentLoaded", () => upscaleIndexed(params.get("upscale")), {once:true}); } else
-if (params.get("view") === "upscale") { showUpscale(); } else
 if (startQ && !["files","find","capyfind","askfiles"].includes(params.get("view"))) { $("#q").value = startQ; (mode === "files" ? doFiles : doSearch)(startQ); }
 else if (mode === "files") main.innerHTML = `<div class="empty">${TH("Describe the file or picture you want, then press Enter.")}</div>`;
 else if (!params.get("view")) window.addEventListener("DOMContentLoaded", () => showHome(), {once:true});  // open on Ask Capy

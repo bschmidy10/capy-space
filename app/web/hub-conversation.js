@@ -793,11 +793,8 @@ function aiBody(m) {
   if (m.promises) return text + promiseCard(m.promises.items, m.promises.target, "") + mem;
   const see = m.screen ? `<div class="seechip">${m.screen.thumb ? `<img src="${m.screen.thumb}" alt="">` : ""}<span>${TH("Window source")}
     <b>${esc((m.screen.title || "").slice(0, 70))}</b><i>${esc((m.screen.app || "").replace(/\.exe$/i, ""))}</i></span></div>` : "";
-  const scoresSetup = m.web?.kind === "scoreboard" && m.web.outcome === "source_disabled" ?
-    '<div class="row"><button type="button" class="btn" data-scoreboard-settings>Choose leagues</button></div>' : "";
-  const scoreboard = m.web?.kind === "scoreboard" ? liveScoreHeader(m) : "";
   const cards = m.pending ? "" : sourceCards(m.evidence);
-  return see + scoreboard + (m.web ? webCards(m.web.cards) : "") + text + cards + scoresSetup + (m.web ? webSources(m.web.sources) : "") + mem +
+  return see + (m.web ? webCards(m.web.cards) : "") + text + cards + (m.web ? webSources(m.web.sources) : "") + mem +
     (m.via || fb ? `<div class="via">${esc(m.via || "")}${fb}</div>` : "");
 }
 

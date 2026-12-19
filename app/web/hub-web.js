@@ -8,20 +8,6 @@ const WEB_LABEL = { sports: T("Live scores · ESPN"), weather: T("Weather · Ope
 const sourceLink = url => /^https?:\/\//i.test(url || "")
   ? `href="#" data-source-url="${esc(url)}"` : `aria-disabled="true"`;
 main.addEventListener("click", async event => {
-  const refresh = event.target.closest("[data-refresh-live-scores]");
-  if (refresh) {
-    const index = Number(refresh.closest(".msg.ai")?.id.slice(1));
-    const message = hub.chat[index];
-    if (message?.web?.kind === "scoreboard" && !message.pending && message.generation) {
-      await restartChatAnswer(message, true);
-      document.getElementById("m" + index)?.querySelector("[data-refresh-live-scores]")?.focus({preventScroll:true});
-    }
-    return;
-  }
-  if (event.target.closest("[data-scoreboard-settings]")) {
-    await showScoreboard();
-    return;
-  }
   const link = event.target.closest("[data-source-url]");
   if (!link) return;
   event.preventDefault();
@@ -31,16 +17,6 @@ main.addEventListener("click", async event => {
     if (!r.ok) throw new Error((await r.json()).error || T("The source could not be opened."));
   } catch (err) { alert(err.message); }
 });
-function liveScoreHeader(msg) {
-  const freshness = msg.web.freshness;
-  const checkedAt = Number(freshness?.checked_at);
-  const time = checkedAt > 0 ? new Date(checkedAt * 1000).toLocaleTimeString([], {hour:"numeric", minute:"2-digit", second:"2-digit"}) : "";
-  const coverage = [...(freshness?.missing || []), ...(freshness?.partial || [])];
-  const state = time ? T("Checked {time}", {time}) : T("Fresh result unavailable");
-  return `<div class="chat-detail-actions"><b>${TH("ESPN live scores")}</b>
-    <span class="muted">${esc(state)}${coverage.length ? " · " + TH("Incomplete coverage for {leagues}", {leagues: coverage.join(", ")}) : ""}</span>
-    ${msg.generation ? `<button class="btn sm" type="button" data-refresh-live-scores ${msg.pending ? "disabled" : ""}>${TH("Refresh live scores")}</button>` : ""}</div>`;
-}
 const logo = (u) => u ? `<img class="tlogo" src="/api/web/img?u=${encodeURIComponent(u)}" alt="" loading="lazy">` : `<span class="tlogo"></span>`;
 
 function gameStatus(g) {
@@ -107,7 +83,6 @@ function outsideCode(html, change) {
 // while the answer sits in another branch or off the page, and it ends once the answer is gone from every branch.
 function stopLive(msg) { msg?.liveTimer?.stop?.(); if (msg) msg.liveTimer = null; }
 function watchLive(msg) {
-  if (msg.web?.kind === "scoreboard") return;
   const card = (msg.web?.cards || []).find((c) => c.type === "scores" && c.live && c.live.ids.length);
   if (!card || msg.liveTimer) return;
   msg.liveTimer = schedulePoll(async () => {

@@ -54,7 +54,7 @@ secrets, and it won't type into password fields.
 - 16 GB of memory recommended. Macs with 8 GB get the smaller Gemma 4 E2B chat model; Macs with 32 GB or more
   can add a smarter chat model from **Media setup…** (Gemma 4 26B A4B, or Qwen4-35B-A3B with 48 GB or more), and Macs with 36 GB or more can add deep think (Inkling 2
   Mini, about 18.8 GB) for hard questions
-- About 8 GB of free disk space for the app and the core models; Image Creator needs 4.6 to 6.5 GB more
+- About 8 GB of free disk space for the app and the core models
 - Nothing else for the disk image: Python, llama.cpp (with Metal) and Capy's code come inside the app. A source
   install needs Python 3.11 to 3.14 (`brew install python@3.13`) and Git.
 
@@ -87,8 +87,8 @@ through **Help › Check for updates…** in the menu-bar menu.
 macOS asks for each permission the first time a feature needs it: **Screen Recording** for screen history and
 meeting audio, **Accessibility** for "Do it for me" and reading window text, **Microphone** and **Speech
 Recognition** for voice and captions. Voice, live captions and meeting notes use Apple's on-device speech
-recognizer, so they need no extra download. **Media setup…** in the menu installs Image Creator, photo search and
-photo editing when you want them. See [macos/README.md](macos/README.md) for how the app works and
+recognizer, so they need no extra download. **Media setup…** in the menu installs photo search, natural voice and the
+larger chat models when you want them. See [macos/README.md](macos/README.md) for how the app works and
 [PORTING.md](PORTING.md) for the platform feature list.
 
 Or install from source, which runs the code in the clone:
@@ -118,7 +118,7 @@ cd "$env:LOCALAPPDATA\MyRecall"
 .\install.ps1          # sets up Python packages, asks before each download, starts Capy
 ```
 
-Some Windows extras (voice, image creation and editing, the larger "deep think" model and live captions) use further
+Some Windows extras (voice, the larger "deep think" model and live captions) use further
 optional models; see [THIRD-PARTY.md](THIRD-PARTY.md).
 
 ### Models
@@ -178,9 +178,7 @@ dashboard** shows what's being recorded, what's excluded, how much disk each par
 Shield allowed since Capy started.
 
 **Capy Shield is on after a fresh install.** Shield blocks general web answers and microphone or system-audio recording.
-Screen history and local features keep working. Sports-score questions can fetch a fresh ESPN scoreboard with Shield
-on. ESPN receives league and date parameters, and Capy interprets your question locally. The optional Sports Scores
-subscriptions also use fixed league and date requests for the scoreboard view.
+Screen history and local features keep working.
 
 ### Let other AI apps search your memory
 

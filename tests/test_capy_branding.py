@@ -8,7 +8,6 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.parse import quote
-import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "app"
@@ -115,22 +114,6 @@ class AppBrand(unittest.TestCase):
                 self.assertEqual({"text": question, "link": True}, json.loads(req.data))
                 self.assertEqual("fixture", req.get_header("X-myrecall-token"))
                 show.assert_called_once_with({}, "home")
-
-    def test_cmdpal_keeps_family_activation_and_fallback(self):
-        project = ROOT / "cmdpal" / "MyRecallCmdPal"
-        manifest = ET.parse(project / "Package.appxmanifest")
-        self.assertEqual({"Name": "MyRecall.CommandPalette", "Publisher": "CN=MyRecall Local",
-                          "ProcessorArchitecture": "arm64", "Version": "1.0.2.0"},
-                         manifest.find("{*}Identity").attrib)
-        self.assertEqual("Capy Space", manifest.findtext("{*}Properties/{*}DisplayName"))
-        app = manifest.find(".//{*}Application")
-        self.assertEqual("MyRecallCmdPal.exe", app.get("Executable"))
-        self.assertEqual("MyRecall", app.find(".//{*}AppExtension").get("Id"))
-        clsid = "01A21B7B-0359-75AF-9F2E-438A551A4B14"
-        self.assertEqual(clsid, app.find(".//{*}CreateInstance").get("ClassId"))
-        ext = (project / "MyRecallExtension.cs").read_text(encoding="utf-8-sig")
-        for identity in (clsid, '"myrecall.ask.fallback"', '"myrecall:" + Uri.EscapeDataString(q.Trim())'):
-            self.assertIn(identity, ext)
 
     @unittest.skipUnless(sys.platform == "win32", "Windows Start menu shortcuts")
     def test_per_user_windows_shortcuts(self):

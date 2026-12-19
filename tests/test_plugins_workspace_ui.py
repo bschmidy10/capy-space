@@ -160,7 +160,6 @@ async function exercise(browser, sample) {
     assert.ok((await q('provider-names').innerText()).includes(p.label));
     assert.ok((await q('provider-names').innerText()).includes(p.model));
   }
-  assert.match(await q('sports-access').innerText(),/ESPN/);
   assert.match(await q('protection').innerText(),/protection is on/);
   await frame('access');
   await q('back').press('Enter');

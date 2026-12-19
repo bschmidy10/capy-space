@@ -80,8 +80,7 @@ class Boundaries(unittest.TestCase):
         return {"Authorization": "Bearer " + result["key"]}
 
     def test_session_and_csrf_gate_every_utility(self):
-        for action in ("send/status", "find/status", "shield/client-key", "shield/image-preview",
-                       "plugins/sports-status", "plugins/sports-games", "plugins/sports-settings"):
+        for action in ("send/status", "find/status", "shield/client-key", "shield/image-preview"):
             path = "/api/utilities/" + action
             self.assertEqual(self.request(path, {})[0], 403)
             self.assertEqual(self.request(path, {}, {"X-MyRecall-Token": "local-test"})[0], 403)
@@ -91,7 +90,7 @@ class Boundaries(unittest.TestCase):
 
     def test_open_idle_panel_does_not_starve_background_work(self):
         import foreground
-        for action in ("send/status", "find/status", "plugins/sports-status", "plugins/sports-games"):
+        for action in ("send/status", "find/status"):
             with foreground.http_request("POST", f"/api/utilities/{action}"):
                 self.assertFalse(foreground.snapshot()["active"])
         with foreground.http_request("POST", "/api/utilities/find/search"):

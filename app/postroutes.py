@@ -15,10 +15,8 @@ import chatroutes
 import clipstore
 import controlroutes
 import devicechecks
-import editsessions
 import history as historydb
 import http.server
-import io
 import json
 import meetingroutes
 import moment
@@ -27,7 +25,6 @@ import promiseroutes
 import recentlydeleted
 import os
 import re
-import secrets
 import shieldpolicy
 import subprocess
 import sys
@@ -206,67 +203,6 @@ def post(h, c, u, env, app):
             return h._json({"error": "This window is private or no longer available."}, 403)
         except Exception:
             return h._json({"error": "The companion could not complete this request."}, 503)
-    if u.path.startswith("/api/edit"):  # photo editor: raw image / mask bytes or small JSON
-        if n > 80_000_000:
-            return h._json({"error": "file too large"}, 400)
-        raw = h.rfile.read(n) if n else b""
-        qs = urllib.parse.parse_qs(u.query)
-        try:
-            if u.path == "/api/edit/load":
-                try:
-                    with app.Image.open(io.BytesIO(raw)) as im:
-                        sess = app.EditSession(im, urllib.parse.unquote(qs.get("name", ["image"])[0]))
-                except OSError as exc:
-                    raise ValueError("This image is unreadable or incomplete. Choose another copy.") from exc
-                sid = secrets.token_hex(8)
-                with editsessions._edit_sessions_lock:
-                    if len(editsessions.EDITS) >= 5:
-                        for key, old in sorted(editsessions.EDITS.items(), key=lambda item: item[1].touched):
-                            if old.lock.acquire(blocking=False):
-                                try:
-                                    del editsessions.EDITS[key]
-                                finally:
-                                    old.lock.release()
-                                break
-                        else:
-                            raise ValueError("All photo editors are busy. Try again when an edit finishes.")
-                    editsessions.EDITS[sid] = sess
-                result = {"id": sid, **sess.state()}
-                import imagegen
-                import photoedit
-                import upscale
-                result["actions"] = photoedit.available_actions()
-                engines = imagegen.engines()
-                if engines["best"] or engines["light"]:
-                    result["actions"].append("restyle")
-                result["upscale_modes"] = upscale.available_modes()
-                return h._json(result)
-            m = re.fullmatch(r"/api/edit/([0-9a-f]{16})/(select|erase|removebg|blur|undo|reset|restore|restyle|adopt|upscale)", u.path)
-            if m:
-                return h._json(app.edit_action(m.group(1), m.group(2), raw, qs))
-            return h._send(404, b"not found", "text/plain")
-        except (app.UnidentifiedImageError, app.Image.DecompressionBombError):
-            return h._json({"error": "Choose a readable image within the supported size."}, 400)
-        except ValueError as e:
-            return h._json({"error": str(e)}, 400)
-        except Exception as e:
-            app.log.exception("edit")
-            return h._json({"error": str(e)}, 500)
-    if u.path == "/api/upscale":  # raw image bytes, not JSON
-        if not 0 < n <= 60_000_000:
-            return h._json({"error": "image must be under 60 MB"}, 400)
-        raw = h.rfile.read(n)
-        qs = urllib.parse.parse_qs(u.query)
-        try:
-            return h._json(app.do_upscale(raw, 2 if qs.get("scale", ["4"])[0] == "2" else 4,
-                                         "fast" if qs.get("mode", [""])[0] == "fast" else "quality"))
-        except (app.UnidentifiedImageError, app.Image.DecompressionBombError):
-            return h._json({"error": "Choose a readable image within the supported size."}, 400)
-        except ValueError as e:
-            return h._json({"error": str(e)}, 400)
-        except Exception as e:
-            app.log.exception("upscale")
-            return h._json({"error": str(e)}, 500)
     if u.path in ("/api/shots/save", "/api/shots/stitch"):  # Capy Screenshot: raw PNG bytes, not JSON
         return shot_post(h, u, n, env, app)
     if n > app.MAX_JSON_REQUEST:
@@ -435,30 +371,6 @@ def post(h, c, u, env, app):
             return h._json(result, 200 if result.get("ok") else 404 if result.get("error") == "Unknown tool." else 409)
         if u.path == "/api/hub/prefs":
             return h._json(app.save_mac_prefs(env.cfg, body) if sys.platform == "darwin" else app.save_prefs(env.cfg, body))
-        if u.path == "/api/create":
-            import imagegen
-            try:
-                return h._json(imagegen.start_job(
-                    str(body.get("prompt", "")), str(body.get("engine", "auto")), str(body.get("style", "none")),
-                    str(body.get("negative", "")), body.get("steps"), float(body.get("guidance", 7.5)),
-                    int(body.get("seed", -1)), int(body.get("count", 1)), int(body.get("size", 1024)),
-                    preview=body.get("preview") is True, on_ac=body.get("on_ac") is True))
-            except ValueError as e:
-                return h._json({"error": str(e)}, 400)
-        if u.path == "/api/create/cancel":
-            import imagegen
-            job = imagegen.cancel(str(body.get("id", "")))
-            if job is None:
-                return h._json({"error": "Image job not found."}, 404)
-            return h._json({"ok": True, "status": job["status"]})
-        if u.path == "/api/create/enhance":
-            return h._json({"prompt": app.enhance_prompt(env.cfg, str(body.get("prompt", ""))[:400])})
-        if u.path == "/api/create/reveal":
-            import imagegen
-            p = imagegen.OUT_DIR / os.path.basename(str(body.get("name", "")))
-            if p.is_file():
-                capyplatform.reveal(str(p))
-            return h._json({"ok": p.is_file()})
         if u.path == "/api/screenshots/open":
             import screenshots
             path = screenshots.path_of(int(body.get("id", 0))) if screenshots.enabled(env.cfg) else None

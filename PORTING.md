@@ -120,7 +120,7 @@ checked by SHA-256. `kokoro-onnx` and its eSpeak NG loader are in `requirements-
 the graph and was no faster). Without it, spoken answers use the Mac's system voice.
 
 Use the same embedding model until a migration has been qualified. Changing the chat model does not require changing
-the search index. Keep the vision projector matched to the selected GGUF. Sports scores continue to use provider data.
+the search index. Keep the vision projector matched to the selected GGUF.
 
 Run `python qualification/model_bench.py --port 18181 --model MODEL_ID --label E4B-metal` against each local
 OpenAI-style endpoint. Run from a freshly restarted engine for a cold first sample, then compare the warm medians.
@@ -213,8 +213,7 @@ also tests the bundled runtime and packages the disk image.
 
 Python server and web UI (`myrecall.py` HTTP + `app/web`), web answers (`websearch.py`), SIM (`sim.py`), Capy's memory
 logic (`capymem.py`, except encryption), briefing logic, file text extraction and search index, embeddings
-(llama.cpp `llama-server`), Kokoro TTS, Whisper ASR (onnx/ctranslate2), image models (stable-diffusion.cpp builds exist
-for every OS).
+(llama.cpp `llama-server`), Kokoro TTS, Whisper ASR (onnx/ctranslate2).
 
 ## The platform layer (macOS started)
 
@@ -251,14 +250,13 @@ Done on macOS since: data paths (`osenv`), bundle-id exclusions, private-browsin
 | System audio for meetings (`wasapi_loopback.py`) | WASAPI loopback | same | ScreenCaptureKit audio (`audio_mac.py`) | PipeWire monitor | not allowed for other apps |
 | Wake word (`wakeword.ps1`) | Windows offline speech recognizer | same | on-device SFSpeechRecognizer (`wake_mac.py`) | openWakeWord | openWakeWord |
 | Live captions, Click to Do (`livecaptions.py`, `clicktodo.py`) | Win32 overlays | same | captions: NSPanel in the menu-bar app (`captions_mac.py`); Click to Do: AppKit overlay + Vision (`ClickToDo.swift`) | layer-shell / X11 | overlay permission |
-| Command Palette extension (`cmdpal/`) | Windows only | x64 build | Spotlight/Raycast extension | KRunner / Ulauncher | n/a |
 | Shortcuts, `capy:` links (`myrecall.ps1`) | Start menu, registry | same | `.app` bundle, URL scheme in Info.plist (`macos/`) | `.desktop` file, `x-scheme-handler` | intent filter |
 | Python env (`install.ps1`, `requirements.txt`) | ARM64 wheels | x64 wheels (simpler) | arm64 (`install-mac.sh`; Windows-only packages have `sys_platform` markers) | manylinux | (not Python: Kotlin) |
 
 ## Order of work
 
 1. **x64 Windows** (cheapest): x64 Python venv, x64 llama.cpp build (+ Vulkan), `llm_gguf` download in the installer,
-   rebuild the overlay and Command Palette for x64. Everything Windows-specific above already works.
+   rebuild the overlay for x64. Everything Windows-specific above already works.
 2. **macOS**: platform layer for capture, OCR, Keychain, Touch ID (started, see above); then accessibility, data paths; overlay in Swift or Tauri.
 3. **Linux**: the same layer with AT-SPI / portals / libsecret.
 4. **Android**: a separate native app reusing the web UI and server logic ideas, not the Python code.

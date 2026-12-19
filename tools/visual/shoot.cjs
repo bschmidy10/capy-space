@@ -25,8 +25,8 @@ const PAGES = {
   "home": "home", "home-first-run": "home", "timeline": "timeline", "recall": "recall", "files": "files",
   "askfiles": "askfiles", "clipboard": "clipboard", "snippets": "snippets", "meetings": "meetings",
   "timespent": "timespent", "filefix": "filefix", "keepawake": "keepawake", "tools": "tools", "prefs": "prefs",
-  "capyplugins": "capyplugins", "capysend": "capysend", "capyshield": "capyshield", "create": "create",
-  "edit": "edit", "upscale": "upscale", "scoreboard": "scoreboard", "agent": "agent", "talk": "talk",
+  "capyplugins": "capyplugins", "capysend": "capysend", "capyshield": "capyshield",
+  "agent": "agent", "talk": "talk",
   "whatsnew": "whatsnew", "appcleaner": "appcleaner", "captions": "captions", "clicktodo": "clicktodo",
 };
 const only = args.pages ? new Set(args.pages.split(",")) : null;
@@ -47,7 +47,6 @@ const FIXTURES = {
     {id:"m1", title:"Design review", started:DAY - 7200, duration:1820, summary:"Agreed on the new home layout.", actions:2},
     {id:"m2", title:"Weekly planning", started:DAY - 90000, duration:2400, summary:"Sprint goals and owners.", actions:4}],
   "/api/snippets": {snippets:[{id:1, trigger:";sig", text:"Best,\nAlex"}, {id:2, trigger:";addr", text:"1 Main Street"}]},
-  "/api/create/info": {engines:{best:true}, fast_supported:false}, "/api/create/recent": [],
   "/api/rewind": {frames:[]},
   "/api/history/week": {start:"2026-06-15", end:"2026-06-21", this_week:true, minutes:0, days:[]},
   "/api/keepawake": {platform:"macos", active:false, manual:null, display:false, reasons:[], apps:["Zoom"],

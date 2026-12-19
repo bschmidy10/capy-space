@@ -12,7 +12,7 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   while Ask Capy was closed; one field, **Quick Ask or search clipboard…**, where typing filters your clipboard
   history right under it, ↓ chooses a clip, and **Return** hands the text to Quick Ask; a Control Center-style grid of
   every switched-on tool, each captioned with its one name (Click to Do, Snippets, Screenshot, Scrolling screenshot,
-  Live captions, Meeting notes, Image Creator, Window layouts, Quick file fixes, Drop shelf, Keep awake; Screen
+  Live captions, Meeting notes, Window layouts, Quick file fixes, Drop shelf, Keep awake; Screen
   history has its own switch, and rarely used tools such as Uninstall apps are in the menu's **Tools** only); the
   clipboard; screen history's switch; and **Open Capy Space**.
   The grid is read from Settings › Toolbox (`GET /api/toolbox`, ordered by `MenuBarHub` in CapyCore), so a tool added
@@ -173,12 +173,8 @@ Two ways to install:
   and hands it to the server on stdin; it also cleans the server's environment (no `DYLD_*`, `PYTHON*`).
   If the chat model downloads and the vision projector is interrupted, **Download AI models…** resumes the
   missing projector for the installed model.
-- **Image Creator**: builds with the bundled Metal renderer support Z-Image Turbo on Apple silicon.
-  Open **Media setup…** in the Capy Space menu to install Light (about 4.6 GB) or the full models (about 6.5 GB).
-  Check free disk space, resume a download, or install photo search from the same screen. **Download photo editing**
-  adds background removal and Fast upscaling in one download of about 70 MB. Image Creator offers a 512-pixel Preview
-  and can hold jobs for AC power.
-  The same renderer handles generation from Ask Capy and photo restyling.
+- **Media setup…** in the Capy Space menu installs the optional models: photo search, natural voice, smarter chat
+  and deep think. It shows free disk space and resumes an interrupted download.
 - **Smarter chat** (Apple silicon with 32 GB or more): **Media setup… › Download smarter chat** installs Gemma 4 26B
   A4B (about 15.6 GB), or Qwen4-35B-A3B (about 37 GB) on a Mac with 48 GB or more. Capy uses it once it's installed
   and removes the Gemma 4 12B an earlier version offered. Switch back under **Settings › Advanced › Local model

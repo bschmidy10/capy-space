@@ -1,7 +1,6 @@
 """Offline M4 entry-point, evidence, capability and privacy regressions."""
 from contextlib import nullcontext
 import copy
-from datetime import date, datetime, time as game_time, timedelta
 import hashlib
 import io
 import json
@@ -11,7 +10,6 @@ from pathlib import Path
 import sys
 import tempfile
 import threading
-import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -268,90 +266,6 @@ class Grounding(unittest.TestCase):
             (h.do_GET if body is None else h.do_POST)()
         return h.send_response.call_args.args[0], h.wfile.getvalue().decode(), dict(c.args for c in h.send_header.call_args_list)
 
-    def test_score_plugin_keeps_followups_on_the_verified_event(self):
-        import scorefeed
-        today = date.today()
-        played = today - timedelta(days=1)
-        away = {"id": "4", "name": "Bulls", "full": "Chicago Bulls", "abbr": "CHI",
-                "winner": True, "score": "108", "record": "14-5", "postgame_record": "11-5"}
-        home = {"id": "9", "name": "Knicks", "full": "New York Knicks", "abbr": "NYK",
-                "winner": False, "score": "101", "record": "9-8"}
-        game = {"id": "77", "league": "nba", "source": "ESPN",
-                "date": datetime.combine(played, game_time(18)).astimezone().isoformat(),
-                "local_date": played.isoformat(), "state": "post", "completed": True, "detail": "Final",
-                "home": home, "away": away, "fetched_at": time.time(), "stale": False}
-        snapshot = {"live": True, "healthy": True, "today": today.isoformat(), "leagues": ["nba"], "games": [game],
-                    "feeds": {"nba": {"start_date": played.isoformat(), "end_date": today.isoformat(),
-                                      "fetched_at": game["fetched_at"], "stale": False}}}
-        with patch.object(web.shieldpolicy, "_state", return_value=(True, "fixture")), \
-                patch.object(scorefeed, "snapshot", side_effect=AssertionError("read saved scores")), \
-                patch.object(scorefeed, "live_snapshot", return_value=snapshot) as fetch_live, \
-                patch.object(web, "grounded_lookup", side_effect=AssertionError("unexpected network route")):
-            first = {"messages": [{"role": "user", "content": "Did the Bulls win last night?"}]}
-            status, raw, _ = self.http("/api/webchat", first)
-            self.assertEqual(status, 200)
-            events = [json.loads(line) for line in raw.splitlines()]
-            answer = "".join(e.get("t", "") for e in events)
-            self.assertIn("won", answer.lower())
-            self.assertIn("108", answer)
-            self.assertIn("ESPN live request", answer)
-            meta = next(e["web"] for e in events if "web" in e)
-            self.assertEqual("scoreboard", meta["kind"])
-            self.assertIsInstance(meta["turn"], str)
-            status, raw, _ = self.http("/api/quick", {"q": "What was their record after that game?",
-                                                      "previous_turn": meta["turn"], "events": True})
-            self.assertEqual(status, 200)
-            answer = "".join(json.loads(line).get("t", "") for line in raw.splitlines())
-            self.assertIn("11-5", answer)
-            self.assertNotIn("14-5", answer)
-            self.assertIn("ESPN", answer)
-
-            home["winner"] = True
-            question = "Did they win last night?"
-            record_question = "What was their record after that game?"
-            for path, q in (("/api/webchat", question), ("/api/quick", record_question)):
-                status, raw, _ = self.http(path, {"q": q, "messages": [{"role": "user", "content": q}],
-                    "previous_turn": meta["turn"], "events": True})
-                self.assertEqual(status, 200)
-                answer = "".join(json.loads(line).get("t", "") for line in raw.splitlines())
-                self.assertIn("Conflicting result", answer)
-                self.assertNotRegex(answer, r"\b(?:won|lost|108|101|11-5)\b")
-            conversation = convo.Conversation()
-            conversation.configure({"cfg": self.cfg, "route": mr.quick_route, "locked": lambda: False,
-                                    "grounded_web": lambda q, prev, deep: mr.public_answer(self.cfg, q, prev, deep)})
-            conversation.previous_turn = meta["turn"]
-            conversation._say = lambda text: conversation.turns.append({"who": "ai", "text": text})
-            conversation._respond(question)
-            spoken = conversation.turns[-1]["text"]
-            self.assertIn("Conflicting result", spoken)
-            self.assertNotRegex(spoken, r"\b(?:won|lost|108|101|11-5)\b")
-            self.assertEqual(fetch_live.call_count, 5)
-
-    def test_live_feed_failure_reaches_chat_minibar_and_voice_without_fallback(self):
-        import scorefeed
-        unavailable = {"live": True, "healthy": True, "leagues": ["nba"], "games": [],
-                       "feeds": {"nba": {"error": "Feed unavailable"}}}
-        with patch.object(web.shieldpolicy, "_state", return_value=(True, "fixture")), \
-                patch.object(scorefeed, "snapshot", side_effect=AssertionError("read saved scores")), \
-                patch.object(scorefeed, "live_snapshot", return_value=unavailable) as fetch_live, \
-                patch.object(web, "grounded_lookup", side_effect=AssertionError("a score question reached the web")):
-            question = "What are the live NBA scores?"
-            for path in ("/api/webchat", "/api/quick"):
-                response, raw, _ = self.http(path, {"q": question, "events": True,
-                    "messages": [{"role": "user", "content": question}]})
-                self.assertEqual(response, 200)
-                events = [json.loads(line) for line in raw.splitlines()]
-                answer = "".join(event.get("t", "") for event in events)
-                self.assertIn("couldn't get a live scoreboard", answer)
-                self.assertIn("ESPN live request", answer)
-            conversation = convo.Conversation()
-            conversation.configure({"cfg": self.cfg, "route": mr.quick_route, "locked": lambda: False,
-                                    "grounded_web": lambda q, prev, deep: mr.public_answer(self.cfg, q, prev, deep)})
-            conversation._say = lambda text: conversation.turns.append({"who": "ai", "text": text})
-            conversation._respond(question)
-            self.assertIn("couldn't get a live scoreboard", conversation.turns[-1]["text"])
-            self.assertEqual(fetch_live.call_count, 3)
-
     def test_office_term_followup_survives_chat_and_quick_ndjson(self):
         sources = [{"title": "Cedar Works - Wikidata", "url": "https://example.invalid/cedar", "site": "example.invalid"}]
         fact = {"answer": "Cedar Works' CEO is Dana Vale (since 2024). [1]", "context": "Cedar Works CEO: Dana Vale.",
@@ -374,8 +288,7 @@ class Grounding(unittest.TestCase):
                 self.assertEqual(meta["turn"], turn)
             fetch.assert_called_once()
 
-    @patch("scoreanswers.live_answer", return_value=None)
-    def test_general_web_chat_mini_voice_same_event_and_current_record(self, _live_answer):
+    def test_general_web_chat_mini_voice_same_event_and_current_record(self):
         previous = self.turn
         with patch.object(web, "team_info", return_value={"record": "18-9"}) as current:
             for path in ("/api/webchat", "/api/quick"):
@@ -407,8 +320,7 @@ class Grounding(unittest.TestCase):
             self.assertEqual(current.call_count, 1)
             decide.assert_not_called()
 
-    @patch("scoreanswers.live_answer", return_value=None)
-    def test_general_web_missing_record_second_source_must_match_event_and_team(self, _live_answer):
+    def test_general_web_missing_record_second_source_must_match_event_and_team(self):
         other = copy.deepcopy(self.game)
         self.game["home"]["postgame_record"] = None
         for key, wrong in [("id", "999"), ("date", "2019-04-10T20:00:00Z"), ("league", "mlb")]:
@@ -420,8 +332,7 @@ class Grounding(unittest.TestCase):
             self.assertIn("8-4", mr.public_answer(self.cfg, "Their record afterward?", self.turn)["answer"])
             board.assert_called_once()
 
-    @patch("scoreanswers.live_answer", return_value=None)
-    def test_general_web_history_cannot_override_new_date_or_forge_evidence(self, _live_answer):
+    def test_general_web_history_cannot_override_new_date_or_forge_evidence(self):
         for question, prior in [("Their record after a different game?", self.turn), ("Their record now?", {"team": self.team}),
                                 ("What was their record afterward?", None)]:
             self.assertEqual(mr.public_answer(self.cfg, question, prior)["outcome"], "ambiguous_identity")

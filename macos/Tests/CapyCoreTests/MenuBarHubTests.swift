@@ -36,7 +36,7 @@ final class MenuBarHubTests: XCTestCase {
         let core = MenuBarHub.coreTiles(clickToDo: HotkeySpec("ctrl+option+q"), captions: nil)
         let tiles = MenuBarHub.tiles(tools: rows, core: core)
         // Screen history has its own switch row in the popover, so its tile is in the menu's Tools list only.
-        XCTAssertEqual(tiles.map(\.id), ["clicktodo", "snippets", "screenshot", "captions", "meetings", "create", "new-tool"])
+        XCTAssertEqual(tiles.map(\.id), ["clicktodo", "snippets", "screenshot", "captions", "meetings", "new-tool"])
         XCTAssertEqual(tiles[0].shortcut, "⌃⌥Q")
         XCTAssertEqual(tiles[3].shortcut, "")
         XCTAssertEqual(tiles[3].title, "Live captions")
@@ -50,14 +50,14 @@ final class MenuBarHubTests: XCTestCase {
     func testKnownToolsFillTheGridBeforeTheServiceAnswers() {
         let tiles = MenuBarHub.tiles(tools: MenuBarHub.knownTools,
                                      core: MenuBarHub.coreTiles(clickToDo: HotkeySpec("ctrl+option+q"), captions: HotkeySpec("ctrl+option+l")))
-        XCTAssertEqual(tiles.count, 11)
+        XCTAssertEqual(tiles.count, 10)
         XCTAssertFalse(tiles.contains { $0.id == "app-uninstaller" })  // rarely used: in the menu only
         XCTAssertFalse(tiles.contains { $0.id == "history" })
         let menu = MenuBarHub.tiles(tools: MenuBarHub.knownTools, core: [], includeMenuOnly: true)
         XCTAssertEqual(menu.last?.id, "app-uninstaller")
         XCTAssertEqual(menu.last?.name, "Uninstall apps")
         let grid = MenuBarHub.grid(tiles)
-        XCTAssertEqual(grid.map(\.count), [4, 4, 3])
+        XCTAssertEqual(grid.map(\.count), [4, 4, 2])
         XCTAssertEqual(MenuBarHub.grid(Array(tiles.prefix(5))).map(\.count), [4, 1])
         XCTAssertTrue(MenuBarHub.grid([]).isEmpty)
         for tile in tiles {
@@ -73,7 +73,6 @@ final class MenuBarHubTests: XCTestCase {
             tools: MenuBarHub.knownTools, core: MenuBarHub.coreTiles(clickToDo: HotkeySpec("ctrl+option+q"), captions: nil),
             includeMenuOnly: true).map { ($0.id, $0.name) })
         XCTAssertEqual(names["meetings"], "Meeting notes")
-        XCTAssertEqual(names["create"], "Image Creator")
         XCTAssertEqual(names["history"], "Screen history")
         XCTAssertEqual(names["filefix"], "Quick file fixes")
         XCTAssertEqual(names["scrollshot"], "Scrolling screenshot")
@@ -81,8 +80,8 @@ final class MenuBarHubTests: XCTestCase {
         XCTAssertEqual(names["snippets"], "Snippets")  // the Toolbox calls it "Text snippets"
         XCTAssertEqual(names["app-uninstaller"], "Uninstall apps")
         XCTAssertEqual(names["captions"], "Live captions")
-        // Sentence case: only the first word is capitalized (Image Creator and Click to Do are product names).
-        for (id, name) in names where id != "create" && id != "clicktodo" {
+        // Sentence case: only the first word is capitalized (Click to Do is a product name).
+        for (id, name) in names where id != "clicktodo" {
             XCTAssertEqual(name.dropFirst(), name.dropFirst().lowercased()[...], id)
         }
     }

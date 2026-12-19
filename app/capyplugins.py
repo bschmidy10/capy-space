@@ -51,7 +51,6 @@ PLUGINS = (
 
 LOCAL_PLUGINS = (
     ("quote-compare", "Compare two quotes", "Compare selected quote files on this device with source citations."),
-    ("sports-scores", "Sports Scores", "View saved games and choose the leagues to follow."),
 )
 
 
@@ -81,16 +80,4 @@ def dispatch(action, body, ctx):
     if action == "quote-compare":
         import quotecompare
         return quotecompare.compare(body, ctx)
-    if action in ("sports-status", "sports-games", "sports-settings"):
-        return _sports(action, body)
     return capyshield.provider_action(action, body, ctx, plugins=True)
-
-
-def _sports(action, body):
-    import scorefeed
-
-    if action == "sports-settings":
-        capyshield.check_fields(body, ("leagues",))
-        return scorefeed.configure(body["leagues"])
-    capyshield.check_fields(body)
-    return scorefeed.status() if action == "sports-status" else scorefeed.snapshot()

@@ -63,5 +63,5 @@ sealed class HubOrigin
     public bool IsLightboxImage(string url) =>
         Contains(url) && Uri.TryCreate(url, UriKind.Absolute, out var u) &&
         System.Text.RegularExpressions.Regex.IsMatch(u.AbsolutePath,
-            @"\A(?:/api/create/img/[\w.\-]+\.png|/api/edit/[0-9a-f]{16}/(?:image|original)\.png|/api/upscale/[0-9a-f]{16}\.png|/api/files/thumb/[0-9]+|/img/[0-9]+(?:_t)?)\z");
+            @"\A(?:/api/files/thumb/[0-9]+|/img/[0-9]+(?:_t)?)\z");
 }

@@ -9,8 +9,7 @@ impl Default for Activity {fn default()->Self{Self(Mutex::new((0,Instant::now())
 pub(super) struct RequestLease(Arc<Activity>);
 impl Activity {
     pub(super) fn enter(self:&Arc<Self>,method:&Method,path:&str)->Option<RequestLease> {
-        if matches!(path,"/api/utilities/send/status"|"/api/utilities/find/status"|
-            "/api/utilities/plugins/sports-status"|"/api/utilities/plugins/sports-games") {return None;}
+        if matches!(path,"/api/utilities/send/status"|"/api/utilities/find/status") {return None;}
         let interactive=matches!(path,"/api/search"|"/api/files"|"/api/files/passages"|"/api/files/similar"|
             "/api/life/sources"|"/api/settings/search"|"/api/briefing"|"/api/rewind"|"/api/timeline"|"/api/clips")
             || (method==Method::POST && path.starts_with("/api/"));

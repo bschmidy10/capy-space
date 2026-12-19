@@ -82,7 +82,7 @@ Still in English (`--todo` counts about 570 strings, some of which aren't UI tex
 
 - Marked for translation but not translated yet: `settings.js`, `features.js`, `capyshield.js`, `meetings.js`,
   `app.js` and `app-status.js` (`--status` shows how many messages each language still lacks)
-- Not marked yet, largest first: `capyplugins.js`, `app-images.js`, `capyfind.js`, `capysend.js`, `scoreboard.js`,
+- Not marked yet, largest first: `capyplugins.js`, `capyfind.js`, `capysend.js`,
   `shieldimage.js`, `keepawake.js`. Each can be converted on its own.
 - Messages the Python server sends to the UI (errors and statuses in `app/*.py`)
 - The Mac app's own text in `macos/Sources` (menu bar, permission prompts, setup): Swift's String Catalogs

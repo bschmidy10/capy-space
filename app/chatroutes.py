@@ -96,8 +96,6 @@ def post(h, c, u, body, env, app):
             elif kind == "settings":
                 write(f"That's the \u201c{extra.get('title') or 'matching'}\u201d setting. Open it in Capy Space to change it, "
                       "or I can open the Windows Settings page.")
-            elif kind == "create":
-                write("Image creation opens in Capy Space, where you can see and save the picture.")
             elif kind == "web":
                 import websearch
                 info = app.public_answer(env.cfg, q, prev, deep)
@@ -180,7 +178,6 @@ def post(h, c, u, body, env, app):
         has_image = isinstance(last, list) and any(p.get("type") == "image_url" for p in last)
         q = (" ".join(p.get("text", "") for p in last if p.get("type") == "text") if isinstance(last, list) else str(last)).strip()[:1000]
         force, deep = bool(body.get("web")), bool(body.get("deep"))
-        scores_only = body.get("scores_only") is True
         temporary = body.get("temporary") is True
         h.send_response(200)
         h.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
@@ -205,17 +202,6 @@ def post(h, c, u, body, env, app):
                 work = app.stream_chat(env.cfg, msgs, write, deep=deep, ordinary_chat=True)
                 if work:
                     emit({"model_work": work})
-                return
-            if scores_only:
-                import scoreanswers
-                scores = scoreanswers.live_answer(q, body.get("previous_turn")) if not has_image else None
-                if not scores:
-                    scores = {"answer": "Choose a league or game so Capy can refresh it from ESPN.",
-                              "outcome": "clarify", "turn": None}
-                info = scores  # No local model fallback or learning for a refresh.
-                emit({"web": {"kind": "scoreboard", "instant": True, "q": q,
-                              **{key: scores.get(key) for key in ("outcome", "turn", "freshness")}}})
-                write(scores["answer"])
                 return
             selected_source = body.get("window_source")
             hint = body.get("window_hint")

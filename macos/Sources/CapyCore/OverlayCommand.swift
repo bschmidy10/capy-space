@@ -15,8 +15,6 @@ public struct OverlayCommand: Equatable, Sendable {
         case show, toggle, hide, prep, quit, captions
         /// The Active Overlay's state changed: read /api/active-overlay/status.
         case companion
-        case imageReady = "image-ready"
-        case scoreFinal = "score-final"
         /// Capy noticed something you promised ("I'll send the deck Friday", app/promises.py).
         case promiseFound = "promise-found"
         /// The optional end-of-day recap is ready (app/recap.py, app/briefing.py evening_recap).
@@ -39,7 +37,7 @@ public struct OverlayCommand: Equatable, Sendable {
 
     public static let views: Set<String> = [
         "home", "context", "prefs", "meetings", "files", "clipboard", "tools", "agent",
-        "capyplugins", "capyshield", "capysend", "capyfind", "timeline", "create", "scoreboard", "filefix",
+        "capyplugins", "capyshield", "capysend", "capyfind", "timeline", "filefix",
         "projects", "people", "recap",
     ]
     public static let maxLength = 64

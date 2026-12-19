@@ -48,7 +48,7 @@ public enum QuickAnswer {
         var actions: [Action] = []
         if kind == "locked" { actions.append(.unlock) }
         if kind == "settings", let uri = settingsURI, isMacSettingsURI(uri) { actions.append(.openSettings) }
-        if ["create", "settings", "files", "recall", "meeting", "chat", "vision", "web"].contains(kind) {
+        if ["settings", "files", "recall", "meeting", "chat", "vision", "web"].contains(kind) {
             actions.append(.openInCapy)
         }
         actions.append(.copy)
@@ -59,8 +59,7 @@ public enum QuickAnswer {
     public static func isPrimary(_ action: Action, kind: String) -> Bool {
         switch action {
         case .unlock, .openSettings: return true
-        case .openInCapy: return kind == "create"
-        case .copy: return false
+        case .openInCapy, .copy: return false
         }
     }
 

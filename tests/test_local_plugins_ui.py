@@ -44,7 +44,6 @@ async function run(page) {
   await page.goto(origin + "/fixture");
   await page.addStyleTag({content:cfg.css});
   await page.addScriptTag({path:cfg.script});
-  await page.addScriptTag({path:cfg.scoreboard});
   await page.evaluate(async scenario => {
     window.main = document.querySelector("main");
     window.navRevision = 0;
@@ -73,12 +72,10 @@ async function run(page) {
     window.capyToolRequest = async (tool, action, body) => {
       if (tool !== "plugins") throw Error("Unexpected tool " + tool);
       f.calls.push({action,body:structuredClone(body)});
-      if (action === "sports-status") return {leagues:[], available:["nfl"], healthy:true, feeds:{}};
       if (action === "status") return {
         protection:{enabled:true,healthy:true},
         providers:scenario === "discovery" ? [] : [{id:"openai",label:"OpenAI",model:"fixture",models:[{id:"fixture"}]}],
-        local_plugins:[{id:"sports-scores",label:"Sports Scores",description:"Read cached league scores."},
-          {id:"quote-compare",label:"Quote comparison",description:"Compare two quotes on this device."}],
+        local_plugins:[{id:"quote-compare",label:"Quote comparison",description:"Compare two quotes on this device."}],
         plugins:[{id:"decision",label:"Decision",description:"Review options.",requests:[{id:"brief",label:"Brief",request:"Public brief."}]},
           {id:"quote-compare",label:"Quote comparison",description:"Public checklist.",requests:[
             {id:"checklist",label:"Checklist",request:"Give a general cost and warranty checklist."}]}]
@@ -109,7 +106,6 @@ async function run(page) {
   const compare = async () => { await q("compare").click(); await q("evidence").waitFor(); };
 
   if (cfg.scenario === "discovery") {
-    assert.equal(await button("Sports Scores").isVisible(), true);
     assert.equal(await button("Quote comparison").isVisible(), true);
     assert.equal(await button("Cloud tasks").isVisible(), true);
     assert.equal(await q("provider").isVisible(), false);
@@ -120,12 +116,6 @@ async function run(page) {
     assert.match(await q("status").textContent(), /No cloud providers/);
     await q("back").click();
     assert.deepEqual(await calls("preview"), []);
-    await button("Sports Scores").press("Enter");
-    assert.deepEqual(await calls("sports-status"), [{action:"sports-status",body:{}}]);
-    assert.deepEqual(await calls("sports-settings"), []);
-    assert.equal(await page.getByRole("heading", {name:"Sports Scores"}).isVisible(), true);
-    await page.getByRole("button",{name:/Back to Plugins/}).press("Enter");
-    assert.equal(await button("Sports Scores").isVisible(), true);
     await open(); await files();
     assert.equal(await q("cloud").isVisible(), false);
     assert.equal(await q("followup").isVisible(), false);
@@ -243,8 +233,7 @@ class LocalPluginsBrowserTests(unittest.TestCase):
 
     def exercise(self, scenario):
         result = subprocess.run([self.runtime.node, "-e", BROWSER], env=self.runtime.env,
-                                input=json.dumps(dict(self.runtime.config, scenario=scenario,
-                                                      scoreboard=str(plugins_ui.WEB / "scoreboard.js"))),
+                                input=json.dumps(dict(self.runtime.config, scenario=scenario)),
                                 text=True, capture_output=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
 

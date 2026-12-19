@@ -1,5 +1,7 @@
 # Capy Space agent design
 
+> Archived December 2026: a working plan from November 2026, kept for its reasoning and measurements.
+
 Research review and implementation proposal · November 28, 2026 · reviewed on branch `capy-answer-context`
 
 Start with observable success for a single file operation and a corrected live-data question. Give the small model a narrow decision to make, verify the result in code, and record enough of the decision to test a cheaper strategy later. Keep learning off the interactive path.

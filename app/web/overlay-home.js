@@ -8,14 +8,13 @@
 // Only in the full-screen overlay, and only before a conversation starts: the window and the side panel keep
 // Ask Capy as it was. Uses hub.js / app.js / ui.js helpers (api, esc, icon, fmtTime, openShellDestination).
 
-// In the order they're offered. The sidebar already has Screen history, Files, Clipboard, Snippets, Meeting notes,
-// Quick file fixes and Keep awake, so none of those is here. Names are the ones used everywhere else.
+// In the order they're offered. The sidebar already has Screen history, Files, Clipboard, Snippets and Meeting
+// notes, so none of those is here. Names are the ones used everywhere else.
 const OVERLAY_TOOLS = [
   {id:"clicktodo", name:"Click to Do", icon:"clicktodo", summary:"Act on anything on screen: copy text, look it up or ask."},
   {id:"screenshot", name:"Screenshot", icon:"screenshot", toolbox:true, summary:"Capture an area or window, mark it up, copy its text or pin it."},
   {id:"scrollshot", name:"Scrolling screenshot", icon:"scrollshot", toolbox:true, summary:"Capture a long page while it scrolls, as one tall image."},
   {id:"captions", name:"Live Captions", icon:"captions", summary:"Caption and translate any audio that's playing."},
-  {id:"create", name:"Image Creator", icon:"create", page:"create", summary:"Turn a text prompt into an image."},
   {id:"dropshelf", name:"Drop shelf", icon:"dropshelf", toolbox:true, summary:"Park files while you drag them, then drag them out anywhere."},
   {id:"snap", name:"Window snapping", icon:"windows", toolbox:true, summary:"Snap windows to halves, thirds and corners."},
 ];

@@ -508,7 +508,7 @@ class Runtime:
     def info(self):
         with self.mu:
             port = self.server.server_port if self.server else PORT
-            return {"alias": "Capy Send", "version": "2.2", "deviceModel": "MyRecall",
+            return {"alias": "Capy Send", "version": "2.2", "deviceModel": "Capy Space",
                     "deviceType": "desktop", "protocol": "https", "port": port,
                     "fingerprint": self.pin, "download": False}
 

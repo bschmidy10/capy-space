@@ -3,7 +3,7 @@
   Remove Capy Space from this PC.
 
 .DESCRIPTION
-  Stops Capy Space, removes the sign-in autostart and the Explorer "Upscale with AI" menu entries, then deletes:
+  Stops Capy Space, removes the sign-in autostart and the Explorer menu entries (including the old "Upscale with AI" ones), then deletes:
     - always: the app, its Python environment and the hub's browser profile
     - unless -KeepData: your screen history, search indexes and settings (MyRecall\data, config.json)
     - unless -KeepModels: the downloaded AI models (~9 GB)

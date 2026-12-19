@@ -9,14 +9,14 @@ const HOTKEY_LABEL = (k) => !k ? "" : k === "copilot" ? T("Copilot key") : k.spl
 const settingsHere = () => !window.capyRuntimePlatform || ["windows", "macos"].includes(window.capyRuntimePlatform);
 // Answer modes that are also pages take the page's name (ui.js capyDestinationName); "settings" is the device's.
 const MODES = [["auto", T("Auto")], ["chat", T("Chat")], ["files", capyDestinationName("files")], ["recall", capyDestinationName("timeline")],
-  ["create", capyDestinationName("create")], ["settings", ""]];
+  ["settings", ""]];
 const PLACEHOLDER = {
   files: T("Find a file or ask about its contents…"),
   recall: T("Ask about something you saw or saved…"),
   settings: T("What would you like to change?"),
 };
 const DEFAULT_PLACEHOLDER = T("Type a question…");
-const MODE_ICON = {auto:"spark", chat:"chat", files:"files", recall:"timeline", create:"create", settings:"settings"};
+const MODE_ICON = {auto:"spark", chat:"chat", files:"files", recall:"timeline", settings:"settings"};
 const modeLabel = mode => { const [id, label] = MODES.find(([v]) => v === mode) || MODES[0]; return label || capyDestinationName(id); };
 // The composer's source note shows until the first question is sent; after that it lives in the Auto menu.
 const FOOTNOTE_SEEN = "capy.composerFootnoteSeen";
@@ -261,7 +261,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
       <p class="draft-source-policy" id="draftSourcePolicy"${localItem || !localStorage.getItem(FOOTNOTE_SEEN) ? "" : " hidden"}>${localItem ? "On-device answer from the attached item" : T("Checking answer sources…")}</p>
     </form>
     ${localItem || document.body.classList.contains("overlay") ? "" : `<nav class="home-shortcuts" aria-label="${TH("Quick access")}">
-      ${["files", "meetings", "create"].map(id => `<button type="button" data-home-destination="${id}">${icon(id)}${esc(capyDestinationName(id))}</button>`).join("")}
+      ${["files", "meetings", "clipboard"].map(id => `<button type="button" data-home-destination="${id}">${icon(id)}${esc(capyDestinationName(id))}</button>`).join("")}
     </nav>`}</div>
     ${localItem ? "" : `<dialog id="windowContextReview" aria-labelledby="windowContextTitle">
         <h2 id="windowContextTitle">${TH("Add current window")}</h2>
@@ -534,13 +534,10 @@ async function renderRecent() {
       return data;
     } catch { incomplete = true; return []; }
   };
-  const [status, images] = await Promise.all([
-    api("/api/status").catch(() => { incomplete = true; return null; }), read("/api/create/recent")
-  ]);
+  const status = await api("/api/status").catch(() => { incomplete = true; return null; });
   if (!current()) return;
   const row = (attr, id, art, name, where) => `<button type="button" class="doc" data-${attr}="${esc(id)}">${art}<span class="body"><span class="name">${esc(name)}</span><span class="where">${esc(where)}</span></span></button>`;
-  const cards = images.slice(0, 2).map(i => row("gen", i.name,
-    `<img src="/api/create/img/${encodeURIComponent(i.name)}" alt="" width="44" height="44">`, i.prompt || i.name, T("Created image")));
+  const cards = [];
   if (typeof status?.lock?.locked !== "boolean") incomplete = true;
   const canReadPrivate = status?.lock?.locked === false && !box.dataset.locked;
   if (canReadPrivate) {
@@ -626,7 +623,6 @@ function stopReply() {
   const index = hub.chat.indexOf(message);
   message.request.abort();
   clearInterval(message.liveTimer);
-  if (message.imageJob) api("/api/create/cancel", {id:message.imageJob}).catch(() => {});
   const stopped = {...message, pending:false, request:null, liveTimer:null, stopped:true,
     content:String(message.content || "").replace(/\u2063/g, ""), html:settledHtml(message.html)};
   stopped.spoken = stopped.content;

@@ -1,4 +1,7 @@
-# MyRecall roadmap
+# Capy Space roadmap (archived)
+
+> Archived December 2026. This is the November 2026 plan from when the app was called MyRecall; every phase shipped
+> except the native Command Palette extension, which was dropped.
 
 Chosen on 2026-11-26. Order is the recommended build order (dependencies first, downloads last, riskiest last).
 
@@ -15,7 +18,7 @@ Chosen on 2026-11-26. Order is the recommended build order (dependencies first, 
 - [x] Weekly self-check (models, NPU, hotkeys) and a check for newer local models (asks before any download)
 - [x] Guided real-world test: a Teams/Zoom call, Copilot-key voice, plugging in the charger
 
-## Phase 3 – MyRecall everywhere
+## Phase 3 – Capy everywhere
 - [x] Floating mini ask bar over any app (Ctrl+Alt+A)
 - [x] Explorer right-click: Summarize / Ask about this / Find similar
 - [~] Windows search integration: myrecall: links (Win+R, Command Palette bookmark) done; a native Command Palette extension needs the .NET SDK (~250 MB, ask first)

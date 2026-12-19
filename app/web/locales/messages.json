@@ -432,7 +432,6 @@
   },
   "Ask about history": {
    "where": [
-    "index.html",
     "ui.js"
    ]
   },
@@ -749,12 +748,6 @@
   "Cached pages and places used by web answers.": {
    "where": [
     "settings.js"
-   ]
-  },
-  "Camera effects": {
-   "where": [
-    "index.html",
-    "ui.js"
    ]
   },
   "Cancel": {
@@ -1075,11 +1068,6 @@
   "Check your global shortcut and double-tap Command.": {
    "where": [
     "settings.js"
-   ]
-  },
-  "Checked {time}": {
-   "where": [
-    "hub-web.js"
    ]
   },
   "Checking access…": {
@@ -1446,7 +1434,7 @@
     "hub-routing.js"
    ]
   },
-  "Cloud plugins send only the prompts you review and approve. Sports Scores can refresh leagues you enable in Plugins. General web lookups, nearby transfers, live translation and meeting transcription are paused.": {
+  "Cloud plugins send only the prompts you review and approve. General web lookups, nearby transfers, live translation and meeting transcription are paused.": {
    "where": [
     "app-status.js"
    ]
@@ -1716,11 +1704,6 @@
     "settings.js"
    ]
   },
-  "Couldn’t check the image job. Open Image Creator to check its status.": {
-   "where": [
-    "hub-routing.js"
-   ]
-  },
   "Couldn’t clear the cache. Try again.": {
    "where": [
     "settings.js"
@@ -1769,11 +1752,6 @@
   "Couldn’t copy. Try again.": {
    "where": [
     "meetings.js"
-   ]
-  },
-  "Couldn’t create the image.": {
-   "where": [
-    "hub-routing.js"
    ]
   },
   "Couldn’t finish the recording. Try again.": {
@@ -1977,24 +1955,9 @@
     "shieldclient.js"
    ]
   },
-  "Create image": {
-   "where": [
-    "toolsview.js"
-   ]
-  },
   "Create project": {
    "where": [
     "organize.js"
-   ]
-  },
-  "Created image": {
-   "where": [
-    "hub.js"
-   ]
-  },
-  "Creating image…": {
-   "where": [
-    "hub-routing.js"
    ]
   },
   "Current window": {
@@ -2378,7 +2341,6 @@
   },
   "Edit": {
    "where": [
-    "app.js",
     "meetings.js"
    ]
   },
@@ -2470,11 +2432,6 @@
   "Enter your text or question first.": {
    "where": [
     "capyshield.js"
-   ]
-  },
-  "ESPN live scores": {
-   "where": [
-    "hub-web.js"
    ]
   },
   "Every saved clip and pin will be permanently deleted.": {
@@ -2691,11 +2648,6 @@
     "index.html"
    ]
   },
-  "Find answers in saved history, files, meetings, and clips.": {
-   "where": [
-    "index.html"
-   ]
-  },
   "Find files": {
    "where": [
     "toolsview.js"
@@ -2776,11 +2728,6 @@
     "settings.js"
    ]
   },
-  "Follow live scores for your leagues.": {
-   "where": [
-    "index.html"
-   ]
-  },
   "For": {
    "where": [
     "aiaccess.js"
@@ -2819,11 +2766,6 @@
   "Formatted text": {
    "where": [
     "features.js"
-   ]
-  },
-  "Fresh result unavailable": {
-   "where": [
-    "hub-web.js"
    ]
   },
   "From": {
@@ -2936,11 +2878,6 @@
     "hub-routing.js"
    ]
   },
-  "Here’s your image.": {
-   "where": [
-    "hub-routing.js"
-   ]
-  },
   "History": {
    "where": [
     "index.html"
@@ -3026,17 +2963,6 @@
     "hub.js"
    ]
   },
-  "Image creation cancelled.": {
-   "where": [
-    "hub-routing.js"
-   ]
-  },
-  "Image Creator": {
-   "where": [
-    "index.html",
-    "ui.js"
-   ]
-  },
   "Image Creator on Mac": {
    "where": [
     "features.js"
@@ -3045,12 +2971,6 @@
   "Image description as plain text": {
    "where": [
     "features.js"
-   ]
-  },
-  "Image Editor": {
-   "where": [
-    "index.html",
-    "ui.js"
    ]
   },
   "Image generation retries on CPU when Metal can’t start.": {
@@ -3093,16 +3013,6 @@
     "hub-conversation.js"
    ]
   },
-  "Image queued…": {
-   "where": [
-    "hub-routing.js"
-   ]
-  },
-  "Image ready notifications": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Image removed.": {
    "where": [
     "hub.js"
@@ -3143,11 +3053,6 @@
    "where": [
     "hub-conversation.js",
     "hub.js"
-   ]
-  },
-  "Incomplete coverage for {leagues}": {
-   "where": [
-    "hub-web.js"
    ]
   },
   "Incomplete request preview.": {
@@ -3734,7 +3639,7 @@
     "settings.js"
    ]
   },
-  "Mute image and followed-game notifications between 10 p.m. and 7 a.m. local time.": {
+  "Mute Capy’s notifications between 10 p.m. and 7 a.m. local time.": {
    "where": [
     "settings.js"
    ]
@@ -4468,11 +4373,6 @@
     "keyboard.js"
    ]
   },
-  "Open the Windows camera settings.": {
-   "where": [
-    "index.html"
-   ]
-  },
   "Open them": {
    "where": [
     "meetings.js"
@@ -4697,11 +4597,6 @@
   "Permissions checkup": {
    "where": [
     "settings.js"
-   ]
-  },
-  "Photos and images": {
-   "where": [
-    "index.html"
    ]
   },
   "Pick folders to search": {
@@ -5131,6 +5026,7 @@
    "where": [
     "filefix.js",
     "index.html",
+    "toolsview.js",
     "ui.js"
    ]
   },
@@ -5266,11 +5162,6 @@
     "settings.js"
    ]
   },
-  "Refresh live scores": {
-   "where": [
-    "hub-web.js"
-   ]
-  },
   "Regenerate": {
    "where": [
     "hub-conversation.js"
@@ -5322,11 +5213,6 @@
     "hub.js",
     "organize.js",
     "settings.js"
-   ]
-  },
-  "Remove a background, edit a photo or upscale it to a higher resolution.": {
-   "where": [
-    "index.html"
    ]
   },
   "Remove an app and the files it left behind, with undo.": {
@@ -6327,11 +6213,6 @@
     "settings.js"
    ]
   },
-  "Show a private macOS notification when an image job finishes.": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Show all…": {
    "where": [
     "settings.js"
@@ -6543,12 +6424,6 @@
   "Spoken answers voice": {
    "where": [
     "settings.js"
-   ]
-  },
-  "Sports scores": {
-   "where": [
-    "index.html",
-    "ui.js"
    ]
   },
   "Standard": {
@@ -7147,11 +7022,6 @@
     "settings.js"
    ]
   },
-  "Turn a text prompt into an image.": {
-   "where": [
-    "index.html"
-   ]
-  },
   "Turn off": {
    "where": [
     "aiaccess.js"
@@ -7407,12 +7277,6 @@
   "Updated {date}": {
    "where": [
     "organize.js"
-   ]
-  },
-  "Upscale": {
-   "where": [
-    "app.js",
-    "ui.js"
    ]
   },
   "Use 0 for automatic CPU threads. Changes take effect after the Capy service restarts.": {

@@ -287,8 +287,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         case .prep: break
         case .captions: captions?.toggle()
         case .companion: companion?.refresh()
-        case .imageReady: postActivity("A Capy image is ready", view: "create")
-        case .scoreFinal: postActivity("A game you follow has a final score", view: "scoreboard")
         case .promiseFound:
             postActivity("Capy noticed something you promised to do. Ask “what did I promise?” to add it to Reminders.",
                          view: "home")
@@ -347,7 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                                            withCompletionHandler completionHandler: @escaping () -> Void) {
         let view = response.notification.request.content.userInfo["view"] as? String
         DispatchQueue.main.async { [weak self] in
-            if view == "create" || view == "scoreboard" || view == "meetings" || view == "recap", let view { self?.overlay?.show(view: view) }
+            if view == "meetings" || view == "recap", let view { self?.overlay?.show(view: view) }
             completionHandler()
         }
     }
@@ -769,7 +767,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             }
             panel.isShowing = { [weak self] tile in tile.action == .captions && self?.captions?.isShown == true }
             panel.open = { [weak self] view in self?.overlay?.show(view: view) }
-            panel.openImageJob = { [weak self] job in self?.overlay?.show(view: "create", imageJob: job) }
             panel.showMenu = { [weak self] in self?.showStatusMenu() }
             panel.openRecordingSettings = { [weak self] in self?.openPrivacySettings() }
             panel.service = { [weak self] in self?.menuBarService ?? .starting }
@@ -1055,7 +1052,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         case .captions: captions?.toggle()
         case .meetings: overlay?.show(view: "meetings")
         case .history: overlay?.show(view: "timeline")
-        case .images: overlay?.show(view: "create")
         case .tool(let id):
             if !ToolboxHub.shared.hasHandler(id), !tile.page.isEmpty {
                 overlay?.show(view: tile.page)

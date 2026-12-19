@@ -19,9 +19,3 @@ POST both files in one authenticated JSON request to `/api/utilities/plugins/quo
 The body limit is 3 MiB. Each file may contain up to 1 MiB, 12 PDF pages, 8,000 extracted characters, and 200 nonblank lines. Text files use UTF-8. The trusted local model reviews each source separately with a 16 KiB UTF-8 prompt limit. Larger sources require a shorter selection. PDF OCR supports a single JPEG painted across a scan page, up to 4 megapixels and 4,096 pixels per side. Check the original for unsupported pages, embedded graphics, and annotations.
 
 The result contains `rows` and `warnings`. Each row has a topic `id`, a `label`, and an `a` and `b` result with `status` and `citations`. A citation carries the full extracted `excerpt`, `method` (`text` or `ocr`), and one-based `line`. A PDF citation also carries its one-based `page`. Text files use a null page. The backend verifies the local model’s line selection and literal phrase against that source. A missing term means the model identified no evidence in the reviewed text. OCR evidence, inconsistent references, and ambiguous terms require review.
-
-## Sports Scores
-
-Chat fetches a new ESPN scoreboard for each recognized sports-score question, including when Capy Shield is enabled. Only the league and date go to ESPN. The scoreboard view uses optional league subscriptions to display periodically updated scores. Ask Capy to open Sports Scores to manage those subscriptions.
-
-The installed `sports-scores` tool is listed in `local_plugins`. Use authenticated POST actions `plugins/sports-status` and `plugins/sports-games` with an empty JSON object for the local subscription status and cached snapshot. `plugins/sports-settings` accepts exactly `{leagues:[...]}` with up to five distinct supported league IDs. An empty array opts out. These actions return the corresponding scorefeed results. The app scheduler owns feed updates.

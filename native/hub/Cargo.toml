@@ -18,7 +18,6 @@ capy-model = { path = "../model" }
 capy-storage = { path = "../storage" }
 capy-clipboard = { path = "../clipboard" }
 capy-shield = { path = "../shield" }
-capy-scorefeed = { path = "../scorefeed" }
 capy-history = { path = "../history" }
 capy-session = { path = "../session" }
 windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Threading"] }

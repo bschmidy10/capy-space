@@ -640,10 +640,6 @@ async function checkHistoryStatus(page, proof) {
           const platform = window.chrome?.webview?.platform || "windows";
           return Response.json({ui_version:1,platform,lock:{locked:false,method},shield,frames:0,power:{},...status});
         }
-        if (scenario === "mac-workspace" && pathname === "/api/create/job/aabbccddeeff") {
-          if (++fixture.jobReads === 1) return Response.json({status:"queued", phase:"waiting for power", engine:"fast"});
-          return Response.json({status:"error", error:"Fixture render failed", prompt:"Synthetic prompt"});
-        }
         const replies = {
           "/api/shield/status":shield,"/api/rewind":{frames:[]},"/api/hub/inbox":[],
           "/api/hub/prefs":{briefing_auto:false},
@@ -697,7 +693,7 @@ async function checkHistoryStatus(page, proof) {
       const ws=el(".tools-workspace"), open=ws.getByRole("button",{name:"Customize quick access"});
       const panel=el("#quickAccessDialog"), slots=panel.locator("select");
       const ids=()=>ws.locator(".tools-feature").evaluateAll(items=>items.map(b=>b.dataset.feature));
-      const defaults=["files","create","meetings"], key="capy.tools.quick-access.v1";
+      const defaults=["files","filefix","meetings"], key="capy.tools.quick-access.v1";
       const saved=()=>page.evaluate(k=>localStorage.getItem(k),key);
       const replaceSaved=async value=>{await page.evaluate(([k,v])=>localStorage.setItem(k,v),[key,value]);await page.reload();await ws.waitFor();};
       const choose=()=>open.press("Enter");
@@ -707,7 +703,7 @@ async function checkHistoryStatus(page, proof) {
       await choose();assert.equal(await panel.evaluate(d=>d.matches(":modal")),true);
       assert.equal(await slots.count(),3);
       await slots.nth(0).selectOption("capysend");
-      await slots.nth(1).selectOption("edit");
+      await slots.nth(1).selectOption("keepawake");
       await slots.nth(2).selectOption("clipboard");
       assert.ok(await slots.nth(0).locator('option[value="clipboard"]').evaluate(option => option.matches(":disabled")));
       await page.keyboard.press("Escape");assert.equal(await panel.isVisible(),false);
@@ -716,25 +712,25 @@ async function checkHistoryStatus(page, proof) {
       await choose();
       await slots.nth(0).selectOption("capysend");
       assert.equal(await slots.nth(0).inputValue(),"capysend");
-      await slots.nth(1).selectOption("edit"); await slots.nth(2).selectOption("clipboard");
+      await slots.nth(1).selectOption("keepawake"); await slots.nth(2).selectOption("clipboard");
       const saveBox = await panel.getByRole("button",{name:"Save",exact:true}).boundingBox();
       const cancelBox = await panel.getByRole("button",{name:"Cancel"}).boundingBox();
       assert.equal(saveBox.y,cancelBox.y);
       assert.ok(await fits()); await shot("tools-quick-access-320");
       await panel.getByRole("button",{name:"Save",exact:true}).press("Enter");
-      const selected=["capysend","edit","clipboard"];
+      const selected=["capysend","keepawake","clipboard"];
       assert.deepEqual(await ids(),selected);assert.deepEqual(JSON.parse(await saved()),selected);
       await el("#toolsSearch").fill("synthetic transient search");
       await page.reload(); await ws.waitFor();assert.equal(await el("#toolsSearch").inputValue(),"");assert.deepEqual(await ids(),selected);
       assert.deepEqual(JSON.parse(await saved()),selected);
-      await replaceSaved(JSON.stringify(["removed-tool","edit","edit",null,"clipboard","meetings","camera"]));
-      assert.deepEqual(await ids(),["edit","clipboard","meetings"]);
+      await replaceSaved(JSON.stringify(["removed-tool","keepawake","keepawake",null,"clipboard","meetings","captions"]));
+      assert.deepEqual(await ids(),["keepawake","clipboard","meetings"]);
       await replaceSaved(JSON.stringify(["capyfind","files","clipboard"]));
       assert.deepEqual(await ids(),["files","clipboard"]);
-      await replaceSaved(JSON.stringify(["edit","clipboard","meetings","camera"]));
-      await page.evaluate(()=>{document.querySelector("#toolGroups [data-nav=edit]").disabled=true;showTools();});
-      assert.deepEqual(await ids(),["clipboard","meetings","camera"]);
-      await choose(); assert.equal(await slots.nth(0).locator('option[value="edit"]').count(),0);
+      await replaceSaved(JSON.stringify(["keepawake","clipboard","meetings","captions"]));
+      await page.evaluate(()=>{document.querySelector("#toolGroups [data-nav=keepawake]").disabled=true;showTools();});
+      assert.deepEqual(await ids(),["clipboard","meetings","captions"]);
+      await choose(); assert.equal(await slots.nth(0).locator('option[value="keepawake"]').count(),0);
       await panel.getByRole("button",{name:"Cancel"}).press("Enter");
       await replaceSaved('["missing-tool"]');assert.deepEqual(await ids(),defaults);
       await replaceSaved("{");assert.deepEqual(await ids(),defaults);
@@ -754,7 +750,7 @@ async function checkHistoryStatus(page, proof) {
       assert.deepEqual(await ids(),defaults);await choose();await slots.nth(0).selectOption("clipboard");
       await panel.getByRole("button",{name:"Save",exact:true}).press("Enter");
       assert.match(await ws.locator(".tools-feedback").innerText(),/this visit/);
-      await page.evaluate(()=>showTools());assert.deepEqual(await ids(),["clipboard","create","meetings"]);
+      await page.evaluate(()=>showTools());assert.deepEqual(await ids(),["clipboard","filefix","meetings"]);
     } else if (scenario === "tools-workspace") {
       const workspace = el(".tools-workspace"), catalog = workspace.locator(".tools-catalog");
       const search = el("#toolsSearch"), category = workspace.getByRole("combobox",{name:"Tool category"});
@@ -775,8 +771,8 @@ async function checkHistoryStatus(page, proof) {
       assert.equal(await rail.locator('[data-nav=tools]').getAttribute('aria-current'),'page');
       const total = await el("#toolGroups .tool-category button:not([data-mac-only])").count();  // Windows fixture
       assert.equal(await catalog.getByRole("button").count(),total);
-      assert.equal(await workspace.locator(".tools-group").count(),6);
-      assert.equal(await category.locator("option").count(),7);
+      assert.equal(await workspace.locator(".tools-group").count(),5);
+      assert.equal(await category.locator("option").count(),6);
       assert.equal(await el("header #form").isVisible(),false);
       await page.keyboard.press("Control+k");
       assert.equal(await focus(),"toolsSearch");
@@ -829,8 +825,8 @@ async function checkHistoryStatus(page, proof) {
       await page.evaluate(()=>document.querySelector("#toolGroups").append(...restoreToolCatalog));
       await retry.press("Enter"); assert.equal(await catalog.getByRole("button").count(),total);
       await page.emulateMedia({forcedColors:"active",reducedMotion:"reduce"});
-      await search.fill("background");await search.press("ArrowDown");
-      assert.ok(await catalog.getByRole("button",{name:"Image Editor",exact:true}).evaluate(b=>b===document.activeElement));
+      await search.fill("amphetamine");await search.press("ArrowDown");
+      assert.ok(await catalog.getByRole("button",{name:"Keep awake",exact:true}).evaluate(b=>b===document.activeElement));
       assert.ok(await fits());
       assert.deepEqual(await page.evaluate(()=>fixture.writes),["/api/hub/trigger","/api/hub/trigger","/api/utilities/plugins/status"]);
       await page.goto("https://shell.invalid/?view=prefs");await el("#preferences").waitFor();
@@ -1115,15 +1111,6 @@ async function checkHistoryStatus(page, proof) {
       // have it on), so the page stays reduced there; otherwise turning the host flag off restores the material.
       const systemReduced = await page.evaluate(() => matchMedia("(prefers-reduced-transparency: reduce)").matches);
       assert.equal(await page.evaluate(()=>document.documentElement.dataset.transparency), systemReduced ? "reduced" : undefined);
-      await page.setViewportSize({width:1280,height:800});
-      await page.evaluate(() => fixture.receive({type:"show", view:"create", job:"aabbccddeeff", bg:"native"}));
-      await el("#cstatus").filter({hasText:"Waiting for power"}).waitFor();
-      const retry = el("#cretryDraft");
-      await retry.waitFor();
-      assert.equal(await el("#cprompt").inputValue(), "");
-      await retry.press("Enter");
-      assert.equal(await el("#cprompt").inputValue(), "Synthetic prompt");
-      assert.equal(await focus(), "cprompt");
     } else {
       await el("#q").focus();
       await page.evaluate(()=>{

@@ -1,5 +1,7 @@
 # Capy Space agent development plan
 
+> Archived December 2026: a working plan from November 2026, kept for its reasoning and measurements.
+
 This plan implements the proposals in [AGENT-DESIGN.md](AGENT-DESIGN.md). The first deliverable is a trustworthy answer to “did Capy do what I asked?” The release deliverable is a verified, model-independent agent running on the ThinkPad, with a tested rollback and measurements for each supported model and backend.
 
 **Starting point.** Use the local `capy-answer-context` branch. Capture the current commit and working diff together as the baseline, including the pending follow-up fix. Record which build the running service has loaded. Benchmark the baseline and candidate in equivalent installations before drawing conclusions about speed or quality.

@@ -61,8 +61,8 @@ class AllowedRequestLogTests(unittest.TestCase):
         self.assertEqual([row[0] for row in rows], [f"203.0.113.{n}" for n in range(7, 2, -1)])
 
     def test_approved_grant_is_logged_with_its_purpose(self):
-        conn = http.client.HTTPSConnection("site.api.espn.com", 443)
-        grant = self.policy._ScoreboardGet(conn, lambda: None, "/x", ())
+        conn = http.client.HTTPSConnection("api.example.test", 443)
+        grant = self.policy._Provider(conn, lambda: None)
         sock = object()
         grant.connecting = (sock, ("23.1.2.3", 443))
         self.policy._local.provider = grant
@@ -70,7 +70,7 @@ class AllowedRequestLogTests(unittest.TestCase):
             sys.audit("socket.connect", sock, ("23.1.2.3", 443))
         finally:
             self.policy._local.provider = None
-        self.assertEqual(self.hosts(), [("site.api.espn.com", 443, "Sports scores", 1)])
+        self.assertEqual(self.hosts(), [("api.example.test", 443, "Cloud model request you approved", 1)])
 
 
 class SummaryTests(unittest.TestCase):

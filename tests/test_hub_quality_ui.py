@@ -54,6 +54,3 @@ class HubQualityTests(unittest.TestCase):
     def test_navigation_and_tool_retry(self):
         self.exercise("tools")
 
-    def test_queued_cancelled_failed_and_partial_image_jobs(self):
-        self.exercise("jobs")
-

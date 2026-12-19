@@ -41,7 +41,7 @@ def verify():
     root = OUT.parents[2]
     files = ["app/myrecall.py", "app/capyshield.py", "app/shieldpolicy.py", "app/shieldredaction.py",
              "app/shieldimage.py", "app/shieldfaces.py", "app/shieldfaces.ps1", "app/trustedlocal.py",
-             "app/sd15.py", "app/web/capyshield.js", "app/web/shieldimage.js"]
+             "app/web/capyshield.js", "app/web/shieldimage.js"]
     manifest = dict(cpu=hardware, portrait=read("portrait-generation.json"), prompt=PORTRAIT_PROMPT,
                     negative_prompt="text, letters, frame, collage, multiple people, blurry",
                     portrait_sha256=sha((OUT/"synthetic-portrait.png").read_bytes()),
