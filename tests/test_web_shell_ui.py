@@ -259,7 +259,7 @@ async function checkOverlayConversation(page, shot) {
   await page.evaluate(() => document.body.classList.add("mac-side-panel"));
   assert.equal(await el(".ov-dash").isVisible(), false);
   await page.evaluate(() => document.body.classList.remove("mac-side-panel"));
-  assert.equal(await el('#appNav [role="group"][aria-labelledby="navToolsLabel"] [data-nav]').count(), 5);
+  assert.equal(await el('#appNav [role="group"][aria-labelledby="navToolsLabel"] [data-nav]').count(), 3);
   assert.equal(await el("#chatDetails").isVisible(), false);
   assert.equal(await el("#chatDetailsToggle").isVisible(), false);
   const initial = await framing();
