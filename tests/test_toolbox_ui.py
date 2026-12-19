@@ -160,7 +160,7 @@ def browser_config():
     if subprocess.run([node, "-e", "require.resolve('playwright')"], env=env, capture_output=True).returncode:
         raise unittest.SkipTest("Requires an installed copy of Playwright")
     css = (WEB / "index.html").read_text(encoding="utf-8").split("<style>", 1)[1].split("</style>", 1)[0]
-    for sheet in ("settings-workspace.css", "theme.css"):
+    for sheet in ("tokens.css", "settings-workspace.css", "theme.css"):
         css += "\n" + (WEB / sheet).read_text(encoding="utf-8")
     return node, env, dict(browser=browser, script=str(WEB / "toolbox.js"), css=css)
 

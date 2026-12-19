@@ -860,6 +860,71 @@ async function checkHistoryStatus(page, proof) {
       await cdp.send("Emulation.setPageScaleFactor",{pageScaleFactor:2});
       assert.equal(await page.evaluate(()=>visualViewport.scale),2);
       await cdp.send("Emulation.setPageScaleFactor",{pageScaleFactor:1});
+    } else if (scenario === "keyboard") {
+      const workspace = () => page.evaluate(() => document.body.dataset.workspace);
+      const mac = await page.evaluate(() => commandOnMac);
+      // The sidebar names each page's shortcut, and the rail shows captions only when the window is wide.
+      assert.equal(await el("#appNav [data-nav=timeline]").getAttribute("title"), `Screen history (${mac ? "⌘" : "Ctrl+"}2)`);
+      assert.equal(await el("#appNav [data-nav=timeline]").getAttribute("aria-keyshortcuts"), mac ? "Meta+2" : "Control+2");
+      await el("#sideCollapse").click();
+      await page.setViewportSize({width:1280,height:800});
+      assert.equal(await el("#appNav [data-nav=timeline] .lbl").isVisible(), true);
+      await shot("keyboard-rail-wide");
+      await page.setViewportSize({width:900,height:700});
+      assert.equal(await el("#appNav [data-nav=timeline] .lbl").isVisible(), false);
+      await page.setViewportSize({width:1280,height:800});
+      await el("#sideCollapse").click();
+      // ⌘1–⌘5 open the main pages, even from the composer.
+      // (On Windows the Clipboard page keeps Ctrl+1–9 for copying a clip, so the loop never starts there.)
+      for (const [key, id] of [["2","timeline"],["3","files"],["5","tools"],["1","home"]]) {
+        await page.keyboard.press(`ControlOrMeta+${key}`);
+        await page.waitForFunction(id => document.body.dataset.workspace === id, id);
+      }
+      await el("#hubq").focus();
+      await page.keyboard.press("ControlOrMeta+4");
+      await page.waitForFunction(() => document.body.dataset.workspace === "clipboard");
+      // J and K move through the rows of the page; typing a j in a box stays typing.
+      await page.evaluate(() => {
+        const main = document.querySelector("#main");
+        main.innerHTML = '<div class="grid">' + [1,2,3].map(i =>
+          `<div role="button" tabindex="0" class="card" id="row${i}" data-id="${i}"><div class="meta">Row ${i}</div></div>`).join("") +
+          '</div><input id="typing" aria-label="Fixture field">';
+        main.focus();
+      });
+      await page.keyboard.press("j");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "row1");
+      await page.keyboard.press("j"); await page.keyboard.press("j"); await page.keyboard.press("j");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "row3");
+      await page.keyboard.press("k");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "row2");
+      await el("#typing").focus(); await page.keyboard.press("j");
+      assert.equal(await el("#typing").inputValue(), "j");
+      // ? lists every shortcut; Esc closes it and returns focus.
+      await el("#row1").focus();
+      await page.keyboard.press("Shift+Slash");
+      assert.equal(await el("#shortcutHelp").evaluate(d => d.matches(":modal")), true);
+      assert.match(await el("#shortcutHelp").innerText(), /Screen history/);
+      await shot("keyboard-shortcuts");
+      await page.keyboard.press("Escape");
+      await el("#shortcutHelp").waitFor({state:"hidden"});
+      assert.equal(await page.evaluate(() => document.activeElement.id), "row1");
+      await page.keyboard.press("ControlOrMeta+/");
+      assert.equal(await el("#shortcutHelp").evaluate(d => d.open), true);
+      await el("#closeShortcutHelp").click();
+      // Page shortcuts wait while a dialog is open.
+      await el("#commandTrigger").click();
+      await page.keyboard.press("ControlOrMeta+2");
+      assert.equal(await workspace(), "clipboard");
+      await page.keyboard.press("Escape");
+      // Density and answer text size come from tokens.css.
+      const size = () => page.evaluate(() => [getComputedStyle(document.documentElement).getPropertyValue("--control-height").trim(),
+        getComputedStyle(document.documentElement).getPropertyValue("--answer-text-size").trim()]);
+      assert.deepEqual(await size(), ["32px", "14.5px"]);
+      await page.evaluate(() => applyReading({density:"compact", text_size:"larger"}));
+      assert.deepEqual(await size(), ["28px", "18px"]);
+      assert.deepEqual(await page.evaluate(() => [localStorage.mrDensity, localStorage.mrTextSize]), ["compact", "larger"]);
+      await page.evaluate(() => applyReading({density:"bogus", text_size:"huge"}));
+      assert.deepEqual(await size(), ["32px", "14.5px"]);
     } else if (scenario === "unlock") {
       await page.setViewportSize({width:320,height:256}); await page.emulateMedia({forcedColors:"active",reducedMotion:"reduce"});
       await el("#q").focus();
@@ -1055,6 +1120,9 @@ class WebShellTests(unittest.TestCase):
 
     def test_overlay_first_prompt_window_review_and_docking(self):
         self.exercise("overlay-conversation")
+
+    def test_keyboard_navigation_rail_labels_and_density(self):
+        self.exercise("keyboard")
 
     def test_unlock_focus_and_late_completion(self):
         self.exercise("unlock")

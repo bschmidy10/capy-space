@@ -812,7 +812,7 @@ async function screenshots(page) {
       };
       window._fetch = window.fetch = async p => { throw Error("Unexpected fixture fetch " + p); };
     }, cfg.case === "macSettings" ? "macos" : "windows");
-    for (const style of ["workspace.css", "navigation.css", "theme.css"]) {
+    for (const style of ["tokens.css", "workspace.css", "navigation.css", "theme.css"]) {
       await page.addStyleTag({path:path.join(cfg.web, style)});
     }
     if (["settings","macSettings"].includes(cfg.case)) await page.addStyleTag({path:path.join(cfg.web,"settings-workspace.css")});

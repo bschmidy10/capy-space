@@ -115,7 +115,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
 
-        message.font = .systemFont(ofSize: 12)
+        message.font = .systemFont(ofSize: CapyDesign.TextSize.footnote)
         message.textColor = .secondaryLabelColor
         message.preferredMaxLayoutWidth = 314
         messageButton.target = self
@@ -127,7 +127,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         imagesButton.target = self
         imagesButton.action = #selector(openClipboard)
         imagesButton.isBordered = false
-        imagesButton.font = .systemFont(ofSize: 11)
+        imagesButton.font = .systemFont(ofSize: CapyDesign.TextSize.caption)
         imagesButton.contentTintColor = .linkColor
         imagesButton.isHidden = true
         undoButton.target = self
@@ -140,7 +140,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         let stack = NSStackView(views: [searchField, scroll, message, undoButton, messageButton, hint, imagesButton])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 6
+        stack.spacing = CapyDesign.Space.sm
         addSubview(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
         scrollHeight = scroll.heightAnchor.constraint(equalToConstant: 0)
@@ -655,11 +655,11 @@ private final class ClipboardRowView: NSTableCellView {
         icon.layer?.cornerRadius = 4
         icon.layer?.masksToBounds = true
         icon.contentTintColor = .secondaryLabelColor
-        title.font = .systemFont(ofSize: 13)
+        title.font = .systemFont(ofSize: CapyDesign.TextSize.label)
         title.lineBreakMode = .byTruncatingTail
         title.cell?.truncatesLastVisibleLine = true
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        detail.font = .systemFont(ofSize: 11)
+        detail.font = .systemFont(ofSize: CapyDesign.TextSize.caption)
         detail.textColor = .secondaryLabelColor
         detail.lineBreakMode = .byTruncatingTail
         detail.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -676,7 +676,7 @@ private final class ClipboardRowView: NSTableCellView {
         text.spacing = 1
         let row = NSStackView(views: [icon, text, shortcut])
         row.alignment = .centerY
-        row.spacing = 8
+        row.spacing = CapyDesign.Space.md
         addSubview(row)
         row.translatesAutoresizingMaskIntoConstraints = false
         iconWidth = icon.widthAnchor.constraint(equalToConstant: 18)

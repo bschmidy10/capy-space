@@ -7,6 +7,21 @@ function applyTheme(t) {  // "auto" follows Windows light/dark via prefers-color
   localStorage.mrTheme = t;
 }
 applyTheme(localStorage.mrTheme || "auto");  // before first paint: no flash
+// Density (Comfortable or Compact) and answer text size, from Settings › Appearance & shortcuts. Cached like the theme.
+function applyReading({density, text_size} = {}) {
+  const root = document.documentElement;
+  if (density !== undefined) {
+    density = density === "compact" ? "compact" : "comfortable";
+    root.dataset.density = density;
+    localStorage.mrDensity = density;
+  }
+  if (text_size !== undefined) {
+    text_size = ["large", "larger"].includes(text_size) ? text_size : "standard";
+    root.dataset.textSize = text_size;
+    localStorage.mrTextSize = text_size;
+  }
+}
+applyReading({density:localStorage.mrDensity || "comfortable", text_size:localStorage.mrTextSize || "standard"});
 const ICON_PATHS = {
   tools: '<rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1.6"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1.6"/><rect x="14" y="14" width="6.5" height="6.5" rx="1.6"/><path d="M17.25 3v7.5M13.5 6.75H21"/>',
   screenshot: '<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3.2"/>',
