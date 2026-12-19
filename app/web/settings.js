@@ -633,6 +633,7 @@ function renderMorePrefs(p, shortcuts) {
       ${windows ? tog("clicktodo", "Click to Do", "Hotkey overlay to act on anything on screen") : ""}
       ${tog("livecaptions", "Live captions", "Caption and translate audio")}
       ${tog("fileindex", "File search indexing", "Index documents and images in your folders")}
+      ${tog("screenshot_search", "Screenshot search", `Read the words in your screenshots on this device, so asking for “the screenshot with…” finds them. Recognized secrets are left out.${mac ? " macOS asks once to let Capy read the Desktop." : ""}`)}
       ${tog("clipboard_history", "Clipboard history", "Save copied text on this device. Capy skips excluded apps, private windows, and recognized secrets.")}
       ${tog("clipboard_auto_paste", "Paste when selecting in the Clipboard picker", "Paste into the app you opened the picker from. When off, Enter copies and Alt+Enter pastes.")}
       ${windows || mac ? tog("clipboard_images", "Save copied images", "Save copied images in Clipboard history. Images may contain private details.") : ""}

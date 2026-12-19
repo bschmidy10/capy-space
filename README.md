@@ -15,6 +15,9 @@ with a Snapdragon X Elite. Reports from other machines are welcome.
 - **Chat with Capy**: a local model on the GPU (Metal on a Mac), the NPU (Snapdragon) or the CPU, with web lookups
   only for live questions (scores, news, weather), sending just the question
 - **Files**: find documents and photos by meaning ("the lease PDF", "beach sunset photo") and ask what's inside them
+- **Screenshots**: find a screenshot by the words in it ("the screenshot with the tracking number"). Capy reads new
+  screenshots on the device and leaves recognized secrets out of what it stores. On by default on Windows; on a Mac,
+  turn it on in Settings › Features & power (macOS asks once to let Capy read the Desktop)
 - **Meetings and captions**: local transcription and notes, with a "Take meeting notes?" prompt when a call starts
 - **"Do it for me"**: an agent that works your apps and asks before every change (details below)
 - **Power-aware**: background work slows down on battery; on a Mac, Capy's low-power mode turns on by itself on low
