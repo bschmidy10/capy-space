@@ -1336,7 +1336,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         if let tap = commandTapShortcut {
             if doubleTap {
-                tap.onDoubleTap = { [weak self] in self?.overlay?.toggle(view: "context") }
+                tap.onDoubleTap = { [weak self] in self?.overlay?.toggleWindowContext() }
             } else {
                 tap.onDoubleTap = nil
             }

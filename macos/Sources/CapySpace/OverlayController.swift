@@ -316,8 +316,18 @@ final class OverlayController: NSObject {
     /// comes forward, and a page other than the one showing opens instead. Nil is the Capy shortcut itself, which
     /// leaves the page as it was.
     func toggle(view: String? = nil) {
-        switch OverlayToggle.decide(requested: view, shown: isShown, onScreen: isOnScreen, focused: isFocused,
-                                    currentView: currentView) {
+        apply(OverlayToggle.decide(requested: view, shown: isShown, onScreen: isOnScreen, focused: isFocused,
+                                   currentView: currentView))
+    }
+
+    /// Double-tap ⌘: open the window-context page, or close the hub if it's up with the keyboard, on any page.
+    func toggleWindowContext() {
+        apply(OverlayToggle.decideWindowContext(shown: isShown, onScreen: isOnScreen, focused: isFocused,
+                                                currentView: currentView))
+    }
+
+    private func apply(_ decision: OverlayToggle) {
+        switch decision {
         case .show(let page): show(view: page)
         case .focus:
             if presentation == .overlay { fitPanel() }  // to the display with the pointer
