@@ -338,6 +338,63 @@ body.overlay #main > .conversation-home.in-chat {
 }
 .answer-tools > button:hover, .answer-tools > button:focus-visible { background: var(--panel2); }
 .answer-action-menu { max-block-size: calc(100dvh - 24px); overflow: auto; }
+/* Source cards under an answer: one per cited source, opening that exact moment (hub-conversation.js). */
+.source-cards {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: 8px;
+  margin: 12px 0 2px; padding: 0; list-style: none;
+}
+.source-cards > li { min-inline-size: 0; }
+.source-card {
+  display: grid; grid-template-columns: 3.5rem minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  inline-size: 100%; min-block-size: 3.25rem; padding: 6px 10px 6px 6px; text-align: start;
+  border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--panel);
+  color: var(--text); font: inherit; cursor: pointer;
+}
+.source-card:hover { background: var(--hover); }
+.source-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.source-thumb {
+  position: relative; display: grid; place-items: center; inline-size: 3.5rem; block-size: 2.5rem; overflow: hidden;
+  border-radius: calc(var(--control-radius) - 2px); background: var(--panel2); color: var(--text2);
+}
+.source-thumb img { inline-size: 100%; block-size: 100%; object-fit: cover; object-position: top center; }
+.source-thumb .ico { inline-size: 18px; block-size: 18px; }
+.source-thumb:has(.source-stamp) .ico { margin-block-end: 12px; }
+.source-badge { font-size: 10.5px; font-weight: 700; }
+.source-badge[data-kind="pdf"] { color: var(--pdf-ink); }
+.source-badge[data-kind="word"] { color: var(--word-ink); }
+.source-badge[data-kind="slides"] { color: var(--slides-ink); }
+.source-badge[data-kind="sheet"] { color: var(--sheet-ink); }
+.source-stamp {
+  position: absolute; inset-inline-end: 2px; inset-block-end: 2px; padding: 0 3px; border-radius: 4px;
+  background: var(--bg); color: var(--text2); font-size: 9.5px; font-variant-numeric: tabular-nums; line-height: 1.4;
+}
+.source-text { display: grid; min-inline-size: 0; gap: 1px; }
+.source-name, .source-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-name { font-size: 13px; font-weight: 600; }
+.source-meta { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.source-n {
+  align-self: start; min-inline-size: 1.2rem; padding: 0 4px; border-radius: 999px; background: var(--panel2);
+  color: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; text-align: center; line-height: 1.6;
+}
+/* Next steps under a finished answer: Add reminder, Draft reply, Open in app, Save to Notes. */
+.answer-next { display: flex; flex-wrap: wrap; gap: 6px; margin-block-start: 8px; }
+.answer-next[hidden], .answer-reminder[hidden] { display: none; }
+.answer-step {
+  display: inline-flex; align-items: center; gap: 6px; min-block-size: 28px; max-inline-size: 100%; padding: 0 11px;
+  border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text2);
+  font: inherit; font-size: var(--type-label); font-weight: 550; cursor: pointer;
+}
+.answer-step[hidden] { display: none; }
+.answer-step > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.answer-step .ico { flex: none; inline-size: 14px; block-size: 14px; }
+.answer-step:hover, .answer-step[aria-expanded="true"] { background: var(--panel2); color: var(--text); }
+.answer-step:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.answer-reminder { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-block-start: 8px; }
+.answer-reminder label { color: var(--text2); font-size: var(--type-label); }
+.answer-reminder input { flex: 1 1 14rem; min-inline-size: 0; min-block-size: 28px; }
+@media (forced-colors: active) {
+  .source-card, .answer-step { border-color: ButtonText; }
+}
 #chatDetailsDock[aria-pressed="true"] {
   background: var(--workspace-accent-bg);
   border-color: var(--workspace-focus);
