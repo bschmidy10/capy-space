@@ -24,6 +24,17 @@ public enum OverlayToggle: Equatable, Sendable {
         return onScreen && focused ? .hide : .focus
     }
 
+    /// Double-tap ⌘ opens the window-context page, but closes the hub whenever it's on screen with the keyboard,
+    /// whichever page is showing, like the Capy shortcut: the window "in front" is then Capy itself, so there's no
+    /// other window to attach. Without this, the first double-tap after opening on another page only switched to
+    /// the context page and it took a second one to close.
+    public static func decideWindowContext(shown: Bool, onScreen: Bool, focused: Bool,
+                                           currentView: String?) -> OverlayToggle {
+        if shown && onScreen && focused { return .hide }
+        return decide(requested: "context", shown: shown, onScreen: onScreen, focused: focused,
+                      currentView: currentView)
+    }
+
     /// With Active Overlay on, the Capy shortcut opens the companion panel about the window under the pointer.
     /// While the hub itself is up and has the keyboard, the same shortcut closes the hub instead, as it does
     /// without Active Overlay: the window "under the pointer" is then the one hidden behind Capy.

@@ -31,6 +31,23 @@ final class OverlayToggleTests: XCTestCase {
                                             currentView: "files"), .hide)
     }
 
+    func testDoubleTapCommandClosesAFocusedHubOnAnyPage() {
+        // Opened with the Capy shortcut on Home: the first double-tap closes it instead of switching pages.
+        XCTAssertEqual(OverlayToggle.decideWindowContext(shown: true, onScreen: true, focused: true, currentView: "home"),
+                       .hide)
+        XCTAssertEqual(OverlayToggle.decideWindowContext(shown: true, onScreen: true, focused: true, currentView: nil),
+                       .hide)
+        XCTAssertEqual(OverlayToggle.decideWindowContext(shown: true, onScreen: true, focused: true,
+                                                         currentView: "context"), .hide)
+        XCTAssertEqual(OverlayToggle.decideWindowContext(shown: false, onScreen: false, focused: false, currentView: nil),
+                       .show("context"))
+        // Up but behind another app: open the context page for the window in front, as before.
+        XCTAssertEqual(OverlayToggle.decideWindowContext(shown: true, onScreen: true, focused: false,
+                                                         currentView: "home"), .show("context"))
+        XCTAssertEqual(OverlayToggle.decideWindowContext(shown: true, onScreen: false, focused: false,
+                                                         currentView: "context"), .focus)
+    }
+
     func testActiveOverlayShortcutClosesAFocusedHub() {
         XCTAssertTrue(OverlayToggle.shortcutOpensCompanion(companionEnabled: true, hubOnScreenAndFocused: false))
         XCTAssertFalse(OverlayToggle.shortcutOpensCompanion(companionEnabled: true, hubOnScreenAndFocused: true))
