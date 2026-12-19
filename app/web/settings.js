@@ -669,7 +669,7 @@ function renderMorePrefs(p, shortcuts) {
     ${nativeMac ? `<details class="pref-sub" id="prefs-support"><summary>Help &amp; removal</summary><div class="prefs">
       <div class="pref"><div class="pref-copy"><b>Report a problem</b><span class="muted">Saves Capy’s logs and basic Mac details in one zip on your Desktop, with keys, tokens, passwords and email addresses removed. Nothing is sent; you choose where it goes.</span></div>
         <button type="button" class="btn" id="prefReportProblem">Report a problem…</button></div>
-      <div class="pref"><div class="pref-copy"><b>Beta updates</b><span class="muted">Get test builds before everyone else. Choose it from the Capy Space menu under Advanced › Setup.</span></div></div>
+      <div class="pref"><div class="pref-copy"><b>Beta updates</b><span class="muted">Get test builds before everyone else. Choose it from the Capy Space menu under Help.</span></div></div>
       <div class="pref"><div class="pref-copy"><b>Remove Capy Space from this Mac</b><span class="muted">Deletes your history, notes, models and settings, the data key in Keychain and the login item, then lists the permissions to turn off.</span></div>
         <button type="button" class="btn danger" id="prefRemoveCapy">Remove Capy Space…</button></div>
     </div></details>` : ""}

@@ -6,31 +6,41 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
 
 ## What it does
 
-- **Menu bar hub**: Click the Capy Space icon for everything in one place (`StatusPopover.swift`): **Ask Capy or
-  open anything…** (the launcher), a Control Center-style grid of every switched-on tool (Click to Do, Snippets,
-  Screenshot, Scrolling, Captions, Meetings, History, Images, Windows, File fixes, Drop shelf, Keep awake; rarely used
-  tools such as the app uninstaller are in the menu's All Tools only),
-  your clipboard history, screen history's state with Pause, any running meeting or image job, and Open Capy Space.
+- **Menu bar hub**: Click the Capy Space icon for everything in one place (`StatusPopover.swift`). From the top: a
+  banner only when something is wrong (the service is starting or down, Screen Recording access is missing, screen
+  history is paused, the shortcut is taken) with the button that fixes it; **Reply ready** when an answer finished
+  while Ask Capy was closed; one field, **Quick Ask or search clipboard…**, where typing filters your clipboard
+  history right under it, ↓ chooses a clip, and **Return** hands the text to Quick Ask; a Control Center-style grid of
+  every switched-on tool, each captioned with its one name (Click to Do, Snippets, Screenshot, Scrolling screenshot,
+  Live captions, Meeting notes, Image Creator, Window layouts, Quick file fixes, Drop shelf, Keep awake; Screen
+  history has its own switch, and rarely used tools such as Uninstall apps are in the menu's **Tools** only); the
+  clipboard; screen history's switch; and **Open Capy Space**.
   The grid is read from Settings › Toolbox (`GET /api/toolbox`, ordered by `MenuBarHub` in CapyCore), so a tool added
   to `app/toolbox_tools` shows up by itself; **Customize…** opens Settings › Toolbox. The last list is cached, so the
   grid is there the moment the popover opens. Tiles act on the first click and tint while their tool is on (Keep
-  awake, Live Captions, meeting notes); click Keep awake to toggle it, right-click it for a time limit, and click
-  Windows for saved layouts. Hover a tile for its full name and shortcut. Typing still goes straight to the
-  clipboard search and ⌘, opens Settings. Secondary-click (or **⋯**) opens the menu, which has the same tools under
-  **All Tools**, Pause screen history, Settings, updates and Quit.
-- **Clipboard in the menu bar**: **⌃⌥V** opens the popover on the clipboard alone (a click on the icon opens the full hub,
-  with the same list) on a search field over your recent
+  awake, Live captions, meeting notes); click Keep awake to toggle it, right-click it for a time limit, and click
+  Window layouts for saved layouts. ⌘, opens Settings. Right-click or Control-click the icon (or **⋯**) for the menu:
+  the service's state, **Open Capy Space**, **Quick Ask…**, **Tools**, **Show Capy Space as** (Full-screen
+  overlay, Window, Side panel), **Pause screen history**, **Settings…**, **Help** (version, **Check for updates…**,
+  permissions, keyboard shortcuts, setup, Troubleshooting) and **Quit**.
+- **Live icon**: the icon is a one-color template of Capy with one badge: red while meeting notes are recorded
+  (from any source, and above every other badge), an accent dot for a waiting reply, an accent ring while one is
+  written or Click to Do reads the screen, orange without Screen Recording access, grey while history is paused. It
+  dims while the service starts or is down. The server pushes these changes over `data/overlay.sock`
+  (`hubmac.watch_menubar`); regenerate the artwork with `tools/menubar_template.py`.
+- **Clipboard in the menu bar**: **⌃⌥V** opens the popover on the clipboard alone (a click on the icon opens the full
+  hub, with the same list) on a search field over your recent
   clips (text, files and copied images, pins first). Type to search, ↑↓ to choose, **Return** to copy, **⌥Return**
   to copy and paste into the app you were in (needs Accessibility), **⇧** for plain text, **⌘1–⌘9** to paste one of
   the first nine, **⌥P** to pin, **⌥S** to add a clip to the paste stack and **⌥⌫** (with the search empty) to
-  delete. **⌃⌥⇧V** pastes the stack's clips one by one into the app in front. Right-click a clip for the same commands. It reads the same history as
+  delete the clip you arrowed to, with **Undo**. **⌃⌥⇧V** pastes the stack's clips one by one into the app in front. Right-click a clip for the same commands. It reads the same history as
   the Clipboard page, so locking Capy Space hides it and copied images and screenshots show as thumbnails, like Maccy ("Save copied images" is on by default for new installs; turn it on in Clipboard settings on an older one).
 - **Runs the server**: starts `venv/bin/python app/myrecall.py` from the install folder, restarts it if it crashes,
   and stops it (SIGTERM, so meeting notes are saved) when you quit. The packaged app always uses its sealed runtime
   and requires its own authenticated child. macOS grants Screen Recording and Accessibility under "Capy Space".
 - **Glass panel**: the panel is a live blur of the desktop (NSVisualEffectView) with the page tinted on top, like the
   Windows overlay's blurred screenshot but without needing a screenshot. Reduce Transparency makes it solid.
-- **Compact side panel**: **Dock as Side Panel** in the menu, the side-panel button in the hub's header, or
+- **Compact side panel**: **Show Capy Space as › Side panel** in the menu, the side-panel button in the hub's header, or
   Tools › Compact side panel docks the hub as a narrow full-height column on the right of the display under the
   pointer, beside your apps (the counterpart of the Windows hub's compact mode). On macOS 26 it is one sheet of
   Liquid Glass (`NSGlassEffectView`); earlier versions and Reduce Transparency use the sidebar material. It floats
@@ -46,11 +56,11 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   weather. Calendar access is asked the first time a widget is added. Clicking opens Ask Capy, Meetings or Screen
   history (`capy://open/<view>`). A Developer ID build uses the team-prefixed app group; set `CAPY_APP_GROUP` to override.
 - **Clipboard shortcut**: ⌃⌥V opens the clipboard view (`"mac_clipboard_hotkey"`, or `"off"`).
-- **Live Captions**: ⌃⌥L (`"mac_captions_hotkey"`, or `"off"`), the menu, or the hub's Captions button shows a
+- **Live Captions**: ⌃⌥L (`"mac_captions_hotkey"`, or `"off"`), the menu's Tools, or the hub's Live captions tile shows a
   floating caption bar (`CaptionPanel.swift`). The server listens and translates (`app/captions_mac.py`); the bar
   polls `/api/captions/state` while open and stops captions when closed. It never takes focus and is kept out of
   screenshots.
-- **Mini bar**: **Ask Capy…** in the menu, or a shortcut you set in Settings › Shortcuts (`"mac_minibar_hotkey"`, off by default), opens a small ask box over
+- **Quick Ask** (the mini bar): **Quick Ask…** in the menu, the hub's field, or a shortcut you set in Settings › Shortcuts (`"mac_minibar_hotkey"`, off by default), opens a small ask box over
   any app (`MiniBarPanel.swift`, the counterpart of `app/minibar.py`). Answers stream from `/api/quick` and
   follow-ups keep the previous turn. **Ask about my screen** attaches a picture of the display you were on, taken
   as the bar opens and only when Capy already has Screen Recording. The app you were in stays active; Esc or a
@@ -82,22 +92,22 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   SpeechAnalyzer on macOS 26 and later, once macOS has fetched its model for your language after the first hold, and
   SFSpeechRecognizer before that and on macOS 14-15. The microphone is on
   only while you hold. It shares the double-tap listener and can be turned off in the menu
-  (Advanced › Keyboard shortcuts).
-- **Permissions checkup**: Advanced › Setup › **Permissions checkup…** (or Settings › Privacy & recording) lists
+  (Help › Keyboard shortcuts).
+- **Permissions checkup**: Help › **Permissions checkup…** (or Settings › Privacy & recording) lists
   Screen Recording, Accessibility, Input Monitoring, Microphone, Speech Recognition, Automation and Notifications,
   what each is for, whether it's allowed, and a button that asks macOS or opens the right System Settings pane
   (`PermissionsCheckup.swift`). It opens once by itself on first launch and rechecks every two seconds while open.
 - **Privacy dashboard**: Settings › Privacy & recording › Privacy dashboard shows what Capy records right now, what it
   never records, disk use per part of the data folder, and every connection beyond the Mac that Capy Shield let
   through since the service started (host names only; `app/privacyreport.py`, `shieldpolicy.allowed_requests`).
-- **Report a Problem…** (Advanced › Troubleshooting, or Settings › Advanced) saves a zip on the Desktop with the last
+- **Report a problem…** (Help › Troubleshooting, or Settings › Advanced) saves a zip on the Desktop with the last
   2 MB of each log and basic Mac details. Keys, tokens, passwords, sign-in codes, email addresses and the account name
   are removed first (`CapyCore/LogScrubber.swift`). Nothing is uploaded; the alert offers a prefilled GitHub issue.
-- **Remove Capy Space from This Mac…** (Advanced) stops the service, turns off Open at Login, deletes the Keychain data
+- **Remove Capy Space from this Mac…** (Help) stops the service, turns off Open at Login, deletes the Keychain data
   key, the data folder, Capy's chat models in `~/.cache/geniex` and the app's caches and preferences, asks macOS to
   forget its permissions (`tccutil`), moves the app to the Trash and lists the privacy panes to check
   (`RemoveCapy.swift`, `CapyCore/RemovalPlan.swift`). It shows what goes and how much before anything is deleted.
-- **Beta updates**: Advanced › Setup › **Get beta updates** switches Sparkle to a second feed,
+- **Beta updates**: Help › **Get beta updates** switches Sparkle to a second feed,
   `beta-appcast.xml` on the `beta-channel` release, which lists the newest beta and the newest regular release
   (`UpdateFeed.swift`). Turning it off keeps the installed build until a newer regular release.
 - **Full-screen panel** uses the safe area on the display with the pointer, leaving room for the camera housing,
@@ -236,12 +246,12 @@ Keep using the same Developer ID certificate (or a renewal from the same team) a
 Screen Recording, Accessibility, Microphone and the Keychain data key to the app's designated requirement (bundle
 ID + team), so updates signed that way keep every permission. Moving from the earlier self-signed or ad hoc builds
 to the first Developer ID build asks for those permissions once more. Those earlier builds don't include the
-updater, so people install the first notarized release by hand; later releases arrive through **Check for Updates…**.
+updater, so people install the first notarized release by hand; later releases arrive through **Help › Check for updates…**.
 
 ### Built-in app updates
 
-Developer ID releases include Sparkle. The menu-bar popover and Settings show the installed version and
-build beside **Check for Updates…**. Capy checks the stable feed automatically and asks before installing.
+Developer ID releases include Sparkle. The menu-bar menu (**Help**) and Settings show the installed version and
+build beside **Check for updates…**. Capy checks the stable feed automatically and asks before installing.
 The update feed and disk image both require signatures.
 
 Set up a Capy Space update key with Sparkle 2.10.1's `bin/generate_keys --account io.github.bschmidy10.capyspace`.

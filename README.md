@@ -82,7 +82,7 @@ Download `Capy-Space-macOS.dmg` from the [latest release](https://github.com/bsc
 open it and drag Capy Space to Applications. The app is signed and notarized by Apple, so it opens on first launch
 without a warning. Open Capy Space from Applications, then use the menu-bar icon or **⌥Space** to open it. The app
 lists the local chat, vision and search models with their sizes and offers to download them. Later updates arrive
-through **Check for Updates…** in the menu bar.
+through **Help › Check for updates…** in the menu-bar menu.
 
 macOS asks for each permission the first time a feature needs it: **Screen Recording** for screen history and
 meeting audio, **Accessibility** for "Do it for me" and reading window text, **Microphone** and **Speech
@@ -143,9 +143,9 @@ original working name). It asks before every download and shows its source and s
 **Mac**
 
 - **⌥Space** opens Capy over your screen, **⌃⌥Q** Click to Do, **⌃⌥V** the clipboard and **⌃⌥L** live captions; or
-  use the menu-bar icon. The mini bar can get its own shortcut in Settings › Shortcuts.
+  use the menu-bar icon. Quick Ask (the mini bar) can get its own shortcut in Settings › Shortcuts.
 - Tap **⌘** twice to ask about the window you're in
-- **Dock as Side Panel** in the menu keeps Capy as a narrow column beside your apps
+- **Show Capy Space as › Side panel** in the menu keeps Capy as a narrow column beside your apps
 - **Ask Capy about this** in the Services menu sends selected text or files to Capy, and Finder's Quick Actions
   summarize a file, ask about it or find similar files
 - Shortcuts and Siri can ask Capy, search your history or files, and summarize the clipboard
