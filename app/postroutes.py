@@ -39,6 +39,19 @@ import urllib.parse
 import urllib.request
 
 
+
+def _drain(h):
+    """Read the small body a route ignores before it answers. Windows resets a connection closed with unread data,
+    and the reset can reach the client before the reply."""
+    try:
+        n = int(h.headers.get("Content-Length") or 0)
+    except ValueError:
+        n = -1
+    if 0 < n <= 4096:
+        h.rfile.read(n)
+    elif n:
+        h.close_connection = True
+
 def post(h, c, u, env, app):
     if u.path.startswith("/api/device-checks/"):
         if not env.utilities["unlocked"]():
@@ -53,18 +66,10 @@ def post(h, c, u, env, app):
         import filefix
         return filefix.handle(h, u.path, env.utilities)
     if u.path == "/api/unlock":  # shows the Windows Hello prompt and waits for it
+        _drain(h)
         return h._json(app.LOCK.unlock(env.cfg))
     if u.path == "/api/lock":
-        # Read the small JSON body first: on Windows, closing a socket with unread input resets the connection
-        # before the client can read the reply.
-        try:
-            unread = int(h.headers.get("Content-Length") or 0)
-        except ValueError:
-            unread = 0
-        if 0 < unread <= 4096:
-            h.rfile.read(unread)
-        elif unread:
-            h.close_connection = True
+        _drain(h)
         app.LOCK.lock()
         if env.selections:
             env.selections.discard()
@@ -407,6 +412,8 @@ def post(h, c, u, env, app):
             return h._json({"ok": ok})
         if u.path == "/api/llm/prepare":  # the panel opened or the ask box got focus: load the chat model now
             return h._json({"started": app.prepare_llm(env.cfg)})
+        if u.path == "/api/context/prefetch":  # the panel opened: read the window underneath ahead of a question
+            return h._json({"started": app.prefetch_window(env.cfg)})
         if u.path == "/api/windows/layouts":
             return h._json(app.window_layouts_action(env.cfg, body))
         if u.path == "/api/toolbox":

@@ -1,0 +1,61 @@
+name: Page screenshots
+
+# Every page of the web UI, light and dark, at three window sizes (tools/visual/shoot.cjs), taken from the pull
+# request's base and from its head on the same runner, then compared (tools/visual/compare.py). Visual changes are
+# listed in the job summary with before/after/diff pictures in the artifact: they are flagged, not failed, because most
+# are intended. The job fails when a page that rendered on the base raises a script error or doesn't render on the head.
+on:
+  pull_request:
+    paths: ["app/web/**", "tools/visual/**", ".github/workflows/page-screenshots.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: page-screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: head
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install the browser and Pillow
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ui" --ignore-scripts --no-audit --no-fund playwright@1.58.2
+          "$RUNNER_TEMP/ui/node_modules/.bin/playwright" install --with-deps chromium
+          python -m pip install --quiet pillow==13.0.0
+          echo "NODE_PATH=$RUNNER_TEMP/ui/node_modules" >> "$GITHUB_ENV"
+      - name: Screenshots of the head
+        run: node head/tools/visual/shoot.cjs --web head/app/web --out "$RUNNER_TEMP/shots/head"
+      - name: Screenshots of the base
+        if: github.event_name == 'pull_request'
+        # The head's script and fixtures on the base's pages, so only the pages differ.
+        run: node head/tools/visual/shoot.cjs --web base/app/web --out "$RUNNER_TEMP/shots/base"
+      - name: Compare
+        run: |
+          base="$RUNNER_TEMP/shots/base"; [ -d "$base" ] || base="$RUNNER_TEMP/shots/head"
+          python head/tools/visual/compare.py "$base" "$RUNNER_TEMP/shots/head" "$RUNNER_TEMP/shots/report"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: page-screenshots
+          path: |
+            ${{ runner.temp }}/shots/head
+            ${{ runner.temp }}/shots/report
+          retention-days: 14
