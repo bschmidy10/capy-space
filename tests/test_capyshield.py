@@ -543,6 +543,8 @@ const ctx = {
   }
 };
 vm.createContext(ctx);
+// T() and TH() for the page's text, as in the app (i18n.js sits beside capyshield.js).
+vm.runInContext(fs.readFileSync(process.argv[1].replace(/capyshield\.js$/, "i18n.js"), "utf8"), ctx);
 vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), ctx);
 (async () => {
   await ctx.showCapyShield();
