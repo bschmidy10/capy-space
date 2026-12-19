@@ -3,6 +3,14 @@
    filled with the accent while a tool is on and red while meeting notes are live. Clipboard and Snippets are quiet
    lists. Sections sit on a lightly frosted card so they read over a bright or a dark desktop. */
 
+:root {
+  --ov-card-shadow: 0 1px 2px light-dark(rgb(0 0 0 / .04), rgb(0 0 0 / .25));
+  --ov-circle: light-dark(rgb(0 0 0 / .07), rgb(255 255 255 / .12));
+  --ov-thumb: light-dark(rgb(0 0 0 / .05), rgb(255 255 255 / .08));
+  --ov-keycap: light-dark(rgb(0 0 0 / .06), rgb(255 255 255 / .1));
+  --ov-on-fill: #fff;
+}
+
 /* A tighter greeting in the overlay, so the composer and every section fit on a laptop screen. */
 body.overlay #main > .home-hub.conversation-home:not(.in-chat) { padding-block-start: clamp(10px, 3dvh, 34px); }
 body.overlay #main .conversation-home:not(.in-chat) .chat-toolbar { margin-bottom: clamp(0px, 1.5dvh, 14px); }
@@ -29,7 +37,7 @@ body.overlay #main .conversation-home.in-chat .ov-dash { display: none; }
   min-width: 0; padding: 12px 12px 10px;
   border: 1px solid var(--hairline); border-radius: 16px;
   background: color-mix(in srgb, var(--panel) 84%, transparent);
-  box-shadow: 0 1px 2px light-dark(rgb(0 0 0 / .04), rgb(0 0 0 / .25));
+  box-shadow: var(--ov-card-shadow);
   backdrop-filter: blur(20px) saturate(140%);
 }
 :root[data-transparency="reduced"] .ov-card { background: var(--panel); backdrop-filter: none; }
@@ -55,7 +63,7 @@ body.overlay #main .conversation-home.in-chat .ov-dash { display: none; }
 .ov-tile:active .ov-circle { scale: .94; }
 .ov-circle {
   display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%;
-  background: light-dark(rgb(0 0 0 / .07), rgb(255 255 255 / .12));
+  background: var(--ov-circle);
   color: var(--text); transition: background-color .15s, color .15s, scale 65ms;
 }
 .ov-circle .ico { width: 20px; height: 20px; }
@@ -63,8 +71,8 @@ body.overlay #main .conversation-home.in-chat .ov-dash { display: none; }
   max-width: 100%; font-size: 11.5px; font-weight: 520; line-height: 1.2; text-align: center;
   color: var(--text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.ov-tile.on .ov-circle { background: var(--capy-accent); color: var(--capy-on-accent, #fff); }
-.ov-tile.live .ov-circle { background: var(--rec); color: #fff; }
+.ov-tile.on .ov-circle { background: var(--capy-accent); color: var(--capy-on-accent, var(--ov-on-fill)); }
+.ov-tile.live .ov-circle { background: var(--rec); color: var(--ov-on-fill); }
 .ov-tile:focus-visible { outline: none; }
 .ov-tile:focus-visible .ov-circle { outline: 2px solid var(--capy-accent-ink, var(--accent)); outline-offset: 2px; }
 @media (prefers-contrast: more) {
@@ -82,7 +90,7 @@ body.overlay #main .conversation-home.in-chat .ov-dash { display: none; }
 :is(.ov-clip, .ov-snip):hover { background: var(--hover); }
 .ov-thumb {
   flex: none; width: 34px; height: 34px; border-radius: 7px; object-fit: cover;
-  background: light-dark(rgb(0 0 0 / .05), rgb(255 255 255 / .08)); box-shadow: inset 0 0 0 .5px var(--hairline);
+  background: var(--ov-thumb); box-shadow: inset 0 0 0 .5px var(--hairline);
 }
 .ov-glyph { display: grid; place-items: center; color: var(--muted); }
 .ov-glyph .ico { width: 16px; height: 16px; }
@@ -98,7 +106,7 @@ body.overlay #main .conversation-home.in-chat .ov-dash { display: none; }
 .ov-snip kbd {
   flex: none; min-width: 3.2em; padding: 2px 7px; border-radius: 6px; text-align: center;
   font: 600 12px/1.4 var(--mono); color: var(--text);
-  background: light-dark(rgb(0 0 0 / .06), rgb(255 255 255 / .1)); box-shadow: inset 0 -1px 0 var(--hairline);
+  background: var(--ov-keycap); box-shadow: inset 0 -1px 0 var(--hairline);
 }
 .ov-snip span { min-width: 0; font-size: 13px; color: var(--text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
