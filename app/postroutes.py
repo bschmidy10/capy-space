@@ -5,6 +5,7 @@ The app-control, chat and meeting routes it hands on to live in controlroutes, c
 Moved out of myrecall.make_handler. `h` is the request handler, `env` holds the handler's state (cfg, embedder,
 utilities…) and `app` reads myrecall's module globals when used, so tests that patch myrecall still reach this code.
 """
+import answeractions
 import attachments
 import capydb
 import capyplatform
@@ -358,6 +359,9 @@ def post(h, c, u, env, app):
             return routed
         routed = promiseroutes.post(h, u, body, env, app)
         if routed is not promiseroutes.NOT_HANDLED:
+            return routed
+        routed = answeractions.post(h, u, body, env, app)
+        if routed is not answeractions.NOT_HANDLED:
             return routed
         if u.path in ("/api/captions/start", "/api/captions/stop") and sys.platform == "darwin":
             if u.path.endswith("start") and not env.cfg.get("livecaptions", True):

@@ -154,6 +154,18 @@ def search(q: str, limit=20) -> list[dict]:
     return rows[:limit]
 
 
+def best_moment(m: dict, q: str) -> float | None:
+    """Seconds into the meeting where the transcript best matches the question, so a source card opens that line."""
+    words = [w for w in re.findall(r"\w+", (q or "").lower()) if len(w) > 2]
+    best, at = 0, None
+    for s in m.get("segments") or []:
+        text = str(s.get("text") or "").lower()
+        score = sum(text.count(w) for w in words)
+        if score > best:
+            best, at = score, float(s.get("t") or 0)
+    return at
+
+
 def to_markdown(m: dict, transcript: bool = True) -> str:
     n = m.get("notes") or {}
     when = datetime.fromtimestamp(m["started"])
