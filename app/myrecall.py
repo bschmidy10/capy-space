@@ -1798,6 +1798,37 @@ def life_sources(c, embedder: Embedder, q: str) -> list[dict]:
     return out
 
 
+def _local_time(ts) -> str:
+    return datetime.fromtimestamp(float(ts)).strftime("%a %b %d %Y, %I:%M %p").replace(" 0", " ") if ts else ""
+
+
+def ai_search(embedder: Embedder, tool: str, args: dict, grant_id, grant) -> list[dict]:
+    """One approved search for another AI app (aiaccess.py): plain rows, text only, nothing that can change data."""
+    q, limit = args["query"], args["limit"]
+    with historydb.grant(grant_id, expected=grant):
+        if tool == "search_screen_history":
+            with closing(db()) as c:
+                since = time.time() - args["days"] * 86400 if args.get("days") else None
+                hits = search(c, embedder, q, limit=limit, since=since, app=args.get("app"))
+                evidence = historydb.by_ids(c, "evidence", (h["id"] for h in hits))
+            return [{"time": _local_time(r["ts"]), "app": r["app"] or "", "title": r["title"] or "",
+                     "text": (r["text"] or "")[:900]} for r in (evidence.get(h["id"]) for h in hits) if r]
+        if tool == "search_files":
+            return [{"name": p["name"], "page": p.get("page"), "modified": _local_time(p.get("mtime")),
+                     "text": p["text"][:1200]} for p in files_passages(embedder, q, k=max(limit, 3))[:limit]]
+        if tool == "search_meetings":
+            out = []
+            for m in meetings.search(q, limit=limit * 2):
+                if m.get("status") != "done" or len(out) >= limit:
+                    continue
+                historydb.check()
+                mt = meetings.load(m["id"])
+                out.append({"title": m.get("title") or "Meeting", "time": _local_time(mt.get("started")),
+                            "people": m.get("people") or [], "text": meetings.ask_context(mt, q, budget_words=500)[:3000]})
+            return out
+    raise ValueError("Unknown tool.")
+
+
 def life_prompt(q: str, src: list[dict]) -> str:
     kinds = {"screen": "on screen", "file": "file", "meeting": "meeting", "clip": "clipboard"}
     parts = [f"[{i}] ({kinds[s['type']]}, {datetime.fromtimestamp(s['ts']):%a %b %d %Y %H:%M}) {s['label']}\n{s['text']}"
@@ -3514,6 +3545,18 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
     # here and read module globals through app_globals.
     env = types.SimpleNamespace(cfg=cfg, embedder=embedder, utilities=utilities, state=state, stop=stop, token=token,
                                 selections=selections, device_checks=device_checks)
+    import aiaccess
+    aiaccess.configure(DATA, encrypt, decrypt)
+
+    def ai_prompt():
+        """A request from another AI app is waiting: open Capy Shield, where you answer it."""
+        import hubwin
+        if IS_WINDOWS and not hubwin.OVERLAY_EXE.exists():
+            HUB_INBOX.append({"nav": "capyshield", "t": time.time()})
+        threading.Thread(target=hubwin.show_hub, args=(cfg, "capyshield"), daemon=True).start()
+
+    ai_ctx = {"show_prompt": ai_prompt, "grant_id": utilities["grant_id"], "stop": stop,
+              "run": lambda tool, args, grant: ai_search(embedder, tool, args, utilities["grant_id"], grant)}
     app_globals = _GlobalsView(globals())
 
     class H(http.server.BaseHTTPRequestHandler):
@@ -3524,11 +3567,15 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     lambda msgs, limit, allowed: trustedlocal.chat(cfg, ROOT, ensure_llm, lambda: _llm_proc, allowed, msgs, limit))
 
         def do_GET(self):
+            if self.path.startswith(aiaccess.BASE + "/"):
+                return aiaccess.handle(self, "GET", ai_ctx)
             if self.path.startswith("/shield/v1/"):
                 return self._local_client("GET")
             return self._get()
 
         def do_POST(self):
+            if self.path.startswith(aiaccess.BASE + "/"):
+                return aiaccess.handle(self, "POST", ai_ctx)
             if self.path.startswith("/shield/v1/"):
                 return self._local_client("POST")
             return self._post()

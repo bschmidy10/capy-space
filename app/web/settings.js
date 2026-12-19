@@ -926,6 +926,7 @@ async function renderPrivacyDashboard() {
   const parts = d.storage.parts.filter(part => part.bytes > 0).sort((a, b) => b.bytes - a.bytes);
   const largest = parts.length ? parts[0].bytes : 1;
   const requests = net.requests || [];
+  const ai = d.ai_apps || {enabled: false, requests: []}, aiRows = ai.requests || [];
   el.innerHTML = `<div class="privacy-dashboard">
     <h3>What Capy records now</h3>
     <ul class="privacy-list">${d.recording.map(row => `<li><span class="pref-copy"><b>${esc(row.label)}</b><span class="muted">${esc(row.detail)}</span></span>${onOff(row.on)}</li>`).join("")}</ul>
@@ -951,6 +952,12 @@ async function renderPrivacyDashboard() {
       <tbody>${requests.map(r => `<tr><td>${esc(r.host)}${r.port && r.port !== 443 ? `:${r.port}` : ""}</td><td>${esc(r.reason)}</td><td>${r.count}</td><td>${esc(privacyTime(r.last))}</td></tr>`).join("")}</tbody></table>
       ${requests.length >= net.limit ? `<p class="muted">Showing the latest ${net.limit}.</p>` : ""}`
       : `<p class="privacy-empty">No web requests since ${esc(privacyTime(net.since))}.</p>`}
+    <h3>AI apps that asked to search your memory</h3>
+    <p class="muted">${ai.enabled ? "AI app access is on. Each request waits for your Allow or Deny in Capy Shield." : "AI app access is off. Other AI apps can’t search Capy."}
+      The latest 50 requests are listed. Search text is shown only in Capy Shield.</p>
+    ${aiRows.length ? `<table class="privacy-requests"><thead><tr><th scope="col">App</th><th scope="col">Searched</th><th scope="col">Your answer</th><th scope="col">Results</th><th scope="col">When</th></tr></thead>
+      <tbody>${aiRows.map(r => `<tr><td>${esc(r.client)}</td><td>${esc(r.what)}</td><td>${esc(aiAccessDecision(r.decision))}</td><td>${r.decision === "allowed" ? r.results : "–"}</td><td>${esc(privacyTime(r.ts))}</td></tr>`).join("")}</tbody></table>`
+      : `<p class="privacy-empty">No AI app has asked yet.</p>`}
     <div class="row"><button type="button" class="btn sm" id="privacyRefresh">Refresh</button></div>
   </div>`;
   $("#privacyRefresh").onclick = () => renderPrivacyDashboard().catch(() => {
