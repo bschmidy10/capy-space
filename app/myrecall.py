@@ -810,6 +810,16 @@ def screen_history_status(cfg, state: State, newest: float | None) -> dict:
     return {"paused": paused, "capture_available": available, "capture_state": mode, "last_saved": newest}
 
 
+def menubar_state(cfg, state: State) -> dict:
+    """What the Mac menu-bar icon shows (hubmac.watch_menubar pushes it as it changes)."""
+    history = screen_history_status(cfg, state, None)
+    with meetings.REC.lock:
+        recording = bool(meetings.REC.current)
+    return {"history": "paused" if history["paused"] else "on",
+            "permission": "missing" if history["capture_state"] == "permission" else "granted",
+            "notes": "on" if recording else "off"}
+
+
 def _request_mac_permissions():
     """First run on a Mac: macOS shows its Screen Recording and Accessibility prompts once. Capy keeps running
     without them (no screen history / OCR instead of app text) and picks them up after a restart."""
@@ -4001,6 +4011,8 @@ def main():
         import hubmac
         meetings.configure(cfg, encrypt, decrypt, DATA, ensure_llm, prompt=hubmac.call_prompt,
                            quiet=lambda: quiet(cfg), notify=hubmac.call_notice)
+        threading.Thread(target=hubmac.watch_menubar, args=(stop, lambda: menubar_state(cfg, state)),
+                         name="menubar-push", daemon=True).start()
     else:
         meetings.configure(cfg, encrypt, decrypt, DATA, ensure_llm,
                            prompt=lambda app: trigger_helper("clicktodo", "callprompt " + app), quiet=lambda: quiet(cfg))
