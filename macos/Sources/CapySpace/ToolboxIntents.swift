@@ -133,7 +133,8 @@ struct ShrinkFilesIntent: AppIntent {
         categoryName: "Toolbox")
     static let openAppWhenRun = false
 
-    @Parameter(title: "Files", supportedContentTypes: [.image, .movie, .pdf],
+    // supportedTypeIdentifiers rather than supportedContentTypes, which needs macOS 15.
+    @Parameter(title: "Files", supportedTypeIdentifiers: ["public.image", "public.movie", "com.adobe.pdf"],
                requestValueDialog: "Which files should Capy shrink?")
     var files: [IntentFile]
     @Parameter(title: "How small", default: .balanced) var level: ShrinkLevel
