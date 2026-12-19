@@ -261,10 +261,10 @@ function mountChatHistory(home, revision) {
         status.textContent = T("Transcript copied.");
         return;
       } else if (action === "delete") {
-        if (!confirm(T("Delete “{title}”?", {title:chat.title}))) return;
+        if (!confirm(T("Delete this saved conversation? You can restore it from Recently deleted for 7 days."))) return;
         await api("/api/chat-archive", {action:"delete", id});
         if (currentChatId() === id) chatIds.delete(hub.chat);
-        status.textContent = T("Chat deleted.");
+        status.textContent = T("Saved chat moved to Recently deleted.");
       }
       await load();
       lists.querySelector(`[data-chat-open="${CSS.escape(id)}"]`)?.focus({preventScroll:true});
