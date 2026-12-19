@@ -232,7 +232,30 @@ function mountChatDetails() {
       clearTimeout(feedback.clearMessage);
       feedback.clearMessage = setTimeout(() => { feedback.textContent = ""; }, 3500);
     };
-    if (action === "sources") {
+    if (action === "remind" && !answer.pending) {
+      if (row.querySelector(".answer-reminder").hidden) openAnswerReminder(answer, row);
+      else closeAnswerReminder(row);
+    } else if (action === "remind-cancel") {
+      closeAnswerReminder(row);
+    } else if (action === "draft" && answer.content && !answer.pending) {
+      const q = $("#hubq");
+      if (!q || hub.chat.some(message => message.pending)) return;
+      if (q.value.trim()) {
+        report(T("Send or clear your current draft first."));
+        q.focus({preventScroll:true});
+        return;
+      }
+      const latest = answer === hub.chat.findLast(message => message.role === "assistant");
+      const excerpt = answer.content.replace(/\u2063/g, "").replace(/\s+/g, " ").trim().slice(0, 600);
+      hub.draft = q.value = latest ? T("Draft a reply I can send, based on your answer.")
+        : T("Draft a reply I can send, based on this: {answer}", {answer: excerpt});
+      q.form?.requestSubmit();
+    } else if (action === "open" && !answer.pending) {
+      try {
+        const message = await openAnswerTarget(answer);
+        if (message && row.isConnected) report(message);
+      } catch (error) { if (row.isConnected) report(error.message || T("Couldn’t open this source.")); }
+    } else if (action === "sources") {
       picker.value = String(hub.chat.indexOf(answer));
       updateChatDetails();
       open();
@@ -459,6 +482,125 @@ function syncAnswerActions(message, row) {
   const pin = action("pin");
   const pinLabel = message.pinned ? T("Unpin answer") : T("Pin answer");
   if (pin.textContent !== pinLabel) pin.textContent = pinLabel;
+  syncNextSteps(message, row);
+}
+
+// ---------------------------------------------------------------- next steps under a finished answer
+// Add reminder, Draft reply, Open in app and Save to Notes (DESIGN.md). Each shows only where it works on this
+// computer, and nothing leaves Capy until the button is pressed (a reminder's text is confirmed first).
+let nextStepTargets = null, nextStepRequest = null;
+function loadNextStepTargets() {
+  if (nextStepTargets || nextStepRequest || typeof exportTargets !== "function") return;
+  nextStepRequest = exportTargets().then(targets => {
+    nextStepTargets = targets || {};
+    if (hub.chat.some(message => message.role === "assistant")) renderConv();
+  }, () => { nextStepRequest = null; });
+}
+
+// What "Open" opens: the first local source that can open in its own app, else the first web source.
+function answerOpenTarget(message) {
+  const targets = nextStepTargets || {};
+  for (const source of message.evidence || []) {
+    if (source.type === "file" && Number.isInteger(source.id)) {
+      return {source, label: T("Open {name}", {name: sourceTitle(source)})};
+    }
+    if (source.type === "screen" && targets.open_app && source.app && Number.isInteger(source.id)) {
+      return {source, label: T("Open {name}", {name: source.app})};
+    }
+    if (source.type === "meeting") return {source, label: T("Open meeting")};
+  }
+  const web = (message.web?.sources || []).find(source => /^https?:\/\//i.test(source.url || ""));
+  if (web) return {url: web.url, label: T("Open {name}", {name: (web.site || T("Web source")).replace(/^www\./, "")})};
+  return null;
+}
+
+function syncNextSteps(message, row) {
+  const next = row.querySelector(".answer-next");
+  if (!next) return;
+  loadNextStepTargets();
+  const targets = nextStepTargets || {};
+  const ready = !message.pending && !message.error && !!message.content?.trim() && !message.briefing;
+  next.hidden = !ready;
+  const step = name => next.querySelector(`[data-answer-action="${name}"]`);
+  step("remind").hidden = !targets.reminders || hub.temporary;
+  step("notes").hidden = !targets.apple_notes || hub.temporary;
+  const open = step("open"), target = ready ? answerOpenTarget(message) : null;
+  open.hidden = !target;
+  const label = target?.label.length > 48 ? target.label.slice(0, 47) + "…" : target?.label || "";
+  if (open.lastElementChild.textContent !== label) open.lastElementChild.textContent = label;
+  if (target?.label) open.title = target.label;
+  if (!ready) row.querySelector(".answer-reminder").hidden = true;
+}
+
+// The reminder Capy suggests: the answer's first sentence, without citations or Markdown. The person edits it.
+function suggestedReminder(answer) {
+  const plain = String(answer.content || "").replace(/\u2063/g, "").replace(/```[\s\S]*?```/g, " ")
+    .replace(/\s*\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/[*_`#>|]/g, "").replace(/\s+/g, " ").trim();
+  const sentence = (plain.match(/^.+?[.!?](?=\s|$)/) || [plain])[0].trim();
+  return sentence.length > 120 ? sentence.slice(0, 119).trimEnd() + "…" : sentence;
+}
+
+function openAnswerReminder(answer, row) {
+  const form = row.querySelector(".answer-reminder"), input = form.querySelector("input");
+  const target = nextStepTargets?.reminders || T("Reminders");
+  form.querySelector("label").textContent = T("Remind me to");
+  form.querySelector("[type=submit]").textContent = T("Add to {app}", {app: target});
+  if (form.hidden) input.value = suggestedReminder(answer);
+  form.hidden = false;
+  row.querySelector('[data-answer-action="remind"]').setAttribute("aria-expanded", "true");
+  input.focus({preventScroll:true});
+  input.select();
+}
+
+function closeAnswerReminder(row) {
+  row.querySelector(".answer-reminder").hidden = true;
+  const button = row.querySelector('[data-answer-action="remind"]');
+  button.setAttribute("aria-expanded", "false");
+  button.focus({preventScroll:true});
+}
+
+async function addAnswerReminder(row) {
+  const answer = hub.chat[Number(row.dataset.turn)];
+  const form = row.querySelector(".answer-reminder"), input = form.querySelector("input");
+  const task = input.value.replace(/\s+/g, " ").trim();
+  if (!answer || !task || form.dataset.busy) return;
+  const question = hub.chat[hub.chat.indexOf(answer) - 1]?.content || "";
+  const feedback = row.querySelector(".answer-tools output");
+  form.dataset.busy = "1";
+  form.querySelector("[type=submit]").disabled = true;
+  let message;
+  try {
+    message = (await api("/api/answers/reminder", {task, notes: question ? T("You asked Capy: {question}", {question}) : ""})).message;
+    closeAnswerReminder(row);
+  } catch (error) { message = error.message || T("Couldn’t add the reminder."); }
+  finally {
+    delete form.dataset.busy;
+    form.querySelector("[type=submit]").disabled = false;
+  }
+  if (row.isConnected) feedback.textContent = message || T("Reminder added.");
+}
+
+async function openAnswerTarget(answer) {
+  const target = answerOpenTarget(answer);
+  if (!target) return null;
+  if (target.url) {
+    const r = await _fetch("/api/open-source-link", {method:"POST",
+      headers:{"X-MyRecall":"1","Content-Type":"application/json"}, body:JSON.stringify({url:target.url})});
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || T("The source could not be opened."));
+    return null;
+  }
+  const source = target.source;
+  if (source.type === "file") {
+    await api("/api/files/open", {id:source.id, page:source.page || 0});
+    return T("Opened {name}.", {name: sourceTitle(source)});
+  }
+  if (source.type === "screen") {
+    await api("/api/answers/open-app", {id:source.id});
+    return T("Opened {name}.", {name: source.app});
+  }
+  await openSourceMoment(source);
+  return null;
 }
 
 function renderReply(message, entry) {
@@ -514,6 +656,18 @@ function renderConv(changed = null, newQuestion = null) {
       row.innerHTML = m.role === "user"
         ? (m.image ? `<img class="msgimg" src="${esc(m.image)}" alt="${TH("Attached image")}">` : "") + esc(m.content)
         : `<div class="msg ai" id="m${i}" role="group" aria-label="Answer ${Math.ceil(i / 2)} from Capy" tabindex="-1"></div>
+          <div class="answer-next" role="group" aria-label="${TH("Next steps for answer {n}", {n: Math.ceil(i / 2)})}" hidden>
+            <button type="button" class="answer-step" data-answer-action="remind" aria-expanded="false" hidden>${icon("bell")}${TH("Add reminder")}</button>
+            <button type="button" class="answer-step" data-answer-action="draft">${icon("compose")}${TH("Draft reply")}</button>
+            <button type="button" class="answer-step" data-answer-action="open" hidden>${icon("popout")}<span></span></button>
+            <button type="button" class="answer-step" data-answer-action="notes" hidden>${icon("note")}${TH("Save to Notes")}</button>
+          </div>
+          <form class="answer-reminder" hidden>
+            <label for="answerReminder${i}"></label>
+            <input id="answerReminder${i}" maxlength="200" autocomplete="off" required>
+            <button type="submit" class="btn sm primary"></button>
+            <button type="button" class="btn sm" data-answer-action="remind-cancel">${TH("Cancel")}</button>
+          </form>
           <div class="answer-tools">
             <button type="button" class="btn sm answer-sources" data-answer-action="sources" hidden></button>
             <output id="answerActionStatus${i}"></output>
@@ -524,7 +678,6 @@ function renderConv(changed = null, newQuestion = null) {
               <button type="button" data-answer-action="branch">${TH("Branch here")}</button>
               <button type="button" data-answer-action="copy-markdown">${TH("Copy as Markdown")}</button>
               <button type="button" data-answer-action="export">${TH("Export Markdown")}</button>
-              <button type="button" data-answer-action="notes" hidden>${TH("Send to Apple Notes")}</button>
               <button type="button" data-answer-action="regenerate" hidden>${TH("Regenerate")}</button>
               <button type="button" data-answer-action="pin">${TH("Pin answer")}</button>
             </div>
@@ -541,9 +694,10 @@ function renderConv(changed = null, newQuestion = null) {
         const answer = hub.chat[Number(row.dataset.turn)];
         menu.querySelector('[data-answer-action="branch"]').disabled =
           !answer?.content || hub.temporary || hub.chat.some(item => item.pending);
-        if (typeof exportTargets === "function") exportTargets().then(targets => {  // asked once, when a menu first opens
-          menu.querySelector('[data-answer-action="notes"]').hidden = !targets.apple_notes;
-        });
+      });
+      row.querySelector(".answer-reminder")?.addEventListener("submit", event => {
+        event.preventDefault();
+        addAnswerReminder(row);
       });
     }
     entry.row.dataset.turn = i;
@@ -577,9 +731,110 @@ function aiBody(m) {
   const scoresSetup = m.web?.kind === "scoreboard" && m.web.outcome === "source_disabled" ?
     '<div class="row"><button type="button" class="btn" data-scoreboard-settings>Choose leagues</button></div>' : "";
   const scoreboard = m.web?.kind === "scoreboard" ? liveScoreHeader(m) : "";
-  return see + scoreboard + (m.web ? webCards(m.web.cards) : "") + text + scoresSetup + (m.web ? webSources(m.web.sources) : "") + mem +
+  const cards = m.pending ? "" : sourceCards(m.evidence);
+  return see + scoreboard + (m.web ? webCards(m.web.cards) : "") + text + cards + scoresSetup + (m.web ? webSources(m.web.sources) : "") + mem +
     (m.via || fb ? `<div class="via">${esc(m.via || "")}${fb}</div>` : "");
 }
+
+// ---------------------------------------------------------------- source cards: what an answer drew on
+// One card per cited source: the screenshot itself, the file and page, the meeting and the moment in it, or the
+// copied text. A click opens that exact moment (openLifeSource in features.js), after checking Capy is unlocked.
+const SOURCE_CARD_KIND = {screen: T("On screen"), file: T("File"), meeting: T("Meeting"), clip: T("Copied")};
+const SOURCE_CARD_ICON = {screen: "timeline", file: "files", meeting: "meetings", clip: "clipboard"};
+const SOURCE_FILE_BADGE = {pdf: "PDF", word: "DOC", slides: "PPT", sheet: "XLS", text: "TXT"};
+
+function sourceTitle(source) {
+  const label = String(source.label || "").replace(/, page \d+$/, "");
+  if (source.type === "screen") return label.split(" · ").slice(1).join(" · ") || source.app || label;
+  return label || SOURCE_CARD_KIND[source.type] || T("Source");
+}
+
+function sourceClock(seconds) {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  const h = Math.floor(total / 3600), m = Math.floor(total / 60) % 60, sec = String(total % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+}
+
+function sourceCardTime(ts, withTime = true) {
+  const when = new Date(Number(ts) * 1000);
+  return Number.isFinite(when.getTime()) && ts ? when.toLocaleString([], withTime
+    ? {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"} : {month: "short", day: "numeric"}) : "";
+}
+
+function sourceCardThumb(source) {
+  const id = Number(source.id);
+  if (source.type === "screen" && Number.isInteger(id)) {
+    return `<img loading="lazy" alt="" src="/img/${id}_t?captured_at=${encodeURIComponent(source.ts)}">`;
+  }
+  if (source.type === "file" && source.kind === "image" && Number.isInteger(id)) {
+    return `<img loading="lazy" alt="" src="/api/files/thumb/${id}">`;
+  }
+  if (source.type === "file") {
+    const ext = (String(source.label || "").replace(/, page \d+$/, "").match(/\.([a-z0-9]{1,4})$/i)?.[1] || "").toUpperCase();
+    const badge = SOURCE_FILE_BADGE[source.kind] || ext || T("FILE");
+    return `<span class="source-badge" data-kind="${esc(source.kind || "other")}">${esc(badge)}</span>` +
+      (source.page ? `<span class="source-stamp">${TH("p. {page}", {page: source.page})}</span>` : "");
+  }
+  if (source.type === "meeting" && source.offset != null) {
+    return `${icon("meetings")}<span class="source-stamp">${esc(sourceClock(source.offset))}</span>`;
+  }
+  return icon(SOURCE_CARD_ICON[source.type] || "files");
+}
+
+function sourceCardMeta(source) {
+  const time = sourceCardTime(source.ts);
+  if (source.type === "screen") return [source.app || SOURCE_CARD_KIND.screen, time];
+  if (source.type === "file") return [source.page ? T("Page {page}", {page: source.page}) : SOURCE_CARD_KIND.file,
+    sourceCardTime(source.ts, false)];
+  if (source.type === "meeting") return [source.offset != null ? T("{clock} in", {clock: sourceClock(source.offset)})
+    : SOURCE_CARD_KIND.meeting, time];
+  return [SOURCE_CARD_KIND[source.type] || "", time];
+}
+
+function sourceCards(evidence) {
+  const shown = (evidence || []).filter(source => SOURCE_CARD_KIND[source?.type]).slice(0, 6);
+  if (!shown.length) return "";
+  return `<ul class="source-cards" aria-label="${TH("Sources")}">${shown.map((source, i) => {
+    const title = sourceTitle(source), meta = sourceCardMeta(source).filter(Boolean).join(" · ");
+    const action = {screen: T("open this moment"), file: T("open this passage"), meeting: T("open the meeting here"),
+      clip: T("open in Clipboard")}[source.type];
+    return `<li><button type="button" class="source-card" data-source-card="${(evidence || []).indexOf(source)}"
+      data-type="${esc(source.type)}" aria-label="${esc(`${SOURCE_CARD_KIND[source.type]}: ${title}${meta ? ", " + meta : ""}. ${action}`)}">
+      <span class="source-thumb">${sourceCardThumb(source)}</span>
+      <span class="source-text"><span class="source-name">${esc(title)}</span><span class="source-meta">${esc(meta)}</span></span>
+      <span class="source-n" aria-hidden="true">${esc(source.n ?? i + 1)}</span></button></li>`;
+  }).join("")}</ul>`;
+}
+
+async function openSourceMoment(source) {
+  if (typeof openLifeSource !== "function") return;
+  const lock = await api("/api/lock/status").catch(() => null);
+  if (lock?.locked !== false) {
+    if (typeof requireUnlock === "function") requireUnlock();
+    return;
+  }
+  await openLifeSource(source);
+}
+
+document.addEventListener("click", async event => {
+  const card = event.target.closest("[data-source-card]");
+  const bubble = card?.closest(".msg.ai");
+  const source = bubble && hub.chat[Number(bubble.id.slice(1))]?.evidence?.[Number(card.dataset.sourceCard)];
+  if (!source) return;
+  try { await openSourceMoment(source); }
+  catch {
+    const status = bubble.closest(".airow")?.querySelector(".answer-tools output");
+    if (status) status.textContent = T("Couldn’t open this source.");
+  }
+});
+// A screenshot that history has since deleted keeps its card, with the kind's icon in place of the picture.
+document.addEventListener("error", event => {
+  const image = event.target;
+  if (!(image instanceof HTMLImageElement) || !image.parentElement?.classList.contains("source-thumb")) return;
+  const card = image.closest(".source-card");
+  image.parentElement.innerHTML = icon(SOURCE_CARD_ICON[card?.dataset.type] || "files");
+  card?.classList.add("source-missing");
+}, true);
 
 function briefingCard(b, intro) {  // ☀️ the morning briefing: Capy's opener, then your day at a glance
   const y = b.yesterday;

@@ -36,6 +36,9 @@ class HubQualityTests(unittest.TestCase):
     def test_markdown_replies_stop_and_partial_failures_keep_sources(self):
         self.exercise("replies")
 
+    def test_source_cards_open_the_moment_and_next_steps_act_on_the_answer(self):
+        self.exercise("sourcesAndActions")
+
     def test_long_chat_keeps_composer_visible_and_respects_scroll_position(self):
         self.exercise("chatLayout")
 
