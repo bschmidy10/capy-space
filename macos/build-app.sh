@@ -125,8 +125,8 @@ if [[ "${CAPY_NOTARIZE:-0}" == "1" ]]; then
   done
 fi
 
-# Menu-bar icons: the same artwork as the Windows tray.
-for name in tray-normal tray-starting; do
+# Menu-bar icon: a one-color template of Capy (tools/menubar_template.py), at 1x and 2x.
+for name in menubar-template menubar-template@2x; do
   cp "$ASSETS/$name.png" "$APP/Contents/Resources/$name.png"
 done
 

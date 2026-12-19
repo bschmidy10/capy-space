@@ -755,6 +755,7 @@ extension OverlayController: WKNavigationDelegate {
         log("web content process ended; reloading")
         if isShown { hide(restoreFocus: true) }
         isReady = false
+        onAnswer?(.ended)  // the page that was answering is gone, so its answer-end never comes
         load()
     }
 }
