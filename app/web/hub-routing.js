@@ -7,9 +7,12 @@ const DOC_NOUNS = /\b(files?|documents?|docs?|pdfs?|notes|lease|contract|polic(y
 
 const BRIEF_RE = /^\s*(?:hey,?\s+)?(?:capy,?\s+)?(good morning|morning|gm|brief me|morning brief(?:ing)?|daily brief(?:ing)?|(?:my|today'?s) briefing|what'?s (?:on )?my day|what'?s up today|catch me up)\b/i;
 
+// "what did I promise?" (the same words as promises.ASK_RE on the server)
+const PROMISE_RE = /^\s*(?:hey,?\s+)?(?:capy,?\s+)?(?:what (?:did|have) i (?:promise|commit(?:ted)? to|say i'?d do|agree(?:d)? to do)|(?:show |list )?(?:me )?my (?:promises|commitments|open promises)|promises|what do i owe (?:people|anyone|everyone))\b/i;
+
 function route(q, priorWeb) {
   const s = q.toLowerCase();
-  if (BRIEF_RE.test(s)) return "chat";  // the morning briefing (built by the server)
+  if (BRIEF_RE.test(s) || PROMISE_RE.test(s)) return "chat";  // the morning briefing and promises (built by the server)
   const meet = meetingRoute(s);
   if (meet) return meet;
   // a question about documents ("…according to the release notes?") beats a setting word like "uninstall"
@@ -152,7 +155,7 @@ async function doChat(msg, scoresOnly = false) {
       const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
       if (!line.trim()) continue;
       let ev; try { ev = JSON.parse(line); } catch { throw new Error("Capy returned an incomplete reply. Try again."); }
-      if (ev.private_context || ev.screen || ev.briefing || ev.memory) msg.privateContext = true;
+      if (ev.private_context || ev.screen || ev.briefing || ev.memory || ev.promises) msg.privateContext = true;
       if (ev.web) {  // the live data is here: show the cards right away, the AI's sentence follows
         msg.web = ev.web;
         const w = ev.web, n = (w.sources || []).length;
@@ -178,6 +181,11 @@ async function doChat(msg, scoresOnly = false) {
         msg.via = "";
         msg.html = null;
         paint();
+      } else if (ev.promises) {  // "what did I promise?": the list, each with Add to Reminders / To Do
+        msg.promises = ev.promises;
+        msg.via = "";
+        msg.html = null;
+        paint();
       } else if (ev.memory) {  // Capy saved something: always shown, always undoable
         msg.mem = [...(msg.mem || []), ...(ev.memory.saved || []), ...(ev.memory.learned || []).map((x) => ({ ...x, learned: true }))];
         paint();
@@ -192,7 +200,7 @@ async function doChat(msg, scoresOnly = false) {
     if (done) break;
   }
   if (pendingPaint) cancelAnimationFrame(pendingPaint);
-  if (!msg.content.trim() && !msg.web && !msg.briefing && !msg.mem?.length && !msg.note) {
+  if (!msg.content.trim() && !msg.web && !msg.briefing && !msg.promises && !msg.mem?.length && !msg.note) {
     throw new Error("Capy returned an empty reply. Try again.");
   }
   msg.content = (msg.note ? msg.note + "\n\n" : "") + msg.content.replace(/⁣/g, "");

@@ -105,6 +105,9 @@ def get(h, c, u, qs, env, app):
         if u.path == "/api/briefing":  # the morning briefing (yesterday + reminders only while unlocked)
             import briefing
             return h._json(briefing.build(env.cfg, app.briefing_ctx(env.cfg), intro=qs.get("intro", ["1"])[0] == "1"))
+        if u.path == "/api/promises":  # "I'll send the deck Friday": promises from meetings and the screen
+            import promiseroutes
+            return promiseroutes.get(h, u, env, app)
         if u.path == "/api/memory":  # Capy's memory (locked with the rest of your personal data)
             import capymem
             return h._json(capymem.public())

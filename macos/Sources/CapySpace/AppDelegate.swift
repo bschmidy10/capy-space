@@ -283,6 +283,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         case .companion: companion?.refresh()
         case .imageReady: postActivity("A Capy image is ready", view: "create")
         case .scoreFinal: postActivity("A game you follow has a final score", view: "scoreboard")
+        case .promiseFound:
+            postActivity("Capy noticed something you promised to do. Ask “what did I promise?” to add it to Reminders.",
+                         view: "home")
         case .clickToDo: openClickToDo()
         case .dropShelf: dropShelf?.toggle()
         case .screenshot: takeScreenshot()

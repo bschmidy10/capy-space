@@ -565,6 +565,8 @@
   .pill2 { padding: 3px 10px; border-radius: 99px; font-size: 12px; background: var(--glass, transparent); border: 1px solid var(--gline, var(--line)); }
   .remrow { display: flex; align-items: center; gap: 10px; padding: 4px 0; } .remrow span { flex: 1; }
   .remrow.done span { text-decoration: line-through; opacity: .55; } .remrow .btn { padding: 2px 10px; font-size: 12px; }
+  .remrow .promisebtns { flex: 0 0 auto; display: flex; gap: 6px; } .promiserow { align-items: flex-start; padding: 6px 0; }
+  .promiserow.overdue b { color: var(--warn); } .promiserow .pill2 { font-size: 11px; }
   .memlist { display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow: auto; }
   .memrow { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 10px; background: var(--glass, transparent); }
   .memrow span:first-child { flex: 1; } .memrow .muted { font-size: 11.5px; white-space: nowrap; }

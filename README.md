@@ -16,6 +16,9 @@ with a Snapdragon X Elite. Reports from other machines are welcome.
   only for live questions (scores, news, weather), sending just the question
 - **Files**: find documents and photos by meaning ("the lease PDF", "beach sunset photo") and ask what's inside them
 - **Meetings and captions**: local transcription and notes, with a "Take meeting notes?" prompt when a call starts
+- **Promises**: when you say "I'll send the deck Friday" on a call, or write it in a mail or chat window, Capy notices,
+  lists it in your morning briefing and under "what did I promise?", and offers to add it to Reminders (Mac) or To Do
+  (Windows). Nothing is added until you press Add
 - **"Do it for me"**: an agent that works your apps and asks before every change (details below)
 - **Power-aware**: background work slows down on battery; on a Mac, Capy's low-power mode turns on by itself on low
   battery or with macOS Low Power Mode

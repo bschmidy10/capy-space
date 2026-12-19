@@ -34,7 +34,7 @@
 	<true/>
 	<!-- Shown by macOS when Capy asks a browser which site is open, to honour "never record these websites". -->
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Capy Space checks which website your browser is showing so it can skip sites and private windows you excluded from your history.</string>
+	<string>Capy Space checks which website your browser is showing so it can skip sites and private windows you excluded from your history, and adds the notes and reminders you ask for to Notes and Reminders.</string>
 	<!-- Asked the first time you put the Capy Space widget on the desktop (your next meetings) or take meeting notes
 	     (named after the Calendar event on at the time, with who was invited). -->
 	<key>NSCalendarsFullAccessUsageDescription</key>

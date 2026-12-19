@@ -2,7 +2,8 @@
 
 Briefing ("good morning", "brief me", "what's my day", "Hey Capy, good morning", or by itself the first time you open
 Capy Space in the morning): your weather, your teams (last night's result, today's game), headlines on your topics,
-what you worked on yesterday (from screen history - only while unlocked), your reminders, and a short warm intro from
+what you worked on yesterday (from screen history - only while unlocked), your reminders, promises you made in meetings
+or messages ("I'll send the deck Friday", promises.py - also only while unlocked), and a short warm intro from
 Capy (Gemma on the NPU). Live data is fetched in parallel; the intro is the only model call.
 
 Nudges (a toast from the tray, muted by Do not disturb / presenting / full screen): your team's game is about to
@@ -82,7 +83,8 @@ def _teams(cfg) -> list[dict]:
 
 
 def build(cfg: dict, ctx: dict, intro: bool = True) -> dict:
-    """ctx: unlocked() -> bool, day_summary() -> dict | None, reminders() -> [ {id,text} ], llm(prompt) -> str, name() -> str."""
+    """ctx: unlocked() -> bool, day_summary() -> dict | None, reminders() -> [ {id,text} ], llm(prompt) -> str, name() -> str,
+    and optionally promises() -> [promises.public(...)] and promise_target() -> "Reminders" | "To Do"."""
     protected = shieldpolicy.enabled()
     if not protected:
         import websearch as w
@@ -91,7 +93,7 @@ def build(cfg: dict, ctx: dict, intro: bool = True) -> dict:
     name = ctx["name"]() or ""
     city = cfg.get("web_home_city") or ""
     unlocked = ctx["unlocked"]()
-    yesterday, reminders = None, []
+    yesterday, reminders, promised = None, [], []
     if unlocked:
         try:
             yesterday = ctx["day_summary"]()
@@ -99,13 +101,19 @@ def build(cfg: dict, ctx: dict, intro: bool = True) -> dict:
             log.info("day summary: %s", e)
         if ctx["unlocked"]():
             reminders = ctx["reminders"]()
+        if ctx["unlocked"]() and ctx.get("promises"):
+            try:
+                promised = ctx["promises"]()
+            except Exception as e:
+                log.info("promises: %s", e)
         unlocked = ctx["unlocked"]()
         if not unlocked:
-            yesterday, reminders = None, []
+            yesterday, reminders, promised = None, [], []
     # Saved reminders, the profile, or yesterday's records can change within the cache lifetime.
     locked_at_lookup = not unlocked
     key = (now.strftime("%Y-%m-%d %H"), locked_at_lookup, intro, protected, name, city, cfg.get("web_units", "us"),
-           tuple(cfg.get("web_teams") or ()), tuple(cfg.get("web_topics") or ()), yesterday, reminders)
+           tuple(cfg.get("web_teams") or ()), tuple(cfg.get("web_topics") or ()), yesterday, reminders,
+           tuple((p["id"], p["status"], p["due"]) for p in promised))
     hit = _cache.get("v")
     if hit and hit[0] == key and time.time() - hit[1] < 600 and (not unlocked or ctx["unlocked"]()):
         return hit[2]
@@ -182,10 +190,15 @@ def build(cfg: dict, ctx: dict, intro: bool = True) -> dict:
                          (f"; meetings: {', '.join(yesterday['meetings'])}" if yesterday.get("meetings") else "") + ".")
         if reminders:
             lines.append("Reminders: " + "; ".join(r["text"].replace("Reminder: ", "").rstrip(".") for r in reminders))
+        if promised:
+            lines.append("Things the user promised to do: " + "; ".join(
+                p["task"] + (f" (due {p['due_label']})" if p.get("due_label") else "") for p in promised))
     else:
-        yesterday, reminders = None, []
+        yesterday, reminders, promised = None, [], []
     hello = ("Good morning" if now.hour < 12 else "Good afternoon" if now.hour < 18 else "Good evening") + (f", {name}" if name else "")
+    target = ctx["promise_target"]() if ctx.get("promise_target") else ""
     out = {"hello": hello, "date": f"{now:%A, %B} {now.day}", "cards": cards, "yesterday": yesterday, "reminders": reminders,
+           "promises": promised, "promise_target": target,
            "locked": not unlocked, "setup": [x for x, ok in (("home city", city), ("teams", cfg.get("web_teams")),
                                                                       ("news topics", cfg.get("web_topics"))) if not ok],
            "text": "\n".join(lines)}
@@ -204,7 +217,7 @@ def build(cfg: dict, ctx: dict, intro: bool = True) -> dict:
         # The local opener may take seconds. Discard everything derived from the private inputs.
         del lines[public_lines:]
         personal = [x for x in lines if not x.startswith("General news")]
-        out.update(locked=True, yesterday=None, reminders=[], text="\n".join(lines), intro="")
+        out.update(locked=True, yesterday=None, reminders=[], promises=[], text="\n".join(lines), intro="")
     if not out["intro"]:
         out["intro"] = "" if personal or lines else "No briefing items available yet."
     out["ms"] = round(1000 * (time.time() - t0))
@@ -226,6 +239,9 @@ def headline(b: dict) -> str:
                          f"{(g['away'] or {}).get('name')} {(g['away'] or {}).get('score')}, {(g['home'] or {}).get('name')} {(g['home'] or {}).get('score')}")
     if b.get("reminders"):
         parts.append(f"{len(b['reminders'])} reminder{'s' if len(b['reminders']) > 1 else ''}")
+    due = [p for p in b.get("promises") or [] if p.get("overdue") or p.get("due_label", "").endswith("today")]
+    if due:
+        parts.append(f"{len(due)} promise{'s' if len(due) > 1 else ''} due")
     return " · ".join(parts) or "Open Capy Space for your day at a glance."
 
 
