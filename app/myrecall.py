@@ -2772,7 +2772,9 @@ def toolbox_report(cfg: dict) -> dict:
 # --------------------------------------------------------------------------- window snapping and layouts
 # The Mac app snaps windows and keeps layouts itself (WindowSnapper.swift); the server only stores its switches.
 # On Windows, Snap is built in and windowlayouts.py adds saved layouts.
-WINDOW_OPTIONS = {"mac_window_drag_snap": True, "window_layouts_autorestore": True}
+WINDOW_OPTIONS = {"mac_window_drag_snap": True, "window_layouts_autorestore": True,
+                  # The window switcher's (WindowSwitcher.swift, WindowSwitcherSettings.fromConfig).
+                  "mac_switcher_previews": True, "mac_switcher_offscreen": True}
 
 
 def window_options(cfg: dict) -> dict:

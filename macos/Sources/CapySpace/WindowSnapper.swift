@@ -67,7 +67,14 @@ final class WindowSnapper: NSObject, NSMenuDelegate {
 
     func perform(_ action: SnapAction) {
         guard trusted() else { return }
-        guard let window = AXWindows.focusedWindow(), let current = AXWindows.frame(of: window) else { NSSound.beep(); return }
+        guard let window = AXWindows.focusedWindow() else { NSSound.beep(); return }
+        snap(window, to: action)
+    }
+
+    /// Snaps any window, not only the front one: the window switcher uses this for ⌥⇧← and ⌥⇧→ on the window it
+    /// has selected. "Restore" afterwards puts it back, as for a shortcut snap.
+    func snap(_ window: AXUIElement, to action: SnapAction) {
+        guard let current = AXWindows.frame(of: window) else { NSSound.beep(); return }
         let screens = Self.screens()
         guard let screen = Self.screen(for: current, among: screens) else { return }
         let target: CGRect?
@@ -443,6 +450,9 @@ final class WindowSnapper: NSObject, NSMenuDelegate {
     }
 }
 
+@_silgen_name("_AXUIElementGetWindow")
+private func _AXUIElementGetWindow(_ element: AXUIElement, _ id: UnsafeMutablePointer<CGWindowID>) -> AXError
+
 /// The Accessibility calls that read and move other apps' windows. Not tied to the main actor, so saving and
 /// restoring a layout can walk every app's windows off the main thread (each call can wait on a busy app).
 enum AXWindows {
@@ -503,6 +513,81 @@ enum AXWindows {
             }
         }
         return result
+    }
+
+    // MARK: The window switcher (WindowSwitcher.swift)
+
+    /// The window server id of an Accessibility window. A private call, but the one every window manager uses
+    /// (Rectangle, AltTab): nothing public links the two.
+    static func windowID(of window: AXUIElement) -> CGWindowID? {
+        var id: CGWindowID = 0
+        return _AXUIElementGetWindow(window, &id) == .success && id != 0 ? id : nil
+    }
+
+    /// The Accessibility element for a window the window server listed, found among its app's windows.
+    static func window(id: CGWindowID, pid: pid_t) -> AXUIElement? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, timeout)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
+              let windows = value as? [AXUIElement] else { return nil }
+        return windows.first { windowID(of: $0) == id }
+    }
+
+    /// Minimized windows and hidden apps' windows (the window server doesn't list them as on screen), plus the
+    /// title of every window of these apps, for windows the window server listed without one. Slow apps time out
+    /// after a quarter second, so this runs off the main thread.
+    static func switcherWindows(in apps: [App], hidden: Set<pid_t>) -> (offScreen: [SwitcherWindow], titles: [UInt32: String]) {
+        var offScreen: [SwitcherWindow] = []
+        var titles: [UInt32: String] = [:]
+        for app in apps {
+            let element = AXUIElementCreateApplication(app.pid)
+            AXUIElementSetMessagingTimeout(element, 0.25)
+            var value: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(element, kAXWindowsAttribute as CFString, &value) == .success,
+                  let windows = value as? [AXUIElement] else { continue }
+            for window in windows {
+                guard let id = windowID(of: window) else { continue }
+                let title = string(window, kAXTitleAttribute) ?? ""
+                if !title.isEmpty { titles[id] = title }
+                let minimized = bool(window, kAXMinimizedAttribute) == true
+                guard minimized || hidden.contains(app.pid), string(window, kAXSubroleAttribute) == kAXStandardWindowSubrole,
+                      let frame = frame(of: window) else { continue }
+                offScreen.append(SwitcherWindow(id: id, pid: app.pid, appName: app.name, title: title, frame: frame,
+                                                isMinimized: minimized, isHidden: hidden.contains(app.pid)))
+            }
+        }
+        return (offScreen, titles)
+    }
+
+    /// Brings one window forward: unhides its app, un-minimizes it, raises it above the app's other windows and
+    /// makes the app frontmost. Setting AXFrontmost works where NSRunningApplication.activate is turned down
+    /// because Capy itself isn't the active app.
+    @MainActor
+    static func focus(id: CGWindowID, pid: pid_t) {
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return }
+        if app.isHidden { app.unhide() }
+        if let window = window(id: id, pid: pid) {
+            if bool(window, kAXMinimizedAttribute) == true {
+                AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+            }
+            AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+            AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+        }
+        let element = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(element, timeout)
+        AXUIElementSetAttributeValue(element, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        app.activate()
+    }
+
+    /// Presses a window's close or minimize button, as a click would (so the app can still ask to save).
+    static func press(_ button: String, ofWindow id: CGWindowID, pid: pid_t) -> Bool {
+        guard let window = window(id: id, pid: pid) else { return false }
+        if button == kAXMinimizeButtonAttribute {
+            return AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanTrue) == .success
+        }
+        guard let target = element(window, button) else { return false }
+        return AXUIElementPerformAction(target, kAXPressAction as CFString) == .success
     }
 
     static func frame(of window: AXUIElement) -> CGRect? {
