@@ -159,6 +159,7 @@ class ForegroundTests(unittest.TestCase):
             db.return_value.close.assert_called_once()
         self.assertEqual(foreground.snapshot(), {"active": False, "idle_seconds": 0.0})
 
+    @unittest.skipUnless(sys.platform in ("win32", "darwin"), "\"Do it for me\" runs on Windows and macOS")
     def test_spoken_response_and_agent_thread_cover_real_work(self):
         voice = convo.Conversation()
         voice.ctx = {"cfg": {}, "locked": lambda: False, "agent_start": Mock()}

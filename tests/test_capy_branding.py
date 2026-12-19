@@ -15,6 +15,8 @@ APP = ROOT / "app"
 
 
 def setUpModule():
+    if sys.platform not in ("win32", "darwin"):
+        raise unittest.SkipTest("the hub window finder (hubwin/hubmac) exists on Windows and macOS")
     global mr, branding, briefing, hubwin, launch, screenctx, shieldredaction
     profile = tempfile.TemporaryDirectory(prefix="Capy branding fixture ")
     unittest.addModuleCleanup(profile.cleanup)
