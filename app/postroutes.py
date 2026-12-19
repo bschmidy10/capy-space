@@ -39,6 +39,19 @@ import urllib.parse
 import urllib.request
 
 
+
+def _drain(h):
+    """Read the small body a route ignores before it answers. Windows resets a connection closed with unread data,
+    and the reset can reach the client before the reply."""
+    try:
+        n = int(h.headers.get("Content-Length") or 0)
+    except ValueError:
+        n = -1
+    if 0 < n <= 4096:
+        h.rfile.read(n)
+    elif n:
+        h.close_connection = True
+
 def post(h, c, u, env, app):
     if u.path.startswith("/api/device-checks/"):
         if not env.utilities["unlocked"]():
@@ -53,8 +66,10 @@ def post(h, c, u, env, app):
         import filefix
         return filefix.handle(h, u.path, env.utilities)
     if u.path == "/api/unlock":  # shows the Windows Hello prompt and waits for it
+        _drain(h)
         return h._json(app.LOCK.unlock(env.cfg))
     if u.path == "/api/lock":
+        _drain(h)
         app.LOCK.lock()
         if env.selections:
             env.selections.discard()
