@@ -331,8 +331,9 @@ def get(h, c, u, qs, env, app):
                             "briefing_auto": env.cfg.get("briefing_auto", True),
                                "helpers": {n: bool(p.poll() is None) for n, p in app.HELPERS.items()}})
         if u.path == "/api/export/targets":  # where the hub's Export menus can send things in one step
+            import answeractions
             import exportnotes
-            return h._json(exportnotes.targets())
+            return h._json({**exportnotes.targets(), **answeractions.targets()})
         if u.path.startswith("/api/meetings"):
             R = meetings.REC
             if u.path == "/api/meetings":

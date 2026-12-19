@@ -382,7 +382,7 @@ async function doAskFilesInline(q, msg) {
     return renderConv();
   }
   const nFiles = new Set(ps.map((p) => p.file_id)).size;
-  msg.fileCitations = ps.map(p => ({type:"file", id:p.file_id, page:p.page, label:p.name, ts:p.mtime, text:p.text}));
+  msg.fileCitations = ps.map(p => ({type:"file", id:p.file_id, page:p.page, label:p.name, ts:p.mtime, text:p.text, kind:p.kind}));
   msg.html = `<span class="spinner"></span>Reading ${ps.length} passages from ${nFiles} file${nFiles > 1 ? "s" : ""}…` + sourceList(ps);
   renderConv();
   const r = await fetch("/api/files/answer", { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" },
@@ -406,10 +406,11 @@ async function doAskFilesInline(q, msg) {
     if (hub.chat.includes(msg)) renderConv(msg);
   }
   const used = new Set([...text.matchAll(/\[(\d{1,2})\]/g)].map((m) => +m[1]));
-  msg.evidence = msg.fileCitations.filter((_, i) => used.has(i + 1));
+  // The cited passages become source cards under the answer (sourceCards in hub-conversation.js).
+  msg.evidence = msg.fileCitations.map((s, i) => ({...s, n: i + 1})).filter(s => used.has(s.n));
   msg.content = text;
   msg.spoken = text.replace(/\[\d+\]/g, "");
-  msg.html = cite(text.trim()) + (used.size ? `<div class="muted" style="margin-top:10px;font-size:12.5px">${TH("Sources")}</div>` + sourceList(ps, used)
+  msg.html = cite(text.trim()) + (used.size ? ""
     : `<details style="margin-top:8px"><summary class="muted">${TH("Closest passages")}</summary>${sourceList(ps)}</details>`);
   renderConv();
 }
