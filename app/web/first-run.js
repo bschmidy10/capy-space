@@ -38,6 +38,7 @@ function mountFirstRun(home, revision) {
   card.className = "first-run";
   card.setAttribute("aria-labelledby", "firstRunTitle");
   card.innerHTML = `<style>
+      #main > .conversation-home > .first-run { grid-column: 2; }
       .first-run { margin: 14px auto 4px; max-width: 640px; padding: 16px 18px; border: 1px solid var(--line);
         border-radius: 14px; background: var(--panel); }
       .first-run h2 { font-size: 16px; margin: 0 0 4px; }
@@ -54,8 +55,9 @@ function mountFirstRun(home, revision) {
       <span><button type="button" class="btn sm" data-first-run="fix" hidden></button>
       <button type="button" class="btn sm" data-first-run="tour">${TH("Take the tour")}</button>
       <button type="button" class="btn sm" data-first-run="skip">${TH("Not now")}</button></span></div>`;
-  const form = home.querySelector("#hubform");
-  if (form) form.after(card); else home.prepend(card);
+  // In the reading column, after Recent activity, so nothing Ask Capy already shows moves.
+  const form = home.querySelector("#hubform"), anchor = home.querySelector("#homeRecent") || form;
+  if (anchor) anchor.after(card); else home.prepend(card);
   const status = card.querySelector(".first-run-window"), asks = card.querySelector(".first-run-asks");
   const fix = card.querySelector('[data-first-run="fix"]');
   const alive = () => card.isConnected && navRevision === revision;
