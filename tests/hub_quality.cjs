@@ -566,6 +566,51 @@ async function jobs(page) {
   assert.deepEqual(await page.evaluate(() => outcomes), []);
 }
 
+async function screenshots(page) {
+  await page.evaluate(() => showHome());
+  await page.evaluate(() => {
+    // app.js (not loaded here) formats the dates.
+    window.fmtFull = ts => new Date(ts * 1000).toLocaleString("en-US", {weekday:"short", month:"short", day:"numeric", hour:"numeric", minute:"2-digit", timeZone:"UTC"});
+    window.shotsOn = false;
+    const old = api;
+    api = async (p, b) => {
+      if (p.startsWith("/api/screenshots?")) {
+        reads.push(p);
+        if (!shotsOn) return {enabled:false, results:[], status:{state:"off", count:0}};
+        return p.includes("nothing") ? {enabled:true, results:[], status:{count:4, pending:2}} :
+          {enabled:true, status:{count:4, pending:0}, results:[
+            {id:7, name:"Screenshot 2026-12-18 at 9.41.02 AM.png", folder:"/Users/x/Desktop", mtime:1766072462,
+             snippet:"Your order has shipped. [[Tracking]] [[number]] 1Z999AA10123456784 <b>bold</b>", match:"all"},
+            {id:8, name:"Screenshot 2026-12-11.png", folder:"/Users/x/Desktop", mtime:1765467662,
+             snippet:"Delivery [[tracking]] for order 4410", match:"all"}]};
+      }
+      return old(p, b);
+    };
+  });
+  const ask = q => page.evaluate(q => handle(q, "auto"), q);
+  await ask("find the screenshot with the tracking number");
+  await textIs(page, ".msg.ai", "Screenshot search is off");
+  assert.equal(await page.locator("[data-shots-enable]").count(), 1);
+  await page.evaluate(() => { shotsOn = true; });
+  await ask("find the screenshot with the tracking number");
+  await page.locator(".msg.ai .card.shot").nth(1).waitFor();
+  assert.equal(await page.locator(".msg.ai").last().locator(".card.shot").count(), 2);
+  assert.equal(await page.locator(".msg.ai").last().locator("mark").first().textContent(), "Tracking");
+  assert.equal(await page.locator(".msg.ai").last().locator(".snip b").count(), 0, "OCR text is escaped");
+  assert.equal(await page.locator('.card.shot[data-shot="7"] img').getAttribute("src"), "/api/screenshots/thumb/7");
+  assert.ok(await page.locator('[data-shot-reveal="8"]').isVisible());
+  await ask("screenshot with nothing in it");
+  await textIs(page, ".msg.ai", "Still reading 2 screenshots");
+  if (cfg.capture) {
+    await page.evaluate(() => { hub.chat.splice(0, hub.chat.length - 4); renderConv(); });
+    for (const theme of ["light", "dark"]) {
+      await page.emulateMedia({colorScheme:theme});
+      await page.evaluate(t => document.documentElement.dataset.theme = t, theme);
+      await page.screenshot({path:cfg.capture.replace("THEME", theme)});
+    }
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({executablePath:cfg.browser, headless:true, args:[
     "--disable-background-networking","--disable-component-update","--disable-sync","--no-proxy-server",
@@ -586,6 +631,8 @@ async function jobs(page) {
       }
       // The app icon is a page asset (the Ask Capy greeting draws it), not a network request.
       if (r.request().url() === new URL("/icon-192.png", url).href) return r.fulfill({path:path.join(cfg.web, "icon-192.png")});
+      // Screenshot thumbnails: a synthetic image (the real ones come from the user's Desktop).
+      if (/\/api\/screenshots\/thumb\/\d+$/.test(r.request().url())) return r.fulfill({path:cfg.thumb || path.join(cfg.web, "icon-192.png")});
       unexpected.push(r.request().url()); return r.abort();
     });
     await page.goto(url);
@@ -628,7 +675,7 @@ async function jobs(page) {
     for (const script of ["hub.js", "hub-voice.js", "hub-conversation.js", "hub-web.js", "hub-routing.js"]) {
       await page.addScriptTag({path:path.join(cfg.web, script)});
     }
-    await ({home,temporaryAndBranches,conversation,chatLifecycle,chatLayout,settings,macSettings,tools,jobs})[cfg.case](page);
+    await ({home,temporaryAndBranches,conversation,chatLifecycle,chatLayout,settings,macSettings,tools,jobs,screenshots})[cfg.case](page);
     assert.deepEqual(errors, []);
     assert.deepEqual(unexpected, []);
   } finally { await browser.close(); }

@@ -340,6 +340,17 @@ def get(h, c, u, qs, env, app):
                 return h._send(404, b"", "text/plain")
             return h._send(200, app.Path(r["path"]).read_bytes(), "application/octet-stream",
                               {"X-File-Name": urllib.parse.quote(app.Path(r["path"]).name)})
+        if u.path == "/api/screenshots":
+            import screenshots
+            q = qs.get("q", [""])[0].strip()[:300]
+            on = screenshots.enabled(env.cfg)
+            return h._json({"enabled": on, "results": screenshots.search(q) if on else [],
+                            "status": screenshots.status() if on else {"state": "off", "count": 0}})
+        m = re.fullmatch(r"/api/screenshots/thumb/(\d+)", u.path)
+        if m:
+            import screenshots
+            b = screenshots.thumb(int(m.group(1))) if screenshots.enabled(env.cfg) else None
+            return h._send(200, b, "image/webp") if b else h._send(404, b"", "text/plain")
         m = re.fullmatch(r"/api/files/thumb/(\d+)", u.path)
         if m:
             b = app.file_thumb(int(m.group(1)))

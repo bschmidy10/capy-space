@@ -63,6 +63,7 @@ import shieldlocal
 import shieldpolicy
 import power
 import capyplatform
+import screenshots
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # sibling modules (upscale.py)
 
@@ -191,6 +192,7 @@ DEFAULT_CONFIG = {
     "captions_save_transcript": False,
     "captions_position": "bottom",
     "fileindex": True,
+    "screenshot_search": True,           # read the words in screenshots so the launcher can find them (screenshots.py)
     "files_roots": None,                  # None = Documents, Desktop, Downloads, Pictures, OneDrive
     "files_max_mb": 200,
     "files_captions_idle_seconds": 600,   # describe photos only after this long without input (0 = any time on AC)
@@ -214,7 +216,8 @@ DEFAULT_CONFIG = {
 }
 if sys.platform == "darwin":
     DEFAULT_CONFIG["wake_word"] = False  # opt-in on a Mac: it keeps the microphone (and its menu-bar light) on
-    DEFAULT_CONFIG.update(clipboard_history=False, fileindex=False, files_roots=[])
+    # Off until asked for on a Mac: reading the Desktop, where macOS saves screenshots, needs a privacy prompt.
+    DEFAULT_CONFIG.update(clipboard_history=False, fileindex=False, files_roots=[], screenshot_search=False)
     # On a Mac, exclude_processes also matches bundle ids (and app names). Password managers, the system's own
     # password and login windows, and Capy Space itself are never recorded.
     DEFAULT_CONFIG["exclude_processes"] = [
@@ -242,7 +245,7 @@ def load_config() -> dict:
             return cfg
         if not isinstance(saved, dict):
             raise ValueError("Settings must be an object")
-        for key in ("exclude_private", "redact_secrets", "screen_aware", "fileindex", "clipboard_history",
+        for key in ("exclude_private", "redact_secrets", "screen_aware", "fileindex", "screenshot_search", "clipboard_history",
                     "wake_word", "activity_images", "activity_quiet_hours", "lock_with_hello"):
             if key in saved and type(saved[key]) is not bool:
                 raise ValueError(f"Invalid privacy setting: {key}")
@@ -257,7 +260,7 @@ def load_config() -> dict:
             cfg["clipboard_images"] = saved.get("clipboard_media", False) is True
     except (OSError, ValueError, RecursionError) as error:
         log.error("config.json unavailable, collection paused: %s", error)
-        cfg.update(clipboard_history=False, screen_aware=False, fileindex=False, wake_word=False,
+        cfg.update(clipboard_history=False, screen_aware=False, fileindex=False, screenshot_search=False, wake_word=False,
                    meetings_detect="off", activity_images=False, activity_games=[], config_recovery_required=True)
     return cfg
 
@@ -1276,9 +1279,9 @@ LOCKED_EXTRA = re.compile(r"^/api/(history/delete_all|delete|clips/clear|clips/\
                           r"memory/(add|delete)|sim/(approve|reject|revert|feedback|feedback/remove|run)|meetings/live)$")
 # preferences that weaken privacy: changing them needs Capy Space unlocked (and turning the lock off needs Hello again)
 SENSITIVE_PREFS = ("lock_with_hello", "lock_minutes", "exclude_processes", "exclude_title_keywords", "exclude_sites", "app_history_rules",
-                   "exclude_private", "redact_secrets", "retention_days", "web_brave_key", "screen_aware", "clipboard_history", "clipboard_media", "clipboard_images", "hub_style", "fileindex", "files_roots")
+                   "exclude_private", "redact_secrets", "retention_days", "web_brave_key", "screen_aware", "clipboard_history", "clipboard_media", "clipboard_images", "hub_style", "fileindex", "files_roots", "screenshot_search")
 MASK = "••••••••"
-LOCKED_PATHS = re.compile(r"^/(api/(timeline|history/apps|search|frame/\d+(?:/question)?|ask|files|files/passages|files/answer|files/thumb/\d+|files/raw/\d+|"
+LOCKED_PATHS = re.compile(r"^/(api/(timeline|history/apps|search|frame/\d+(?:/question)?|ask|files|files/passages|files/answer|files/thumb/\d+|files/raw/\d+|screenshots|screenshots/thumb/\d+|screenshots/open|"
                           r"backup/create|backup/restore|files/similar|clips|clips/(manager|clear)|clips/\d+/(action|delete|copy|copy-result|pin|image)|life/sources|life/answer|rewind|agent/start|sim/status|memory|memory/clear|"
                           r"meetings(/[0-9a-f]{12}(\.md|/ask)?)?)|img/\d+(_t)?)$")
 
@@ -2284,7 +2287,7 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "interval_seconds": (int, 1, 60), "idle_pause_seconds": (int, 30, 7200), "input_free_recheck_seconds": (int, 0, 600), "llm_unload_on_battery_minutes": (int, 0, 240), "llm_unload_idle_minutes": (int, 0, 1440), "retention_days": (int, 1, 3650),
     "llm_context_tokens": (int, 4096, 32768), "llm_threads": (int, 0, 128), "llm_smart": (bool, None, None),
     "exclude_processes": (list, None, None), "exclude_title_keywords": (list, None, None), "app_history_rules": (list, None, None),
-    "clicktodo": (bool, None, None), "livecaptions": (bool, None, None), "fileindex": (bool, None, None), "files_index_code": (bool, None, None),
+    "clicktodo": (bool, None, None), "livecaptions": (bool, None, None), "fileindex": (bool, None, None), "files_index_code": (bool, None, None), "screenshot_search": (bool, None, None),
     "files_roots": (list, None, None), "captions_translate_to": (str, None, None), "captions_source": (str, None, None),
     "meetings_detect": (str, None, None), "meetings_detect_ignore": (list, None, None), "meetings_autostop": (bool, None, None),
     "power_save": (bool, None, None), "power_pause_history_on_saver": (bool, None, None), "power_low_percent": (int, 5, 60), "low_power": (str, None, None),
@@ -3508,6 +3511,7 @@ def main():
         threading.Thread(target=reembed_if_model_changed, args=(cfg, embedder, stop), name="reembed", daemon=True),
         threading.Thread(target=embed_worker, args=(cfg, embedder, stop), name="embed", daemon=True),
         threading.Thread(target=retention_loop, args=(cfg, stop), name="retention", daemon=True),
+        threading.Thread(target=screenshots.run, args=(cfg, stop), name="screenshots", daemon=True),
     ]
     if sys.platform == "darwin":
         import fileindex

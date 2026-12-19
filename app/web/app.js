@@ -1458,13 +1458,25 @@ main.addEventListener("click", (e) => {
   if (gc) return window.open(`/api/create/img/${encodeURIComponent(gc.dataset.gen)}`, "_blank");
   if (e.target.closest(".create")) return;
   if (e.target.closest(".drop, .opts, #upout")) return;
+  if (e.target.closest("[data-shots-enable]")) {
+    const button = e.target.closest("[data-shots-enable]");
+    button.disabled = true;
+    return api("/api/prefs/all", { screenshot_search: true })
+      .then(() => { button.textContent = "On. Capy is reading your screenshots now. Ask again in a minute."; })
+      .catch((err) => { button.disabled = false; alert(err.message); });
+  }
+  const shot = e.target.closest("[data-shot-reveal]") || e.target.closest("[data-shot]");
+  if (shot) {
+    const reveal = shot.hasAttribute("data-shot-reveal");
+    return api("/api/screenshots/open", { id: +(reveal ? shot.dataset.shotReveal : shot.dataset.shot), reveal }).catch((err) => alert(err.message));
+  }
   const op = e.target.closest("[data-open]"), rv = e.target.closest("[data-reveal]");
   if (op || rv) return api("/api/files/open", { id: +(op || rv).dataset[op ? "open" : "reveal"], reveal: !!rv, page: +(op?.dataset.page || 0) }).catch((err) => alert(err.message));
   const a = e.target.closest("[data-id]");
   if (a) openViewer(a.dataset.id, a.hasAttribute("data-ts") ? Number(a.dataset.ts) : undefined);
 });
 main.addEventListener("keydown", event => {
-  if (event.target.matches('.card[role="button"][data-id]') && ["Enter"," "].includes(event.key)) {
+  if (event.target.matches('.card[role="button"][data-id], .card[role="button"][data-shot]') && ["Enter"," "].includes(event.key)) {
     event.preventDefault();
     event.target.click();
   }
