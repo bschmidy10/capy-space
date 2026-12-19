@@ -7,8 +7,9 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
 ## What it does
 
 - **Menu bar hub**: Click the Capy Space icon for everything in one place (`StatusPopover.swift`): **Ask Capy or
-  open anything…** (the launcher), a grid of every switched-on tool (Screenshot, Scrolling shot, Click to Do, Live
-  Captions, Meeting notes, Screen history, Snippets, Windows, File fixes, Drop shelf, Keep awake, Uninstall app),
+  open anything…** (the launcher), a Control Center-style grid of every switched-on tool (Click to Do, Snippets,
+  Screenshot, Scrolling, Captions, Meetings, History, Images, Windows, File fixes, Drop shelf, Keep awake; rarely used
+  tools such as the app uninstaller are in the menu's All Tools only),
   your clipboard history, screen history's state with Pause, any running meeting or image job, and Open Capy Space.
   The grid is read from Settings › Toolbox (`GET /api/toolbox`, ordered by `MenuBarHub` in CapyCore), so a tool added
   to `app/toolbox_tools` shows up by itself; **Customize…** opens Settings › Toolbox. The last list is cached, so the
