@@ -817,7 +817,7 @@ extension OverlayController: WKNavigationDelegate {
         isReady = false
         mainResponseOK = false
         if isShown {  // the page is reloading under the user: hide, and come back once it's loaded
-            pending = (resumeView, Date(), nil, false)
+            pending = (resumeView, Date(), false)
             hide(restoreFocus: false)
         }
     }
@@ -864,7 +864,7 @@ extension OverlayController: WKNavigationDelegate {
         isReady = false  // nothing to post to: the page is gone
         onAnswer?(.ended)  // the page that was answering is gone, so its answer-end never comes
         if wasShown { hide(restoreFocus: true) }
-        if wasShown && !repeated { pending = (view, now, nil, false) }
+        if wasShown && !repeated { pending = (view, now, false) }
         if repeated { scheduleRetry() } else { load() }
     }
 }
