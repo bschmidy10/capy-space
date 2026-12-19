@@ -231,6 +231,14 @@ header .search { border-color: transparent !important; box-shadow: none; }
   box-shadow: 0 0 0 3px var(--workspace-accent-bg);
 }
 
+/* Where the caret is: a text field's box gets a solid 2px ring in the accent ink, which keeps at least 3:1 against
+   the page in both themes (WCAG 1.4.11, 2.4.7). The tinted borders and halos above are too faint on their own. */
+#main :is(.home-hub, .conversation-home) .ask:focus-within,
+#main :is(.tools-search, .cl-search, .pref-searchbar, .find-search):focus-within,
+header #form:focus-within {
+  outline: 2px solid var(--capy-accent-ink) !important; outline-offset: 2px;
+}
+
 /* Ask Capy. Empty: a centered greeting over the composer, with shortcuts as quiet chips beneath.
    In a conversation: the user's turns in an accent-tinted bubble and Capy's replies as plain text in the column. */
 .home-lede { display: none; margin: 0; color: var(--text2); font-size: 14px; text-wrap: balance; }

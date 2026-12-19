@@ -23,6 +23,38 @@ import urllib.parse
 import urllib.request
 
 
+def _moment(qs, key):
+    raw = qs.get(key, [""])[0]
+    if not raw:
+        return None
+    try:
+        value = float(raw)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value) or not 0 <= value < 1e11:
+        raise ValueError("Choose valid History dates.")
+    return value
+
+
+def history_filter(qs, now=None):
+    """The History filter in a query string: app, website and time range. Unset parts are None.
+    `days` (1, 7 or 30) is a period ending now; `since`/`until` are a custom range in epoch seconds."""
+    app_name = qs.get("app", [""])[0].strip()[:120] or None
+    raw_site = qs.get("site", [""])[0].strip()
+    site = historydb.site_key(raw_site) if raw_site else None
+    if raw_site and not site:
+        raise ValueError("Enter a website like example.com.")
+    days = qs.get("days", ["0"])[0]
+    if days not in ("0", "1", "7", "30"):
+        raise ValueError("Choose a valid history period.")
+    since, until = _moment(qs, "since"), _moment(qs, "until")
+    if since is None and days != "0":
+        since = (time.time() if now is None else now) - int(days) * 86400
+    if since is not None and until is not None and until <= since:
+        raise ValueError("The end date must be after the start date.")
+    return {"since": since, "until": until, "app": app_name, "site": site}
+
+
 def get(h, c, u, qs, env, app):
     try:
         if u.path == "/api/hub/launch-code":
@@ -61,6 +93,11 @@ def get(h, c, u, qs, env, app):
                                "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:; "
                                "style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; "
                                "base-uri 'none'; frame-ancestors 'none'"})
+        if u.path.startswith(("/api/keepawake", "/api/appcleaner/")):  # toolbox: keep awake, app uninstaller
+            import toolboxroutes
+            routed = toolboxroutes.get(h, u, qs, env, app)
+            if routed is not toolboxroutes.NOT_HANDLED:
+                return routed
         if u.path == "/api/power":  # power modes + live battery numbers
             import powermodes
             return h._json(powermodes.describe() | {"npu_running": (app._llm_power[0] or "").rstrip("?") or None,
@@ -131,25 +168,30 @@ def get(h, c, u, qs, env, app):
                     raise ValueError
             except (ValueError, OverflowError):
                 return h._json({"error": "Invalid timeline cursor."}, 400)
-            app_name = qs.get("app", [""])[0][:120]
-            days = qs.get("days", ["0"])[0]
-            if days not in ("0", "1", "7", "30"):
-                return h._json({"error": "Choose a valid history period."}, 400)
-            if app_name or days != "0":
-                args = [before, time.time() - int(days) * 86400 if days != "0" else 0, app_name, app_name, limit]
-                return h._json([dict(row) for row in c.execute(
-                    "SELECT id,ts,app,title FROM frames WHERE ts < ? AND ts >= ? AND (?='' OR app=? COLLATE NOCASE) "
-                    "ORDER BY ts DESC,id DESC LIMIT ?", args)])
+            try:
+                narrow = history_filter(qs)
+            except ValueError as e:
+                return h._json({"error": str(e)}, 400)
+            if any(v is not None for v in narrow.values()):
+                return h._json(historydb.filtered(c, before, limit=limit, **narrow))
             return h._json(historydb.timeline(c, before, limit, before_id))
         if u.path == "/api/history/apps":
             # App names seen in the last 30 days, most recent first, for the per-app rule picker.
             return h._json([row[0] for row in c.execute(
                 "SELECT app FROM frames WHERE ts >= ? AND app != '' GROUP BY app COLLATE NOCASE "
                 "ORDER BY MAX(ts) DESC LIMIT 40", [time.time() - 30 * 86400])])
+        if u.path == "/api/history/sites":
+            # Websites seen in the last 90 days, most recent first, for the History filter suggestions.
+            return h._json([row[0] for row in c.execute(
+                "SELECT site FROM frames WHERE ts >= ? AND site IS NOT NULL AND site != '' GROUP BY site "
+                "ORDER BY MAX(ts) DESC LIMIT 60", [time.time() - 90 * 86400])])
         if u.path == "/api/search":
             q = qs.get("q", [""])[0].strip()
-            since = qs.get("since", [None])[0]
-            return h._json(app.search(c, env.embedder, q, since=float(since) if since else None) if q else [])
+            try:
+                narrow = history_filter(qs)
+            except ValueError as e:
+                return h._json({"error": str(e)}, 400)
+            return h._json(app.search(c, env.embedder, q, **narrow) if q else [])
         m = re.fullmatch(r"/api/frame/(\d+)", u.path)
         if m:
             fid = int(m.group(1))
@@ -216,6 +258,8 @@ def get(h, c, u, qs, env, app):
         if u.path == "/api/files/status":
             p = app.DATA / "fileindex_status.json"
             return h._json(json.loads(p.read_text()) if p.exists() else {"state": "not started"})
+        if u.path == "/api/launcher":  # the mini bar as you type: apps, files, math, clipboard, tool commands
+            return h._json(launcher_search(qs.get("q", [""])[0], env, app))
         if u.path == "/api/settings/search":
             import settings_agent
             return h._json(settings_agent.search(env.cfg, qs.get("q", [""])[0][:300]))
@@ -247,11 +291,25 @@ def get(h, c, u, qs, env, app):
             return h._json(msgs)
         if u.path == "/api/prefs/all":
             return h._json(app.get_prefs(env.cfg))
+        if u.path == "/api/privacy/summary":
+            import privacyreport
+            return h._json(privacyreport.summary(
+                env.cfg, root=app.ROOT, paused=bool(env.state.get("paused")),
+                capture_available=bool(app.CAPTURE_OS) and app.capture_available(), mac=sys.platform == "darwin"))
+        if u.path == "/api/windows/layouts":
+            return h._json(app.window_layouts_report(env.cfg))
+        if u.path == "/api/toolbox":
+            return h._json(app.toolbox_report(env.cfg))
         if u.path == "/api/hub/prefs" and sys.platform == "darwin":
-            return h._json({**app.mac_hotkey_report(env.cfg), "briefing_auto": env.cfg.get("briefing_auto", True)})
+            return h._json({**app.mac_hotkey_report(env.cfg), **app.window_options(env.cfg),
+                            "briefing_auto": env.cfg.get("briefing_auto", True)})
         if u.path == "/api/hub/prefs":
-            return h._json({**app.hotkey_report(env.cfg), "briefing_auto": env.cfg.get("briefing_auto", True),
+            return h._json({**app.hotkey_report(env.cfg), **app.window_options(env.cfg),
+                            "briefing_auto": env.cfg.get("briefing_auto", True),
                                "helpers": {n: bool(p.poll() is None) for n, p in app.HELPERS.items()}})
+        if u.path == "/api/export/targets":  # where the hub's Export menus can send things in one step
+            import exportnotes
+            return h._json(exportnotes.targets())
         if u.path.startswith("/api/meetings"):
             R = meetings.REC
             if u.path == "/api/meetings":
@@ -267,6 +325,7 @@ def get(h, c, u, qs, env, app):
             if u.path == "/api/meetings/live":
                 return h._json(R.live(int(qs.get("since", [0])[0])))
             m = re.fullmatch(r"/api/meetings/([0-9a-f]{12})(\.md)?", u.path)
+            notes_only = qs.get("transcript", ["1"])[0] == "0"
             if m:
                 try:
                     mt = meetings.load(m.group(1))
@@ -274,7 +333,7 @@ def get(h, c, u, qs, env, app):
                     return h._json({"error": "meeting not found"}, 404)
                 if m.group(2):
                     name = re.sub(r"[^\w\- ]+", "", mt.get("title") or "meeting").strip()[:60] or "meeting"
-                    return h._send(200, meetings.to_markdown(mt).encode("utf-8"), "text/markdown; charset=utf-8",
+                    return h._send(200, meetings.to_markdown(mt, transcript=not notes_only).encode("utf-8"), "text/markdown; charset=utf-8",
                                       {"Content-Disposition": f'attachment; filename="{name}.md"'})
                 return h._json({**mt, "phase": R.processing.get(mt["id"])})
         if u.path.startswith("/api/create"):
@@ -357,8 +416,10 @@ def get(h, c, u, qs, env, app):
             return h._send(200, b, "image/webp") if b else h._send(404, b"", "text/plain")
         if u.path in ("/liquid.css", "/tools-workspace.css", "/plugins-workspace.css", "/settings-workspace.css", "/clipboard-workspace.css", "/workspace.css", "/navigation.css", "/theme.css"):
             return h._send(200, (app.WEB_DIR / u.path[1:]).read_bytes(), "text/css; charset=utf-8")
-        if u.path in ("/app.js", "/settings.js", "/hub.js", "/hub-voice.js", "/hub-conversation.js", "/hub-web.js",
-                     "/hub-routing.js", "/meetings.js", "/ui.js", "/features.js", "/toolsview.js", "/devicechecks.js") or u.path in capyutilities.ASSETS:
+        if u.path in ("/app.js", "/app-images.js", "/app-status.js", "/settings.js", "/hub.js", "/hub-voice.js",
+                     "/hub-conversation.js", "/hub-web.js", "/hub-routing.js", "/meetings.js", "/i18n.js", "/translations.js",
+                     "/ui.js", "/features.js", "/toolsview.js", "/devicechecks.js", "/snippets.js", "/keepawake.js",
+                     "/appcleaner.js", "/toolbox.js") or u.path in capyutilities.ASSETS:
             return h._send(200, (app.WEB_DIR / u.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
         if u.path in ("/icon-192.png", "/favicon-32.png", "/favicon.ico"):
             p = app.WEB_DIR / ("favicon-32.png" if u.path == "/favicon.ico" else u.path[1:])
@@ -369,3 +430,29 @@ def get(h, c, u, qs, env, app):
     except Exception as e:
         app.log.exception("GET %s", u.path)
         return h._json({"error": str(e)}, 500)
+
+
+def launcher_search(query, env, app):
+    """Launcher results. Clipboard history and files only appear while Capy is unlocked, like their own pages."""
+    import capyfind
+    import launcher
+    grant = env.utilities["grant_id"]()
+    unlocked = grant is not None
+
+    def clips(q, limit):
+        if env.utilities["grant_id"]() != grant:
+            return []
+        with app.closing(app.db()) as c:
+            rows = clipstore.page(c, q, limit=limit)["items"]
+        return [{"id": r["id"], "text": r["text"], "kind": r["kind"], "app": r["app"]} for r in rows]
+
+    def files(q, limit):
+        if sys.platform == "darwin":
+            return launcher.mac_files(q, limit)
+        try:
+            found = capyfind.dispatch("search", {"query": q, "mode": "name", "limit": limit}, env.utilities)
+        except Exception:
+            return []
+        return [{"name": r["name"], "path": r["path"], "kind": r["kind"]} for r in found.get("results", [])]
+
+    return launcher.instance(app.DATA).search(query, env.cfg, unlocked, clips=clips, files=files)

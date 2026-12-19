@@ -39,17 +39,17 @@ from pathlib import Path
 import osenv  # noqa: F401  (sets LOCALAPPDATA on macOS/Linux before the modules below read it)
 from osenv import EXE, IS_WINDOWS, bin_dir, profile_root
 import numpy as np
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, UnidentifiedImageError  # noqa: F401 - postroutes reads app.UnidentifiedImageError
 
 from branding import DISPLAY_NAMES, HUB_TITLES
 import attachments
-import capyutilities
+import capyutilities  # noqa: F401 - controlroutes reads app.capyutilities
 import editsessions
 import clipprivacy
 import clipstore
 from activemode import COMPANION
-from activeoverlay import windows_appearance
-import moment
+from activeoverlay import windows_appearance  # noqa: F401 - getroutes reads app.windows_appearance
+import moment  # noqa: F401 - routes and qualification read app.moment
 import history as historydb
 import foreground
 import meetings
@@ -64,6 +64,7 @@ import shieldpolicy
 import power
 import capyplatform
 import screenshots
+import toolbox
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # sibling modules (upscale.py)
 
@@ -127,6 +128,8 @@ DEFAULT_CONFIG = {
     "llm_unload_idle_minutes": 60,     # plugged in, free the chat model after this long unused (0 = keep it loaded)
     "memory_limit_mb": 0,              # restart the Capy service above this footprint (0 = automatic, see memguard.py)
     "retention_days": 30,
+    "history_max_gb": 20,              # screen history never grows past this; the oldest snapshots go first (0 = no limit)
+    "history_compact_days": 7,         # recompress snapshots older than this to a smaller size (0 = never)
     "app_history_rules": [],
     "image_max_width": 1920,
     "image_quality": 60,
@@ -138,6 +141,12 @@ DEFAULT_CONFIG = {
     "llm_autostart": True,
     "clicktodo": True,
     "clicktodo_hotkey": "ctrl+alt+q",
+    "screenshots": True,                  # Capy Screenshot: capture, mark up, copy text, pin and scrolling capture
+    "screenshot_hotkey": "ctrl+alt+s",    # area or window (Space switches), Enter for the whole screen
+    "scrollshot_hotkey": "ctrl+alt+r",    # scrolling capture
+    "screenshot_save": True,              # also save each shot as a PNG in screenshot_folder
+    "screenshot_folder": "",              # empty: Pictures/Capy Screenshots
+    "screenshot_history": True,           # list each shot in clipboard history
     "livecaptions": True,
     "captions_hotkey": "ctrl+alt+l",
     "captions_source": "system",          # "system" (what's playing) or "mic"
@@ -145,6 +154,8 @@ DEFAULT_CONFIG = {
     "meetings_detect_ignore": [],         # apps never to offer notes for, e.g. ["Chrome"]
     "meetings_autostop": True,            # stop + write notes when the call app releases the mic
     "meetings_detect_browsers": False,    # also offer notes when a browser uses the mic (Meet, web Teams; also dictation)
+    "meetings_speakers": True,            # tell voices apart in meeting transcripts ("Speaker 1", "Speaker 2"…)
+    "meetings_calendar": True,            # name meeting notes after the calendar event on at the time, list its attendees
     "dnd": False,                         # Do not disturb: no Capy Space prompts or notifications
     "theme": "auto",                      # "auto" (follow Windows light/dark), "dark" or "light"
     "hub_style": "overlay",               # full-screen glass, active cursor companion, or classic window
@@ -172,7 +183,7 @@ DEFAULT_CONFIG = {
     "backup_folder": "",                  # where backups go (empty: Documents\MyRecall Backups)
     "model_updates": True,                # weekly: look for newer models (searches only; never downloads)
     "clipboard_media": False,             # retain copied formatting and file lists
-    "clipboard_images": False,            # retain copied images and screenshots
+    "clipboard_images": True,             # retain copied images, like Maccy (private apps and windows are still skipped)
     "clipboard_history": True,            # remember text you copy (not secrets, password managers or private windows)
     "wake_word": True,                    # say "Hey Capy" to start a voice conversation (offline Windows recognizer)
     "voice_name": "af_heart",             # Kokoro voice for spoken answers
@@ -388,6 +399,13 @@ def db() -> sqlite3.Connection:
 def init_db():
     with closing(db()) as c:
         c.executescript(SCHEMA)
+        if "site" not in {row[1] for row in c.execute("PRAGMA table_info(frames)")}:
+            c.execute("ALTER TABLE frames ADD COLUMN site TEXT")  # the website a browser snapshot shows, for filters
+        c.execute("CREATE INDEX IF NOT EXISTS frames_site ON frames(site) WHERE site IS NOT NULL")
+        if "compacted" not in {row[1] for row in c.execute("PRAGMA table_info(frames)")}:
+            c.execute("ALTER TABLE frames ADD COLUMN compacted INTEGER")  # 1 once an old snapshot was recompressed
+        c.execute("CREATE INDEX IF NOT EXISTS frames_uncompacted ON frames(ts) WHERE compacted IS NULL")
+        c.commit()
         clipstore.initialize(c)
 
 
@@ -725,6 +743,7 @@ def excluded(cfg, fg: dict, *, capture=False) -> str | None:
         else:
             b = browser.inspect(fg["hwnd"], fg["app"], fg["title"], need_url=bool(sites), need_private=want_private)
         fg["url"] = b["url"]
+        fg["site"] = historydb.site_key(b["host"] or "") if b["browser"] else None
         if b["browser"] and want_private and b["private"]:
             return "private browsing window"
         if b["browser"] and want_private and b.get("private_unknown"):  # macOS: fail closed
@@ -923,8 +942,8 @@ def save_frame(c, cfg, img: Image.Image, fg: dict, text: str):
         # method 2: half the encode CPU of method 4 for ~2% larger files (1920 px screen, M3 Pro: 39 vs 77 ms)
         im.save(buf, "WEBP", quality=q, method=2)
         (FRAMES / (rel + suffix + ".bin")).write_bytes(encrypt(buf.getvalue()))
-    c.execute("INSERT INTO frames(ts, app, title, path, width, height, text) VALUES (?,?,?,?,?,?,?)",
-              (now, fg["app"], fg["title"], rel, full.width, full.height, text))
+    c.execute("INSERT INTO frames(ts, app, title, path, width, height, text, site) VALUES (?,?,?,?,?,?,?,?)",
+              (now, fg["app"], fg["title"], rel, full.width, full.height, text, fg.get("site")))
     c.commit()
     EMBED_WAKE.set()
 
@@ -938,7 +957,117 @@ def app_history_rules(cfg):
     return rules
 
 
+COMPACT_WIDTH = 1280    # old snapshots stay readable at this width
+COMPACT_QUALITY = 40
+COMPACT_BATCH = 200     # snapshots per pass, so a first run over months of history never hogs the CPU
+
+
+def _frame_bytes(path: str) -> int:
+    total = 0
+    for suffix in ("", "_t"):
+        try:
+            total += (FRAMES / (path + suffix + ".bin")).stat().st_size
+        except OSError:
+            pass
+    return total
+
+
+def compact_frames(c: sqlite3.Connection, cfg, stop: threading.Event | None = None, now: float | None = None) -> tuple[int, int]:
+    """Recompress the full-size image of snapshots older than history_compact_days. Returns (frames, bytes saved).
+
+    Thumbnails, text and search vectors are untouched, so search and the timeline work as before."""
+    days = int(cfg.get("history_compact_days") or 0)
+    if days <= 0:
+        return 0, 0
+    cutoff = (now or time.time()) - days * 86400
+    rows = c.execute("SELECT id, path FROM frames WHERE compacted IS NULL AND ts < ? ORDER BY ts LIMIT ?",
+                     (cutoff, COMPACT_BATCH)).fetchall()
+    done, saved = 0, 0
+    for fid, rel in rows:
+        if stop is not None and stop.is_set():
+            break
+        target = FRAMES / (rel + ".bin")
+        width = height = None
+        try:
+            raw = target.read_bytes()
+            with Image.open(io.BytesIO(decrypt(raw))) as im:
+                im.load()
+                small = im.convert("RGB")
+            if small.width > COMPACT_WIDTH:
+                small = small.resize((COMPACT_WIDTH, round(small.height * COMPACT_WIDTH / small.width)), Image.LANCZOS)
+            buf = io.BytesIO()
+            small.save(buf, "WEBP", quality=COMPACT_QUALITY, method=4)
+            packed = encrypt(buf.getvalue())
+            if len(packed) < len(raw):
+                tmp = target.with_name(f".{target.name}.{secrets.token_hex(4)}.tmp")
+                try:
+                    tmp.write_bytes(packed)
+                    os.replace(tmp, target)  # readers see either the old file or the new one, never half of one
+                finally:
+                    tmp.unlink(missing_ok=True)
+                saved += len(raw) - len(packed)
+                width, height = small.width, small.height
+        except FileNotFoundError:
+            pass  # deleted meanwhile; the row goes with retention
+        except Exception:
+            log.warning("compact: could not recompress %s", rel, exc_info=True)
+        with c:
+            if width:
+                c.execute("UPDATE frames SET compacted=1, width=?, height=? WHERE id=? AND path=?", (width, height, fid, rel))
+            else:
+                c.execute("UPDATE frames SET compacted=1 WHERE id=? AND path=?", (fid, rel))
+        done += 1
+        if stop is not None:
+            stop.wait(0.02)  # stay a background chore
+    if saved:
+        invalidate_frame_usage()
+    return done, saved
+
+
+def enforce_history_cap(c: sqlite3.Connection, cfg) -> int:
+    """Delete the oldest snapshots until screen history fits in history_max_gb. Returns frames deleted."""
+    cap = float(cfg.get("history_max_gb") or 0) * 1e9
+    if cap <= 0:
+        return 0
+    invalidate_frame_usage()
+    excess = frame_storage_bytes(FRAMES) - cap
+    if excess <= 0:
+        return 0
+    excess += cap * 0.05  # a little headroom, so the cap isn't enforced again after every few captures
+    deleted = 0
+    while excess > 0:
+        rows = c.execute("SELECT id, path FROM frames ORDER BY ts LIMIT 500").fetchall()
+        if not rows:
+            break
+        last = 0
+        for i, (_, rel) in enumerate(rows):
+            excess -= _frame_bytes(rel)
+            last = i
+            if excess <= 0:
+                break
+        ids = [r[0] for r in rows[:last + 1]]
+        n = delete_frames(c, f"id IN ({','.join('?' * len(ids))})", ids)
+        deleted += n
+        if not n:
+            break
+    return deleted
+
+
+def vacuum_if_bloated(c: sqlite3.Connection) -> bool:
+    """Give space from deleted snapshots back to the disk once at least a quarter of the index is empty pages."""
+    free = c.execute("PRAGMA freelist_count").fetchone()[0]
+    total = c.execute("PRAGMA page_count").fetchone()[0]
+    page = c.execute("PRAGMA page_size").fetchone()[0]
+    if not total or free * page < 64e6 or free < total / 4:
+        return False
+    c.commit()
+    c.execute("VACUUM")
+    c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    return True
+
+
 def retention_loop(cfg, stop: threading.Event):
+    last_vacuum = 0.0
     with closing(db()) as c:
         while not stop.is_set():
             try:
@@ -954,9 +1083,23 @@ def retention_loop(cfg, stop: threading.Event):
                 if n:
                     log.info("retention: deleted %d frames", n)
                 clipstore.expire(c, time.time() - cfg["retention_days"] * 86400)
+                n = enforce_history_cap(c, cfg)
+                if n:
+                    log.info("retention: deleted %d oldest frames to stay under %s GB", n, cfg.get("history_max_gb"))
+                if power.status()["ac"]:  # recompressing is CPU work: leave it for when the Mac or PC is plugged in
+                    while not stop.is_set():
+                        done, saved = compact_frames(c, cfg, stop)
+                        if saved:
+                            log.info("retention: compacted %d frames, saved %.1f MB", done, saved / 1e6)
+                        if done < COMPACT_BATCH or not power.status()["ac"]:
+                            break
                 for d in FRAMES.iterdir() if FRAMES.exists() else []:
                     if d.is_dir() and not any(d.iterdir()):
                         d.rmdir()
+                if time.time() - last_vacuum > 86400 and idle_seconds() > 300:
+                    last_vacuum = time.time()
+                    if vacuum_if_bloated(c):
+                        log.info("retention: compacted the search index")
             except Exception:
                 log.exception("retention")
             stop.wait(1800)
@@ -970,15 +1113,20 @@ def _fts_query(q: str, mode: str) -> str:
     return f" {mode} ".join(f'"{t}"' for t in toks) if toks else ""
 
 
-def search(c, embedder: Embedder, q: str, limit=40, since: float | None = None) -> list[dict]:
+def search(c, embedder: Embedder, q: str, limit=40, since: float | None = None, *,
+           until: float | None = None, app: str | None = None, site: str | None = None) -> list[dict]:
+    """Keyword and meaning matches, optionally only from one app, one website (and its subdomains) and a time range."""
     historydb.check()
+    narrowed = bool(until is not None or app or site)
     fts_ids: list[int] = []
     snippets: dict[int, str] = {}
     for mode in ("AND", "OR"):
         fq = _fts_query(q, mode)
         if not fq:
             break
-        for fid, snippet in historydb.rows(c, "matches", fq, since or None):
+        found = (historydb.rows(c, "matches_filtered", fq, since or None, until, app or None, site or None) if narrowed
+                 else historydb.rows(c, "matches", fq, since or None))
+        for fid, snippet in found:
             if fid not in snippets:
                 fts_ids.append(fid)
                 snippets[fid] = snippet
@@ -996,8 +1144,19 @@ def search(c, embedder: Embedder, q: str, limit=40, since: float | None = None) 
                 raise ValueError("Invalid query embedding.")
             ids, mat = VEC.get(c, qv.size)
             sims = mat @ qv
-            order = np.argsort(-sims)[:150]
-            if since:
+            # A narrow filter can leave few of the nearest 150, so look further before filtering.
+            order = np.argsort(-sims)[:1500 if narrowed else 150]
+            if narrowed:
+                meta = historydb.by_ids(c, "filter_meta", ids[order])
+                folded = app.casefold() if app else None
+
+                def keep(fid):
+                    r = meta.get(fid)
+                    return bool(r) and (not since or r["ts"] >= since) and (until is None or r["ts"] < until) and (
+                        not folded or (r["app"] or "").casefold() == folded) and (
+                        not site or historydb.site_matches(r["site"], site))
+                order = [i for i in order if keep(int(ids[i]))]
+            elif since:
                 ts = historydb.by_ids(c, "timestamps", ids[order])
                 order = [i for i in order if int(ids[i]) in ts and ts[int(ids[i])]["ts"] >= since]
             if (not isinstance(cfg, dict) or cfg.get("embed_model") == model) and historydb.model_current(c, model):
@@ -1027,6 +1186,7 @@ def search(c, embedder: Embedder, q: str, limit=40, since: float | None = None) 
 
 _llm_proc = None
 _llm_start_lock = threading.Lock()
+_STARTED = time.monotonic()  # for the startup timings in HEALTH
 _llm_power = [None]   # the NPU clock mode the running model server was started with
 _llm_last = [0.0]     # when the model was last asked something (so a power-mode restart never cuts an answer off)
 
@@ -1110,17 +1270,32 @@ def _ensure_llm_locked(cfg) -> str | None:
     if not Path(cmd[0]).exists():
         return f"The local LLM at {cfg['llm_url']} is not running ({Path(cmd[0]).name} is not installed)."
     files = llmbackend.launch_files(cmd)
+    started = time.monotonic()
     _llm_proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)
     _llm_proc.launch_files = files
     wait = 30 if llmbackend.choose(cfg) == "geniex" else 120  # llama.cpp loads the whole GGUF first
     for _ in range(wait):
         time.sleep(1)
         if _port_open(port):
+            HEALTH["chat_model_load_s"] = round(time.monotonic() - started, 1)
+            log.info("chat model ready %.1f s after it was started", HEALTH["chat_model_load_s"])
             return None
         if _llm_proc.poll() is not None and llmbackend.choose(cfg) == "llamacpp" and cfg.get("llama_gpu_dirs") != []:
             log.info("GPU build of llama.cpp exited while starting: falling back to the CPU build")
             return _ensure_llm_locked(dict(cfg, llama_gpu_dirs=[]))
     return f"Started the model server but it did not come up in {wait} s."
+
+
+def prepare_llm(cfg) -> bool:
+    """Start loading the chat model in the background when someone is about to ask (the panel opened, the ask box got
+    focus), so the first answer doesn't also wait for the model to load. True if a load started."""
+    import llmbackend
+    if not cfg.get("llm_autostart") or not llmbackend.local_url(cfg["llm_url"]):
+        return False
+    if _llm_start_lock.locked() or _port_open(urllib.parse.urlparse(cfg["llm_url"]).port):
+        return False  # loading or loaded
+    threading.Thread(target=ensure_llm, args=(cfg,), name="llm-prepare", daemon=True).start()
+    return True
 
 
 def ask(c, cfg, embedder: Embedder, question: str) -> dict:
@@ -1628,14 +1803,16 @@ def cached_life_sources(c, q, grant):
     return result
 
 
-# --------------------------------------------------------------------------- deep think (Inkling 2 Mini on the CPU)
+# --------------------------------------------------------------------------- deep think (Inkling 2 Mini: CPU on Windows, Metal on a Mac)
 
-DEEP_DIR = ROOT / "models" / "inkling2-mini"
+import llmbackend as _llmbackend
+DEEP_DIR = ROOT / "models" / _llmbackend.DEEP["folder"]
 DEEP_PORT = 18192
 _deep = {"proc": None, "last": 0.0, "lock": threading.Lock()}
 
 
-DEEP_MIN_RAM = 48 * 2**30  # the 18 GB model plus a 32K context, beside chat, embeddings and speech
+DEEP_MIN_RAM = 48 * 2**30  # Windows (CPU): the 18 GB model plus a 32K context, beside chat, embeddings and speech
+DEEP_MIN_RAM_MAC = _llmbackend.DEEP_MIN_RAM_MAC  # a Mac (Metal): 36 GB, with a smaller context below 48 GB
 
 
 def total_ram() -> int:
@@ -1661,16 +1838,20 @@ def total_ram() -> int:
         return 0
 
 
+def deep_min_ram() -> int:
+    return DEEP_MIN_RAM_MAC if sys.platform == "darwin" else DEEP_MIN_RAM
+
+
 def deep_ram_ok() -> bool:
     ram = total_ram()
-    return ram == 0 or ram >= DEEP_MIN_RAM  # unknown: don't block (Windows PCs that shipped with it already work)
+    return ram == 0 or ram >= deep_min_ram()  # unknown: don't block (Windows PCs that shipped with it already work)
 
 
 def deep_available() -> bool:
-    p = DEEP_DIR / "Inkling-2-Mini-UD-Q4_K_XL.gguf"
+    p = DEEP_DIR / _llmbackend.DEEP["model"]
     shieldlocal.model_file(p)
     shieldpolicy.require_local_path(DEEP_DIR / "downloading")
-    return (deep_ram_ok() and p.exists() and p.stat().st_size > 17_000_000_000
+    return (deep_ram_ok() and p.exists() and p.stat().st_size > _llmbackend.DEEP["min_bytes"]
             and not (DEEP_DIR / "downloading").exists())
 
 
@@ -1682,26 +1863,19 @@ def review_model_available() -> bool:
 
 
 def ensure_deep() -> str | None:
-    """Start the deep-think llama-server on first use (about 18 GB of RAM); it is stopped after 15 idle minutes."""
+    """Start the deep-think llama-server on first use (about 18 GB of memory); it is stopped after 15 idle minutes."""
     with _deep["lock"]:
         _deep["last"] = time.time()
         if _port_open(DEEP_PORT):
             return None
         if not deep_ram_ok():
-            return f"Deep think needs {DEEP_MIN_RAM // 2**30} GB of memory; this computer has {total_ram() // 2**30} GB."
+            return f"Deep think needs {deep_min_ram() // 2**30} GB of memory; this computer has {total_ram() // 2**30} GB."
         if not deep_available():
             return "Deep think isn't installed yet."
-        cmd = [str(bin_dir(ROOT) / f"llama-server{EXE}"), "-m", str(DEEP_DIR / "Inkling-2-Mini-UD-Q4_K_XL.gguf"),
-               "--host", "127.0.0.1", "--port", str(DEEP_PORT), "-c", "32768", "-t", "10", "--jinja", "--no-webui",
-               "--temp", "1.0", "--top-p", "1.0", "--top-k", "0", "--min-p", "0.0", "--alias", "inkling-2-mini"]
+        for key in ("mmproj", "draft"):
+            shieldlocal.model_file(DEEP_DIR / _llmbackend.DEEP[key])
+        cmd = _llmbackend.deep_command(DEEP_DIR, DEEP_PORT, _CFG, total_ram())
         shieldlocal.engine(cmd[0], DEEP_PORT)
-        for name in ("mmproj-F16.gguf", "dspark-Inkling-2-Mini-Q8_0.gguf"):
-            shieldlocal.model_file(DEEP_DIR / name)
-        if (DEEP_DIR / "mmproj-F16.gguf").exists():
-            cmd += ["--mmproj", str(DEEP_DIR / "mmproj-F16.gguf")]
-        if (DEEP_DIR / "dspark-Inkling-2-Mini-Q8_0.gguf").exists() and _CFG.get("deep_draft", True):
-            cmd += ["--model-draft", str(DEEP_DIR / "dspark-Inkling-2-Mini-Q8_0.gguf"), "--spec-type", "draft-dspark",
-                    "--spec-draft-n-max", "2"]
         logf = open(DATA / "deepthink.log", "ab")
         import llmbackend
         files = llmbackend.launch_files(cmd)
@@ -1731,7 +1905,7 @@ def deep_idle_loop(stop: threading.Event):
 
 
 def reload_chat_model() -> bool:
-    """The chat model choice changed (Gemma 4 12B on or off): stop the llama.cpp server Capy started so the next
+    """The chat model choice changed (the smarter model on or off): stop the llama.cpp server Capy started so the next
     question loads the other model. Gives up (the service restart then applies it) if a cold start holds the lock."""
     global _llm_proc
     if not _llm_start_lock.acquire(timeout=15):
@@ -1931,7 +2105,7 @@ def decision_endpoint(cfg, attempt, deep):
         if ensure_deep():
             return None
         proc = _deep["proc"]
-        url, model = f"http://127.0.0.1:{DEEP_PORT}/v1", "inkling-2-mini"
+        url, model = f"http://127.0.0.1:{DEEP_PORT}/v1", _llmbackend.DEEP["alias"]
     else:
         url, model = cfg["llm_url"], cfg["llm_model"]
         try:
@@ -2148,9 +2322,11 @@ def edit_action(sid: str, action: str, body: bytes, qs: dict) -> dict:
 
 HELPERS: dict[str, subprocess.Popen] = {}
 FILE_INDEX_THREAD: threading.Thread | None = None
-HELPER_SCRIPTS = {"clicktodo": "clicktodo.py", "livecaptions": "livecaptions.py", "fileindex": "fileindex.py", "clippicker": "clippicker.py"}
+HELPER_SCRIPTS = {"clicktodo": "clicktodo.py", "livecaptions": "livecaptions.py", "fileindex": "fileindex.py", "clippicker": "clippicker.py",
+                  "toolkeys": "toolkeys.py", "snippets": "snippets_win.py"}
 HELPER_PORTS = {"clicktodo": 18201, "livecaptions": 18202}
-HELPER_LOCKS = {"clicktodo": 18201, "livecaptions": 18202, "fileindex": 18203, "clippicker": 18206}  # single-instance ports
+HELPER_LOCKS = {"clicktodo": 18201, "livecaptions": 18202, "fileindex": 18203, "clippicker": 18206,
+                "snippets": 18217}  # single-instance ports
 
 
 def helper_alive(name: str) -> bool:
@@ -2169,13 +2345,15 @@ def helper_alive(name: str) -> bool:
             return False
         except OSError:
             return True
-HOTKEY_KEYS = ("hub_hotkey", "clicktodo_hotkey", "captions_hotkey", "files_hotkey", "minibar_hotkey", "clipboard_hotkey")
+HOTKEY_KEYS = ("hub_hotkey", "clicktodo_hotkey", "captions_hotkey", "files_hotkey", "minibar_hotkey", "clipboard_hotkey",
+               "screenshot_hotkey", "scrollshot_hotkey")
 # The Mac app registers its own shortcuts from these keys (see macos/Sources/CapyCore/HotkeySpec.swift, which holds the
-# same defaults). Settings saves them here and then asks the app to register them again. The mini bar has no shortcut
-# until one is set: ⌥Space and the overlay are the main way to ask.
+# same defaults). Settings saves them here and then asks the app to register them again. The mini bar is the
+# launcher now (apps, files, math, tools), so it has its own shortcut next to ⌥Space for the overlay.
 MAC_HOTKEY_DEFAULTS = {"mac_hotkey": "option+space", "mac_clipboard_hotkey": "ctrl+option+v",
-                       "mac_minibar_hotkey": "off", "mac_captions_hotkey": "ctrl+option+l",
-                       "mac_clicktodo_hotkey": "ctrl+option+q"}
+                       "mac_minibar_hotkey": "ctrl+option+space", "mac_captions_hotkey": "ctrl+option+l",
+                       "mac_clicktodo_hotkey": "ctrl+option+q", "mac_screenshot_hotkey": "ctrl+option+s",
+                       "mac_scrollshot_hotkey": "ctrl+option+r"}
 _MAC_HOTKEY = re.compile(r"((cmd|ctrl|option|shift)\+){0,4}([a-z0-9]|f\d{1,2}|space|[-=\[\];',./`\\])")
 
 
@@ -2214,6 +2392,13 @@ def save_mac_prefs(cfg: dict, prefs: dict) -> dict:
     taken = [v for k, v in {**current, **changed}.items() if k in MAC_HOTKEY_DEFAULTS and v != "off"]
     if len(taken) != len(set(taken)):
         return {**current, "error": "Two Capy shortcuts use the same keys. Give each its own."}
+    # A tool that keeps its shortcut in one of these keys (the clipboard, the launcher) is that same shortcut, not a clash.
+    owner = {t.config_keys[toolbox.MAC]: t.id for t in toolbox.tools(toolbox.MAC) if t.config_keys.get(toolbox.MAC)}
+    tool_keys = {b[2]: (b[0], b[1]) for b in toolbox._bindings({**cfg, **changed}, toolbox.MAC)
+                 if b[0] not in MAC_HOTKEY_DEFAULTS}
+    clash = next((v for k, v in changed.items() if v != "off" and v in tool_keys and tool_keys[v][0] != owner.get(k)), None)
+    if clash:
+        return {**current, "error": f"{toolbox.label(clash, toolbox.MAC)} is already used by {tool_keys[clash][1]} in Toolbox."}
     if changed:
         _persist_prefs(cfg, changed)
         cfg.update(changed)
@@ -2228,7 +2413,11 @@ def helper_enabled(name: str, cfg: dict) -> bool:
     if not IS_WINDOWS and name not in PORTABLE_HELPERS:
         return False
     if name == "clippicker":
-        return cfg.get("clipboard_hotkey", "ctrl+shift+c") not in ("off", "", None)
+        return toolbox.is_on(cfg, "clipboard") and cfg.get("clipboard_hotkey", "ctrl+shift+c") not in ("off", "", None)
+    if name == "toolkeys":
+        return bool(toolbox.bindings(cfg, toolbox.WIN))
+    if name == "snippets":  # Snippets' own switch (Tools > Snippets) decides whether its keyboard hook is installed
+        return cfg.get("snippets_helper", True) is not False
     return bool(cfg.get(name))
 
 
@@ -2285,15 +2474,18 @@ def watchdog(cfg: dict, embedder, stop: threading.Event):
 
 PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "interval_seconds": (int, 1, 60), "idle_pause_seconds": (int, 30, 7200), "input_free_recheck_seconds": (int, 0, 600), "llm_unload_on_battery_minutes": (int, 0, 240), "llm_unload_idle_minutes": (int, 0, 1440), "retention_days": (int, 1, 3650),
+    "history_max_gb": (int, 0, 10000), "history_compact_days": (int, 0, 3650),
     "llm_context_tokens": (int, 4096, 32768), "llm_threads": (int, 0, 128), "llm_smart": (bool, None, None),
     "exclude_processes": (list, None, None), "exclude_title_keywords": (list, None, None), "app_history_rules": (list, None, None),
+    "screenshots": (bool, None, None), "screenshot_save": (bool, None, None), "screenshot_history": (bool, None, None),
+    "screenshot_folder": (str, None, None),
     "clicktodo": (bool, None, None), "livecaptions": (bool, None, None), "fileindex": (bool, None, None), "files_index_code": (bool, None, None), "screenshot_search": (bool, None, None),
     "files_roots": (list, None, None), "captions_translate_to": (str, None, None), "captions_source": (str, None, None),
     "meetings_detect": (str, None, None), "meetings_detect_ignore": (list, None, None), "meetings_autostop": (bool, None, None),
     "power_save": (bool, None, None), "power_pause_history_on_saver": (bool, None, None), "power_low_percent": (int, 5, 60), "low_power": (str, None, None),
     "exclude_private": (bool, None, None), "exclude_sites": (list, None, None), "redact_secrets": (bool, None, None),
     "lock_with_hello": (bool, None, None), "lock_minutes": (int, 0, 240),
-    "meetings_detect_browsers": (bool, None, None), "dnd": (bool, None, None), "theme": (str, None, None), "hub_style": (str, None, None),
+    "meetings_detect_browsers": (bool, None, None), "meetings_speakers": (bool, None, None), "meetings_calendar": (bool, None, None), "dnd": (bool, None, None), "theme": (str, None, None), "hub_style": (str, None, None),
     "web_auto": (bool, None, None), "web_home_city": (str, None, None), "web_units": (str, None, None),
     "web_teams": (list, None, None), "web_topics": (list, None, None), "web_brave_key": (str, None, None),
     "sim_auto": (bool, None, None), "sim_proposer": (str, None, None), "sim_mode": (str, None, None),
@@ -2329,7 +2521,12 @@ def get_prefs(cfg: dict) -> dict:
     import llmbackend
     out["smart_model_supported"] = llmbackend.smart_supported()
     out["smart_model_installed"] = out["smart_model_supported"] and llmbackend.smart_installed()
+    tier = llmbackend.smart_tier() if out["smart_model_installed"] else None
+    offer = llmbackend.smart_offer() if out["smart_model_supported"] else None
+    out["smart_model_name"] = (tier or offer or {}).get("label")
+    out["smart_model_upgrade"] = bool(tier and tier.get("legacy") and offer) and offer["label"]
     out["llm_smart"] = cfg.get("llm_smart") is not False
+    out["deep_model_supported"] = llmbackend.deep_supported_mac()
     return out
 
 
@@ -2379,10 +2576,10 @@ def _apply_prefs(cfg, body):
                 if not v and sys.platform != "darwin":
                     v = None
         elif typ is str:
-            v = str(v)[:400 if k == "backup_folder" else 80 if k in ("web_home_city", "web_brave_key") else 40].strip()
+            v = str(v)[:400 if k in ("backup_folder", "screenshot_folder") else 80 if k in ("web_home_city", "web_brave_key") else 40].strip()
             if k in PREF_CHOICES and v not in PREF_CHOICES[k]:
                 continue
-            if k == "backup_folder" and v and not Path(v).is_dir():
+            if k in ("backup_folder", "screenshot_folder") and v and not Path(v).expanduser().is_dir():
                 continue
         if v != cfg.get(k):
             changed[k] = v
@@ -2448,7 +2645,8 @@ def health(cfg: dict) -> dict:
         pass
     import memguard
     memory = memguard.GUARD.status() if memguard.GUARD is not None else None
-    return {"components": procs, "restarts": HEALTH["restarts"], "uptime": round(time.time() - HEALTH.get("started", time.time())),
+    startup = {k: HEALTH[k] for k in ("listening_s", "chat_model_load_s", "first_word_s") if k in HEALTH}
+    return {"components": procs, "restarts": HEALTH["restarts"], "startup": startup, "uptime": round(time.time() - HEALTH.get("started", time.time())),
             "memory": memory,
             "storage_mb": {k: round(v / 1e6, 1) for k, v in storage.items()}, "recent_problems": errors,
             "platform": capyplatform.current().name, "python": sys.version.split()[0],
@@ -2483,8 +2681,9 @@ def trigger_helper(name: str, command: str) -> bool:
 
 
 def clicktodo_action(handler, cfg: dict, body: dict):
-    """One Click to Do action for the Mac overlay. Text actions stream plain text; "Calendar" answers JSON after
-    opening the event in the calendar app, where the user reviews it before saving."""
+    """One Click to Do action for the Mac overlay. Text actions stream plain text. "Calendar" answers JSON: with
+    "direct": true the event itself ({"title", "start", "end", "location", "notes"}) for the app to show you and,
+    once you confirm, save to Calendar; otherwise after opening it as an .ics in the calendar app for review."""
     import clickactions
     import tempfile
     action = str(body.get("action", ""))
@@ -2503,6 +2702,9 @@ def clicktodo_action(handler, cfg: dict, body: dict):
                     max_tokens=max_tokens)
         try:
             ev = clickactions.parse_event("".join(parts))
+            if body.get("direct") is True:
+                shieldpolicy.require_unprotected()
+                return handler._json(clickactions.event_fields(ev))
             path = Path(tempfile.gettempdir()) / f"capy-event-{int(time.time())}.ics"
             path.write_text(clickactions.make_ics(ev), encoding="utf-8", newline="")
             shieldpolicy.require_unprotected()
@@ -2533,7 +2735,7 @@ def save_prefs(cfg: dict, prefs: dict) -> dict:
     changed = {}
     for k in HOTKEY_KEYS:
         v = str(prefs.get(k, "")).strip().lower()
-        if k == "clipboard_hotkey" and v == "off" and v != cfg.get(k):
+        if k in ("clipboard_hotkey", "screenshot_hotkey", "scrollshot_hotkey") and v == "off" and v != cfg.get(k):
             changed[k] = v
             continue
         if v and v != cfg.get(k) and re.fullmatch(r"copilot|((ctrl|alt|shift|win)\+){1,3}([a-z0-9]|f\d{1,2}|space)", v):
@@ -2545,6 +2747,95 @@ def save_prefs(cfg: dict, prefs: dict) -> dict:
             start_helper(helper, cfg)
         time.sleep(3)  # let them register so we can report shortcuts that are taken
     return hotkey_report(cfg)
+
+
+def toolbox_publish(cfg: dict) -> None:
+    """Write the Toolbox shortcuts the native side registers (data/toolbox-<platform>.json)."""
+    try:
+        toolbox.publish(cfg, DATA, toolbox.platform_name())
+    except OSError as e:
+        log.warning("toolbox: couldn't publish shortcuts (%s)", e)
+
+
+def toolbox_report(cfg: dict) -> dict:
+    """Settings › Toolbox: every tool, its switch and shortcuts, clashes, and shortcuts another app holds."""
+    platform = toolbox.platform_name()
+    report = toolbox.state(cfg, platform)
+    failed = []
+    if platform == toolbox.WIN:
+        try:
+            failed = json.loads((DATA / "toolbox-hotkeys.json").read_text(encoding="utf-8")).get("failed") or []
+        except (OSError, ValueError, AttributeError):
+            pass
+        failed += [k for k in hotkey_report(cfg)["failed"] if k == cfg.get("clipboard_hotkey")]
+    report["failed"] = [k for k in failed if isinstance(k, str)]
+    return report
+
+
+# --------------------------------------------------------------------------- window snapping and layouts
+# The Mac app snaps windows and keeps layouts itself (WindowSnapper.swift); the server only stores its switches.
+# On Windows, Snap is built in and windowlayouts.py adds saved layouts.
+WINDOW_OPTIONS = {"mac_window_drag_snap": True, "window_layouts_autorestore": True}
+
+
+def window_options(cfg: dict) -> dict:
+    """The snapping switches Settings shows, read with the rest of /api/hub/prefs (no extra request on open)."""
+    return {k: cfg.get(k, d) is not False for k, d in WINDOW_OPTIONS.items()}
+
+
+def window_layouts_autorestore(cfg: dict) -> bool:
+    tool = "snap" if sys.platform == "darwin" else "window-layouts"
+    return toolbox.is_on(cfg, tool) and cfg.get("window_layouts_autorestore", True) is not False
+
+
+def window_layouts_report(cfg: dict, message: str | None = None) -> dict:
+    import windowlayouts
+    layouts = windowlayouts.instance()
+    report = layouts.report(message) if layouts and IS_WINDOWS else {"platform": sys.platform, "layouts": []}
+    report.update(window_options(cfg))
+    report["on"] = toolbox.is_on(cfg, "snap" if sys.platform == "darwin" else "window-layouts")
+    if message and "message" not in report:
+        report["message"] = message
+    return report
+
+
+def window_layouts_action(cfg: dict, body: dict) -> dict:
+    """Settings › Window snapping: {"action": "save" | "restore" | "delete" | "options", "id": ..., <option>: bool}."""
+    import windowlayouts
+    action = str(body.get("action") or "")
+    if action == "options":
+        changes = {k: body[k] for k in WINDOW_OPTIONS if isinstance(body.get(k), bool)}
+        if changes:
+            with _PREF_LOCK:
+                _persist_prefs(cfg, changes)
+        return window_layouts_report(cfg)
+    layouts = windowlayouts.instance()
+    if layouts is None or not IS_WINDOWS:
+        return window_layouts_report(cfg, "The Mac app saves and restores layouts itself.")
+    layout_id = str(body.get("id") or "")[:64] or None
+    if action == "save":
+        return window_layouts_report(cfg, layouts.save())
+    if action == "restore":
+        return window_layouts_report(cfg, layouts.restore(layout_id))
+    if action == "delete" and layout_id:
+        return window_layouts_report(cfg, layouts.remove(layout_id))
+    return {**window_layouts_report(cfg), "error": "Unknown layout action."}
+
+
+def toolbox_save(cfg: dict, body: dict) -> dict:
+    platform = toolbox.platform_name()
+    before = (toolbox.is_on(cfg, "clipboard"), cfg.get("clipboard_hotkey"))
+    with _PREF_LOCK:
+        result = toolbox.save(cfg, body, platform, _persist_prefs)
+    if "error" in result:
+        return result
+    toolbox_publish(cfg)
+    if platform == toolbox.WIN and IS_WINDOWS:
+        start_helper("toolkeys", cfg)
+        if before != (toolbox.is_on(cfg, "clipboard"), cfg.get("clipboard_hotkey")):
+            start_helper("clippicker", cfg)
+        time.sleep(1)  # let them register so the reply can name shortcuts another app holds
+    return toolbox_report(cfg)
 
 
 def hotkey_report(cfg: dict) -> dict:
@@ -2578,6 +2869,7 @@ CAPY = (CAPY_CORE + " What you can do in Capy Space (suggest one only when the u
 def stream_chat(cfg, messages: list, write, system: str | None = None, limit: int = 4000, deep: bool = False,
                 max_tokens: int = 900, ordinary_chat: bool = False):
     import llmbackend
+    asked = time.perf_counter()
     if ordinary_chat:
         context = min(8192, llmbackend.llama_context(cfg)) if llmbackend.choose(cfg) == "llamacpp" else 8192
         messages = shieldlocal.recent_chat(messages[-12:], context, max_tokens)
@@ -2602,6 +2894,8 @@ def stream_chat(cfg, messages: list, write, system: str | None = None, limit: in
         return dict(llmbackend.runtime_profile(proc, cfg["llm_url"], tm.get("model")), phase="answer",
                     ms=round((time.perf_counter() - t0) * 1000))
     finally:
+        if tm.get("first") and "first_word_s" not in HEALTH:  # the first answer since start, model load included
+            HEALTH["first_word_s"] = round(t0 - asked + tm["first"], 2)
         log.info("llm: %d msgs, system %d chars, history %d chars | prompt %s tok in %s ms, wrote %s tok | first word %.2fs",
                  len(msgs), len(system), sum(len(json.dumps(m["content"])) for m in msgs[1:]), tm.get("prompt_n"),
                  round(tm.get("prompt_ms") or 0), tm.get("predicted_n"), tm.get("first") or -1)
@@ -2895,7 +3189,7 @@ def stream_deep(messages: list, write, system: str | None, limit: int, effort: s
         write(err)
         return
     msgs = ([{"role": "system", "content": system}] if system else []) + shieldlocal.messages(messages[-12:], limit)
-    body = json.dumps({"model": "inkling-2-mini", "messages": msgs, "max_tokens": 4096, "stream": True,
+    body = json.dumps({"model": _llmbackend.DEEP["alias"], "messages": msgs, "max_tokens": 4096, "stream": True,
                        "chat_template_kwargs": {"reasoning_effort": effort}}).encode()
     req = urllib.request.Request(f"http://127.0.0.1:{DEEP_PORT}/v1/chat/completions", body, {"Content-Type": "application/json"})
     import llmbackend
@@ -3294,6 +3588,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     return self._archive(qs.get("id", [None])[0], None, qs.get("q", [""])[0])
             if u.path == "/api/workspaces":
                 return self._workspaces()
+            if u.path == "/api/snippets" or u.path.startswith("/api/snippets/"):
+                return self._snippets("GET", u)
             if (LOCKED_PATHS.match(u.path) or LOCKED_EXTRA.match(u.path)) and LOCK.locked(cfg):
                 return self._json({"locked": True, "error": "Capy Space is locked"}, 423)
             with foreground.http_request("GET", u.path):
@@ -3345,6 +3641,15 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 log.exception("saved chat")
                 return self._json({"error": "Capy couldn’t access saved chats."}, 500)
 
+        def _snippets(self, method, u):
+            import snippetroutes
+            # A watcher can still type a snippet while Capy is locked; seeing or changing the list needs unlocking.
+            if u.path not in snippetroutes.UNLOCKED_PATHS and LOCK.locked(cfg):
+                if method == "POST":
+                    return self._deny_post(423, b'{"locked":true,"error":"Capy Space is locked"}', "application/json")
+                return self._json({"locked": True, "error": "Capy Space is locked"}, 423)
+            return snippetroutes.handle(self, method, u, env, app_globals)
+
         def _clipboard(self, method, u, qs):
             return cliproutes.handle(self, method, u, qs, env, app_globals)
 
@@ -3384,6 +3689,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
             if (LOCKED_PATHS.match(u.path) or LOCKED_EXTRA.match(u.path) or u.path in ("/api/attachments/ask", "/api/files/answer", "/api/open-source-link", "/api/clips/skip-next")
                     or u.path.startswith("/api/utilities/") or u.path in ("/api/active-overlay/ask", "/api/active-overlay/act")) and LOCK.locked(cfg):
                 return self._deny_post(423, b'{"locked":true,"error":"Capy Space is locked"}', "application/json")
+            if u.path.startswith("/api/snippets/"):
+                return self._snippets("POST", u)
             with foreground.http_request("POST", u.path):
                 if u.path.startswith("/api/clips/"):
                     return self._clipboard("POST", u, {})
@@ -3534,14 +3841,18 @@ def main():
             return conn, peer
 
     srv = LocalHubServer(("127.0.0.1", cfg["web_port"]), make_handler(cfg, state, embedder, token, stop))
+    HEALTH["listening_s"] = round(time.monotonic() - _STARTED, 2)
+    log.info("listening %.2f s after start", HEALTH["listening_s"])
     if native_ready:
         notify_host("CAPY_READY " + token)
     threads.append(threading.Thread(target=srv.serve_forever, name="web", daemon=True))
     for t in threads:
         t.start()
+    toolbox_publish(cfg)
     for name in HELPER_SCRIPTS:
         start_helper(name, cfg)
     threading.Thread(target=watchdog, args=(cfg, embedder, stop), name="watchdog", daemon=True).start()
+    meetings.speakers.configure(ROOT / "models")  # voice labels in meeting notes (off until the model is installed)
     if sys.platform == "darwin":  # the menu-bar app shows the offer and the notices (CallPromptPanel.swift)
         import hubmac
         meetings.configure(cfg, encrypt, decrypt, DATA, ensure_llm, prompt=hubmac.call_prompt,
@@ -3553,6 +3864,10 @@ def main():
     threading.Thread(target=LOCK.check, name="hello-check", daemon=True).start()
     if IS_WINDOWS or sys.platform == "darwin":  # call detection: WASAPI sessions (calls.py) or Core Audio (calls_mac.py)
         threading.Thread(target=meetings.WATCH.run, args=(stop,), name="call-watch", daemon=True).start()
+    import windowlayouts
+    window_layouts = windowlayouts.configure(DATA, lambda: window_layouts_autorestore(cfg), log=log.info)
+    if IS_WINDOWS:  # saved layouts come back when their monitors do (the Mac app watches displays itself)
+        threading.Thread(target=window_layouts.watch, args=(stop,), name="window-layouts", daemon=True).start()
     if CAPTURE_OS:  # clipboard history: WM_CLIPBOARDUPDATE on Windows, NSPasteboard on macOS
         state.clipboard_watcher = make_clip_watcher(cfg, state)
         threading.Thread(target=state.clipboard_watcher.run, args=(stop,), name="clipboard", daemon=True).start()
@@ -3645,6 +3960,8 @@ def main():
         import hubwin
         if hubwin.overlay_on():  # start the overlay host hidden, so the first Copilot key press is instant
             threading.Thread(target=hubwin.overlay_cmd, args=("", cfg), daemon=True).start()
+    import keepawake  # toolbox: keep the computer awake by hand or by rule (downloads, apps, presenting)
+    threading.Thread(target=keepawake.loop, args=(lambda: cfg, stop), name="keep-awake", daemon=True).start()
     threading.Thread(target=deep_idle_loop, args=(stop,), name="deep-idle", daemon=True).start()
     threading.Thread(target=llm_idle_loop, args=(cfg, stop), name="llm-idle", daemon=True).start()
     threading.Thread(target=SELFCHECK.schedule, args=(cfg, embedder, selfcheck_ctx(), stop), name="selfcheck", daemon=True).start()

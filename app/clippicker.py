@@ -246,6 +246,7 @@ class Picker:
         self.target, self.closed = target, threading.Event()
         self.revealed = False
         self.offset, self.more, self.revision = 0, False, 0
+        self.stack = []  # clip ids queued for "Paste next" (Alt+S), shared with the hub (/api/clips/stack)
         self.due = self.probe = time.monotonic()
         skin = nativeglass.Surface(w, lambda: prefs.get("theme", "auto"))
         self.search = tk.StringVar(w)
@@ -278,10 +279,10 @@ class Picker:
             for spec, action in [("<Return>", "choose"), ("<Alt-Return>", "paste"),
                                  ("<Alt-Shift-Return>", "plain"), ("<Alt-p>", "pin"),
                                  ("<Alt-Delete>", "delete"), ("<Control-p>", "pin"),
-                                 ("<Control-Delete>", "delete")]:
+                                 ("<Control-Delete>", "delete"), ("<Alt-s>", "stack")]:
                 bind(widget, spec, lambda _, a=action: self.act(a))
             for n in range(1, PAGE+1):
-                bind(widget, f"<Control-Key-{n}>", lambda _, i=n-1: self.act("choose", i))
+                bind(widget, f"<Control-Key-{n}>", lambda _, i=n-1: self.act("paste", i))
                 bind(widget, f"<Alt-Key-{n}>", lambda _, i=n-1: self.act("paste", i))
                 bind(widget, f"<Alt-Shift-Key-{n}>", lambda _, i=n-1: self.act("plain", i))
             bind(widget, "<Alt-Shift-KeyPress>", self.shift_shortcut)
@@ -310,7 +311,8 @@ class Picker:
             self.hide()
             return
         entry.focus_set()
-        self.changed()
+        self.refresh(0)  # the first page loads at once; typing waits a moment for the next key
+        self.submit("stack", "/api/clips/stack", None, ("stack", None))
         self.tick()
 
     def check_focus(self):
@@ -350,14 +352,14 @@ class Picker:
             self.offset = 0
             self.refresh()
 
-    def refresh(self):
+    def refresh(self, delay=.10):
         self.rows.clear()
         self.listbox.delete(0, "end")
         self.more = False
         self.next_btn.state(["disabled"])
         self.prev_btn.state(["!disabled" if self.offset else "disabled"])
         self.revision += 1
-        self.due = time.monotonic() + .10
+        self.due = time.monotonic() + delay
         self.message.set("Searching…")
 
     def page(self, direction):
@@ -418,6 +420,14 @@ class Picker:
         self.act_row(action, self.rows[i])
 
     def act_row(self, action, row):
+        if action == "stack":
+            ids = [i for i in self.stack if i != row.id] if row.id in self.stack else [*self.stack, row.id]
+            # Show the change now, so a quick second Alt+S builds on it rather than on a reply still in flight.
+            self.stack = ids
+            self.label_rows()
+            self.hint()
+            self.submit("stack", "/api/clips/stack", {"ids": ids}, ("stack", None))
+            return
         if action == "pin":
             route, body = "pin", {"pinned": not row.pinned}
         elif action == "delete":
@@ -459,7 +469,7 @@ class Picker:
     def tick(self):
         self.after = None
         self.check_focus()
-        for slot in ("lock", "list", "action"):
+        for slot in ("lock", "list", "action", "stack"):
             if not self.window:
                 return
             task = self.tasks.get(slot)
@@ -484,6 +494,8 @@ class Picker:
             except Exception:
                 if slot == "lock":
                     self.hide()
+                elif slot == "stack":
+                    self.message.set("Couldn’t change the paste stack. Try again.")
                 elif self.window:
                     self.refresh()
                     self.due = None
@@ -503,17 +515,41 @@ class Picker:
     def render(self, rows, more):
         self.revealed = True
         self.rows, self.more = rows, more
-        self.listbox.delete(0, "end")
-        for n, row in enumerate(rows, 1):
-            self.listbox.insert("end", f"{n}   {row.label}")
+        self.label_rows()
         self.next_btn.state(["!disabled" if more else "disabled"])
         if rows:
             self.select(0)
-        hint = "Enter to paste" if self.auto else "Enter to copy"
-        self.message.set(hint + "   ·   Alt+Enter to paste   ·   Ctrl+1–9" if rows else "No matching items")
+        self.hint()
+
+    def label_rows(self):
+        keep = self.selected()
+        self.listbox.delete(0, "end")
+        for n, row in enumerate(self.rows, 1):
+            queued = f"[{self.stack.index(row.id) + 1}] " if row.id in self.stack else ""
+            self.listbox.insert("end", f"{n}   {queued}{row.label}")
+        if keep is not None and keep < len(self.rows):
+            self.select(keep)
+
+    def hint(self):
+        if not self.rows:
+            self.message.set("No matching items")
+        elif self.stack:
+            key = stack_label(self.prefs())
+            self.message.set(f"Paste stack: {len(self.stack)}   ·   {key} pastes the next" if key
+                             else f"Paste stack: {len(self.stack)}   ·   turn on Paste next in Settings › Toolbox")
+        else:
+            hint = "Enter to paste" if self.auto else "Enter to copy"
+            self.message.set(hint + "   ·   Ctrl+1–9 to paste   ·   Alt+S to stack")
 
     def applied(self, tag, result):
         action, value = tag
+        if action == "stack":
+            ids = result.get("ids") if isinstance(result, dict) else None
+            if isinstance(ids, list) and all(type(i) is int for i in ids):
+                self.stack = ids
+                self.label_rows()
+                self.hint()
+            return
         if action == "key":
             key, offset, rev = value
             if rev != self.revision or self.win.foreground() != self.panel:
@@ -536,6 +572,13 @@ class Picker:
             self.hide()
         else:
             self.refresh()
+
+
+def stack_label(prefs):
+    """How the picker names the "Paste next" shortcut, or "" when it is off."""
+    import toolbox
+    spec = toolbox.shortcuts(prefs, "clipboard", toolbox.WIN).get("next", "off")
+    return "" if spec == "off" else toolbox.label(spec, toolbox.WIN)
 
 
 def hotkey(spec):

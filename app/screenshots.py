@@ -71,7 +71,7 @@ CREATE TRIGGER IF NOT EXISTS shots_au AFTER UPDATE ON shots BEGIN
   INSERT INTO shots_fts(rowid, text, name) VALUES (new.id, new.text, new.name); END;
 """
 
-_status = {"state": "off", "done": 0, "pending": 0, "last_scan": None, "folders": []}
+_status: dict = {"state": "off", "done": 0, "pending": 0, "last_scan": None, "folders": []}
 _status_lock = threading.Lock()
 _db_lock = threading.Lock()
 
@@ -140,12 +140,15 @@ def _windows_known_screenshots() -> Path | None:
         return None
 
 
-def folders(home: Path | None = None, platform: str | None = None) -> list[tuple[Path, bool]]:
+def folders(home: Path | None = None, platform: str | None = None, cfg: dict | None = None) -> list[tuple[Path, bool]]:
     """[(folder, every_image)] to watch. every_image: a dedicated screenshots folder, where every image counts;
-    otherwise only files named like screenshots (the Desktop holds plenty of other pictures)."""
+    otherwise only files named like screenshots (the Desktop holds plenty of other pictures). Capy Screenshot's own
+    folder (shots.folder: screenshot_folder, or Pictures/Capy Screenshots) always counts."""
     home = home or _home()
     platform = platform or sys.platform
-    found: list[tuple[Path, bool]] = []
+    custom = str((cfg or {}).get("screenshot_folder") or "").strip()
+    found: list[tuple[Path, bool]] = [(Path(os.path.expanduser(custom)) if custom else home / "Pictures" / "Capy Screenshots",
+                                       True)]
     if platform == "darwin":
         loc = _mac_location(home)
         if loc is not None:
@@ -266,7 +269,7 @@ def run_once(cfg, stop=None, *, roots=None, ocr_lines=None, batch=None) -> int:
     """One pass: drop screenshots that are gone, then read up to `batch` new or changed ones, newest first.
     Returns how many are still waiting."""
     stop = stop or threading.Event()
-    roots = folders() if roots is None else roots
+    roots = folders(cfg=cfg) if roots is None else roots
     readable: set[str] = set()
     listed = {path: (size, mtime) for path, size, mtime in listing(roots, readable)}
     with _db_lock, connect() as c:
@@ -413,7 +416,8 @@ def search(q: str, limit: int = 24, now: float | None = None) -> list[dict]:
         sql = (f"SELECT {cols}, snippet(shots_fts, 0, '[[', ']]', '…', 18) AS snippet, ? AS match "
                "FROM shots_fts JOIN shots s ON s.id = shots_fts.rowid WHERE shots_fts MATCH ? AND s.status='ok' "
                "AND s.mtime >= ? AND s.mtime < ? ORDER BY bm25(shots_fts, 1.0, 0.4), s.mtime DESC LIMIT ?")
-        out, seen = [], set()
+        out: list[dict] = []
+        seen: set[int] = set()
         tries = [("all", _match(phrases, words, "AND"))]
         if len(phrases) + len(words) > 1:
             tries.append(("some", _match(phrases, words, "OR")))

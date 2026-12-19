@@ -116,6 +116,19 @@ def parse_event(raw: str) -> dict:
     return ev
 
 
+def event_fields(ev: dict) -> dict:
+    """The event as plain fields for the Mac app to save with EventKit: a start (this hour if the text had none)
+    and an end (an hour later if none), as local "YYYY-MM-DDTHH:MM" times, the same defaults as make_ics."""
+    start = datetime.fromisoformat(str(ev.get("start"))) if ev.get("start") else \
+        datetime.now().replace(minute=0, second=0, microsecond=0)
+    end = datetime.fromisoformat(str(ev["end"])) if ev.get("end") else start + timedelta(hours=1)
+    if end <= start:
+        end = start + timedelta(hours=1)
+    text = lambda key, limit: str(ev.get(key) or "").strip()[:limit]
+    return {"title": text("title", 200) or "Event", "start": start.strftime("%Y-%m-%dT%H:%M"),
+            "end": end.strftime("%Y-%m-%dT%H:%M"), "location": text("location", 300), "notes": text("notes", 2000)}
+
+
 def clean(text: str) -> str:
     """Strip the Markdown small models add anyway (bold, headings, * bullets)."""
     text = re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: m.group(1) or m.group(2), text)

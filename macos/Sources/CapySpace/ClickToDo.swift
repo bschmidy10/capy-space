@@ -1,5 +1,6 @@
 import AppKit
 import CapyCore
+import EventKit
 import ScreenCaptureKit
 import UniformTypeIdentifiers
 import Vision
@@ -363,6 +364,11 @@ final class ClickToDoPanel: NSVisualEffectView {
     private let output = NSTextView()
     private let status = NSTextField(labelWithString: "Pick an action. AI actions run on this Mac.")
     let askField = NSTextField()
+    /// "Add this event to Calendar?": these buttons take the place of Copy result (the panel keeps its size) while
+    /// the event Click to Do read waits for your answer.
+    private var confirmButtons: [NSButton] = []
+    private var copyResultButton: NSButton!
+    private var pendingEvent: CalendarEventDraft?
     private var work: Task<Void, Never>?
     var onClose: (() -> Void)?
     var onSearchCapy: ((String) -> Void)?
@@ -446,7 +452,12 @@ final class ClickToDoPanel: NSVisualEffectView {
         status.textColor = .secondaryLabelColor
         status.lineBreakMode = .byTruncatingTail
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        rows.append(row([status, NSView(), button("Copy result", #selector(copyResult))]))
+        copyResultButton = button("Copy result", #selector(copyResult))
+        let add = button("Add to Calendar", #selector(addEvent))
+        add.bezelColor = .controlAccentColor
+        confirmButtons = [add, button("Open in Calendar…", #selector(openEvent)), button("Cancel", #selector(cancelEvent))]
+        confirmButtons.forEach { $0.isHidden = true }
+        rows.append(row([status, NSView(), copyResultButton] + confirmButtons))
 
         let stack = NSStackView(views: rows)
         stack.orientation = .vertical
@@ -611,26 +622,91 @@ final class ClickToDoPanel: NSVisualEffectView {
 
     @objc private func describe() { run("Describe", "Looking at the image…", image: true) }
 
+    /// Reads one event from the text and asks before adding it: "Add to Calendar" saves it straight to your default
+    /// calendar with EventKit (it needs only write access); "Open in Calendar…" opens it
+    /// in Calendar to review first, as on Windows.
     @objc private func calendar() {
         guard handoffAllowed(), work == nil else { return }
         guard !text.isEmpty else { status.stringValue = "No text selected. Edit the box above or select again."; return }
+        dismissEvent()
         status.stringValue = "Reading the event details…"
-        let body: [String: Any] = ["action": "Calendar", "text": text]
+        let body: [String: Any] = ["action": "Calendar", "text": text, "direct": true]
         work = Task { [weak self] in
             guard let self else { return }
             var reply = ""
             let error = await self.client.stream("/api/clicktodo/action", body: body) { reply += $0 }
+            guard !Task.isCancelled else { return }
             self.work = nil
             if let error { self.status.stringValue = error; return }
             let json = (try? JSONSerialization.jsonObject(with: Data(reply.utf8))) as? [String: Any]
-            if let title = json?["title"] as? String {
-                self.status.stringValue = "Opened “\(title)” in Calendar. Review and save it there."
-                try? await Task.sleep(for: .seconds(1.2))
-                self.onClose?()
-            } else {
+            guard let json, let event = CalendarEventDraft(json: json) else {
                 self.status.stringValue = json?["error"] as? String ?? "Couldn’t read an event from that text."
+                return
             }
+            self.pendingEvent = event
+            self.output.string = event.details()
+            self.status.stringValue = "Add this event?"
+            self.confirmButtons.forEach { $0.isHidden = false }
+            self.copyResultButton.isHidden = true
         }
+    }
+
+    @objc private func addEvent() {
+        guard let event = pendingEvent, work == nil, handoffAllowed() else { return }
+        status.stringValue = "Adding to Calendar…"
+        work = Task { [weak self] in
+            let store = EKEventStore()
+            let granted = (try? await store.requestWriteOnlyAccessToEvents()) ?? false
+            guard let self, !Task.isCancelled else { return }
+            self.work = nil
+            guard granted else {
+                self.status.stringValue = "Capy Space isn’t allowed to add events. Turn it on in System Settings › "
+                    + "Privacy & Security › Calendars, or use Open in Calendar."
+                return
+            }
+            let item = EKEvent(eventStore: store)
+            item.title = event.title
+            item.startDate = event.start
+            item.endDate = event.end
+            item.location = event.location.isEmpty ? nil : event.location
+            item.notes = event.notes.isEmpty ? nil : event.notes
+            item.calendar = store.defaultCalendarForNewEvents
+            do {
+                try store.save(item, span: .thisEvent, commit: true)
+            } catch {
+                self.status.stringValue = "Couldn’t add the event: \(error.localizedDescription)"
+                return
+            }
+            self.dismissEvent()
+            self.status.stringValue = "Added “\(event.title)” to Calendar."
+            try? await Task.sleep(for: .seconds(1.2))
+            self.onClose?()
+        }
+    }
+
+    @objc private func openEvent() {
+        guard let event = pendingEvent, work == nil, handoffAllowed() else { return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("capy-event-\(Int(Date().timeIntervalSince1970)).ics")
+        do {
+            try event.ics().write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            status.stringValue = "Couldn’t open the event: \(error.localizedDescription)"
+            return
+        }
+        NSWorkspace.shared.open(url)
+        dismissEvent()
+        onClose?()
+    }
+
+    @objc private func cancelEvent() {
+        dismissEvent()
+        status.stringValue = "Not added."
+    }
+
+    private func dismissEvent() {
+        pendingEvent = nil
+        confirmButtons.forEach { $0.isHidden = true }
+        copyResultButton.isHidden = false
     }
 
     private func run(_ action: String, _ message: String, extra: [String: String] = [:], image: Bool = false) {

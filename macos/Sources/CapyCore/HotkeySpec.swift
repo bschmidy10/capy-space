@@ -59,13 +59,36 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
         return fromConfig(data: data, key: "mac_clicktodo_hotkey", fallback: defaultClickToDoSpec)
     }
 
-    /// The mini bar shortcut: `mac_minibar_hotkey` in config.json. It is off unless set in Settings, because ⌥Space
-    /// and the overlay are the one main way to ask on the Mac.
-    public static let defaultMinibarSpec = "off"
+    /// Capy Screenshot (screenshot_hotkey on Windows): `mac_screenshot_hotkey` in config.json captures an area or a
+    /// window, and `mac_scrollshot_hotkey` starts a scrolling capture.
+    public static let defaultScreenshotSpec = "ctrl+option+s"
+    public static let defaultScrollshotSpec = "ctrl+option+r"
 
-    /// Reads `mac_minibar_hotkey`; missing, "off", "" or invalid leaves the mini bar without a shortcut.
+    /// Reads `mac_screenshot_hotkey`; "off" (or "") turns it off, and so does Screenshots being off in Settings
+    /// (`screenshots`: false). Invalid values fall back to the default.
+    public static func screenshotFromConfig(data: Data?) -> HotkeySpec? {
+        screenshotsOn(data) ? fromConfig(data: data, key: "mac_screenshot_hotkey", fallback: defaultScreenshotSpec) : nil
+    }
+
+    /// Reads `mac_scrollshot_hotkey`, like `screenshotFromConfig`.
+    public static func scrollshotFromConfig(data: Data?) -> HotkeySpec? {
+        screenshotsOn(data) ? fromConfig(data: data, key: "mac_scrollshot_hotkey", fallback: defaultScrollshotSpec) : nil
+    }
+
+    public static func screenshotsOn(_ data: Data?) -> Bool {
+        let object = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+        return object?["screenshots"] as? Bool != false
+    }
+
+    /// The launcher (mini bar) shortcut: `mac_minibar_hotkey` in config.json. ⌃⌥Space by default, next to ⌥Space
+    /// for the full overlay: the launcher opens apps, files and tools as well as asking.
+    public static let defaultMinibarSpec = "ctrl+option+space"
+
+    /// Reads `mac_minibar_hotkey`; "off" or "" leaves the launcher without a shortcut, and a missing or invalid value
+    /// falls back to the default.
     public static func minibarFromConfig(data: Data?) -> HotkeySpec? {
-        fromConfig(data: data, key: "mac_minibar_hotkey", fallback: defaultMinibarSpec)
+        if ToolboxBindings.isSwitchedOff("launcher", config: data) { return nil }  // Settings › Toolbox
+        return fromConfig(data: data, key: "mac_minibar_hotkey", fallback: defaultMinibarSpec)
     }
 
     /// Reads `mac_hotkey` from config.json; a missing, unreadable or invalid value falls back to the default.
@@ -75,7 +98,8 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
 
     /// Reads `mac_clipboard_hotkey`; "off" (or "") turns it off and gives nil. Invalid values fall back to the default.
     public static func clipboardFromConfig(data: Data?) -> HotkeySpec? {
-        fromConfig(data: data, key: "mac_clipboard_hotkey", fallback: defaultClipboardSpec)
+        if ToolboxBindings.isSwitchedOff("clipboard", config: data) { return nil }  // Settings › Toolbox
+        return fromConfig(data: data, key: "mac_clipboard_hotkey", fallback: defaultClipboardSpec)
     }
 
     static func fromConfig(data: Data?, key: String, fallback: String) -> HotkeySpec? {
@@ -108,8 +132,14 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
         if modifiers & Self.option != 0 { label += "⌥" }
         if modifiers & Self.shift != 0 { label += "⇧" }
         if modifiers & Self.command != 0 { label += "⌘" }
+        if let symbol = Self.keyLabels[key] { return label + symbol }
         return label + (key.count == 1 ? key.uppercased() : key.prefix(1).uppercased() + key.dropFirst())
     }
+
+    static let keyLabels: [String: String] = [
+        "left": "←", "right": "→", "up": "↑", "down": "↓", "return": "↩", "delete": "⌫", "escape": "⎋", "tab": "⇥",
+        "pageup": "⇞", "pagedown": "⇟", "home": "↖", "end": "↘",
+    ]
 
     // kVK_* codes from HIToolbox/Events.h (ANSI layout positions).
     static let keyCodes: [String: UInt32] = [
@@ -117,7 +147,8 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
         "e": 14, "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24, "9": 25,
         "7": 26, "-": 27, "8": 28, "0": 29, "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35, "return": 36,
         "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44, "n": 45, "m": 46, ".": 47,
-        "tab": 48, "space": 49, "`": 50, "escape": 53,
+        "tab": 48, "space": 49, "`": 50, "delete": 51, "escape": 53,
+        "left": 123, "right": 124, "down": 125, "up": 126, "home": 115, "end": 119, "pageup": 116, "pagedown": 121,
         "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100, "f9": 101, "f10": 109,
         "f11": 103, "f12": 111, "f13": 105, "f14": 107, "f15": 113, "f16": 106, "f17": 64, "f18": 79, "f19": 80,
     ]

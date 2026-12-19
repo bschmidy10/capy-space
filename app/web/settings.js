@@ -51,25 +51,28 @@ async function showPrefs() {
     if (revision !== navRevision) return;
     const check = `<div class="prefs"><div class="pref"><span>Check your global shortcut and double-tap Command.</span>
       <button type="button" class="btn" id="prefShortcutKey">Check shortcuts…</button></div></div>`;
-    const shortcuts = !nativeMac ? "" : mac?.platform === "macos" ? macShortcutEditor(mac) + check
+    const shortcuts = !nativeMac ? "" : mac?.platform === "macos" ? macShortcutEditor(mac) + check + windowSnapSection(true, mac)
       : `<h3>Keyboard shortcuts</h3>${check}`;
     renderMorePrefs(settings, shortcuts);
     $("#prefShortcutKey")?.addEventListener("click", () => window.chrome.webview.postMessage("check-shortcuts"));
-    if (mac?.platform === "macos") wireMacShortcuts(mac, revision);
+    if (mac?.platform === "macos") { wireMacShortcuts(mac, revision); wireWindowSnap(true, revision); }
     return;
   }
   const rows = [["hub_hotkey", "Open Capy Space (this window)", true], ["clicktodo_hotkey", "Click to Do", false],
-    ["captions_hotkey", "Live captions", false], ["files_hotkey", "Files", false], ["clipboard_hotkey", "Clipboard picker", false], ["minibar_hotkey", "Mini ask bar (over any app)", false]];
+    ["captions_hotkey", "Live captions", false], ["files_hotkey", "Files", false], ["clipboard_hotkey", "Clipboard picker", false], ["minibar_hotkey", "Launcher and Ask Capy (mini bar)", false],
+    ["screenshot_hotkey", "Screenshot", false], ["scrollshot_hotkey", "Scrolling screenshot", false]];
   const shortcuts = `<h3>Keyboard shortcuts</h3>
-    <p class="muted" id="shortcutHelp">Focus a box, press your shortcut, then save. Delete turns off the Clipboard shortcut.</p>
+    <p class="muted" id="shortcutHelp">Focus a box, press your shortcut, then save. Delete turns off the Clipboard and Screenshot shortcuts.</p>
     ${(p.failed || []).length ? `<p class="pref-warning" role="status">Unavailable shortcuts: ${esc(p.failed.map(HOTKEY_LABEL).join(", "))}</p>` : ""}
     <div class="prefs">${rows.map(([k, label, copilot]) => `<div class="pref"><b>${label}</b>
       ${copilot ? `<label><input type="radio" name="hubkey" value="copilot" ${p[k] === "copilot" ? "checked" : ""}> Copilot key</label>
         <label><input type="radio" name="hubkey" value="custom" ${p[k] !== "copilot" ? "checked" : ""}> Custom:</label>` : ""}
       <input class="hkrec" ${copilot ? 'id="prefShortcutKey"' : ""} data-key="${k}" readonly aria-label="${esc(label)} shortcut" aria-describedby="shortcutHelp"
         value="${esc(p[k] === "copilot" ? "" : HOTKEY_LABEL(p[k]))}" placeholder="Press keys…"></div>`).join("")}</div>
-    <div class="row"><button class="btn go" id="psave">Save shortcuts</button><span id="pmsg" class="muted" role="status"></span></div>`;
+    <div class="row"><button class="btn go" id="psave">Save shortcuts</button><span id="pmsg" class="muted" role="status"></span></div>
+    ${windowSnapSection(false, p)}`;
   renderMorePrefs(settings, shortcuts);
+  wireWindowSnap(false, revision);
   const shortcutInputs = [...main.querySelectorAll(".hkrec[data-key]")];
   const saveShortcuts = $("#psave"), shortcutStatus = $("#pmsg");
   const copilot = main.querySelector('input[name=hubkey][value=copilot]');
@@ -94,13 +97,13 @@ async function showPrefs() {
   for (const input of shortcutInputs) {
     const value = p[input.dataset.key];
     if (value && value !== "copilot") input.dataset.combo = value;
-    if (input.dataset.key === "clipboard_hotkey") input.title = "Press a shortcut, or Delete to turn it off.";
+    if (OFFABLE_HOTKEYS.includes(input.dataset.key)) input.title = "Press a shortcut, or Delete to turn it off.";
   }
   shortcutEdited();
   shortcutInputs.forEach((inp) => {
     inp.addEventListener("keydown", (e) => {
       if (["Tab", "Escape", "Control", "Alt", "Shift", "Meta"].includes(e.key)) return;
-      if (inp.dataset.key === "clipboard_hotkey" && ["Delete", "Backspace"].includes(e.key)) {
+      if (OFFABLE_HOTKEYS.includes(inp.dataset.key) && ["Delete", "Backspace"].includes(e.key)) {
         e.preventDefault();
         inp.dataset.combo = "off"; inp.value = "Off";
         shortcutEdited(); return;
@@ -138,8 +141,11 @@ async function showPrefs() {
 // ---------------------------------------------------------------- Mac shortcut editor
 // The Mac app registers its own global shortcuts from config.json. Settings records new keys, the server saves them,
 // and the app registers them again at once and reports any that another app already holds.
-const MAC_SHORTCUTS = [["mac_hotkey", "Open Capy Space"], ["mac_minibar_hotkey", "Ask Capy (mini bar)"],
-  ["mac_clipboard_hotkey", "Clipboard picker"], ["mac_captions_hotkey", "Live captions"], ["mac_clicktodo_hotkey", "Click to Do"]];
+// Windows shortcuts that Delete turns off (the others always open something).
+const OFFABLE_HOTKEYS = ["clipboard_hotkey", "screenshot_hotkey", "scrollshot_hotkey"];
+const MAC_SHORTCUTS = [["mac_hotkey", "Open Capy Space"], ["mac_minibar_hotkey", "Launcher and Ask Capy (mini bar)"],
+  ["mac_clipboard_hotkey", "Clipboard picker"], ["mac_captions_hotkey", "Live captions"], ["mac_clicktodo_hotkey", "Click to Do"],
+  ["mac_screenshot_hotkey", "Screenshot"], ["mac_scrollshot_hotkey", "Scrolling screenshot"]];
 const MAC_KEY_GLYPH = {ctrl:"⌃", option:"⌥", shift:"⇧", cmd:"⌘"};
 function macShortcutLabel(combo) {
   if (!combo) return "";
@@ -178,7 +184,7 @@ function wireMacShortcuts(prefs, revision) {
   const label = key => MAC_SHORTCUTS.find(([k]) => k === key)[1];
   const changes = () => Object.fromEntries(Object.entries(draft).filter(([key, value]) => value !== prefs[key]));
   const refresh = () => {
-    const used = Object.entries(draft).filter(([, value]) => value !== "off");
+    const used = Object.entries(draft).filter(([, value]) => value && value !== "off");
     const clash = used.find(([key, value]) => used.some(([other, v]) => other !== key && v === value));
     for (const input of inputs) {
       const key = input.dataset.macKey;
@@ -234,7 +240,8 @@ function wireMacShortcuts(prefs, revision) {
       saving = false; refresh(); status.textContent = result.error; return;
     }
     for (const [key] of MAC_SHORTCUTS) if (key in result) prefs[key] = result[key];
-    const failed = await applied([]);
+    // Toolbox shortcuts are reported in Settings › Toolbox, so this list names only the core shortcuts.
+    const failed = (await applied([])).filter(key => MAC_SHORTCUTS.some(([k]) => k === key));
     if (revision !== navRevision) return;
     saving = false;
     refresh();
@@ -243,6 +250,97 @@ function wireMacShortcuts(prefs, revision) {
       : "Shortcuts saved.";
   });
   refresh();
+}
+
+// ---------------------------------------------------------------- Window snapping and saved layouts
+// The Mac app snaps windows and keeps layouts itself (WindowSnapper.swift), so on the Mac the list comes over the
+// bridge ("window-layouts…" messages). On Windows, Snap is built in and the server keeps layouts (windowlayouts.py).
+// Both store their switches through /api/windows/layouts; the snap shortcuts live in Settings › Toolbox.
+function windowSnapSection(mac, prefs) {
+  const opt = (key, label, desc) => `<label class="pref pref-switch"><span class="pref-copy"><b id="label-${key}">${label}</b>
+    <span id="help-${key}" class="muted">${desc}</span></span>
+    <input type="checkbox" data-snap-opt="${key}" aria-labelledby="label-${key}" aria-describedby="help-${key}"
+      ${prefs?.[key] === false ? "" : "checked"}></label>`;
+  return `<h3 id="winSnapTitle">${mac ? "Window snapping" : "Window layouts"}</h3>
+    <p class="muted" id="winSnapHelp">${mac
+      ? "Press ⌃⌥ with an arrow to snap the front window to half the screen. ⌃⌥U, I, J and K snap corners, ⌃⌥D, F and G snap thirds, ⌃⌥Return fills the screen, and ⌃⌥Delete puts it back. Change the keys in Toolbox."
+      : "Windows Snap arranges your windows (Windows key with an arrow, or drag to an edge). Capy remembers where they were for each set of monitors."}</p>
+    <div class="prefs" role="group" aria-labelledby="winSnapTitle" aria-describedby="winSnapHelp">
+      ${mac ? opt("mac_window_drag_snap", "Snap by dragging to a screen edge", "Drag a window by its title bar to an edge for a half, a corner for a quarter, the top to fill the screen.") : ""}
+      ${opt("window_layouts_autorestore", "Put windows back when displays change", "When you plug in a set of displays with a saved layout, its windows go back where they were.")}
+    </div>
+    <details class="pref-sub" id="snapLayoutsBox"><summary>Saved window layouts</summary>
+      <div class="prefs"><div class="pref"><span class="pref-copy"><b>This set of displays</b><span class="muted" id="snapDisplays">One layout per set of displays.</span></span>
+        <button type="button" class="btn" id="snapSaveLayout">Save layout for these displays</button></div></div>
+      <ul class="prefs snap-layouts" id="snapLayouts" aria-label="Saved window layouts"><li class="muted">Loading…</li></ul>
+    </details>
+    <p id="snapStatus" class="muted" role="status"></p>`;
+}
+function wireWindowSnap(mac, revision) {
+  const list = $("#snapLayouts"), status = $("#snapStatus"), saveBtn = $("#snapSaveLayout");
+  if (!list) return;
+  const bridge = window.chrome?.webview;
+  const render = r => {
+    if (revision !== navRevision || !r) return;
+    for (const input of main.querySelectorAll("[data-snap-opt]")) {
+      if (typeof r[input.dataset.snapOpt] === "boolean") input.checked = r[input.dataset.snapOpt];
+    }
+    if (Array.isArray(r.displays) && r.displays.length) $("#snapDisplays").textContent = `Connected now: ${r.displays.join(", ")}.`;
+    const layouts = Array.isArray(r.layouts) ? r.layouts : [];
+    list.innerHTML = layouts.length ? layouts.map(l => `<li class="pref"><span class="pref-copy"><b>${esc(l.name)}${l.current ? " (connected now)" : ""}</b>
+        <span class="muted">${esc(l.summary)}${l.saved ? ` · saved ${esc(new Date(l.saved).toLocaleString())}` : ""}</span></span>
+        <span class="row"><button type="button" class="btn sm" data-layout-restore="${esc(l.id)}" aria-label="Restore ${esc(l.name)}">Restore</button>
+        <button type="button" class="btn sm" data-layout-delete="${esc(l.id)}" aria-label="Remove ${esc(l.name)}">Remove</button></span></li>`).join("")
+      : `<li class="muted">No saved layouts yet. Arrange your windows, then save.</li>`;
+    if (mac && r.accessibility === false) status.textContent = "Allow Accessibility for Capy Space in System Settings so it can move windows.";
+    else if (r.message) status.textContent = r.message;
+    else if (r.error) status.textContent = r.error;
+  };
+  // Mac: ask the app, and keep listening (a layout saved from the menu bar updates the list).
+  let ask, load;
+  if (mac && bridge?.addEventListener) {
+    let merged = {};
+    const listen = e => {
+      if (!document.body.contains(list)) { bridge.removeEventListener("message", listen); return; }
+      if (e.data?.type === "window-layouts") { merged = {...merged, ...e.data, message: e.data.message}; render(merged); }
+    };
+    bridge.addEventListener("message", listen);
+    ask = (command, busy) => { status.textContent = busy || ""; bridge.postMessage(command); };
+    load = () => ask("window-layouts");
+  } else {
+    const send = async (body, busy) => {
+      status.textContent = busy || "";
+      try { render(await api("/api/windows/layouts", body)); }
+      catch { status.textContent = "Couldn’t reach Capy. Try again."; }
+    };
+    ask = (command, busy) => {
+      const [, action, id] = command.split(":");
+      send({action, id}, busy);
+    };
+    load = () => api("/api/windows/layouts").then(render).catch(() => { status.textContent = "Window layouts couldn’t be loaded."; });
+  }
+  // The list loads when it's opened, so Settings itself opens without asking the app or the server for it.
+  const box = $("#snapLayoutsBox");
+  box.addEventListener("toggle", () => { if (box.open && !box.dataset.loaded) { box.dataset.loaded = "1"; load(); } });
+  saveBtn.addEventListener("click", () => ask("window-layouts:save", "Saving where your windows are…"));
+  list.addEventListener("click", e => {
+    const restore = e.target.closest("[data-layout-restore]"), remove = e.target.closest("[data-layout-delete]");
+    if (restore) ask(`window-layouts:restore:${restore.dataset.layoutRestore}`, "Moving windows…");
+    if (remove) ask(`window-layouts:delete:${remove.dataset.layoutDelete}`);
+  });
+  for (const input of main.querySelectorAll("[data-snap-opt]")) {
+    input.addEventListener("change", async () => {
+      input.disabled = true;
+      try {
+        const r = await api("/api/windows/layouts", {action: "options", [input.dataset.snapOpt]: input.checked});
+        if (revision !== navRevision) return;
+        input.checked = r[input.dataset.snapOpt] !== false;
+        status.textContent = "Saved.";
+        if (mac) bridge?.postMessage("reload-shortcuts");  // the app reads the new switches from config.json
+      } catch { input.checked = !input.checked; status.textContent = "Couldn’t save. Try again."; }
+      finally { input.disabled = false; }
+    });
+  }
 }
 
 function wirePreferenceNavigation(box) {
@@ -256,7 +354,7 @@ function wirePreferenceNavigation(box) {
   const groups = [...box.querySelectorAll(".pref-group")];
   const entries = [];
   const aliases = {
-    interval_seconds:"screen capture frequency", retention_days:"history retention duration",
+    interval_seconds:"screen capture frequency", retention_days:"history retention duration", history_max_gb:"storage disk space size limit cap", history_compact_days:"compact compress storage disk space",
     exclude_processes:"excluded apps applications", exclude_sites:"excluded websites domains",
     exclude_title_keywords:"excluded windows titles", theme:"light mode dark mode color scheme",
     dnd:"mute pause notifications", web_units:"celsius fahrenheit", files_roots:"indexed folders directories"
@@ -386,9 +484,15 @@ function renderMorePrefs(p, shortcuts) {
   const box = $("#prefGroups");
   const mac = p.platform === "macos" || p.auth_method === "Touch ID";
   const windows = p.platform ? p.platform === "windows" : !mac;
+  const nativeMac = window.chrome?.webview?.platform === "macos";
   box.innerHTML = `
     <section class="pref-group" id="prefs-privacy" data-icon="lock" aria-labelledby="prefs-privacy-title" hidden><h2 id="prefs-privacy-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("lock")}</span>Privacy &amp; recording</h2>
     <div class="pref-body">
+    <details class="pref-sub" id="prefs-dashboard"><summary>Privacy dashboard</summary>
+    <div class="prefs" id="privacyDash"><span class="muted" role="status">Loading…</span></div>
+    </details>
+    ${nativeMac ? `<div class="prefs"><div class="pref"><div class="pref-copy"><b>Permissions checkup</b><span class="muted">See which Mac permissions Capy has, what each one is for, and open the right System Settings pane.</span></div>
+      <button type="button" class="btn" id="prefPermissions">Check permissions…</button></div></div>` : ""}
     <h3>Device lock</h3><div class="prefs">
       ${tog("lock_with_hello", mac ? "Lock with Touch ID or Mac password" : "Lock with Windows Hello",
         mac ? "Authenticate once to view protected history and files. Capy pauses access while your Mac is locked."
@@ -403,6 +507,8 @@ function renderMorePrefs(p, shortcuts) {
     </div>
     <h3>Screen history</h3><div class="prefs">
       <div class="pref"><label for="pref-retention_days"><b>Keep screen history for</b></label><span class="pref-measure"><input type="number" id="pref-retention_days" data-pk="retention_days" min="1" max="3650" value="${p.retention_days}" class="hkrec" style="width:80px"> days</span></div>
+      <div class="pref"><label for="pref-history_max_gb"><span class="pref-copy"><b>Limit screen history to</b><span class="muted">The oldest snapshots are removed first. 0 means no limit.</span></span></label><span class="pref-measure"><input type="number" id="pref-history_max_gb" data-pk="history_max_gb" min="0" max="10000" value="${p.history_max_gb ?? 20}" class="hkrec" style="width:80px"> GB</span></div>
+      <div class="pref"><label for="pref-history_compact_days"><span class="pref-copy"><b>Shrink snapshots older than</b><span class="muted">Saves them smaller while plugged in. Text and search stay the same. 0 turns this off.</span></span></label><span class="pref-measure"><input type="number" id="pref-history_compact_days" data-pk="history_compact_days" min="0" max="3650" value="${p.history_compact_days ?? 7}" class="hkrec" style="width:80px"> days</span></div>
       ${tog("exclude_private", "Skip private browsing", mac ? "Skip private windows and browser windows whose privacy mode Capy can’t verify." : "Skip InPrivate, Incognito, and private browsing windows.")}
       ${tog("redact_secrets", "Blank out secrets", "Cover card numbers, IBANs, ID numbers, API keys and passwords in snapshots before they're saved")}
     </div>
@@ -437,6 +543,8 @@ function renderMorePrefs(p, shortcuts) {
       <input class="hkrec" id="pdelc" aria-label="Type DELETE to confirm" placeholder="type DELETE" style="width:130px"><button class="btn danger" id="pdel">Delete all</button></div></div>
     </details>
     </div></section>
+    <section class="pref-group" id="prefs-toolbox" data-icon="tools" aria-labelledby="prefs-toolbox-title" hidden><h2 id="prefs-toolbox-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("tools")}</span>Toolbox</h2>
+    <div class="pref-body" id="toolboxBox"><span class="muted" role="status">Loading tools…</span></div></section>
     <section class="pref-group" id="prefs-appearance" data-icon="screen" aria-labelledby="prefs-appearance-title" hidden><h2 id="prefs-appearance-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("screen")}</span>Appearance &amp; shortcuts</h2>
     <div class="pref-body">
     <div class="prefs">
@@ -492,7 +600,8 @@ function renderMorePrefs(p, shortcuts) {
     <h3>Voice</h3><div class="prefs">
       ${p.voice_pack_available !== false ? `<div class="pref"><div class="pref-copy"><label for="pref-voice_name"><b>Spoken answers voice</b></label><span class="muted" style="flex:1">On-device voice for spoken answers</span></div>
         <select id="pref-voice_name" data-pk="voice_name" class="hkrec" style="width:220px">${[["af_heart", "Heart (US, warm)"], ["af_bella", "Bella (US)"], ["af_nicole", "Nicole (US, soft)"], ["am_michael", "Michael (US)"], ["am_fenrir", "Fenrir (US, deep)"], ["bf_emma", "Emma (UK)"], ["bm_george", "George (UK)"]].map(([v, l]) => `<option value="${v}" ${(p.voice_name || "af_heart") === v ? "selected" : ""}>${l}</option>`).join("")}</select>
-        <button class="btn" type="button" id="vtest">Test voice</button><span role="status" id="vtestStatus"></span></div>` : ""}
+        <button class="btn" type="button" id="vtest">Test voice</button><span role="status" id="vtestStatus"></span></div>`
+        : mac ? `<p class="muted">Spoken answers use the Mac’s system voice. For a natural on-device voice, download it from Media setup in the Capy Space menu (about 354 MB).</p>` : ""}
       ${tog("wake_word", "“Hey Capy” wake word", mac ? "Uses the Mac’s on-device speech recognizer while listening."
         : "Say “Hey Capy” (or “Hey Recall”) to start a voice conversation using the offline recognizer. Off in energy saver.")}
     </div>
@@ -507,6 +616,9 @@ function renderMorePrefs(p, shortcuts) {
       <div class="pref" style="align-items:flex-start"><label for="pref-meetings_detect_ignore"><b>Never ask for these apps<br><span class="muted" style="font-weight:400">one per line, e.g. Chrome, Discord</span></b></label>
         <textarea id="pref-meetings_detect_ignore" data-pk="meetings_detect_ignore" data-list="1" rows="3" class="hkrec" style="width:340px">${lines(p.meetings_detect_ignore)}</textarea></div>`
       : '<div class="pref">Start recording from Meeting notes. Choose the microphone, system audio, or both.</div>'}
+      ${windows || mac ? tog("meetings_calendar", "Use my calendar", mac ? "Names notes after the Calendar event on at the time and lists who was invited. macOS asks for Calendar access the first time. Read on this Mac only"
+        : "Names notes after the Outlook meeting on at the time and lists who was invited, when classic Outlook is open. Read on this PC only") : ""}
+      ${tog("meetings_speakers", "Tell speakers apart", "Labels each voice in the transcript (Speaker 1, Speaker 2…) and names them when the meeting makes it clear. Voice prints stay in memory during the meeting and are never saved")}
     </div>
     </div></section>
     <section class="pref-group" id="prefs-features" data-icon="capyplugins" aria-labelledby="prefs-features-title" hidden><h2 id="prefs-features-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("capyplugins")}</span>Features &amp; power</h2>
@@ -519,8 +631,12 @@ function renderMorePrefs(p, shortcuts) {
       ${tog("clipboard_history", "Clipboard history", "Save copied text on this device. Capy skips excluded apps, private windows, and recognized secrets.")}
       ${tog("clipboard_auto_paste", "Paste when selecting in the Clipboard picker", "Paste into the app you opened the picker from. When off, Enter copies and Alt+Enter pastes.")}
       ${windows || mac ? tog("clipboard_images", "Save copied images", "Save copied images in Clipboard history. Images may contain private details.") : ""}
-      ${windows ? tog("clipboard_media", "Save formatting and file lists", "Keep supported text formatting and the paths of copied files in Clipboard history.")
-        : mac ? tog("clipboard_media", "Save text formatting", "Keep supported formatting for copied text in Clipboard history.") : ""}
+      ${windows || mac ? tog("clipboard_media", "Save formatting and file lists", "Keep supported text formatting and the paths of copied files in Clipboard history.") : ""}
+      ${windows || mac ? tog("screenshots", "Screenshots", `Capture an area or window (${mac ? "⌃⌥S" : "Ctrl+Alt+S"}) or a scrolling page (${mac ? "⌃⌥R" : "Ctrl+Alt+R"}), then mark it up, copy its text or pin it on top. Capy's own windows are left out.`) : ""}
+      ${windows || mac ? tog("screenshot_save", "Save screenshots as files", "Also save each screenshot as a PNG in the folder below.") : ""}
+      ${windows || mac ? tog("screenshot_history", "List screenshots in Clipboard history", "Keep each screenshot in Clipboard history, even when saving copied images is off.") : ""}
+      ${windows || mac ? `<div class="pref"><label for="pref-screenshot_folder"><b>Screenshots folder<br><span class="muted" style="font-weight:400">Empty uses Pictures › Capy Screenshots.</span></b></label>
+        <input id="pref-screenshot_folder" data-pk="screenshot_folder" class="hkrec" style="width:340px" value="${esc(p.screenshot_folder || "")}" placeholder="Pictures/Capy Screenshots"></div>` : ""}
       <div class="pref" style="align-items:flex-start"><label for="pref-files_roots"><b>Folders to index<br><span class="muted" style="font-weight:400">${mac ? "One full folder path per line. An empty list indexes no folders." : "One per line. Leave empty to use the default folders."}</span></b></label>
         <textarea id="pref-files_roots" data-pk="files_roots" data-list="1" rows="4" class="hkrec" style="width:340px" placeholder="${esc((p.files_roots_effective || []).join("\n"))}">${lines(p.files_roots)}</textarea></div>
     </div>
@@ -531,12 +647,22 @@ function renderMorePrefs(p, shortcuts) {
       ${mac ? `<div class="pref"><label for="pref-low_power"><b>Low-power mode<br><span class="muted" style="font-weight:400">Pauses screen history, indexing and photo descriptions, and answers with the smaller model if it's installed. Automatic turns it on with macOS Low Power Mode or a low battery.</span></b></label>
         <select id="pref-low_power" data-pk="low_power" class="hkrec" style="width:200px">${[["auto", "Automatic"], ["on", "On"], ["off", "Off"]].map(([v, l]) => `<option value="${v}" ${(p.low_power || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>` : ""}
     </div>
+    <details class="pref-sub" id="prefs-keepawake"><summary>Keep awake</summary>
+    <div class="prefs" id="kabox"><div class="pref"><span class="spinner"></span></div></div>
+    </details>
     ${windows ? `<details class="pref-sub" id="prefs-power"><summary>Windows power modes</summary>
     <div class="prefs" id="pwrbox"><div class="pref"><span class="spinner"></span></div></div>
     </details>` : ""}
     </div></section>
     <section class="pref-group" id="prefs-advanced" data-icon="settings" aria-labelledby="prefs-advanced-title" hidden><h2 id="prefs-advanced-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("settings")}</span>Advanced &amp; diagnostics</h2>
     <div class="pref-body">
+    ${nativeMac ? `<details class="pref-sub" id="prefs-support"><summary>Help &amp; removal</summary><div class="prefs">
+      <div class="pref"><div class="pref-copy"><b>Report a problem</b><span class="muted">Saves Capy’s logs and basic Mac details in one zip on your Desktop, with keys, tokens, passwords and email addresses removed. Nothing is sent; you choose where it goes.</span></div>
+        <button type="button" class="btn" id="prefReportProblem">Report a problem…</button></div>
+      <div class="pref"><div class="pref-copy"><b>Beta updates</b><span class="muted">Get test builds before everyone else. Choose it from the Capy Space menu under Advanced › Setup.</span></div></div>
+      <div class="pref"><div class="pref-copy"><b>Remove Capy Space from this Mac</b><span class="muted">Deletes your history, notes, models and settings, the data key in Keychain and the login item, then lists the permissions to turn off.</span></div>
+        <button type="button" class="btn danger" id="prefRemoveCapy">Remove Capy Space…</button></div>
+    </div></details>` : ""}
     <details class="pref-sub" id="prefs-devicechecks"><summary>Device checks</summary>
       <div id="deviceChecks"><p class="muted">Device checks are unavailable.</p></div></details>
     <details class="pref-sub" id="prefs-health"><summary>Health</summary>
@@ -546,8 +672,10 @@ function renderMorePrefs(p, shortcuts) {
     <div class="prefs" id="scbox"></div>
     </details>
     <details class="pref-sub"><summary>Local model tuning</summary><div class="prefs">
-      ${p.smart_model_installed ? tog("llm_smart", "Use the smarter chat model", "Gemma 4 12B gives better answers than the standard model but writes them about half as fast and uses about 9 GB of memory while loaded. It switches on the next question.")
-        : p.smart_model_supported ? `<p class="muted">This Mac has enough memory for a smarter chat model, Gemma 4 12B (about 6.9 GB). Download it from Media setup in the Capy Space menu.</p>` : ""}
+      ${p.smart_model_installed ? tog("llm_smart", "Use the smarter chat model", `${esc(p.smart_model_name || "The smarter model")} gives better answers than the standard model and uses more memory while loaded. It switches on the next question.`)
+        + (p.smart_model_upgrade ? `<p class="muted">${esc(p.smart_model_upgrade)} answers better than Gemma 4 12B and writes faster. Download it from Media setup in the Capy Space menu.</p>` : "")
+        : p.smart_model_supported ? `<p class="muted">This Mac has enough memory for a smarter chat model, ${esc(p.smart_model_name || "")}. Download it from Media setup in the Capy Space menu.</p>` : ""}
+      ${p.deep_model_supported && !p.review_model_available ? `<p class="muted">This Mac has enough memory for deep think, Inkling 2 Mini (about 18.7 GB), which reasons through hard questions when you say “think hard”. Download it from Media setup in the Capy Space menu.</p>` : ""}
       <div class="pref"><label for="pref-llm_context_tokens"><b>Conversation context</b></label>
         <span class="pref-measure"><input id="pref-llm_context_tokens" data-pk="llm_context_tokens" type="number" min="4096" max="32768" value="${p.llm_context_tokens ?? 8192}" class="hkrec"> tokens</span></div>
       <div class="pref"><label for="pref-llm_threads"><b>CPU threads</b></label>
@@ -594,9 +722,13 @@ function renderMorePrefs(p, shortcuts) {
   if (document.readyState !== "complete") window.addEventListener("DOMContentLoaded", mountDeviceChecks, {once:true});
   const loaders = [
     ["prefs-backup", "bkbox", renderBackup], ["prefs-memory", "membox", renderMemory],
-    ["prefs-power", "pwrbox", renderPower], ["prefs-health", "prefsHealth", renderPrefsHealth],
-    ["prefs-selfcheck", "scbox", renderSelfcheck], ["prefs-sim", "simbox", renderSim]
+    ["prefs-power", "pwrbox", renderPower], ["prefs-keepawake", "kabox", () => renderKeepAwake()], ["prefs-health", "prefsHealth", renderPrefsHealth],
+    ["prefs-selfcheck", "scbox", renderSelfcheck], ["prefs-sim", "simbox", renderSim],
+    ["prefs-dashboard", "privacyDash", renderPrivacyDashboard]
   ];
+  box.querySelector("#prefPermissions")?.addEventListener("click", () => window.chrome.webview.postMessage("permissions-checkup"));
+  box.querySelector("#prefReportProblem")?.addEventListener("click", () => window.chrome.webview.postMessage("report-problem"));
+  box.querySelector("#prefRemoveCapy")?.addEventListener("click", () => window.chrome.webview.postMessage("remove-capy"));
   for (const [id, contentId, render] of loaders) {
     const panel = box.querySelector("#" + id);
     if (!panel) continue; // Some sections, such as Windows power modes, are platform-specific.
@@ -611,6 +743,14 @@ function renderMorePrefs(p, shortcuts) {
         content.textContent = "Couldn’t load this section. Close and reopen it to retry.";
       }
     });
+  }
+  // Settings › Toolbox loads the first time its section is shown.
+  const toolboxGroup = box.querySelector("#prefs-toolbox");
+  if (toolboxGroup && typeof renderToolbox === "function") {
+    const revision = navRevision;
+    const load = () => { if (toolboxGroup.hidden) return; watch.disconnect(); renderToolbox(box.querySelector("#toolboxBox"), revision); };
+    const watch = new MutationObserver(load);
+    watch.observe(toolboxGroup, {attributes:true, attributeFilter:["hidden"]});
   }
   const revealPreference = wirePreferenceNavigation(box);
   const clearCache = box.querySelector("#webclear");
@@ -749,6 +889,74 @@ function renderMorePrefs(p, shortcuts) {
     const r = await api("/api/history/delete_all", { confirm: "DELETE" });
     alert(`Deleted ${r.deleted} snapshots.`);
   });
+}
+
+// ---------------------------------------------------------------- privacy dashboard
+function formatBytes(n) {
+  if (!(n > 0)) return "0 KB";
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = n / 1024, unit = 0;
+  while (value >= 1000 && unit < units.length - 1) { value /= 1024; unit++; }
+  return `${value >= 100 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
+}
+
+function privacyTime(seconds) {
+  const when = new Date(seconds * 1000);
+  const today = new Date().toDateString() === when.toDateString();
+  return today ? when.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"})
+    : when.toLocaleString([], {month:"short", day:"numeric", hour:"numeric", minute:"2-digit"});
+}
+
+async function renderPrivacyDashboard() {
+  const el = $("#privacyDash");
+  if (!el) return;
+  const d = await api("/api/privacy/summary");
+  if (!el.isConnected) return;
+  const chips = (items, empty) => items.length
+    ? `<div class="privacy-chips">${items.map(item => `<span class="privacy-chip">${esc(item)}</span>`).join("")}</div>`
+    : `<span class="muted">${empty}</span>`;
+  const onOff = on => `<span class="privacy-state ${on ? "on" : "off"}">${on ? "On" : "Off"}</span>`;
+  const ex = d.excluded, net = d.network;
+  const parts = d.storage.parts.filter(part => part.bytes > 0).sort((a, b) => b.bytes - a.bytes);
+  const largest = parts.length ? parts[0].bytes : 1;
+  const requests = net.requests || [];
+  el.innerHTML = `<div class="privacy-dashboard">
+    <h3>What Capy records now</h3>
+    <ul class="privacy-list">${d.recording.map(row => `<li><span class="pref-copy"><b>${esc(row.label)}</b><span class="muted">${esc(row.detail)}</span></span>${onOff(row.on)}</li>`).join("")}</ul>
+    <h3>Never recorded</h3>
+    <ul class="privacy-list">
+      <li><span class="pref-copy"><b>Private browsing windows</b><span class="muted">Skipped before anything is saved.</span></span>${onOff(ex.private_windows)}</li>
+      <li><span class="pref-copy"><b>Secrets in snapshots</b><span class="muted">Card numbers, IBANs, ID numbers, keys and passwords are covered before saving.</span></span>${onOff(ex.redact_secrets)}</li>
+      <li><span class="pref-copy"><b>Apps</b>${chips(ex.apps, "No apps excluded.")}</span></li>
+      <li><span class="pref-copy"><b>Window titles containing</b>${chips(ex.titles, "No title words excluded.")}</span></li>
+      <li><span class="pref-copy"><b>Websites</b>${chips(ex.sites, "No websites excluded.")}</span></li>
+    </ul>
+    <div class="row"><button type="button" class="btn sm" id="privacyEditExclusions">Edit exclusions</button></div>
+    <h3>Disk use</h3>
+    <p class="muted">${formatBytes(d.storage.total)} in all, in <span class="privacy-path">${esc(d.storage.folder)}</span>.</p>
+    <ul class="privacy-list privacy-disk">${parts.map(part => `<li><span class="privacy-disk-label">${esc(part.label)}</span>
+      <span class="privacy-bar" aria-hidden="true"><span style="width:${Math.max(2, Math.round(part.bytes / largest * 100))}%"></span></span>
+      <span class="privacy-disk-size">${formatBytes(part.bytes)}</span></li>`).join("") || `<li class="muted">Nothing saved yet.</li>`}</ul>
+    <h3>Web requests Shield allowed</h3>
+    <p class="muted">${net.shield ? "Capy Shield is on: only the fixed requests listed below can leave this computer." : "Capy Shield is off: web answers and other features may go online."}
+      Since ${esc(privacyTime(net.since))}, these are every connection beyond this computer made by Capy’s service. Host names only; what was sent isn’t kept.
+      Model downloads you start from Media setup aren’t included.</p>
+    ${requests.length ? `<table class="privacy-requests"><thead><tr><th scope="col">Host</th><th scope="col">Why it was allowed</th><th scope="col">Times</th><th scope="col">Last</th></tr></thead>
+      <tbody>${requests.map(r => `<tr><td>${esc(r.host)}${r.port && r.port !== 443 ? `:${r.port}` : ""}</td><td>${esc(r.reason)}</td><td>${r.count}</td><td>${esc(privacyTime(r.last))}</td></tr>`).join("")}</tbody></table>
+      ${requests.length >= net.limit ? `<p class="muted">Showing the latest ${net.limit}.</p>` : ""}`
+      : `<p class="privacy-empty">No web requests since ${esc(privacyTime(net.since))}.</p>`}
+    <div class="row"><button type="button" class="btn sm" id="privacyRefresh">Refresh</button></div>
+  </div>`;
+  $("#privacyRefresh").onclick = () => renderPrivacyDashboard().catch(() => {
+    if (el.isConnected) el.textContent = "Couldn’t load the privacy dashboard. Close and reopen it to retry.";
+  });
+  $("#privacyEditExclusions").onclick = () => {
+    const panel = $("#prefs-exclusions");
+    if (!panel) return;
+    panel.open = true;
+    panel.scrollIntoView({block:"start", behavior:"smooth"});
+    panel.querySelector("textarea")?.focus({preventScroll:true});
+  };
 }
 
 async function renderPrefsHealth() {

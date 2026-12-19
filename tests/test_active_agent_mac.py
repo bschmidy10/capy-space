@@ -124,6 +124,50 @@ class MacActiveAgentTests(unittest.TestCase):
         self.assertEqual([("action", "AXPress")], self.ax.calls)
         self.assertEqual("partial", run.outcome)
 
+    def scroll_view(self, value=0.0, settable=True):
+        bar = {"AXRole": "AXScrollBar", "AXValue": value, "settable": settable, "pid": 22}
+        area = {"AXRole": "AXScrollArea", "AXVerticalScrollBar": bar, "AXSize": (400, 300),
+                "AXContents": [{"AXSize": (400, 3300)}], "pid": 22}
+        self.element = {"AXRole": "AXStaticText", "AXParent": {"AXRole": "AXTextArea", "AXParent": area, "pid": 22},
+                        "pid": 22}
+        return bar
+
+    def test_scroll_moves_the_pointed_scroll_view_about_a_screen_and_is_observed(self):
+        bar = self.scroll_view(0.5)
+        self.plan = {"tool": "scroll", "args": {"id": "pointed", "direction": "down"}}
+        run = self.run_and_approve("Scroll down")
+        self.assertEqual(1, len(self.ax.calls))
+        self.assertEqual(("set", "AXValue"), self.ax.calls[0][:2])
+        self.assertAlmostEqual(0.5 + 0.85 * 300 / 3000, bar["AXValue"])
+        self.assertEqual("verified", run.outcome)
+
+    def test_scroll_refusals_dispatch_nothing(self):
+        for value, settable, direction, words in ((0.0, True, "up", "already at the top"),
+                                                  (1.0, True, "down", "already at the bottom"),
+                                                  (0.3, False, "down", "cannot scroll"),
+                                                  (0.3, True, "left", "cannot scroll in that direction")):
+            with self.subTest(direction=direction, value=value):
+                self.ax.calls.clear()
+                self.approval.clear()
+                self.scroll_view(value, settable)
+                self.plan = {"tool": "scroll", "args": {"id": "pointed", "direction": direction}}
+                run = self.run_and_approve("Scroll")
+                self.assertEqual([], self.ax.calls)
+                self.assertEqual("refused", run.outcome)
+                self.assertIn(words, run.summary)
+
+    def test_scroll_never_reaches_past_the_controls_own_scroll_view(self):
+        area = {"AXRole": "AXScrollArea", "AXVerticalScrollBar": {"AXRole": "AXScrollBar", "AXValue": 0.2,
+                                                                  "settable": True, "pid": 22}, "pid": 22}
+        node = {"AXRole": "AXGroup", "AXParent": area, "pid": 22}
+        for _ in range(4):
+            node = {"AXRole": "AXGroup", "AXParent": node, "pid": 22}
+        self.element = node
+        self.plan = {"tool": "scroll", "args": {"id": "pointed", "direction": "down"}}
+        run = self.run_and_approve("Scroll down")
+        self.assertEqual([], self.ax.calls)
+        self.assertEqual("refused", run.outcome)
+
     def test_refusals_dispatch_nothing(self):
         cases = [({"AXRole": "AXSecureTextField", "settable": True, "pid": 22}, None),
                  ({"AXRole": "AXTextField", "AXSubrole": "AXSecureTextField", "settable": True, "pid": 22}, None),

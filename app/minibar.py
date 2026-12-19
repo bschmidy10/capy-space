@@ -1,5 +1,9 @@
-"""Capy Space mini bar: a small ask box that floats over any app (Ctrl+Alt+A by default), plus the Explorer
+"""Capy Space mini bar: a launcher and ask box that floats over any app (Ctrl+Alt+A by default), plus the Explorer
 right-click actions (Summarize / Ask about this file / Find similar files).
+
+* As you type it lists apps, files, math and unit or currency answers, clipboard history and every toolbox command
+  (GET /api/launcher, see app/launcher.py). Up and Down pick, Enter runs, Ctrl+1 to Ctrl+9 run a row straight away.
+  Anything else falls through to the last row, Ask Capy, which answers right here.
 
 * Lives inside the Click to Do helper (which owns Capy Space's hotkeys and Tk UI) - or runs standalone for right-click.
 * Answers stream from Capy Space's /api/quick (Gemma on the NPU; files, screen history and meetings when unlocked).
@@ -13,10 +17,12 @@ import ctypes.wintypes as wt
 import json
 import os
 import queue
+import re
 import sys
 import threading
 import tkinter as tk
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -27,7 +33,9 @@ import nativeglass
 
 FONT = "Segoe UI"
 _SCALE = [1.0]
-ASK_HINT = "Ask Capy · Enter to ask · Esc to close"
+ASK_HINT = "Open apps, files, math, clipboard or ask Capy · Esc to close"
+LAUNCH_HINT = "↑↓ to choose · Enter to open · Ctrl+1–9 · Esc to close"
+ICONS = {"app": "▣", "file": "📄", "calc": "=", "clip": "📋", "command": "⌘", "settings": "⚙", "ask": "💬"}
 
 
 def P(n: float) -> int:
@@ -84,6 +92,14 @@ class MiniBar:
         self.last_q = ""
         self.previous_turn = None
         self.generation = 0
+        self.items: list[dict] = []
+        self.sel = 0
+        self.lq: queue.Queue = queue.Queue()
+        self.typed = 0          # counts keystrokes, so a slow reply for old text is dropped
+        self.pending_search = None
+        self.items_for = None   # the text the list was made for
+        self.enter_pending = False
+        self.target = None      # the window and text box you were in, for pasting a clipboard item back
 
     # ------------------------------------------------------------------ window
     def show(self, file: str | None = None, ask: str | None = None):
@@ -93,6 +109,7 @@ class MiniBar:
         self.busy = False
         self.last_q = ""
         self.file = file
+        self.target = None if file else _capture_target()
         self.shot = None if file else _screenshot_data_url()
         self.use_shot = False
         if self.w is None:
@@ -106,6 +123,8 @@ class MiniBar:
         self.entry.focus_set()
         if ask:
             self.send(ask)  # right-click "Summarize": ask straight away, keep the box free for follow-ups
+        elif not file:
+            self._search_now()  # the things you open most, before you type
 
     def _bob(self, step: int, generation: int):
         """Capy bobs gently while it's thinking, then settles."""
@@ -149,10 +168,17 @@ class MiniBar:
         self.out.bind("<Shift-Tab>", lambda e: (e.widget.tk_focusPrev().focus_set(), "break")[1])
         skin.paint(self.out, "muted", foreground="muted")
         self.btns = skin.paint(tk.Frame(inner), bg="surface")
+        self.list = skin.paint(tk.Frame(inner), bg="surface")
+        self.rows: list[tuple] = []
         self.hint = skin.paint(tk.Label(inner, text=ASK_HINT,
                                         font=(FONT, 9), anchor="w"), bg="surface", fg="muted")
         self.hint.pack(fill="x", padx=P(16), pady=(0, P(10)))
-        self.entry.bind("<Return>", lambda e: self.send())
+        self.entry.bind("<Return>", lambda e: self._enter())
+        self.entry.bind("<KeyRelease>", self._typed)
+        self.entry.bind("<Down>", lambda e: self._move(1))
+        self.entry.bind("<Up>", lambda e: self._move(-1))
+        for n in range(1, 10):
+            w.bind(f"<Control-Key-{n}>", lambda e, i=n - 1: (self._run(i), "break")[1])
         w.bind("<Escape>", lambda e: self.hide())
         w.bind("<FocusOut>", self._focus_out)
         self.root.after(60, self._pump)
@@ -183,6 +209,8 @@ class MiniBar:
 
     def _reset(self):
         self.hint.configure(text=ASK_HINT)
+        self.items, self.sel, self.items_for, self.enter_pending = [], 0, None, False
+        self._render_items()
         if self.icon_lbl:
             self.icon_lbl.pack_configure(pady=0)
         self.entry.delete(0, "end")
@@ -245,6 +273,8 @@ class MiniBar:
         if preset is None:
             self.entry.delete(0, "end")
         self._bob(0, self.generation)
+        self.items = []
+        self._render_items()
         self.hint.pack_forget()  # it comes back under the answer
         self.sep.pack(fill="x", padx=P(14))
         self.out.pack(fill="both", expand=True)
@@ -296,6 +326,21 @@ class MiniBar:
     def _pump(self):
         try:
             while True:
+                typed, query, reply = self.lq.get_nowait()
+                if typed == self.typed and self._launching():
+                    self.items, self.items_for = reply.get("items") or [], query
+                    self.sel = 0
+                    self._render_items()
+                    if self.enter_pending:  # Enter came before the list for the final text: run its top row now
+                        self.enter_pending = False
+                        self._run(0)
+                        continue
+                    if reply.get("pending"):  # exchange rates are on their way: ask again in a moment
+                        self.root.after(700, self._search_now)
+        except queue.Empty:
+            pass
+        try:
+            while True:
                 kind, a, b = self.q.get_nowait()
                 if kind == "retry" and self.w.winfo_viewable():
                     self.send(a)
@@ -325,6 +370,157 @@ class MiniBar:
         except queue.Empty:
             pass
         self.root.after(60, self._pump)
+
+    # ------------------------------------------------------------------ launcher
+    def _launching(self) -> bool:
+        """The list shows while nothing is attached and no answer is on screen (then typing is a follow-up)."""
+        return (self.w is not None and not self.file and not self.busy
+                and not self.out.winfo_ismapped())
+
+    def _typed(self, event):
+        if event.keysym in ("Up", "Down", "Return", "Escape", "Tab") or event.state & 0x4 and event.keysym.isdigit():
+            return
+        if not self._launching():
+            return
+        if self.pending_search:
+            self.root.after_cancel(self.pending_search)
+        self.pending_search = self.root.after(30, self._search_now)
+
+    def _search_now(self):
+        self.pending_search = None
+        if not self._launching():
+            return
+        self.typed += 1
+        typed, query, replies = self.typed, self.entry.get().strip(), self.lq
+
+        def go():
+            try:
+                with _req("/api/launcher?" + urllib.parse.urlencode({"q": query})) as r:
+                    replies.put((typed, query, json.loads(r.read())))
+            except Exception:
+                replies.put((typed, query, {"items": [{"id": "ask", "kind": "ask", "title": "Ask Capy",
+                                                  "subtitle": "", "action": {"type": "ask", "q": query}}]}
+                                    if query else {"items": []}))
+        threading.Thread(target=go, daemon=True).start()
+
+    def _render_items(self):
+        for row in self.rows:
+            row[0].destroy()
+        self.rows = []
+        if not self.items:
+            self.list.pack_forget()
+            if self.w is not None and not self.out.winfo_ismapped():
+                self.hint.configure(text=ASK_HINT)
+            self._resize_list()
+            return
+        place = {"before": self.hint} if self.hint.winfo_manager() == "pack" else {}
+        self.list.pack(fill="x", padx=P(8), pady=(0, P(6)), **place)
+        for i, it in enumerate(self.items[:9]):
+            frame = tk.Frame(self.list, cursor="hand2")
+            frame.pack(fill="x")
+            icon = tk.Label(frame, text=ICONS.get(it.get("kind"), "•"), font=(FONT, 12), width=2)
+            icon.pack(side="left", padx=(P(6), P(4)), pady=P(4))
+            key = tk.Label(frame, text=f"Ctrl+{i + 1}", font=(FONT, 9))
+            key.pack(side="right", padx=P(8))
+            title = tk.Label(frame, text=str(it.get("title", ""))[:90], font=(FONT, 12), anchor="w")
+            title.pack(side="left")
+            sub = tk.Label(frame, text=str(it.get("subtitle", ""))[:70], font=(FONT, 9), anchor="w")
+            sub.pack(side="left", padx=(P(8), 0), fill="x", expand=True)
+            for widget in (frame, icon, key, title, sub):
+                widget.bind("<Button-1>", lambda e, n=i: self._run(n))
+            self.rows.append((frame, icon, key, title, sub))
+        self._paint_rows()
+        self.hint.configure(text=LAUNCH_HINT)
+        self._resize_list()
+
+    def _paint_rows(self):
+        for i, (frame, icon, key, title, sub) in enumerate(self.rows):
+            bg = "accent" if i == self.sel else "surface"
+            fg = "accent_text" if i == self.sel else "text"
+            for widget in (frame, icon, title):
+                self.skin.paint(widget, bg=bg, **({} if widget is frame else {"fg": fg}))
+            for widget in (key, sub):
+                self.skin.paint(widget, bg=bg, fg=fg if i == self.sel else "muted")
+
+    def _resize_list(self):
+        if self.w is None:
+            return
+        self.w.update_idletasks()
+        g = self.w.geometry().split("+")
+        self.w.geometry(f"{g[0].split('x')[0]}x{self.w.winfo_reqheight()}+{g[1]}+{g[2]}")
+
+    def _move(self, step):
+        if not self.items or not self._launching():
+            return None
+        self.sel = (self.sel + step) % min(9, len(self.items))
+        self._paint_rows()
+        return "break"
+
+    def _enter(self):
+        if not self.entry.get().strip() and not self.items:
+            return
+        if self._launching() and self.entry.get().strip() != self.items_for:
+            self.enter_pending = True  # still typing faster than the list: wait for it
+            if not self.pending_search:
+                self._search_now()
+        elif self._launching() and self.items:
+            self._run(self.sel)
+        else:
+            self.send()
+
+    def _run(self, index):
+        if not self._launching() or not 0 <= index < min(9, len(self.items)):
+            return
+        it = self.items[index]
+        action = it.get("action") or {}
+        kind = action.get("type")
+        if kind != "none":
+            threading.Thread(target=_post_quietly, args=("/api/launcher/used", {"id": it.get("id", "")}), daemon=True).start()
+        if kind == "ask":
+            q = action.get("q") or ""
+            self.send(None if q == self.entry.get().strip() else q)
+        elif kind == "open":
+            target = action.get("path") or action.get("url") or ""
+            self.hide()
+            if target and (action.get("path") or re.match(r"^(ms-settings|https?):", target)):
+                try:
+                    os.startfile(target)
+                except OSError:
+                    pass
+        elif kind == "copy":
+            self.root.clipboard_clear()
+            self.root.clipboard_append(str(action.get("text", "")))
+            self.hide()
+        elif kind == "clip":
+            self._paste_clip(action.get("id"))
+        elif kind == "hub":
+            view, q = action.get("view"), action.get("q")
+            self.hide()
+            threading.Thread(target=_open_hub_view, args=(view, q), daemon=True).start()
+        elif kind == "tool":
+            self.hide()
+            tool = re.sub(r"[^a-z0-9-]", "", str(action.get("tool", "")).lower())[:40]
+            threading.Thread(target=_run_tool, args=(tool, str(action.get("command", "open"))[:64]), daemon=True).start()
+
+    def _paste_clip(self, cid):
+        """Puts a clipboard history item back and pastes it where you were, the way the clipboard picker does."""
+        if type(cid) is not int:
+            return
+        panel = int(self.w.wm_frame(), 16) if self.w is not None else 0
+        target = self.target
+        try:
+            with _req(f"/api/clips/{cid}/copy", {}) as r:
+                sequence = json.loads(r.read()).get("sequence")
+        except Exception:
+            self.hide()
+            return
+        try:
+            import clippicker
+            if target is not None:
+                clippicker.restore_and_paste(clippicker.Windows(), panel, target, sequence)
+        except Exception:
+            pass
+        self.hide()
 
     def _button(self, text, cmd, primary=False):
         b = self.skin.button(self.btns, text, cmd, primary=primary,
@@ -378,6 +574,45 @@ class MiniBar:
             except Exception:
                 pass
         threading.Thread(target=go, daemon=True).start()
+
+
+def _capture_target():
+    """The window and text box in front before the bar opens, so a clipboard item can be pasted back into it."""
+    try:
+        import clippicker
+        return clippicker.Windows().capture()
+    except Exception:
+        return None
+
+
+def _post_quietly(path, body):
+    try:
+        with _req(path, body):
+            pass
+    except Exception:
+        pass
+
+
+def _run_tool(tool, command):
+    """A Toolbox command, run the way its shortcut would (toolbox.open_tool); a tool with a hub page opens it."""
+    try:
+        with _req(f"/api/toolbox/{tool}/open", {"action": command}) as r:
+            page = json.loads(r.read()).get("page")
+    except Exception:
+        return
+    if page:
+        _open_hub_view(page, None)
+
+
+def _open_hub_view(view, q):
+    try:
+        if q:
+            with _req("/api/hub/inject", {"text": q}):
+                pass
+        import hubwin
+        hubwin.show_hub(_cfg(), view or "home")
+    except Exception:
+        pass
 
 
 # ---------------------------------------------------------------------- right-click actions (standalone)

@@ -491,6 +491,10 @@ async function checkHistoryStatus(page, proof) {
       const shield = {healthy:true,enabled:true};
       window.fetch = async (input, init={}) => {
         const pathname = new URL(input,location.href).pathname;
+        if (pathname === "/api/llm/prepare") {  // the panel or Ask Capy opened: counted apart from the writes below
+          fixture.prepared = (fixture.prepared || 0) + 1;
+          return Response.json({started:true});
+        }
         if ((init.method || "GET") !== "GET") {
           fixture.writes.push(pathname);
           if (scenario === "overlay-conversation" && pathname === "/api/webchat") {
@@ -658,7 +662,7 @@ async function checkHistoryStatus(page, proof) {
         return light !== dark && dark === getComputedStyle(entry.closest(".tools-workspace")).color;
       }), "Tool labels should use the new theme immediately");
       assert.equal(await rail.locator('[data-nav=tools]').getAttribute('aria-current'),'page');
-      const total = await el("#toolGroups .tool-category button").count();
+      const total = await el("#toolGroups .tool-category button:not([data-mac-only])").count();  // Windows fixture
       assert.equal(await catalog.getByRole("button").count(),total);
       assert.equal(await workspace.locator(".tools-group").count(),6);
       assert.equal(await category.locator("option").count(),7);
@@ -671,7 +675,7 @@ async function checkHistoryStatus(page, proof) {
       await page.keyboard.press("Escape");
       await el("#toolPicker").waitFor({state:"hidden"});
       await shot("tools-workspace-desktop");
-      await search.fill("file name");
+      await search.fill("filename");  // "file name" also finds Quick file fixes (rename)
       assert.equal(await catalog.getByRole("button").count(),1);
       assert.equal(await catalog.getByRole("button",{name:"Files",exact:true}).count(),1);
       await search.press("ArrowDown"); assert.equal(await catalog.getByRole("button").evaluate(b=>b===document.activeElement),true);
@@ -679,9 +683,9 @@ async function checkHistoryStatus(page, proof) {
       assert.equal(await workspace.getByRole("heading",{name:"No matching tools"}).isVisible(),true);
       await workspace.getByRole("button",{name:"Clear filters"}).press("Enter");
       assert.equal(await focus(),"toolsSearch");
-      await category.selectOption("Desktop actions");
-      assert.equal(await catalog.getByRole("button").count(),3);
-      await search.fill("zzz"); await search.press("Escape"); assert.equal(await catalog.getByRole("button").count(),3);
+      await category.selectOption("Desktop actions");  // Windows: Do it for me, Click to Do, settings, Keep awake
+      assert.equal(await catalog.getByRole("button").count(),4);
+      await search.fill("zzz"); await search.press("Escape"); assert.equal(await catalog.getByRole("button").count(),4);
       await category.selectOption("");
       assert.deepEqual(await page.evaluate(()=>fixture.writes),[]);
       await search.fill("live captions");
@@ -939,6 +943,7 @@ async function checkHistoryStatus(page, proof) {
       "overlay-conversation":["/api/webchat"],
     };
     assert.deepEqual(await page.evaluate(()=>fixture.writes), expectedWrites[scenario] || []);
+    if (scenario === "overlay-conversation") assert.equal(await page.evaluate(()=>fixture.prepared), 1);  // once a minute
     assert.deepEqual(errors,[]); assert.deepEqual(blocked,[]);
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

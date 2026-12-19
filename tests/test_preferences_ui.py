@@ -1,5 +1,6 @@
 """Settings disclosure and keyboard behavior in a fresh, offline browser profile."""
 import json
+import os
 import subprocess
 import unittest
 
@@ -43,6 +44,12 @@ async function exercise(page) {
           // The app registers the saved shortcuts again and says which ones another app holds.
           if (message === "reload-shortcuts") setTimeout(() => bridge.dispatchEvent(
             Object.assign(new Event("message"), {data:{type:"shortcuts-applied", failed:window.takenShortcuts || []}})));
+          // Window snapping lives in the app (WindowSnapper.swift): it answers layout requests over the bridge.
+          if (message.startsWith("window-layouts")) setTimeout(() => bridge.dispatchEvent(Object.assign(new Event("message"),
+            {data:{type:"window-layouts", accessibility:true, displays:["Built-in Retina Display"],
+              layouts:[{id:"desk", name:"Built-in Retina Display + Studio Display", summary:"5 windows in 3 apps, 2 displays",
+                saved:"2026-12-18T10:00:00Z", current:false}],
+              message:message.startsWith("window-layouts:restore:") ? "Moved 5 windows to Built-in Retina Display + Studio Display." : undefined}})));
         },
         addEventListener: (...args) => bridge.addEventListener(...args),
         removeEventListener: (...args) => bridge.removeEventListener(...args)};
@@ -53,9 +60,14 @@ async function exercise(page) {
     window.reads = [];
     window.writes = [];
     const macDefaults = {mac_hotkey:"option+space", mac_clipboard_hotkey:"ctrl+option+v",
-      mac_minibar_hotkey:"ctrl+option+a", mac_captions_hotkey:"ctrl+option+l", mac_clicktodo_hotkey:"ctrl+option+q"};
+      mac_minibar_hotkey:"ctrl+option+a", mac_captions_hotkey:"ctrl+option+l", mac_clicktodo_hotkey:"ctrl+option+q",
+      mac_screenshot_hotkey:"ctrl+option+s", mac_scrollshot_hotkey:"ctrl+option+r"};
     window.macShortcuts = {platform:"macos", ...macDefaults, defaults:macDefaults, failed:[]};
     window.api = async (path, body) => {
+      if (mac && path === "/api/windows/layouts" && body !== undefined) {
+        writes.push(body);
+        return {platform:"darwin", layouts:[], mac_window_drag_snap:body.mac_window_drag_snap ?? true, window_layouts_autorestore:true};
+      }
       if (mac && path === "/api/hub/prefs") {
         if (body === undefined) { reads.push(path); return structuredClone(macShortcuts); }
         writes.push(body);
@@ -82,6 +94,15 @@ async function exercise(page) {
           presets:Object.fromEntries(["performance","balanced","efficiency","saver"]
             .map(mode => [mode, {label:mode}]))};
         case "/api/history/apps": return rules ? ["Safari", "Notes", 7] : [];
+        case "/api/privacy/summary": return {
+          recording:[{id:"screen_history", label:"Screen history", on:true, detail:"Pictures and text of the screen every 5 seconds, kept for 14 days."},
+            {id:"clipboard", label:"Clipboard history", on:false, detail:"Text you copy."}],
+          excluded:{apps:["com.1password.1password"], titles:[], sites:["<b>mybank.com</b>"], private_windows:true, redact_secrets:false, locked:true},
+          storage:{folder:"/Users/fixture/Library/Application Support/MyRecall", total:5 * 1024 ** 3, parts:[
+            {id:"snapshots", label:"Screen snapshots", bytes:3 * 1024 ** 3}, {id:"models", label:"AI models", bytes:2 * 1024 ** 3},
+            {id:"meetings", label:"Meeting notes", bytes:0}]},
+          network:{shield:false, healthy:true, web_answers:true, model_update_checks:true, since:1766000000, limit:300,
+            requests:[{host:"api.weather.gov", port:443, reason:"Shield was off", first:1766000100, last:1766000200, count:3}]}};
         default: throw Error("Unexpected read: " + path);
       }
     };
@@ -91,7 +112,8 @@ async function exercise(page) {
       reads.push(path);
       return new Response(null, {status:423});
     };
-  }, {failRead:cfg.failRead, mac:cfg.case === "mac", rules:cfg.case === "rules"});
+  }, {failRead:cfg.failRead, mac:["mac", "privacy"].includes(cfg.case), rules:cfg.case === "rules"});
+  await page.addScriptTag({path:cfg.i18nScript});
   await page.addScriptTag({path:cfg.deviceScript});
   await page.evaluate(() => {
     window.mounts = 0;
@@ -143,6 +165,20 @@ async function exercise(page) {
     await page.evaluate(() => { window.takenShortcuts = []; });
     await save.press("Enter");
     await status.getByText("Shortcuts saved.").waitFor();
+    // Window snapping: its switches come with /api/hub/prefs, and the saved layouts load only when opened.
+    const snapMessages = () => page.evaluate(() => hostMessages.filter(m => m.startsWith("window-layouts")));
+    const drag = page.getByRole("checkbox", {name:"Snap by dragging to a screen edge"});
+    assert.ok(await drag.isChecked());
+    assert.deepEqual(await snapMessages(), []);
+    await page.locator("#snapLayoutsBox > summary").press("Enter");
+    await page.getByRole("button", {name:"Restore Built-in Retina Display + Studio Display"}).press("Enter");
+    await get("snapStatus").getByText("Moved 5 windows to Built-in Retina Display + Studio Display.").waitFor();
+    assert.deepEqual(await snapMessages(), ["window-layouts", "window-layouts:restore:desk"]);
+    await drag.uncheck();
+    await get("snapStatus").getByText("Saved.").waitFor();
+    assert.deepEqual(await page.evaluate(() => writes.at(-1)), {action:"options", mac_window_drag_snap:false});
+    assert.equal(await page.evaluate(() => hostMessages.at(-1)), "reload-shortcuts");
+    assert.equal(await drag.isChecked(), false);
     for (const id of ["prefs-power", "pref-voice_name", "pref-sim_proposer", "psave"])
       assert.equal(await get(id).count(), 0, id);
     assert.doesNotMatch(await get("preferences").textContent(), /Copilot key|Windows Hello|Kokoro|Gemma|Inkling/);
@@ -259,6 +295,33 @@ async function exercise(page) {
     await get("prefs-privacy").waitFor();
     assert.ok(await get("prefs-privacy").isVisible());
     assert.deepEqual(await reads(), ["/api/prefs/all","/api/prefs/all","/api/hub/prefs"]);
+  } else if (cfg.case === "privacy") {
+    // The dashboard loads only when opened, shows settings and sizes (never content), and escapes what it shows.
+    assert.equal((await reads()).includes("/api/privacy/summary"), false);
+    await toggle("dashboard");
+    const dash = get("privacyDash");
+    await dash.getByText("api.weather.gov").waitFor();
+    assert.ok(await dash.getByText("Pictures and text of the screen every 5 seconds, kept for 14 days.").isVisible());
+    assert.ok(await dash.getByText("<b>mybank.com</b>", {exact:true}).isVisible());
+    assert.ok(await dash.getByText("3.0 GB", {exact:true}).isVisible());
+    assert.equal(await dash.getByText("Meeting notes").count(), 0);  // empty parts are left out
+    assert.match(await dash.textContent(), /Capy Shield is off/);
+    if (cfg.shot) {
+      await page.setViewportSize({width:1100, height:1400});
+      await get("prefs-dashboard").screenshot({path:cfg.shot + "-light.png"});
+      await page.emulateMedia({colorScheme:"dark"});
+      await page.evaluate(() => document.documentElement.style.colorScheme = "dark");
+      await get("prefs-dashboard").screenshot({path:cfg.shot + "-dark.png"});
+    }
+    await get("privacyEditExclusions").press("Enter");
+    assert.ok(await get("prefs-exclusions").evaluate(el => el.open));
+    await get("prefPermissions").press("Enter");
+    await select("advanced");
+    await toggle("support");
+    await get("prefReportProblem").press("Enter");
+    await get("prefRemoveCapy").press("Enter");
+    assert.deepEqual(await page.evaluate(() => hostMessages), ["permissions-checkup", "report-problem", "remove-capy"]);
+    assert.deepEqual((await reads()).filter(path => path === "/api/privacy/summary"), ["/api/privacy/summary"]);
   } else if (cfg.fragment) {
     await get("prefsHealth").getByText("fixture", {exact:true}).waitFor();
     assert.deepEqual(await reads(), ["/api/prefs/all","/api/hub/prefs","/api/health"]);
@@ -276,7 +339,7 @@ async function exercise(page) {
       "/api/backup/status","/api/power"]);
   } else {
     const groups = page.locator("#prefSections > button");
-    assert.deepEqual(await groups.allTextContents(), ["Privacy & recording", "Appearance & shortcuts",
+    assert.deepEqual(await groups.allTextContents(), ["Privacy & recording", "Toolbox", "Appearance & shortcuts",
       "Answers & memory", "Voice & meetings", "Features & power", "Advanced & diagnostics"]);
     assert.ok(await get("prefs-privacy").isVisible());
     assert.ok(await get("helloDuration").isVisible());
@@ -362,10 +425,10 @@ class PreferencesBrowserTests(unittest.TestCase):
         cls.runtime = plugins_ui.PluginsBrowserTests
         cls.runtime.setUpClass()
 
-    def exercise(self, fragment="", fail_read=False, case=""):
+    def exercise(self, fragment="", fail_read=False, case="", shot=""):
         hub = ("hub.js", "hub-voice.js", "hub-conversation.js", "hub-web.js", "hub-routing.js")
-        config = dict(self.runtime.config, scripts=[str(plugins_ui.WEB / name) for name in hub], settingsScript=str(plugins_ui.WEB / "settings.js"),
-                      fragment=fragment, failRead=fail_read, case=case,
+        config = dict(self.runtime.config, scripts=[str(plugins_ui.WEB / name) for name in hub], settingsScript=str(plugins_ui.WEB / "settings.js"), i18nScript=str(plugins_ui.WEB / "i18n.js"),
+                      fragment=fragment, failRead=fail_read, case=case, shot=shot,
                       deviceScript=str(plugins_ui.WEB / "devicechecks.js"),
                       css=self.runtime.config["css"] + "\n" + (plugins_ui.WEB / "liquid.css").read_text(encoding="utf-8")
                       + "\n" + (plugins_ui.WEB / "settings-workspace.css").read_text(encoding="utf-8"))
@@ -399,3 +462,6 @@ class PreferencesBrowserTests(unittest.TestCase):
 
     def test_macos_settings_expose_updates_and_device_shortcuts(self):
         self.exercise(case="mac")
+
+    def test_privacy_dashboard_and_mac_support_actions(self):
+        self.exercise(case="privacy", shot=os.environ.get("CAPY_PRIVACY_SHOT", ""))

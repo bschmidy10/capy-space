@@ -1,5 +1,6 @@
 "use strict";
 // Capy Space shell: line icons, the sidebar, and which page is active. Loaded before app.js / hub.js / meetings.js.
+CapyI18n.apply(document.body);  // the text in index.html, before anything reads or copies it
 function applyTheme(t) {  // "auto" follows Windows light/dark via prefers-color-scheme (see index.html)
   t = ["auto", "dark", "light"].includes(t) ? t : "auto";
   document.documentElement.dataset.theme = t;
@@ -8,11 +9,14 @@ function applyTheme(t) {  // "auto" follows Windows light/dark via prefers-color
 applyTheme(localStorage.mrTheme || "auto");  // before first paint: no flash
 const ICON_PATHS = {
   tools: '<rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1.6"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1.6"/><rect x="14" y="14" width="6.5" height="6.5" rx="1.6"/><path d="M17.25 3v7.5M13.5 6.75H21"/>',
+  awake: '<path d="M5 9h11v5.5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 11h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8.5 3.5c-.6.8-.6 1.7 0 2.5M12 3.5c-.6.8-.6 1.7 0 2.5"/>',
   shieldoff: '<path d="M6.5 10.5v-3a4 4 0 0 1 7.7-1.6"/><rect x="4.5" y="10.5" width="15" height="10" rx="2.2"/><path d="M12 14.5v2.5"/>',
   capyplugins: '<path d="M7 3v5m6-5v5M5 8h10v3a5 5 0 0 1-10 0zm5 8v2a3 3 0 0 0 3 3h3"/>',
   capysend: '<path d="m3 10 17-7-6 18-3.5-7.5L3 10z"/><path d="m10.5 13.5 5.8-6"/>',
   capyfind: '<path d="M12 6H9L7.4 4H3v14h6"/><circle cx="15.7" cy="12.3" r="4.2"/><path d="m18.7 15.5 3.2 3.5"/>',
   capyshield: '<path d="m12 3 8 3v5.5c0 4.7-3.6 7.9-8 10-4.4-2.1-8-5.3-8-10V6z"/><path d="m8.8 12 2.1 2.1 4.5-4.5"/>',
+  filefix: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4"/><path d="M14 3v5h5M19 8l-5-5"/><path d="m14.5 21 6-6m-6 0 2-2 4 4-2 2"/>',
+  dropshelf: '<path d="M3 15h18l-2 5H5z"/><path d="M12 3v9m-3.5-3.5L12 12l3.5-3.5"/>',
   home: '<path d="M3.5 10.2 12 3.5l8.5 6.7V19a1.5 1.5 0 0 1-1.5 1.5h-4.2v-5.6H9.2v5.6H5A1.5 1.5 0 0 1 3.5 19z"/>',
   chat: '<path d="M12 3.2l1.7 4.4 4.4 1.7-4.4 1.7L12 15.4 10.3 11 5.9 9.3l4.4-1.7z"/><path d="M18.6 14.6l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/><path d="M5.6 15.6l.6 1.5 1.5.6-1.5.6-.6 1.5-.6-1.5-1.5-.6 1.5-.6z"/>',
   timeline: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.4"/><path d="M3.5 3.8v4.6h4.6"/><path d="M12 7.5V12l3.2 2"/>',
@@ -44,6 +48,7 @@ const ICON_PATHS = {
   agent: '<path d="M4 4.5 9.6 19l2.1-5.9 5.9-2.1z"/><path d="M17.5 3.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/><path d="M19.5 14.5l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5z"/>',
   brain: '<path d="M9 4.5a3 3 0 0 0-3 3 3 3 0 0 0-2 5.2A3.2 3.2 0 0 0 7 17.5a2.8 2.8 0 0 0 5 1.5V6a2.5 2.5 0 0 0-3-1.5z"/><path d="M15 4.5a3 3 0 0 1 3 3 3 3 0 0 1 2 5.2 3.2 3.2 0 0 1-3 4.8 2.8 2.8 0 0 1-5 1.5"/><path d="M8.5 11h1.5M14 11h1.5M12 9v4"/>',
   talk: '<path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 4v-4h0A2.5 2.5 0 0 1 4 13.5z"/><path d="M8.5 9v2M11 7.5v5M13.5 8.5v3M16 9.5v1"/>',
+  snippets: '<path d="M4 7h9M4 12h6M4 17h9"/><path d="m15 10 5 2-5 2"/><path d="M17.5 5.5 16 18.5"/>',
   clipboard: '<rect x="5" y="4.5" width="14" height="16.5" rx="2"/><path d="M9 4.5V3.8A1.3 1.3 0 0 1 10.3 2.5h3.4A1.3 1.3 0 0 1 15 3.8v.7"/><path d="M8.5 10h7M8.5 13.5h7M8.5 17h4"/>',
   rewind: '<path d="M11 7.5 5 12l6 4.5z"/><path d="M19 7.5 13 12l6 4.5z"/><path d="M3 20.5h18"/>',
   globe: '<circle cx="12" cy="12" r="8.8"/><path d="M3.2 12h17.6"/><path d="M12 3.2c2.4 2.5 3.6 5.4 3.6 8.8s-1.2 6.3-3.6 8.8c-2.4-2.5-3.6-5.4-3.6-8.8s1.2-6.3 3.6-8.8z"/>',
@@ -129,17 +134,18 @@ function capy(size = 40, state = "idle", orb = true) {
     ${orb ? `<rect x="${inset}" y="${inset}" width="${edge}" height="${edge}" rx="27" fill="${capyArt.midnight}"/>` : ""}
     ${compact ? capyArt.compact : capyArt.full}</svg></span>`;
 }
-const thinking = (label = "Preparing a reply…") => `<span class="capythink">${capy(24, "thinking")}<span>${label}</span><i></i><i></i><i></i></span>`;
+const thinking = (label = T("Preparing a reply…")) => `<span class="capythink">${capy(24, "thinking")}<span>${label}</span><i></i><i></i><i></i></span>`;
 
 const icon = (k, cls = "") => `<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[k] || ""}</svg>`;
 // gradient chip colours for the home tiles
 const TILE_COLORS = {
   capyplugins: ["#586cb2","#62468d"], capysend: ["#247b78","#236c9b"], capyfind: ["#795431","#ab6845"], capyshield: ["#665399","#3b6789"],
+  filefix: ["#b45d2a","#8a3f6b"], dropshelf: ["#2f6f9f","#3b8f6a"],
   chat: ["#6366f1", "#8b5cf6"], timeline: ["#0ea5e9", "#6366f1"], recall: ["#8b5cf6", "#d946ef"],
   askfiles: ["#10b981", "#0ea5e9"], files: ["#14b8a6", "#22c55e"], meetings: ["#f43f5e", "#f97316"],
   create: ["#ec4899", "#8b5cf6"], edit: ["#a855f7", "#6366f1"], upscale: ["#06b6d4", "#3b82f6"],
   clicktodo: ["#f59e0b", "#ef4444"], captions: ["#64748b", "#0ea5e9"], settings: ["#64748b", "#6366f1"],
-  camera: ["#0ea5e9", "#14b8a6"], prefs: ["#475569", "#64748b"], rewind: ["#f97316", "#ec4899"], clipboard: ["#22c55e", "#0ea5e9"],
+  camera: ["#0ea5e9", "#14b8a6"], prefs: ["#475569", "#64748b"], rewind: ["#f97316", "#ec4899"], clipboard: ["#22c55e", "#0ea5e9"], snippets: ["#8b5cf6", "#0ea5e9"],
 };
 
 // ---------------------------------------------------------------- device lock
@@ -160,15 +166,15 @@ function requireUnlock() {
   window.hideClipboard?.();
   if (_unlocking) return _unlocking;
   const mac = capyUnlockMethod === "Touch ID";
-  const method = mac ? "Touch ID or Mac password" : capyUnlockMethod;
+  const method = mac ? T("Touch ID or Mac password") : capyUnlockMethod;
   _unlocking = new Promise((resolve, reject) => {
     const ov = document.createElement("dialog");
     ov.className = "lockov";
     ov.setAttribute("aria-labelledby", "unlockTitle");
-    ov.innerHTML = `<div class="lockcard"><div class="lockic">${icon("lock")}</div><h2 id="unlockTitle">Capy Space is locked</h2>
-      <p>Unlock to view your saved history, meeting notes and file answers.</p>
-      <button class="btn go" id="unlk">Unlock with ${esc(method)}</button>
-      <button class="btn" id="unlkx" autofocus>Not now</button><div class="muted" id="unlkmsg" role="status"></div></div>`;
+    ov.innerHTML = `<div class="lockcard"><div class="lockic">${icon("lock")}</div><h2 id="unlockTitle">${TH("Capy Space is locked")}</h2>
+      <p>${TH("Unlock to view your saved history, meeting notes and file answers.")}</p>
+      <button class="btn go" id="unlk">${TH("Unlock with {method}", {method})}</button>
+      <button class="btn" id="unlkx" autofocus>${TH("Not now")}</button><div class="muted" id="unlkmsg" role="status"></div></div>`;
     document.body.appendChild(ov);
     showShellDialog(ov);
     const done = ok => {
@@ -176,20 +182,20 @@ function requireUnlock() {
       ov.close();
       ov.remove();
       _unlocking = null;
-      if (ok) resolve(); else reject(new Error("Capy Space is locked"));
+      if (ok) resolve(); else reject(new Error(T("Capy Space is locked")));
     };
     ov.addEventListener("cancel", event => { event.preventDefault(); done(false); });
     const go = async () => {
       const b = ov.querySelector("#unlk"), m = ov.querySelector("#unlkmsg");
       b.disabled = true;
-      m.textContent = mac ? "Use Touch ID or enter your password in the macOS prompt…"
-        : "Look at the camera, touch the fingerprint reader or enter your PIN…";
+      m.textContent = mac ? T("Use Touch ID or enter your password in the macOS prompt…")
+        : T("Look at the camera, touch the fingerprint reader or enter your PIN…");
       try {
         const r = await (await _fetch("/api/unlock", { method: "POST", headers: { "X-MyRecall": "1" } })).json();
         if (!ov.open) return;
         if (r.unlocked) { if (window.refreshStatus) refreshStatus(); return done(true); }
-        m.textContent = r.result === "Canceled" ? "Cancelled." : `Not unlocked (${r.result || "unknown"}).`;
-      } catch (e) { m.textContent = "Couldn’t open the system unlock prompt: " + e.message; }
+        m.textContent = r.result === "Canceled" ? T("Cancelled.") : T("Not unlocked ({reason}).", {reason: r.result || T("unknown")});
+      } catch (e) { m.textContent = T("Couldn’t open the system unlock prompt: {error}", {error: e.message}); }
       b.disabled = false;
     };
     ov.querySelector("#unlk").addEventListener("click", go);
@@ -209,11 +215,12 @@ window.fetch = async (url, opts) => {
 
 let navRevision = 0;
 const workspaceNames = {
-  home:"Ask Capy", timeline:"Screen history", files:"Files", clipboard:"Clipboard", tools:"All tools",
-  capyplugins:"Plugins", prefs:"Settings", capyshield:"Capy Shield", create:"Image Creator", meetings:"Meeting notes",
-  agent:"Do it for me", captions:"Live Captions", talk:"Voice", scoreboard:"Live scores", capysend:"Capy Send",
-  camera:"Camera", edit:"Image Editor", upscale:"Upscale", recall:"Ask about history", settings:"Device settings",
-  whatsnew:"What's new",
+  home:T("Ask Capy"), timeline:T("Screen history"), files:T("Files"), clipboard:T("Clipboard"), snippets:T("Snippets"), tools:T("All tools"),
+  capyplugins:T("Plugins"), prefs:T("Settings"), capyshield:T("Capy Shield"), create:T("Image Creator"),
+  meetings:T("Meeting notes"), agent:T("Do it for me"), captions:T("Live Captions"), talk:T("Voice"),
+  scoreboard:T("Live scores"), capysend:T("Capy Send"), filefix:T("Quick file fixes"), camera:T("Camera"), edit:T("Image Editor"), upscale:T("Upscale"),
+  recall:T("Ask about history"), settings:T("Device settings"), whatsnew:T("What's new"),
+  keepawake:T("Keep awake"), appcleaner:T("Uninstall apps"),
 };
 const workspaceBack = document.getElementById("workspaceBack");
 const workspaceForward = document.getElementById("workspaceForward");
@@ -312,7 +319,7 @@ function setNav(id) {
     main.classList.add("page-enter");
   }
   navRevision++;
-  document.getElementById("workspaceTitle").textContent = workspaceNames[id] || "Capy Space";
+  document.getElementById("workspaceTitle").textContent = workspaceNames[id] || T("Capy Space");
   document.body.dataset.workspace = id;
   if (Object.hasOwn(workspaceNames, id) && workspaceTrail[workspaceIndex]?.id !== id) {
     workspaceTrail.splice(workspaceIndex + 1, workspaceTrail.length, {id, state:null});
@@ -369,7 +376,7 @@ const sideCollapse = document.getElementById("sideCollapse");
 const OVERLAY = new URLSearchParams(location.search).get("overlay") === "1" && !!window.chrome?.webview;
 function setCollapsed(collapsed) {
   document.body.classList.toggle("side-collapsed", collapsed);
-  sideCollapse.title = collapsed ? "Expand navigation" : "Collapse navigation";
+  sideCollapse.title = collapsed ? T("Expand navigation") : T("Collapse navigation");
   sideCollapse.setAttribute("aria-label", sideCollapse.title);
   sideCollapse.setAttribute("aria-expanded", String(!collapsed));
 }
@@ -409,6 +416,7 @@ function supportsCapyTool(button) {
   const platform = window.capyRuntimePlatform || (commandOnMac ? "macos" : "windows");
   if (button.hasAttribute("data-windows-only")) return platform === "windows";
   if (button.hasAttribute("data-desktop-only")) return platform === "windows" || platform === "macos";  // Click to Do
+  if (button.hasAttribute("data-mac-only")) return platform === "macos";  // App uninstaller
   return true;
 }
 function preferredTool(buttons, query) {
@@ -519,8 +527,8 @@ picker.addEventListener("click", e => {
     } else if (["back", "forward"].includes(b.dataset.command)) {
       stepWorkspace(b.dataset.command === "back" ? -1 : 1);
     } else if (b.dataset.command === "pause") {
-      setScreenHistoryPaused(true).then(() => { commandFeedback.textContent = "Screen history paused."; })
-        .catch(() => { commandFeedback.textContent = "Couldn’t pause screen history. Try again."; });
+      setScreenHistoryPaused(true).then(() => { commandFeedback.textContent = T("Screen history paused."); })
+        .catch(() => { commandFeedback.textContent = T("Couldn’t pause screen history. Try again."); });
     }
     return;
   }
@@ -540,7 +548,7 @@ async function toggleToolDock() {
     return;
   }
   const r = await fetch("/api/hub/dock", {method:"POST", headers:{"Content-Type":"application/json","X-MyRecall":"1"}, body:"{}"});
-  if (!r.ok) throw new Error("Open the compact panel from the Capy Space window.");
+  if (!r.ok) throw new Error(T("Open the compact panel from the Capy Space window."));
 }
 document.getElementById("dockBtn")?.addEventListener("click", () => toggleToolDock().catch(error => alert(error.message)));
 
@@ -559,9 +567,11 @@ function openShellDestination(id, state = null) {
     tools: () => showTools(), timeline: () => state?.selected ? timeline(false, state.selected) : openTile("timeline"), recall: () => openTile("recall"), askfiles: () => openTile("askfiles"),
     files: () => openCapyUtility("files", state?.query || ""), meetings: () => showMeetings(state?.query || ""), clicktodo: () => openTile("clicktodo"),
     create: () => showCreate(), scoreboard: () => showScoreboard(),
+    keepawake: () => showKeepAwake(), appcleaner: () => showAppCleaner(),
     captions: () => openTile("captions"), settings: () => openTile("settings"), camera: () => openTile("camera"),
     capyplugins: () => openTile("capyplugins"), capysend: () => openTile("capysend"), capyfind: () => openTile("capyfind"), capyshield: () => openTile("capyshield"),
     talk: () => showTalk(), prefs: () => showPrefs(), clipboard: () => showClipboard(state?.query || "", state?.selected), agent: () => showAgent(),
+    snippets: () => showSnippets(state?.query || ""),
   }[id];
   return go?.();
 }
@@ -650,7 +660,7 @@ function applyHostAppearance(m) {
     const dock = document.getElementById("ovdock");
     if (dock) {
       dock.setAttribute("aria-pressed", String(m.panel));
-      dock.title = m.panel ? "Undock the side panel" : "Dock as a side panel";
+      dock.title = m.panel ? T("Undock the side panel") : T("Dock as a side panel");
     }
   }
   const hex = /^#[0-9a-f]{6}$/i, root = document.documentElement.style;
@@ -690,9 +700,9 @@ if (OVERLAY) {
   if (!hasNativeWindow) document.getElementById("dockBtn")?.remove();  // the Mac app can dock itself
   const bar = document.querySelector("header .bar");
   bar.insertAdjacentHTML("beforeend", `<span class="ovctl">${hasNativeWindow ? `
-    <button type="button" id="ovdock" aria-label="Side panel" aria-pressed="false" title="Dock as a side panel">${icon("sidepanel")}</button>` : ""}
-    <button type="button" id="ovpop" title="${hasNativeWindow ? "Switch between overlay and native window" : "Open as a normal window (for long jobs beside your apps)"}">${icon("upscale")}</button>
-    <button type="button" id="ovclose" aria-label="Close overlay" title="Close overlay (Esc)">✕</button></span>`);
+    <button type="button" id="ovdock" aria-label="${TH("Side panel")}" aria-pressed="false" title="${TH("Dock as a side panel")}">${icon("sidepanel")}</button>` : ""}
+    <button type="button" id="ovpop" title="${hasNativeWindow ? TH("Switch between overlay and native window") : TH("Open as a normal window (for long jobs beside your apps)")}">${icon("upscale")}</button>
+    <button type="button" id="ovclose" aria-label="${TH("Close overlay")}" title="${TH("Close overlay (Esc)")}">✕</button></span>`);
   document.getElementById("ovclose").addEventListener("click", hideOverlay);
   document.getElementById("ovdock")?.addEventListener("click", () => window.chrome.webview.postMessage("toggle-side-panel"));
   document.getElementById("ovpop").addEventListener("click", () => {
@@ -702,7 +712,7 @@ if (OVERLAY) {
     }
     const on = document.querySelector(".nav [data-nav].on")?.dataset.nav;
     fetch("/api/hub/popout", { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" },
-      body: JSON.stringify({ view: ["tools", "prefs", "meetings", "files", "capysend", "capyfind", "capyshield", "capyplugins"].includes(on) ? on : "home" }) });
+      body: JSON.stringify({ view: ["tools", "prefs", "meetings", "files", "capysend", "capyfind", "capyshield", "capyplugins", "filefix"].includes(on) ? on : "home" }) });
   });
   window.addEventListener("keydown", (e) => {  // capture phase: runs before pages close their own pop-ups
     if (e.key !== "Escape" || e.defaultPrevented) return;
@@ -778,6 +788,7 @@ if (OVERLAY) {
     prep = null;
     document.body.classList.remove("overlay-hidden");
     refreshStatus();
+    prepareChatModel();
     painted("ready", revision);
     if (navigationAtShow !== navRevision) return;
     if (m.view === "context") {
@@ -799,8 +810,8 @@ if (OVERLAY) {
   window.mrLightbox = (url) => {
     const lb = document.createElement("dialog");
     lb.className = "mrlb";
-    lb.setAttribute("aria-label", "Image preview");
-    lb.innerHTML = '<img alt="Expanded image"><button type="button" class="btn" autofocus aria-label="Close image preview">×</button>';
+    lb.setAttribute("aria-label", T("Image preview"));
+    lb.innerHTML = `<img alt="${TH("Expanded image")}"><button type="button" class="btn" autofocus aria-label="${TH("Close image preview")}">×</button>`;
     lb.querySelector("img").src = url;
     lb.addEventListener("click", () => lb.close());
     lb.addEventListener("close", () => lb.remove(), {once:true});
@@ -808,3 +819,13 @@ if (OVERLAY) {
     showShellDialog(lb);
   };
 }
+
+// Someone who opens the panel or clicks into Ask Capy is about to ask: start loading the chat model now, so the first
+// answer doesn't also wait for it (seconds on a cold start, or after it was unloaded while idle). At most once a minute.
+let chatModelPreparedAt = 0;
+function prepareChatModel() {
+  if (Date.now() - chatModelPreparedAt < 60000 || typeof api !== "function") return;
+  chatModelPreparedAt = Date.now();
+  api("/api/llm/prepare", {}).catch(() => {});
+}
+document.addEventListener("focusin", (e) => { if (e.target?.id === "hubq") prepareChatModel(); });

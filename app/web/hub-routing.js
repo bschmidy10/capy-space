@@ -458,3 +458,5 @@ else if (_view === "prefs") showPrefs();
 else if (_view === "agent") window.addEventListener("DOMContentLoaded", () => showAgent());
 else if (_view === "meetings") window.addEventListener("DOMContentLoaded", () => showMeetings());  // meetings.js loads after this file
 else if (_view === "clipboard") window.addEventListener("DOMContentLoaded", () => showClipboard());
+else if (_view === "snippets") window.addEventListener("DOMContentLoaded", () => showSnippets());  // snippets.js loads after this file
+else if (_view === "keepawake" || _view === "appcleaner") window.addEventListener("DOMContentLoaded", () => openShellDestination(_view));

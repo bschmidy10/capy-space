@@ -23,6 +23,10 @@ with a Snapdragon X Elite. Reports from other machines are welcome.
 - **Power-aware**: background work slows down on battery; on a Mac, Capy's low-power mode turns on by itself on low
   battery or with macOS Low Power Mode
 - **Capy Shield**: block general web requests and microphone or system-audio recording
+- **Screenshots** (⌃⌥S on a Mac, Ctrl+Alt+S on Windows): capture an area or a window, mark it up (arrows, boxes,
+  highlights, blur, text, numbered steps), measure pixels, pick colors, copy the text in a shot, pin a shot above every
+  app, or capture a long page while it scrolls (⌃⌥R, Ctrl+Alt+R). Each shot is copied, saved to Pictures › Capy
+  Screenshots and listed in Clipboard history
 
 ### "Do it for me" on each platform
 
@@ -45,7 +49,8 @@ secrets, and it won't type into password fields.
 
 - A Mac with Apple Silicon (M1 or later) running macOS 14 Sonoma or later
 - 16 GB of memory recommended. Macs with 8 GB get the smaller Gemma 4 E2B chat model; Macs with 32 GB or more
-  can add the smarter Gemma 4 12B from **Media setup…**
+  can add a smarter chat model from **Media setup…** (Gemma 4 26B A4B, or Qwen4-35B-A3B with 48 GB or more), and Macs with 36 GB or more can add deep think (Inkling 2
+  Mini, about 18.8 GB) for hard questions
 - About 8 GB of free disk space for the app and the core models; Image Creator needs 4.6 to 6.5 GB more
 - Nothing else for the disk image: Python, llama.cpp (with Metal) and Capy's code come inside the app. A source
   install needs Python 3.11 to 3.14 (`brew install python@3.13`) and Git.
@@ -120,11 +125,14 @@ original working name). It asks before every download and shows its source and s
 
 | Model | Used for | Size | License |
 |---|---|---|---|
-| [Gemma 4 E4B](https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF) (Q4_0 + vision projector) | chat, reading screenshots | ~4.9 GB | Apache-2.0 |
-| Gemma 4 E2B (on Macs with 8 GB of memory) | chat, reading screenshots | ~3.4 GB | Apache-2.0 |
+| [Gemma 4 E4B](https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF) (Q4_0 + vision projector; on a Mac, [Google's QAT Q4_0](https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf)) | chat, reading screenshots | ~4.9 GB (Mac 5.7 GB) | Apache-2.0 |
+| [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf) (QAT Q4_0, on Macs with 8 GB of memory) | chat, reading screenshots | ~3.9 GB | Apache-2.0 |
 | [EmbeddingGemma 300M](https://huggingface.co/ggml-org/embeddinggemma-300M-GGUF) | search by meaning | 318 MB | [Gemma Terms of Use](https://ai.google.dev/gemma/terms) |
 | [EmbeddingGemma 2](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF) + projector (optional) | photo search by look | 825 MB | Apache-2.0 |
-| [Gemma 4 12B](https://huggingface.co/unsloth/gemma-4-12b-it-GGUF) (Q4_0 + vision projector, optional, Macs with 32 GB or more) | smarter chat | ~6.9 GB | Apache-2.0 |
+| [Gemma 4 26B A4B](https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-gguf) (QAT Q4_0 + vision projector, optional, Macs with 32 GB or more) | smarter chat | ~15.6 GB | Apache-2.0 |
+| [Qwen4-35B-A3B](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) (UD-Q4_K_XL + vision projector, optional, Macs with 48 GB or more, instead of the 26B) | smarter chat | ~37 GB | Apache-2.0 |
+| [Kokoro-82M](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) (ONNX + voice pack, optional) | natural voice for spoken replies | 354 MB | Apache-2.0 |
+| [Inkling 2 Mini](https://huggingface.co/unsloth/Inkling-2-Mini-GGUF) (UD-Q4_K_XL + vision projector + DSpark drafter, optional, Macs with 36 GB or more) | deep think | ~18.8 GB | Apache-2.0 |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) server | runs the models | ~15-40 MB | MIT |
 
 ## Use
@@ -135,7 +143,9 @@ original working name). It asks before every download and shows its source and s
   use the menu-bar icon. The mini bar can get its own shortcut in Settings › Shortcuts.
 - Tap **⌘** twice to ask about the window you're in
 - **Dock as Side Panel** in the menu keeps Capy as a narrow column beside your apps
-- **Ask Capy about this** in the Services menu sends selected text or files to Capy
+- **Ask Capy about this** in the Services menu sends selected text or files to Capy, and Finder's Quick Actions
+  summarize a file, ask about it or find similar files
+- Shortcuts and Siri can ask Capy, search your history or files, and summarize the clipboard
 - Private data (history, files, meetings) is locked behind **Touch ID** or your Mac password
 
 **Windows**
@@ -153,7 +163,9 @@ search indexes also use Keychain-backed encryption. Capy migrates existing index
 filesystem snapshots can still contain copies made before migration. On Windows, the search indexes rely on account
 file permissions and BitLocker when enabled. Capy requires the configured device unlock for protected searches.
 Web lookups send only the question (or a city for weather) to the sources shown in the
-answer. Nothing is uploaded anywhere else, and there is no telemetry.
+answer. Nothing is uploaded anywhere else, and there is no telemetry. **Settings › Privacy & recording › Privacy
+dashboard** shows what's being recorded, what's excluded, how much disk each part uses, and every web request Capy
+Shield allowed since Capy started.
 
 **Capy Shield is on after a fresh install.** Shield blocks general web answers and microphone or system-audio recording.
 Screen history and local features keep working. Sports-score questions can fetch a fresh ESPN scoreboard with Shield
@@ -170,6 +182,8 @@ subscriptions also use fixed league and date requests for the scoreboard view.
   need the other platform skip themselves.
 - Native component tests: `cargo test` in `native/`
 - Porting notes for other platforms: [PORTING.md](PORTING.md)
+- UI text and translations: [TRANSLATING.md](TRANSLATING.md)
+- The project website: `site/` (see [site/README.md](site/README.md))
 
 ## License
 

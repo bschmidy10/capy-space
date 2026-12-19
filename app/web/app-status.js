@@ -1,0 +1,485 @@
+"use strict";
+// Capy Space app, part 3 of 3: the image viewer, status polling and page-wide events.
+// Loaded after app.js and app-images.js.
+
+// ---------------------------------------------------------------- viewer
+let viewerOpener = null;
+function showViewerFrame(f) {
+  const opening = !$("#viewer").classList.contains("open");
+  if (opening) viewerOpener = document.activeElement;
+  viewerRevision = navRevision;
+  viewing = f;
+  const bookmarkStatus = $("#vbookmarkStatus");
+  if (bookmarkStatus) bookmarkStatus.textContent = "";
+  const image = document.createElement("img");
+  image.id = "vimg";
+  image.alt = "Screen snapshot";
+  image.src = snapshotImageUrl(f.id, f.ts);
+  $("#viewerStage").replaceChildren(image);
+  $("#vwhen").textContent = fmtFull(f.ts);
+  $("#vapp").textContent = `${appName(f.app)} — ${f.title}`;
+  $("#vtext").textContent = f.text || "(no text recognised)";
+  $("#vprev").disabled = !f.prev;
+  $("#vnext").disabled = !f.next;
+  $("#viewer").classList.add("open");
+  syncMoment();
+  if (opening) $("#vclose").focus();
+}
+async function openViewer(id, expectedTs) {
+  const request = ++viewerRequest, revision = navRevision;
+  viewerPending = true;
+  syncMoment();
+  try {
+    const f = await api(`/api/frame/${id}`);
+    if (request !== viewerRequest || revision !== navRevision) return;
+    if (f.id !== Number(id) || !Number.isFinite(f.ts) || (expectedTs !== undefined && f.ts !== expectedTs)) {
+      closeViewer();
+      return;
+    }
+    showViewerFrame(f);
+  } catch {
+    if (request === viewerRequest) closeViewer();
+  } finally {
+    if (request === viewerRequest) { viewerPending = false; syncMoment(); }
+  }
+}
+function closeViewer() {
+  const restore = $("#viewer").contains(document.activeElement) && viewerRevision === navRevision;
+  viewerRequest++;
+  viewerPending = false;
+  $("#viewer").classList.remove("open");
+  $("#viewerStage").replaceChildren();
+  for (const id of ["#vtext", "#vwhen", "#vapp"]) $(id).textContent = "";
+  viewing = null;
+  syncMoment();
+  if (restore) {
+    const opener = viewerOpener?.isConnected && viewerOpener.checkVisibility() ? viewerOpener : $("#rwopen");
+    opener?.focus({preventScroll:true});
+  }
+  viewerOpener = null;
+}
+
+// ---------------------------------------------------------------- status
+let shieldCheckVersion = 0;
+let confirmedShield = null;
+let applyingShield = false;
+let editingShield = false;
+const shieldIndicator = $("#shieldIndicator");
+
+function updatePrefsShield() {
+  const card = $("#prefShield");
+  if (!card) return;
+  const state = shieldIndicator.dataset.state || "unknown";
+  if (card.dataset.state === state) return;
+  card.dataset.state = state;
+  $("#prefShieldState").textContent = {on:"Protection on", off:"Protection off", unknown:"Protection unverified"}[state];
+}
+
+function displayShield(policy) {
+  const previous = confirmedShield;
+  confirmedShield = policy?.healthy === true && typeof policy.enabled === "boolean" ? policy.enabled : null;
+  const state = confirmedShield === true ? "on" : confirmedShield === false ? "off" : "unknown";
+  const label = confirmedShield === null ? "Shield unverified" : "Shield " + state;
+  if (shieldIndicator.dataset.state !== state) {
+    shieldIndicator.dataset.state = state;
+    shieldIndicator.querySelector("[data-shield-icon]").innerHTML = icon(state === "on" ? "lock" : state === "off" ? "shieldoff" : "capyshield");
+    shieldIndicator.querySelector("[data-shield-label]").textContent = label;
+    shieldIndicator.setAttribute("aria-label", label + ". Open Capy Shield settings");
+    shieldIndicator.title = label;
+  }
+  if (previous !== confirmedShield) window.dispatchEvent(new CustomEvent("capy-shield-protection", {
+    detail: {enabled: confirmedShield !== false, healthy: confirmedShield !== null}
+  }));
+  updatePrefsShield();
+  const shieldSwitch = $("#shieldSwitch");
+  if (!shieldSwitch) return;
+  if (!editingShield) shieldSwitch.checked = confirmedShield !== false;
+  shieldSwitch.disabled = applyingShield || (confirmedShield === null && policy?.healthy !== false);
+  $("#applyShield").disabled = applyingShield || shieldSwitch.disabled || (!editingShield && confirmedShield !== null) ||
+    (confirmedShield === null ? !shieldSwitch.checked : shieldSwitch.checked === confirmedShield);
+  $("#shieldPolicyHelp").textContent = confirmedShield === null
+    ? "Protection could not be verified. Check that Capy is running."
+    : confirmedShield
+      ? "Cloud plugins send only the prompts you review and approve. Sports Scores can refresh leagues you enable in Plugins. General web lookups, nearby transfers, live translation and meeting transcription are paused."
+      : "Web lookups and nearby transfers are available. To send a custom question or image to a cloud model, review the exact request and approve it.";
+}
+
+function showShieldSettings() {
+  setNav("capyshield");
+  editingShield = false;
+  main.innerHTML = `<section class="shield-settings" id="shieldSettings" aria-labelledby="appShieldTitle">
+    <button type="button" class="btn" id="shieldPrefsBack">‹ Settings</button>
+    <h1 id="appShieldTitle">Capy Shield</h1>
+    <div class="policy-card"><div class="policy-title"><label><input type="checkbox" role="switch" id="shieldSwitch" disabled> Protect outgoing data</label>
+      <button type="button" class="btn go" id="applyShield" disabled>Apply</button></div>
+      <p id="shieldPolicyHelp">Checking protection on this device…</p><span id="shieldFeedback" role="status"></span></div>
+    <details class="policy-card"><summary>Advanced request review</summary>
+      <p>Inspect a locally redacted copy of your question or image and the exact request a provider would receive.</p>
+      <button type="button" class="btn" id="openShieldReview">Open request inspector</button></details></section>`;
+  const panel = $("#shieldSettings"), toggle = $("#shieldSwitch"), apply = $("#applyShield"), feedback = $("#shieldFeedback");
+  $("#shieldPrefsBack").onclick = showPrefs;
+  $("#openShieldReview").onclick = () => openCapyUtility("capyshield");
+  toggle.onchange = () => {
+    editingShield = true;
+    apply.disabled = applyingShield || toggle.checked === confirmedShield || (confirmedShield === null && !toggle.checked);
+  };
+  apply.onclick = async () => {
+    if (applyingShield || apply.disabled || !panel.isConnected) return;
+    const enabled = toggle.checked;
+    ++shieldCheckVersion;
+    applyingShield = toggle.disabled = apply.disabled = true;
+    try {
+      const p = await api("/api/utilities/shield/set-protection", {enabled});
+      applyingShield = editingShield = false;
+      ++shieldCheckVersion;
+      displayShield(p);
+      if (panel.isConnected) feedback.textContent = p.healthy ? "Setting saved." : "Protection requires attention.";
+    } catch {
+      applyingShield = editingShield = false;
+      displayShield(null);
+      if (panel.isConnected) feedback.textContent = "Could not verify the change. Check Capy’s connection and try again.";
+    }
+  };
+  const check = ++shieldCheckVersion;
+  api("/api/shield/status").then(p => { if (check === shieldCheckVersion) displayShield(p); })
+    .catch(() => { if (check === shieldCheckVersion) displayShield(null); });
+}
+shieldIndicator.onclick = showShieldSettings;
+
+const capturePresentation = {
+  permission: ["Access needed", "Screen Recording access needed. If Capy Space is already enabled, remove and re-add it from Applications, then reopen it."],
+  viewer: ["History viewer", "Screen recording is unavailable on this platform."],
+  unavailable: ["History unavailable", "Screen recording is unavailable on this device."],
+  settings: ["History unavailable", "Restore your Capy Space settings before resuming recording."],
+  paused: ["Paused", "", "dot paused"],
+  low_power: ["Paused for energy saver", "Recording will resume when energy saver ends."],
+  idle: ["History idle", "Recording will resume when you use your computer."],
+  unchanged: ["History on", "No screen changes to save."],
+  waiting: ["History on", "Waiting for a capturable window."],
+  retrying: ["History waiting", "A capture failed. Capy Space will retry."],
+  skipped: ["History on", "Current window skipped by your privacy settings."],
+  on: ["History on", "", "dot rec"],
+};
+const captureDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+function displayHistoryStatus(status) {
+  let label = "Offline", detail = "", dotClass = "dot", explanation = "";
+  const mode = status?.capture_state;
+  if (Object.hasOwn(capturePresentation, mode)) {
+    [label, explanation, dotClass = "dot"] = capturePresentation[mode];
+  } else if (status?.capture_available === false) {
+    label = "History viewer";
+  } else if (status?.paused) {
+    label = "Paused";
+    dotClass = "dot paused";
+  } else if (status) {
+    const reason = status.skip_reason;
+    if (reason === "energy saver") label = "Paused for energy saver";
+    else if (/Capy (?:Space|Here)/i.test(reason || "")) {
+      label = "History on";
+      detail = " (not this window)";
+    } else if (reason && reason !== "no visual change" && reason !== "no text change") {
+      label = "Skipping: " + reason;
+    } else {
+      label = "History on";
+      dotClass = "dot rec";
+    }
+  }
+  const button = $("#status"), dot = button.firstElementChild, caption = button.lastElementChild;
+  const name = label + detail + ". Open screen history controls";
+  // Keep the focused button and its children stable across identical polling results.
+  if (dot.className !== dotClass) dot.className = dotClass;
+  if (caption.textContent !== label) caption.textContent = label;
+  if (button.title !== name) button.title = name;
+  if (button.getAttribute("aria-label") !== name) button.setAttribute("aria-label", name);
+
+  const timestamp = status?.last_saved ?? status?.newest;
+  const lastSaved = Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp * 1000) : null;
+  const summary = $("#captureDetail");
+  const saved = $("#lastSavedCapture");
+  if (summary.textContent !== explanation) summary.textContent = explanation;
+  summary.hidden = !explanation;
+  if (status) {
+    const message = lastSaved && !Number.isNaN(lastSaved.getTime())
+      ? `Last saved ${captureDateFormat.format(lastSaved)}` : "No captures saved yet";
+    if (saved.textContent !== message) saved.textContent = message;
+  }
+  saved.hidden = !status;
+  $("#historyPrivacySettings").hidden = mode !== "permission" || window.chrome?.webview?.platform !== "macos";
+  $("#toggle").hidden = mode === "permission" && status.paused;
+  $("#toggle").disabled = !status || ((status.capture_available === false || mode === "settings")
+    && (mode !== "permission" || status.paused));
+}
+
+let lastStatusResponse = 0;
+async function refreshStatus() {
+  const momentCheck = ++momentStatusVersion;
+  try {
+    const check = shieldCheckVersion;
+    const s = await api("/api/status");
+    if (momentCheck < lastStatusResponse) return;
+    lastStatusResponse = momentCheck;
+    if (s.platform) window.capyRuntimePlatform = s.platform;
+    if (typeof s.review_model_available === "boolean") {
+      window.capyReviewModelAvailable = s.review_model_available;
+      const deep = $("#hubdeep");
+      if (deep) {
+        deep.hidden = !s.review_model_available;
+        if (deep.hidden && typeof hub !== "undefined" && hub.deep) {
+          hub.deep = false;
+          deep.setAttribute("aria-pressed", "false");
+        }
+      }
+    }
+    if (momentCheck === momentStatusVersion) {
+      setMomentAccess(s.lock?.locked === false);
+      if (s.lock?.locked != null) window.syncCapyChatAccess?.(s.lock.locked === false);
+    }
+    window.applyWindowsTransparency?.(s.transparency_reduced === true);
+    const mode = $("#pref-hub_style");
+    if (mode && s.hub_style && mode.value === mode.dataset.applied) {
+      mode.value = mode.dataset.applied = s.hub_style;
+    }
+    if (check === shieldCheckVersion) displayShield(s.shield);
+    // Capy Space was updated while this window stayed open: reload it, unless a conversation is in progress
+    window._uiv = window._uiv || s.ui_version;
+    if (s.ui_version !== window._uiv && !(typeof hub !== "undefined" && hub.chat.length) && !document.querySelector("#localItemChip, #edstage, #cstatus .spinner, #shield-custom, #capy-plugins, #shieldSettings") && !$("#hubq")?.value) location.reload();
+    displayHistoryStatus(s);
+    $("#toggleLbl").textContent = s.paused ? "Resume history" : "Pause history";
+    if ($("#toggle").dataset.paused !== (s.paused ? "1" : "") || !$("#toggle .tgl").innerHTML) $("#toggle .tgl").innerHTML = icon(s.paused ? "play" : "pause");
+    $("#toggle").dataset.paused = s.paused ? "1" : "";
+    const since = s.oldest ? `since ${new Date(s.oldest * 1000).toLocaleDateString()}` : "";
+    if (s.theme && s.theme !== document.documentElement.dataset.theme) applyTheme(s.theme);
+    const lk = s.lock || {};
+    if (lk.locked) clearWorkspaceState();
+    if (lk.locked && window.chrome?.webview?.platform === "macos") window.chrome.webview.postMessage("quick-look-close");
+    if (lk.method) capyUnlockMethod = lk.method;
+    if (lk.locked !== false) window.hideClipboard?.();
+    if (lk.locked && (viewing || viewerPending)) closeViewer();
+    if (lk.locked && main.querySelector(".history-list .card, .rewind-dock:not([hidden])")) {
+      main.innerHTML = '<div class="empty"><button class="btn" id="historyUnlock">Unlock screen history</button></div>';
+      $("#historyUnlock").onclick = () => timeline();
+    }
+    const recent = $("#recentbox");
+    if (recent && lk.locked !== false) {
+      recent.dataset.locked = "1";
+      recent.querySelectorAll("[data-meet], [data-clipgo]").forEach(card => card.remove());
+    } else if (recent?.dataset.locked && typeof renderRecent === "function") {
+      delete recent.dataset.locked;
+      renderRecent();
+    }
+    const activeTool = document.querySelector(".nav [data-nav].on")?.dataset.nav;
+    if (lk.locked && !$("#shieldSettings") && ["capysend", "files", "capyshield", "capyplugins"].includes(activeTool) && typeof utilityLockScreen === "function")
+      utilityLockScreen(activeTool);
+    $("#lockBtn").hidden = !(lk.required && !lk.locked);
+    if (lk.required && !lk.locked) {
+      const duration = lk.duration === "macos_session" ? "until Capy quits or you sign out"
+        : lk.duration === "windows_session" ? "until Windows locks or restarts" : `for ${lk.minutes_left} more min`;
+      $("#lockBtn").title = `Unlocked ${duration}. Click to lock Capy now.`;
+    }
+    if (s.capture_available === false) {
+      $("#stats").textContent = Number.isSafeInteger(s.frames)
+        ? `${s.frames.toLocaleString()} saved snapshots · Screen capture is off in this host`
+        : "Screen capture is off in this host";
+      return;
+    }
+    const pw = s.power || {};
+    $("#stats").innerHTML = (pw.mode && pw.mode !== "full" ? `<span class="pwr" title="${esc(pw.what)}. Change this in Preferences &amp; privacy.">` +
+        `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2.5" y="7" width="17" height="10" rx="2.2"/><path d="M22 10.5v3"/><path d="M6 10v4" /></svg>` +
+        `${pw.percent ?? ""}% · ${pw.mode === "saver" ? "saving energy" : "saving battery"}</span>` : "") +
+      `<span>${s.frames.toLocaleString()} snapshots ${since}</span><span>${s.disk_mb} MB encrypted</span>` +
+      `<span>${s.pending_embeddings ? `${s.pending_embeddings} waiting for meaning index` : "meaning index up to date"}</span>` +
+      `<span>keeps ${s.retention_days} days</span><span>Local model ${s.llm_running ? "running" : "stopped"}</span>` +
+      `<span style="margin-left:auto">Local server · 127.0.0.1</span>`;
+  } catch {
+    if (momentCheck < lastStatusResponse) return;
+    lastStatusResponse = momentCheck;
+    if (momentCheck === momentStatusVersion) {
+      setMomentAccess(false);
+      window.syncCapyChatAccess?.(false);
+    }
+    window.hideClipboard?.();
+    displayShield(null);
+    displayHistoryStatus(null);
+  }
+}
+
+// ---------------------------------------------------------------- events
+document.querySelectorAll(".modes button").forEach((b) => b.addEventListener("click", () => {
+  mode = b.dataset.mode;
+  document.querySelectorAll(".modes button").forEach((x) => x.classList.toggle("on", x === b));
+  $("#q").placeholder = mode === "ask" ? "Ask about anything you've seen… e.g. what was the price on that page yesterday?"
+    : mode === "files" ? "Describe the file or picture you want… e.g. old photo of a building, tax PDF from last year"
+    : "Search your screen history… (Ctrl+K)";
+  $("#q").focus();
+}));
+$("#form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const q = $("#q").value.trim();
+  if (!q) return mode === "files" ? (main.innerHTML = `<div class="empty">Type what you're looking for.</div>`) : timeline();
+  (mode === "ask" ? doAsk : mode === "files" ? doFiles : doSearch)(q);
+});
+$("#q").addEventListener("input", (e) => { if (!e.target.value.trim()) timeline(); });
+main.addEventListener("click", (e) => {
+  if (e.target.id === "more") return timeline(true);
+  const ups = e.target.closest("[data-upscale]");
+  if (ups) return upscaleIndexed(ups.dataset.upscale);
+  const ef = e.target.closest("[data-editfile]"), ge = e.target.closest("[data-genedit]");
+  if (ef) return editFromUrl(`/api/files/raw/${ef.dataset.editfile}`, ef.dataset.name || "image");
+  if (ge) return editFromUrl(`/api/create/img/${encodeURIComponent(ge.dataset.genedit)}`, ge.dataset.genedit);
+  const gu = e.target.closest("[data-genup]"), gr = e.target.closest("[data-genreveal]"), gs = e.target.closest("[data-genseed]");
+  if (gu) return editFromUrl(`/api/create/img/${encodeURIComponent(gu.dataset.genup)}`, gu.dataset.genup, true);
+  if (gr) return api("/api/create/reveal", { name: gr.dataset.genreveal });
+  if (gs) {
+    cr.seed = +gs.dataset.genseed;
+    const seed = $("#cseed");
+    if (seed) {
+      seed.value = cr.seed;
+      seed.closest("details").open = true;
+      seed.focus();
+    }
+    return;
+  }
+  const gc = e.target.closest("[data-gen]");
+  if (gc) return window.open(`/api/create/img/${encodeURIComponent(gc.dataset.gen)}`, "_blank");
+  if (e.target.closest(".create")) return;
+  if (e.target.closest(".drop, .opts, #upout")) return;
+  if (e.target.closest("[data-shots-enable]")) {
+    const button = e.target.closest("[data-shots-enable]");
+    button.disabled = true;
+    return api("/api/prefs/all", { screenshot_search: true })
+      .then(() => { button.textContent = "On. Capy is reading your screenshots now. Ask again in a minute."; })
+      .catch((err) => { button.disabled = false; alert(err.message); });
+  }
+  const shot = e.target.closest("[data-shot-reveal]") || e.target.closest("[data-shot]");
+  if (shot) {
+    const reveal = shot.hasAttribute("data-shot-reveal");
+    return api("/api/screenshots/open", { id: +(reveal ? shot.dataset.shotReveal : shot.dataset.shot), reveal }).catch((err) => alert(err.message));
+  }
+  const op = e.target.closest("[data-open]"), rv = e.target.closest("[data-reveal]");
+  if (op || rv) return api("/api/files/open", { id: +(op || rv).dataset[op ? "open" : "reveal"], reveal: !!rv, page: +(op?.dataset.page || 0) }).catch((err) => alert(err.message));
+  const a = e.target.closest("[data-id]");
+  if (a) openViewer(a.dataset.id, a.hasAttribute("data-ts") ? Number(a.dataset.ts) : undefined);
+});
+main.addEventListener("keydown", event => {
+  if (event.target.matches('.card[role="button"][data-id], .card[role="button"][data-shot]') && ["Enter"," "].includes(event.key)) {
+    event.preventDefault();
+    event.target.click();
+  }
+});
+$("#createBtn").addEventListener("click", showCreate);
+$("#editBtn").addEventListener("click", () => showEditor());
+async function setScreenHistoryPaused(paused) {
+  await api(paused ? "/api/pause" : "/api/resume", {});
+  await refreshStatus();
+}
+$("#historyPrivacySettings").addEventListener("click", () => {
+  window.chrome?.webview?.postMessage("open-privacy");
+});
+$("#toggle").addEventListener("click", async () => {
+  const feedback = $("#historyControlFeedback");
+  feedback.textContent = "";
+  try {
+    await setScreenHistoryPaused(!$("#toggle").dataset.paused);
+  } catch (error) {
+    try { feedback.textContent = JSON.parse(error.message).error || "Couldn’t change screen history."; }
+    catch { feedback.textContent = "Couldn’t change screen history."; }
+  }
+});
+$("#menuBtn").addEventListener("click", () => $("#menu").classList.toggle("open"));
+$("#lockBtn").addEventListener("click", async () => {
+  clearWorkspaceState();
+  ++momentStatusVersion;
+  window.hideClipboard?.();
+  window.syncCapyChatAccess?.(false, true);
+  setMomentAccess(false);
+  closeViewer();
+  await api("/api/lock", {}); refreshStatus(); if (window.showHome) showHome();
+});
+document.querySelectorAll("#menu .items button").forEach((b) => b.addEventListener("click", async () => {
+  $("#menu").classList.remove("open");
+  const m = +b.dataset.min;
+  if (!confirm(`Permanently delete every snapshot from the last ${m >= 60 ? m / 60 + " hour(s)" : m + " minutes"}? This cannot be undone.`)) return;
+  ++deletingFrames; syncMoment();
+  try {
+    const r = await api("/api/delete", { minutes: m });
+    closeViewer();
+    alert(`Deleted ${r.deleted} snapshots.`);
+    timeline(); refreshStatus();
+  } finally { --deletingFrames; syncMoment(); }
+}));
+$("#vclose").addEventListener("click", closeViewer);
+$("#vprev").addEventListener("click", () => viewing?.prev && openViewer(viewing.prev));
+$("#vnext").addEventListener("click", () => viewing?.next && openViewer(viewing.next));
+$("#vbookmark")?.addEventListener("click", async () => {
+  const snapshot = viewing;
+  const status = $("#vbookmarkStatus");
+  if (!snapshot || !status) return;
+  const name = prompt("Bookmark label", snapshot.title?.slice(0, 80) || "Snapshot");
+  if (!name?.trim() || snapshot !== viewing) return;
+  try { await api("/api/workspaces", {kind:"bookmarks", action:"save", name, id:snapshot.id, ts:snapshot.ts}); }
+  catch { if (snapshot === viewing) status.textContent = "Couldn’t save the bookmark."; return; }
+  if (snapshot === viewing) status.textContent = "Bookmark saved.";
+  $("#historyFilters")?.dispatchEvent(new Event("capy-refresh-filters"));
+});
+$("#vcopy").addEventListener("click", () => navigator.clipboard.writeText($("#vtext").textContent));
+$("#vdel").addEventListener("click", async () => {
+  if (!viewing || !confirm("Permanently delete this snapshot?")) return;
+  const frame = viewing, request = viewerRequest, revision = navRevision;
+  const next = frame.prev || frame.next;
+  ++deletingFrames; syncMoment();
+  try {
+    await api("/api/delete", { id:frame.id });
+    document.querySelector(`.card[data-id="${frame.id}"][data-ts="${frame.ts}"]`)?.remove();
+    if (request === viewerRequest && revision === navRevision) {
+      closeViewer();
+      if (main.querySelector(".history-page")) timeline(false, next);
+      if (next) openViewer(next);
+    }
+    refreshStatus();
+  } finally { --deletingFrames; syncMoment(); }
+});
+$("#viewer").addEventListener("click", (e) => { if (e.target.classList.contains("stage")) closeViewer(); });
+document.addEventListener("keydown", (e) => {
+  if (viewing && !document.querySelector("dialog[open]")) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); return; }
+    if (e.key === "Tab") {
+      const stops = [...$("#viewer").querySelectorAll("button:enabled, input:enabled, summary")].filter(el => el.checkVisibility());
+      const destination = e.shiftKey ? stops.at(-1) : stops[0];
+      if (document.activeElement === (e.shiftKey ? stops[0] : stops.at(-1))) {
+        e.preventDefault(); destination?.focus();
+      }
+    }
+  }
+  if (!e.defaultPrevented && !e.isComposing && !e.shiftKey && !e.altKey &&
+      (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault();
+    if (document.querySelector("dialog[open]")) return;
+    const workspaceSearch = document.querySelector(".clipboard-workspace #clq, #capyFindView #findQuery, .tools-workspace #toolsSearch, #preferences #prefSearch");
+    if (workspaceSearch) {
+      if (!workspaceSearch.disabled) { workspaceSearch.focus(); workspaceSearch.select(); }
+      return;
+    }
+    if (document.querySelector(".home-hub")) { setNav("timeline"); main.innerHTML = '<p class="empty">Search your history or files.</p>'; }
+    $("#q").focus(); $("#q").select(); }
+  if (!viewing || document.querySelector("dialog[open]")) return;
+  if (e.key === "Escape") closeViewer();
+  if (e.target.closest("input, textarea, [contenteditable=true]")) return;
+  if (e.key === "ArrowLeft" && viewing.prev) openViewer(viewing.prev);
+  if (e.key === "ArrowRight" && viewing.next) openViewer(viewing.next);
+});
+
+const params = new URLSearchParams(location.search);
+const startQ = params.get("q");
+if (params.get("mode") === "files") document.querySelector('.modes button[data-mode="files"]').click();
+if (params.has("upscale")) { window.addEventListener("DOMContentLoaded", () => upscaleIndexed(params.get("upscale")), {once:true}); } else
+if (params.get("view") === "upscale") { showUpscale(); } else
+if (startQ && !["files","find","capyfind","askfiles"].includes(params.get("view"))) { $("#q").value = startQ; (mode === "files" ? doFiles : doSearch)(startQ); }
+else if (mode === "files") main.innerHTML = `<div class="empty">Describe the file or picture you want, then press Enter.</div>`;
+else if (!params.get("view")) window.addEventListener("DOMContentLoaded", () => showHome(), {once:true});  // open on Ask Capy
+refreshStatus();
+setInterval(() => {
+  if (!document.hidden && !document.body.classList.contains("overlay-hidden")) refreshStatus();
+}, 5000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !document.body.classList.contains("overlay-hidden")) refreshStatus();
+});

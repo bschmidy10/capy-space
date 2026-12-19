@@ -48,6 +48,11 @@ class Folders(unittest.TestCase):
             prefs = home / "Library" / "Preferences"
             prefs.mkdir(parents=True)
             self.assertEqual(screenshots.folders(home, "darwin")[0], (home / "Desktop", False))
+            (home / "Pictures" / "Capy Screenshots").mkdir()
+            self.assertEqual(screenshots.folders(home, "darwin")[0], (home / "Pictures" / "Capy Screenshots", True))
+            self.assertEqual(screenshots.folders(home, "darwin", {"screenshot_folder": str(home / "Shots")})[0],
+                             (home / "Shots", True))
+            (home / "Pictures" / "Capy Screenshots").rmdir()
             with (prefs / "com.apple.screencapture.plist").open("wb") as f:
                 plistlib.dump({"location": str(home / "Shots")}, f)
             got = screenshots.folders(home, "darwin")

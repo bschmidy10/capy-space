@@ -25,21 +25,32 @@ Use one Gemma 4 baseline across platforms and choose the runtime and optional mo
 
 | Hardware | Daily model | Candidate to qualify separately |
 |---|---|---|
-| Apple Silicon laptop with 16 GB or more | Gemma 4 E4B GGUF with its matching vision projector, llama.cpp Metal | Offered: Gemma 4 12B Q4_0 on Macs with at least 32 GB unified memory, as an optional download (see below). Battery draw is still to be measured. |
+| Apple Silicon laptop with 16 GB or more | Gemma 4 E4B (Google's QAT Q4_0) with its matching vision projector, llama.cpp Metal | Offered: Gemma 4 26B A4B on Macs with at least 32 GB unified memory, Qwen4-35B-A3B with 48 GB or more, as an optional download (see below). Battery draw is still to be measured. |
 | Apple Silicon with 8 GB, and CPU-only Windows | Gemma 4 E2B for constrained machines | E4B when the machine meets the interactive latency target and has enough memory left for other apps. |
 | Windows on Snapdragon X | Gemma 4 E4B with GenieX on battery and Capy's existing llama.cpp performance path on AC | Qualify any replacement on the NPU before changing the default, including screenshot questions. |
 | Windows with a discrete GPU | Gemma 4 E4B with CUDA or Vulkan as the portable starting point | Gemma 4 12B or 26B A4B where weights, vision buffers and context fit the available VRAM with room for the desktop. |
 
-#### Gemma 4 12B on 32 GB Macs
+#### Smarter chat on 32 GB and 48 GB Macs
 
-**Media setup… › Download smarter chat** (or `install-mac.sh --smart-model-only`) installs Gemma 4 12B Q4_0 and its
-F16 vision projector (about 6.9 GB, Apache-2.0) into `models/chat-12b/`, on Apple silicon with 32 GB or more only.
-ggml-org publishes only the base 12B model, so the instruction-tuned GGUF comes from Unsloth, pinned to one revision
-and checked by SHA-256. Once both files are complete, `llmbackend.gguf_paths` uses it in place of E4B. **Settings ›
-Advanced › Local model tuning › Use the smarter chat model** switches back (`llm_smart: false`) and unloads the running
-model so the next question loads the other one. An explicit `llm_gguf` still wins.
+**Media setup… › Download smarter chat** (or `install-mac.sh --smart-model-only`) installs the smarter model for the
+Mac's memory (`llmbackend.SMART_TIERS`; `ModelSetup.swift` and the installer use the same tiers), pinned to one
+revision and checked by SHA-256:
 
-Measured on an M3 Pro with 36 GB, plugged in, llama.cpp b12966 Metal, Capy's launch flags
+| Memory | Model | Files (`models/…`) | Download |
+|---|---|---|---|
+| 32 GB or more | Gemma 4 26B A4B (MoE, ~4B active), Google's QAT Q4_0 + vision projector | `chat-26b/` | ~15.6 GB |
+| 48 GB or more | Qwen4-35B-A3B (MoE, ~3B active), Unsloth UD-Q4_K_XL in two parts + F16 vision projector | `chat-35b/` | ~37 GB |
+
+The second Qwen4 part is its n-gram embedding table: llama.cpp maps it and reads rows on demand (`--lazy-mode auto`
+does this for tensors over 4 GiB), so about 21-25 GB is in use rather than 37 GB. Qwen4 gets its makers' settings for
+answers without thinking (`--temp 0.7 --top-p 0.8 --top-k 20 --presence-penalty 1.5`). The installer marks the folder
+`downloading` until every file is verified, checks up front that the whole download fits with 5 GB to spare, and
+then removes `chat-12b/`: Gemma 4 12B, which earlier versions offered here, is still used where it is the only smarter
+model installed. Once a tier is complete `llmbackend.gguf_paths` uses it in place of E4B. **Settings › Advanced ›
+Local model tuning › Use the smarter chat model** switches back (`llm_smart: false`) and unloads the running model so
+the next question loads the other one. An explicit `llm_gguf` still wins.
+
+The Gemma 4 12B measurements that led here, on an M3 Pro with 36 GB, plugged in, llama.cpp b12966 Metal, Capy's launch flags
 ([results](qualification/smart_model/results-m3pro-36gb.json), [script](qualification/smart_model/bench_12b.py)):
 
 | | Gemma 4 E4B Q4_0 | Gemma 4 12B Q4_0 |
@@ -58,6 +69,55 @@ The 12B model answers noticeably better but writes at half the speed and reads l
 so questions that pull in a lot of screen history wait longer for the first word. That is why it stays an opt-in
 download rather than the default. Still to measure: battery draw over equal intervals, and memory pressure beside a
 busy desktop.
+
+#### Gemma 4 QAT, Qwen3.5 and the 26B A4B, measured
+
+Measured on an M3 Pro with 36 GB, plugged in, with Capy itself running, llama.cpp b12966 Metal, Capy's launch flags
+and thinking off ([results](qualification/smart_model/results-ab-m3pro.json),
+[script](qualification/smart_model/ab_models.py), which downloads, checks and deletes one model at a time). "Questions"
+is the 28 checkable questions above; "first steps" is 12 "Do it for me" tasks against the agent's real system prompt.
+The 26B row is Unsloth's UD-IQ4_XS (13 GB) with Google's projector, as a stand-in for Google's 14.4 GB QAT Q4_0 that
+Capy downloads (the disk was too full for both).
+
+| | E2B (PTQ) | E2B QAT | Qwen3.5-4B | E4B (PTQ) | E4B QAT | Qwen3.5-9B | 26B A4B |
+|---|---|---|---|---|---|---|---|
+| Questions right (of 28) | 22 | 22 | 20 | 21 | 20 | 24 | 26 |
+| Right first steps (of 12) | 11 | 11 | 10 | 11 | 11 | 11 | 10 |
+| Invoice screenshot read correctly | yes | yes | no (name only) | yes | yes | yes | yes |
+| Writing speed (tok/s) | 65-67 | 68-70 | 40-41 | 35-37 | 37-38 | 23-24 | 33-35 |
+| Reading speed (prompt tok/s) | 3,333 | 3,303 | 594 | 950 | 993 | 334 | 575 |
+| First word, new ~2,900-token prompt | 0.9 s | 0.9 s | 4.5 s | 3.1 s | 2.9 s | 7.9 s | 5.1 s |
+| Screenshot question, whole answer | 0.8 s | 0.7 s | 1.8 s | 1.3 s | 1.2 s | 3.8 s | 2.5 s |
+| Resident memory while loaded | 3.8 GB | 4.3 GB | 5.8 GB | 5.8 GB | 6.3 GB | 8.8 GB | 13.6 GB |
+
+- **QAT vs post-training Q4_0**: no difference these 28 questions can see, the same tool choices, and 3-7% faster
+  writing, for about 0.5 GB more file and memory (Google's QAT files keep some tensors at higher precision). Capy
+  downloads the QAT builds for new installs on Google's measured quality gain; existing installs keep their weights.
+- **Qwen3.5 stays out of the defaults.** With thinking off, the 9B gets 3 more questions right than E4B but writes a
+  third slower, reads prompts at a third of the speed (8 s before the first word on a long history question), and
+  holds 3 GB more. The 4B is worse than E2B on every line here: fewer right answers and first steps, misread the
+  invoice, and about 5x slower prompt reading. With thinking on, both answered correctly after 13-15 s.
+- **26B A4B for 32 GB Macs**: the most right answers, writing as fast as E4B (twice the 12B's 14-15 tok/s) and
+  reading prompts three times faster than the 12B, for 13.6 GB loaded.
+
+#### Deep think on 36 GB Macs
+
+**Media setup… › Download deep think** (or `install-mac.sh --deep-model-only`) installs Inkling 2 Mini as Unsloth's
+UD-Q4_K_XL GGUF (17.6 GB), its F16 vision projector and its DSpark draft model (about 18.8 GB in all, Apache-2.0,
+pinned to one revision and checked by SHA-256) into `models/inkling2-mini/`, on Apple silicon with 36 GB or more. It
+loads only when asked ("think hard", Deep Think in the agent, the SIM reviewer) and unloads after 15 idle minutes, as
+on Windows. On a Mac every layer of the model and its drafter runs on the GPU through Metal (`-ngl 99`,
+`--n-gpu-layers-draft 99`); Windows keeps the CPU. Macs with less than 48 GB get a 16K context instead of 32K so the
+weights, the cache and the chat model stay inside the memory Metal may use. `llmbackend.DEEP` names the files, so a
+different deep think model means changing that and the `DEEP_*` pins in `install-mac.sh`.
+
+#### Natural voice on Mac
+
+**Media setup… › Download natural voice** (or `install-mac.sh --voice-only`; a source install also offers it)
+downloads Kokoro-82M (`kokoro-v1.0.onnx` and `voices-v1.0.bin`, 354 MB, Apache-2.0) from kokoro-onnx's GitHub release,
+checked by SHA-256. `kokoro-onnx` and its eSpeak NG loader are in `requirements-macos.txt`. On an M3 Pro it speaks
+5.9x faster than real time on the CPU with onnxruntime's default threads (5.4x with 8 threads; CoreML takes under half
+the graph and was no faster). Without it, spoken answers use the Mac's system voice.
 
 Use the same embedding model until a migration has been qualified. Changing the chat model does not require changing
 the search index. Keep the vision projector matched to the selected GGUF. Sports scores continue to use provider data.
@@ -132,7 +192,8 @@ also tests the bundled runtime and packages the disk image.
   the target window by CGWindowList, the panel); `activemode.MacCompanion` tells it about changes over the control
   socket. `activecontext_mac.py` binds the point, window number and process id with the same checks as
   `activecontext.py`. Do it runs one approved Accessibility operation on that control (`agent._MacPointedAction`,
-  `agent_mac.PointedControl`): press, select, expand or collapse, or set a field's value; no scrolling yet.
+  `agent_mac.PointedControl`): press, select, expand or collapse, set a field's value, or scroll the pointed
+  control's own scroll view about a screenful (its scroll bar's position, read back to verify).
   The Capy follows mouse events rather than a timer and looks up the window only once the pointer rests; the panel
   is Liquid Glass on macOS 26. Design and the Windows comparison: `macos/ACTIVE-OVERLAY.md`.
 - **Mini bar**: the menu-bar app draws it (`macos/Sources/CapySpace/MiniBarPanel.swift`, ⌃⌥A,
