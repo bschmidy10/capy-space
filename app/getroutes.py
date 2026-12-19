@@ -179,6 +179,9 @@ def get(h, c, u, qs, env, app):
             if any(v is not None for v in narrow.values()):
                 return h._json(historydb.filtered(c, before, limit=limit, **narrow))
             return h._json(historydb.timeline(c, before, limit, before_id))
+        if u.path == "/api/today":  # Ask Capy's Today strip: next meeting, open promises, recent moments
+            import today
+            return h._json(today.build(c, env.cfg))
         if u.path == "/api/history/apps":
             # App names seen in the last 30 days, most recent first, for the per-app rule picker.
             return h._json([row[0] for row in c.execute(
@@ -432,12 +435,12 @@ def get(h, c, u, qs, env, app):
         if m:
             b = app.file_thumb(int(m.group(1)))
             return h._send(200, b, "image/webp") if b else h._send(404, b"", "text/plain")
-        if u.path in ("/liquid.css", "/tools-workspace.css", "/plugins-workspace.css", "/settings-workspace.css", "/clipboard-workspace.css", "/workspace.css", "/navigation.css", "/overlay-home.css", "/theme.css"):
+        if u.path in ("/liquid.css", "/tools-workspace.css", "/plugins-workspace.css", "/settings-workspace.css", "/clipboard-workspace.css", "/workspace.css", "/navigation.css", "/overlay-home.css", "/chat-history.css", "/theme.css"):
             return h._send(200, (app.WEB_DIR / u.path[1:]).read_bytes(), "text/css; charset=utf-8")
         if u.path in ("/app.js", "/app-images.js", "/app-status.js", "/settings.js", "/hub.js", "/hub-voice.js",
                      "/hub-conversation.js", "/hub-web.js", "/hub-routing.js", "/meetings.js", "/i18n.js", "/translations.js",
                      "/ui.js", "/features.js", "/toolsview.js", "/devicechecks.js", "/snippets.js", "/keepawake.js",
-                     "/appcleaner.js", "/toolbox.js", "/timespent.js", "/markdown.js", "/overlay-home.js") or u.path in capyutilities.ASSETS:
+                     "/appcleaner.js", "/toolbox.js", "/timespent.js", "/markdown.js", "/overlay-home.js", "/chat-history.js") or u.path in capyutilities.ASSETS:
             return h._send(200, (app.WEB_DIR / u.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
         if u.path in ("/icon-192.png", "/favicon-32.png", "/favicon.ico"):
             p = app.WEB_DIR / ("favicon-32.png" if u.path == "/favicon.ico" else u.path[1:])

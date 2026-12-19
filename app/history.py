@@ -62,7 +62,7 @@ def write_body(stream, body):
 
 
 def private_get(path):
-    return path in ("/api/timeline", "/api/history/apps", "/api/history/week", "/api/search", "/api/rewind", "/api/life/sources") or bool(
+    return path in ("/api/timeline", "/api/today", "/api/history/apps", "/api/history/week", "/api/search", "/api/rewind", "/api/life/sources") or bool(
         re.fullmatch(r"/(?:api/frame/[0-9]+|img/[0-9]+(?:_t)?)", path))
 
 

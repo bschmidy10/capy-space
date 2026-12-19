@@ -21,10 +21,24 @@ function mountWindowContext(composer) {
   const events = new AbortController(), signal = events.signal;
   const bridge = window.chrome?.webview;
   let candidate = null, selected = null, generation = 0, checking = false;
+  // The window behind Capy, shown in the chip before you add anything: a question about the screen ("summarize this
+  // page") goes with it unless you remove it. Only its name is read here, never its pixels.
+  let suggested = null, dismissed = false, suggesting = 0;
+  const note = chip.querySelector(".window-context-label span"), remove = chip.querySelector("button");
 
   function showSelection() {
-    chip.hidden = actions.hidden = !selected;
-    label.textContent = selected ? `${selected.app} · ${selected.title}` : "";
+    const auto = !selected && !!suggested && !dismissed && !hub.temporary && !hub.image;
+    chip.hidden = !selected && !auto;
+    actions.hidden = !selected;
+    chip.classList.toggle("auto", auto);
+    chip.dataset.state = selected ? "selected" : auto ? "suggested" : "";
+    const shown = selected || (auto ? suggested : null);
+    label.textContent = shown ? `${shown.app} · ${shown.title}` : "";
+    note.textContent = selected ? T("Included for the next message") : T("Goes with questions about this window");
+    remove.textContent = selected ? T("Remove") : "✕";
+    remove.setAttribute("aria-label", selected ? T("Remove window context") : T("Don’t use this window"));
+    remove.title = selected ? "" : T("Don’t use this window");
+    window.dispatchEvent(new CustomEvent("capy-window-suggestion", {detail: shown ? {app:shown.app, title:shown.title} : null}));
     pickLabel.textContent = pick.title = selected ? T("Change window") : T("Add current window");
     actions.querySelector('[data-context-kind="pdf"]').hidden = !selected || !/preview|acrobat|\.pdf\b/i.test(label.textContent);
     actions.querySelector('[data-context-kind="message"]').hidden = !selected || !/mail|message|slack|teams|outlook/i.test(label.textContent);
@@ -40,6 +54,18 @@ function mountWindowContext(composer) {
   function clear() {
     closeReview();
     selected = null;
+    showSelection();
+  }
+  async function suggest() {
+    const request = ++suggesting;
+    if (document.hidden || signal.aborted || hub.temporary) return;
+    let result = null;
+    try {  // _fetch: a locked Capy suggests nothing rather than asking to unlock
+      const r = await _fetch("/api/context/window", {cache:"no-store", headers:{"X-MyRecall":"1"}});
+      result = r.ok ? await r.json() : null;
+    } catch { /* no suggestion */ }
+    if (request !== suggesting || signal.aborted) return;
+    suggested = result?.source && result.app ? {app:String(result.app), title:String(result.title || "")} : null;
     showSelection();
   }
   async function choose() {
@@ -75,7 +101,10 @@ function mountWindowContext(composer) {
       }
     }
   }
-  const handoff = event => { if (event.data?.type === "hide") clear(); };
+  const handoff = event => {
+    if (event.data?.type === "hide") { clear(); suggested = null; showSelection(); }
+    if (event.data?.type === "show") { dismissed = false; suggest(); }
+  };
   const observer = new MutationObserver(() => {
     if (composer.isConnected) return;
     clear();
@@ -96,7 +125,10 @@ function mountWindowContext(composer) {
   cancel.onclick = cancelReview;
   review.addEventListener("cancel", event => { event.preventDefault(); cancelReview(); });
   permission.onclick = () => bridge?.postMessage("open-privacy");
-  chip.querySelector("button").onclick = () => { clear(); composer.focus({preventScroll:true}); };
+  remove.onclick = () => {
+    if (selected) clear(); else { dismissed = true; showSelection(); }
+    composer.focus({preventScroll:true});
+  };
   actions.onclick = event => {
     const action = event.target.closest("[data-context-question]");
     if (!action || !selected) return;
@@ -108,12 +140,18 @@ function mountWindowContext(composer) {
     syncSendButton();
     composer.focus({preventScroll:true});
   };
-  document.addEventListener("visibilitychange", () => { if (document.hidden) clear(); }, {signal});
-  window.addEventListener("capy-shield-protection", clear, {signal});
-  window.addEventListener("capy-window-context-revoked", clear, {signal});
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clear(); else if (!bridge) { dismissed = false; suggest(); }
+  }, {signal});
+  const forget = () => { clear(); suggested = null; showSelection(); };
+  window.addEventListener("capy-shield-protection", forget, {signal});
+  window.addEventListener("capy-window-context-revoked", forget, {signal});
   bridge?.addEventListener("message", handoff);
-  return {choose, clear, active: () => review.open || !!selected,
-    awaitingConfirmation: () => review.open, selected: () => selected?.source || null};
+  suggest();
+  return {choose, clear, suggest, refresh: showSelection, active: () => review.open || !!selected,
+    awaitingConfirmation: () => review.open, selected: () => selected?.source || null,
+    label: () => (selected || (chip.dataset.state === "suggested" ? suggested : null)),
+    hint: () => chip.dataset.state === "suggested" ? {...suggested} : null};
 }
 
 const chatDetailsState = new WeakMap();
@@ -498,7 +536,7 @@ function renderConv(changed = null, newQuestion = null) {
     }
     branches.value = "";
   }
-  if ($("#chatArchiveOpen")) $("#chatArchiveOpen").disabled = hub.temporary;
+  if (typeof redrawChatHistory === "function" && !changed) redrawChatHistory();
   if (changed) {
     const entry = conversationRows.get(changed);
     if (entry?.row.parentElement === c) renderReply(changed, entry);
@@ -550,9 +588,23 @@ function renderConv(changed = null, newQuestion = null) {
     visible.add(entry.row);
     if (entry.row.parentElement !== c) c.appendChild(entry.row);
     if (m.role === "assistant") renderReply(m, entry);
+    else syncContextTag(entry.row, m);
   });
   for (const row of Array.from(c.children || [])) if (!visible.has(row)) row.remove();
   updateChatDetails();
+}
+
+// A question that went with a window says which one, above its text.
+function syncContextTag(row, m) {
+  let tag = row.querySelector(":scope > .msg-context");
+  if (!m.contextLabel) { tag?.remove(); return; }
+  if (!tag) {
+    tag = document.createElement("span");
+    tag.className = "msg-context";
+    row.prepend(tag);
+  }
+  const text = T("With {window}", {window: m.contextLabel});
+  if (tag.textContent !== text) tag.innerHTML = icon("screen") + `<span>${esc(text)}</span>`;
 }
 
 // The end of a turn that didn't finish: stopped by the user, or failed partway with a way to retry.

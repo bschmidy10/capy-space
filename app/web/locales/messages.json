@@ -426,6 +426,11 @@
     "settings.js"
    ]
   },
+  "At {time}": {
+   "where": [
+    "overlay-home.js"
+   ]
+  },
   "Attach an image": {
    "where": [
     "hub.js"
@@ -823,7 +828,13 @@
   },
   "Chat": {
    "where": [
+    "chat-history.js",
     "hub.js"
+   ]
+  },
+  "Chat deleted.": {
+   "where": [
+    "chat-history.js"
    ]
   },
   "Chat model": {
@@ -833,16 +844,38 @@
   },
   "Chat options": {
    "where": [
+    "chat-history.js",
     "hub.js"
    ]
   },
-  "Chat saved.": {
+  "Chat pinned.": {
    "where": [
-    "hub.js"
+    "chat-history.js"
+   ]
+  },
+  "Chat renamed.": {
+   "where": [
+    "chat-history.js"
+   ]
+  },
+  "Chat title": {
+   "where": [
+    "chat-history.js"
+   ]
+  },
+  "Chat unpinned.": {
+   "where": [
+    "chat-history.js"
    ]
   },
   "Chat without saving, web lookups or learning": {
    "where": [
+    "hub.js"
+   ]
+  },
+  "Chats": {
+   "where": [
+    "chat-history.js",
     "hub.js"
    ]
   },
@@ -1161,13 +1194,17 @@
   },
   "Close": {
    "where": [
-    "features.js",
-    "hub.js"
+    "features.js"
    ]
   },
   "Close answer details": {
    "where": [
     "hub.js"
+   ]
+  },
+  "Close chats": {
+   "where": [
+    "chat-history.js"
    ]
   },
   "Close command palette": {
@@ -1381,7 +1418,7 @@
   },
   "Copy transcript": {
    "where": [
-    "hub.js"
+    "chat-history.js"
    ]
   },
   "Copy with formatting": {
@@ -1424,6 +1461,11 @@
     "app-status.js"
    ]
   },
+  "Couldn’t change that chat.": {
+   "where": [
+    "chat-history.js"
+   ]
+  },
   "Couldn’t check the image job. Open Image Creator to check its status.": {
    "where": [
     "hub-routing.js"
@@ -1442,11 +1484,6 @@
   "Couldn’t complete that action. Try again.": {
    "where": [
     "features.js"
-   ]
-  },
-  "Couldn’t complete that saved chat action.": {
-   "where": [
-    "hub.js"
    ]
   },
   "Couldn’t confirm that recording stopped. Try again.": {
@@ -1504,11 +1541,6 @@
     "settings.js"
    ]
   },
-  "Couldn’t load saved chats.": {
-   "where": [
-    "hub.js"
-   ]
-  },
   "Couldn’t load the privacy dashboard. Close and reopen it to retry.": {
    "where": [
     "settings.js"
@@ -1519,9 +1551,19 @@
     "settings.js"
    ]
   },
+  "Couldn’t load your chats.": {
+   "where": [
+    "chat-history.js"
+   ]
+  },
   "Couldn’t mark the reminder done. Try again.": {
    "where": [
     "hub-conversation.js"
+   ]
+  },
+  "Couldn’t open that chat.": {
+   "where": [
+    "chat-history.js"
    ]
   },
   "Couldn’t open the system unlock prompt: {error}": {
@@ -1580,6 +1622,11 @@
     "settings.js"
    ]
   },
+  "Couldn’t rename that chat.": {
+   "where": [
+    "chat-history.js"
+   ]
+  },
   "Couldn’t rename that speaker. Try again.": {
    "where": [
     "meetings.js"
@@ -1610,11 +1657,6 @@
     "features.js"
    ]
   },
-  "Couldn’t save this chat.": {
-   "where": [
-    "hub.js"
-   ]
-  },
   "Couldn’t save. Try again.": {
    "where": [
     "settings.js"
@@ -1623,11 +1665,6 @@
   "Couldn’t search History. Check the filter and try again.": {
    "where": [
     "app.js"
-   ]
-  },
-  "Couldn’t search saved chats.": {
-   "where": [
-    "hub.js"
    ]
   },
   "Couldn’t start recording. Check microphone and system audio permissions.": {
@@ -1752,8 +1789,8 @@
   },
   "Delete": {
    "where": [
+    "chat-history.js",
     "features.js",
-    "hub.js",
     "meetings.js",
     "snippets.js"
    ]
@@ -1811,6 +1848,11 @@
   "Delete this snapshot": {
    "where": [
     "index.html"
+   ]
+  },
+  "Delete “{title}”?": {
+   "where": [
+    "chat-history.js"
    ]
   },
   "Deleted.": {
@@ -1930,6 +1972,11 @@
     "filefix.js"
    ]
   },
+  "Don’t use this window": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Draft a reply": {
    "where": [
     "hub.js"
@@ -1938,6 +1985,11 @@
   "Draft a reply based on this window.": {
    "where": [
     "hub.js"
+   ]
+  },
+  "Draft a reply to this message": {
+   "where": [
+    "overlay-home.js"
    ]
   },
   "Draft and review": {
@@ -2084,6 +2136,11 @@
   "Expanded image": {
    "where": [
     "ui.js"
+   ]
+  },
+  "Explain this error": {
+   "where": [
+    "overlay-home.js"
    ]
   },
   "Export Markdown": {
@@ -2383,6 +2440,11 @@
     "index.html"
    ]
   },
+  "Goes with questions about this window": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Harness": {
    "where": [
     "settings.js"
@@ -2605,6 +2667,12 @@
     "meetings.js"
    ]
   },
+  "In {count} minute": {
+   "where": [
+    "overlay-home.js"
+   ],
+   "plural": "In {count} minutes"
+  },
   "Include a verified window in a local answer. Recording exclusions apply.": {
    "where": [
     "settings.js"
@@ -2622,6 +2690,7 @@
   },
   "Included for the next message": {
    "where": [
+    "hub-conversation.js",
     "hub.js"
    ]
   },
@@ -2688,6 +2757,11 @@
   "Jump to answer": {
    "where": [
     "hub.js"
+   ]
+  },
+  "Just now": {
+   "where": [
+    "overlay-home.js"
    ]
   },
   "Keep answer details beside the conversation on wide displays": {
@@ -2832,6 +2906,11 @@
     "settings.js"
    ]
   },
+  "List the key dates in this document": {
+   "where": [
+    "overlay-home.js"
+   ]
+  },
   "Listening… words appear a second or two after they're spoken.": {
    "where": [
     "meetings.js"
@@ -2847,6 +2926,11 @@
   "Live scores · ESPN": {
    "where": [
     "hub-web.js"
+   ]
+  },
+  "Loading chats…": {
+   "where": [
+    "chat-history.js"
    ]
   },
   "Loading clips…": {
@@ -2867,6 +2951,11 @@
   "Loading tools…": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Loading your day…": {
+   "where": [
+    "overlay-home.js"
    ]
   },
   "Loading…": {
@@ -3019,6 +3108,11 @@
     "index.html"
    ]
   },
+  "Matches": {
+   "where": [
+    "chat-history.js"
+   ]
+  },
   "Max battery saver": {
    "where": [
     "settings.js"
@@ -3098,6 +3192,11 @@
   "More chat options": {
    "where": [
     "hub.js"
+   ]
+  },
+  "More options for {title}": {
+   "where": [
+    "chat-history.js"
    ]
   },
   "Morning briefing": {
@@ -3187,6 +3286,7 @@
   },
   "New chat": {
    "where": [
+    "chat-history.js",
     "hub.js"
    ]
   },
@@ -3225,6 +3325,11 @@
     "app.js"
    ]
   },
+  "Next meeting": {
+   "where": [
+    "overlay-home.js"
+   ]
+  },
   "Next page": {
    "where": [
     "capyshield.js"
@@ -3261,6 +3366,11 @@
     "app-status.js"
    ]
   },
+  "No chats match “{query}”.": {
+   "where": [
+    "chat-history.js"
+   ]
+  },
   "No lines match.": {
    "where": [
     "meetings.js"
@@ -3279,11 +3389,6 @@
   "No matching clips.": {
    "where": [
     "features.js"
-   ]
-  },
-  "No matching saved conversations.": {
-   "where": [
-    "hub.js"
    ]
   },
   "No matching setting found. Try a setting name such as brightness or volume.": {
@@ -3329,11 +3434,6 @@
   "No results": {
    "where": [
     "toolsview.js"
-   ]
-  },
-  "No saved conversations.": {
-   "where": [
-    "hub.js"
    ]
   },
   "No saved layouts yet. Arrange your windows, then save.": {
@@ -3452,6 +3552,11 @@
     "settings.js"
    ]
   },
+  "Nothing coming up. Meetings, promises and what you worked on show up here.": {
+   "where": [
+    "overlay-home.js"
+   ]
+  },
   "Nothing saved yet.": {
    "where": [
     "settings.js"
@@ -3465,6 +3570,11 @@
   "Nothing yet. Try telling Capy “remember that I prefer metric units” or “my team is the Lakers”.": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Now": {
+   "where": [
+    "overlay-home.js"
    ]
   },
   "Off. No AI app can search Capy.": {
@@ -3557,7 +3667,6 @@
    "where": [
     "app.js",
     "hub-routing.js",
-    "hub.js",
     "settings.js"
    ]
   },
@@ -3599,6 +3708,11 @@
   "Open navigation": {
    "where": [
     "index.html"
+   ]
+  },
+  "Open promises": {
+   "where": [
+    "overlay-home.js"
    ]
   },
   "Open public plugin library": {
@@ -3651,6 +3765,11 @@
     "meetings.js"
    ]
   },
+  "Open this chat and close the current branches?": {
+   "where": [
+    "chat-history.js"
+   ]
+  },
   "Open your reminders and morning briefing.": {
    "where": [
     "index.html"
@@ -3659,6 +3778,11 @@
   "Open {name}": {
    "where": [
     "hub-routing.js"
+   ]
+  },
+  "Opened “{title}”.": {
+   "where": [
+    "chat-history.js"
    ]
   },
   "Opening tool…": {
@@ -3714,6 +3838,11 @@
   "Passphrase": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Past chats": {
+   "where": [
+    "chat-history.js"
    ]
   },
   "Past meetings": {
@@ -3803,11 +3932,6 @@
     "settings.js"
    ]
   },
-  "Permanently delete this saved conversation?": {
-   "where": [
-    "hub.js"
-   ]
-  },
   "Permanently delete this snapshot?": {
    "where": [
     "app-status.js"
@@ -3838,6 +3962,11 @@
     "filefix.js"
    ]
   },
+  "Pin": {
+   "where": [
+    "chat-history.js"
+   ]
+  },
   "Pin answer": {
    "where": [
     "hub-conversation.js"
@@ -3846,6 +3975,16 @@
   "Pin or unpin (Alt+P)": {
    "where": [
     "features.js"
+   ]
+  },
+  "Pin, rename or delete": {
+   "where": [
+    "chat-history.js"
+   ]
+  },
+  "Pinned": {
+   "where": [
+    "chat-history.js"
    ]
   },
   "Pinned answers": {
@@ -4067,6 +4206,11 @@
     "hub-conversation.js"
    ]
   },
+  "Proofread this text": {
+   "where": [
+    "overlay-home.js"
+   ]
+  },
   "Protect outgoing data": {
    "where": [
     "app-status.js"
@@ -4220,6 +4364,11 @@
     "hub-routing.js"
    ]
   },
+  "Recent": {
+   "where": [
+    "chat-history.js"
+   ]
+  },
   "Recent activity": {
    "where": [
     "hub.js"
@@ -4228,6 +4377,11 @@
   "Recent feedback": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Recent moments": {
+   "where": [
+    "overlay-home.js"
    ]
   },
   "Recheck and preview exact request": {
@@ -4307,6 +4461,7 @@
   },
   "Remove": {
    "where": [
+    "hub-conversation.js",
     "hub.js",
     "settings.js"
    ]
@@ -4369,6 +4524,7 @@
   },
   "Remove window context": {
    "where": [
+    "hub-conversation.js",
     "hub.js"
    ]
   },
@@ -4389,6 +4545,7 @@
   },
   "Rename": {
    "where": [
+    "chat-history.js",
     "filefix.js"
    ]
   },
@@ -4643,11 +4800,6 @@
     "settings.js"
    ]
   },
-  "Save current chat": {
-   "where": [
-    "hub.js"
-   ]
-  },
   "Save filter": {
    "where": [
     "app.js"
@@ -4678,29 +4830,9 @@
     "settings.js"
    ]
   },
-  "Save this chat or open a saved one": {
-   "where": [
-    "hub.js"
-   ]
-  },
   "Save to": {
    "where": [
     "settings.js"
-   ]
-  },
-  "Saved chat deleted.": {
-   "where": [
-    "hub.js"
-   ]
-  },
-  "Saved chats": {
-   "where": [
-    "hub.js"
-   ]
-  },
-  "Saved chats, Temporary chat and answer details": {
-   "where": [
-    "hub.js"
    ]
   },
   "Saved clipboard image": {
@@ -4818,6 +4950,7 @@
     "app.js",
     "features.js",
     "index.html",
+    "overlay-home.js",
     "settings.js",
     "ui.js"
    ]
@@ -4875,6 +5008,11 @@
   "Search again or choose All clips.": {
    "where": [
     "features.js"
+   ]
+  },
+  "Search chats": {
+   "where": [
+    "chat-history.js"
    ]
   },
   "Search clipboard": {
@@ -4936,11 +5074,6 @@
    "where": [
     "features.js",
     "settings.js"
-   ]
-  },
-  "Search saved chats": {
-   "where": [
-    "hub.js"
    ]
   },
   "Search saved snapshots or use Rewind to revisit a moment.": {
@@ -5020,6 +5153,11 @@
     "settings.js"
    ]
   },
+  "See all": {
+   "where": [
+    "overlay-home.js"
+   ]
+  },
   "See how much time you spent in each app and website this week.": {
    "where": [
     "index.html"
@@ -5060,9 +5198,19 @@
     "hub.js"
    ]
   },
+  "Send or clear your draft before asking a suggested question.": {
+   "where": [
+    "overlay-home.js"
+   ]
+  },
   "Send or clear your draft before starting another question.": {
    "where": [
     "hub-conversation.js"
+   ]
+  },
+  "Send or clear your draft first.": {
+   "where": [
+    "overlay-home.js"
    ]
   },
   "Send to Apple Notes": {
@@ -5180,6 +5328,11 @@
     "filefix.js",
     "hub-routing.js",
     "settings.js"
+   ]
+  },
+  "Show or hide your past chats": {
+   "where": [
+    "hub.js"
    ]
   },
   "Show window previews": {
@@ -5367,11 +5520,6 @@
     "features.js"
    ]
   },
-  "Start a regular new chat before opening a saved conversation.": {
-   "where": [
-    "hub.js"
-   ]
-  },
   "Start again": {
    "where": [
     "features.js"
@@ -5455,9 +5603,34 @@
     "settings.js"
    ]
   },
+  "Suggested questions": {
+   "where": [
+    "overlay-home.js"
+   ]
+  },
   "Summarize": {
    "where": [
     "hub.js"
+   ]
+  },
+  "Summarize this document": {
+   "where": [
+    "overlay-home.js"
+   ]
+  },
+  "Summarize this page": {
+   "where": [
+    "overlay-home.js"
+   ]
+  },
+  "Summarize this thread": {
+   "where": [
+    "overlay-home.js"
+   ]
+  },
+  "Summarize this window": {
+   "where": [
+    "overlay-home.js"
    ]
   },
   "Summarize this window.": {
@@ -5535,6 +5708,11 @@
     "hub.js"
    ]
   },
+  "Temporary chat and answer details": {
+   "where": [
+    "hub.js"
+   ]
+  },
   "Temporary chat ended.": {
    "where": [
     "hub.js"
@@ -5543,6 +5721,11 @@
   "Temporary chat uses the local model without saved chats, web lookups, or learning.": {
    "where": [
     "hub.js"
+   ]
+  },
+  "Temporary chats aren’t kept here.": {
+   "where": [
+    "chat-history.js"
    ]
   },
   "Test voice": {
@@ -5568,6 +5751,11 @@
   "Text to type": {
    "where": [
     "snippets.js"
+   ]
+  },
+  "That chat is no longer available.": {
+   "where": [
+    "chat-history.js"
    ]
   },
   "That didn’t work. Try again.": {
@@ -5735,11 +5923,6 @@
     "filefix.js"
    ]
   },
-  "Title": {
-   "where": [
-    "hub.js"
-   ]
-  },
   "Title Case": {
    "where": [
     "filefix.js"
@@ -5753,6 +5936,11 @@
   "To Do": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Today": {
+   "where": [
+    "overlay-home.js"
    ]
   },
   "Toggle captions for live audio.": {
@@ -5788,7 +5976,7 @@
   },
   "Transcript copied.": {
    "where": [
-    "hub.js"
+    "chat-history.js"
    ]
   },
   "Transfer files to another device.": {
@@ -5969,6 +6157,12 @@
     "features.js"
    ]
   },
+  "Unlock": {
+   "where": [
+    "chat-history.js",
+    "overlay-home.js"
+   ]
+  },
   "Unlock Capy": {
    "where": [
     "hub-voice.js"
@@ -5999,9 +6193,24 @@
     "settings.js"
    ]
   },
+  "Unlock Capy to change your chats.": {
+   "where": [
+    "chat-history.js"
+   ]
+  },
   "Unlock Capy to see recent meetings and copies.": {
    "where": [
     "hub.js"
+   ]
+  },
+  "Unlock Capy to see your meetings, promises and recent moments.": {
+   "where": [
+    "overlay-home.js"
+   ]
+  },
+  "Unlock Capy to see your past chats.": {
+   "where": [
+    "chat-history.js"
    ]
   },
   "Unlock duration in minutes": {
@@ -6022,6 +6231,11 @@
   "Unlock with {method}": {
    "where": [
     "ui.js"
+   ]
+  },
+  "Unpin": {
+   "where": [
+    "chat-history.js"
    ]
   },
   "Unpin answer": {
@@ -6047,6 +6261,11 @@
   "Until Windows locks or restarts": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Until {time}": {
+   "where": [
+    "overlay-home.js"
    ]
   },
   "Untitled meeting": {
@@ -6176,11 +6395,6 @@
     "ui.js"
    ]
   },
-  "Wait for the current reply before saving.": {
-   "where": [
-    "hub.js"
-   ]
-  },
   "Waiting for a capturable window.": {
    "where": [
     "app-status.js"
@@ -6256,6 +6470,11 @@
     "settings.js"
    ]
   },
+  "What are the key points on this page?": {
+   "where": [
+    "overlay-home.js"
+   ]
+  },
   "What are the main points I should know from this window?": {
    "where": [
     "hub.js"
@@ -6264,6 +6483,26 @@
   "What Capy records now": {
    "where": [
     "settings.js"
+   ]
+  },
+  "What did I promise?": {
+   "where": [
+    "overlay-home.js"
+   ]
+  },
+  "What did I work on today?": {
+   "where": [
+    "overlay-home.js"
+   ]
+  },
+  "What does this code do?": {
+   "where": [
+    "overlay-home.js"
+   ]
+  },
+  "What should I know about this window?": {
+   "where": [
+    "overlay-home.js"
    ]
   },
   "What to do": {
@@ -6402,6 +6641,11 @@
     "settings.js"
    ]
   },
+  "With {window}": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "words-with-hyphens": {
    "where": [
     "filefix.js"
@@ -6437,8 +6681,14 @@
     "filefix.js"
    ]
   },
+  "Yesterday": {
+   "where": [
+    "chat-history.js"
+   ]
+  },
   "You": {
    "where": [
+    "chat-history.js",
     "meetings.js"
    ]
   },
@@ -6458,9 +6708,19 @@
     "settings.js"
    ]
   },
+  "Your chats show up here after Capy answers.": {
+   "where": [
+    "chat-history.js"
+   ]
+  },
   "Your clipboard history is empty.": {
    "where": [
     "features.js"
+   ]
+  },
+  "Your day couldn’t be loaded.": {
+   "where": [
+    "overlay-home.js"
    ]
   },
   "Your files are locked. Unlock Capy to ask about them.": {
@@ -6487,6 +6747,18 @@
    "where": [
     "aiaccess.js"
    ]
+  },
+  "{count} min ago": {
+   "where": [
+    "overlay-home.js"
+   ],
+   "plural": "{count} min ago"
+  },
+  "{count} other person": {
+   "where": [
+    "overlay-home.js"
+   ],
+   "plural": "{count} other people"
   },
   "{count} result": {
    "where": [

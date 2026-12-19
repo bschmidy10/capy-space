@@ -197,10 +197,10 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
         <p class="home-lede">${TH("Ask about your screen, your files or anything you saw earlier.")}</p>
         <div class="chat-toolbar">
           <select class="hkrec" id="chatBranches" aria-label="${TH("Switch conversation branch")}" hidden></select>
+          <button class="btn sm chat-tool" id="chatHistoryToggle" type="button" aria-controls="chatHistory" aria-expanded="false" title="${TH("Show or hide your past chats")}">${icon("chats")}<span class="chat-tool-label">${TH("Chats")}</span></button>
           <button class="btn sm chat-tool" id="chatNew" type="button" aria-label="${TH("New chat")}" title="${TH("New chat")}">${icon("compose")}<span class="chat-tool-label">${TH("New chat")}</span></button>
-          <button class="btn sm chat-tool ib" id="chatMore" type="button" popovertarget="chatMoreMenu" aria-label="${TH("More chat options")}" title="${TH("Saved chats, Temporary chat and answer details")}">${icon("more")}</button>
+          <button class="btn sm chat-tool ib" id="chatMore" type="button" popovertarget="chatMoreMenu" aria-label="${TH("More chat options")}" title="${TH("Temporary chat and answer details")}">${icon("more")}</button>
           <div class="answer-options chat-more-menu" id="chatMoreMenu" popover="auto" role="group" aria-label="${TH("Chat options")}">
-            <button type="button" id="chatArchiveOpen" title="${TH("Save this chat or open a saved one")}">${icon("archive")}${TH("Saved chats")}</button>
             <button type="button" id="chatTemporary" aria-pressed="${hub.temporary}" title="${TH("Chat without saving, web lookups or learning")}">${icon("incognito")}${TH("Temporary chat")}</button>
             <button type="button" id="chatDetailsToggle" class="chat-details-toggle" aria-controls="chatDetails" aria-expanded="false" title="${TH("Model, window and sources for each answer")}">${icon("details")}${TH("Answer details")}</button>
           </div>
@@ -212,7 +212,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
       ${localItem ? "" : `<div class="composer-drop-hint" aria-hidden="true">${icon("attach")}Drop an image here</div>`}
       ${localItem ? '<div id="localItemChip"><span id="localItemLabel" data-item-label>Local attachment</span><button class="btn sm" type="button" aria-label="Remove attachment">Remove</button></div>' : ""}
       ${localItem ? "" : `<div id="hubimg" class="composer-attachment" hidden></div>
-      <div id="windowContextChip" hidden>
+      <div id="windowContextChip" hidden>${icon("screen", "window-context-icon")}
         <div class="window-context-label"><b id="windowContextLabel"></b><span>${TH("Included for the next message")}</span></div>
         <button type="button" class="btn sm" aria-label="${TH("Remove window context")}">${TH("Remove")}</button>
       </div>
@@ -300,15 +300,16 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   const details = mountChatDetails();
   const followConversation = watchConversationScroll(() => { details.dispose(); disposeImageQueue(); });
   q.openWindowContext = windowContext.choose;
+  q.refreshWindowContext = windowContext.refresh;
   $("#hubscr").hidden = hub.temporary || !!hub.image;
   renderConv();
+  if (typeof mountChatHistory === "function") mountChatHistory(main.querySelector(".conversation-home"), revision);
   if (typeof mountOverlayDashboard === "function") mountOverlayDashboard(main.querySelector(".conversation-home"), revision);
   q.focus();
   // The ⋯ menu closes once one of its commands runs, so focus moves to what the command opened.
   $("#chatMoreMenu").addEventListener("click", event => {
     if (event.target.closest("button") && event.target.closest("#chatMoreMenu")) $("#chatMoreMenu").hidePopover();
   });
-  $("#chatArchiveOpen").onclick = showChatArchive;
   $("#chatNew").onclick = () => {
     if (hub.branches.length && !confirm(T("Start a new chat and close the current branches?"))) return;
     hub.branches.forEach(branch => branch.forEach(stopLive));
@@ -324,11 +325,13 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     if (hub.temporary) { discardChatFrom(0); setImage(null); hub.draft = q.value = ""; }
     windowContext.clear();
     hub.temporary = !hub.temporary;
+    windowContext.suggest();
     $("#chatTemporary").setAttribute("aria-pressed", String(hub.temporary));
     $("#hubscr").hidden = hub.temporary || !!hub.image;
     updateDraftSourcePolicy();
     attachmentStatus.textContent = hub.temporary ? T("Temporary chat uses the local model without saved chats, web lookups, or learning.") : T("Temporary chat ended.");
     renderConv();
+    if (typeof redrawChatHistory === "function") redrawChatHistory();
     q.focus({preventScroll:true});
   };
   $("#chatBranches").onchange = event => {
@@ -361,10 +364,13 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     attachmentStatus.textContent = "";
     const image = hub.image;
     const source = image ? null : windowContext.selected();
+    const shown = image ? null : windowContext.label();
+    const context = {hint: image || source ? null : windowContext.hint(),
+      label: shown ? `${shown.app} · ${shown.title}` : ""};
     windowContext.clear();
     if (image) setImage(null);
     hub.draft = q.value = "";
-    handle(t, hub.mode, false, image, source);
+    handle(t, hub.mode, false, image, source, context);
     if (q.isConnected) {
       followConversation();
       q.focus({preventScroll: true});
@@ -559,7 +565,8 @@ function updateDraftSourcePolicy() {
   const shield = $("#shieldIndicator")?.dataset.state || "unknown";
   let label = "On-device model";
   if (hub.temporary) label += ". Temporary chat";
-  else if ($("#windowContextChip")?.hidden === false) label += ". Selected window included";
+  else if ($("#windowContextChip")?.dataset.state === "selected") label += ". Selected window included";
+  else if ($("#windowContextChip")?.dataset.state === "suggested") label += ". Questions about the screen use the window shown";
   else if (shield === "unknown") label += ". Web access unverified";
   else if (shield === "on") label += ". Shield restricts web lookups";
   else if (hub.web) label += ". Web sources requested";
@@ -640,6 +647,7 @@ function setImage(dataUrl, name = "") {
     $("#hubatt").focus();
   });
   if ($("#hubscr")) $("#hubscr").hidden = hub.temporary || !!dataUrl;
+  $("#hubq")?.refreshWindowContext?.();
   updateDraftSourcePolicy();
   syncSendButton();
 }
@@ -656,6 +664,7 @@ function failedReply(msg, error, question, mode, image = null) {
 }
 
 function discardChatFrom(index) {
+  if (index === 0 && typeof chatIds !== "undefined") chatIds.delete(hub.chat);  // what follows is a new chat
   for (const message of hub.chat.splice(index)) {
     message.request?.abort();
     stopLive(message);
@@ -669,13 +678,13 @@ window.syncCapyChatAccess = (unlocked, force = false) => {
   chatUnlocked = unlocked;
   if (!revoke) return;
   window.dispatchEvent(new Event("capy-window-context-revoked"));
-  $("#chatArchiveDialog")?.close();
   $("#capySourcePassage")?.close();
   window.clearCapyWorkspaceFilters?.();
   hub.branches.forEach(branch => branch.forEach(stopLive));
   hub.branches = [];
   if (hub.image) setImage(null);
   const first = hub.chat.findIndex(message => message.privateContext || message.pending);
+  if (typeof refreshChatHistory === "function") refreshChatHistory();
   if (first < 0) { renderConv(); return; }
   ++_voice.gen;
   _voice.audio?.pause();
@@ -683,95 +692,6 @@ window.syncCapyChatAccess = (unlocked, force = false) => {
   // Drop follow-ups too, since Capy may have used the private reply as model context.
   discardChatFrom(hub.chat[first].role === "assistant" ? Math.max(0, first - 1) : first);
 };
-
-async function showChatArchive() {
-  if ($("#chatArchiveDialog")) return;
-  const dialog = document.createElement("dialog");
-  dialog.id = "chatArchiveDialog";
-  dialog.setAttribute("aria-labelledby", "chatArchiveTitle");
-  dialog.innerHTML = `<div class="chat-details-heading"><h2 id="chatArchiveTitle">${TH("Saved chats")}</h2>
-    <button class="btn sm" type="button" data-close>${TH("Close")}</button></div>
-    <form><label>${TH("Title")} <input class="hkrec" name="title" maxlength="100" required></label>
-      <button class="btn" type="submit">${TH("Save current chat")}</button></form>
-    <label>${TH("Search saved chats")} <input type="search" class="hkrec" maxlength="200"></label>
-    <p class="muted" role="status"></p><ul class="chat-detail-sources"></ul>`;
-  const form = dialog.querySelector("form"), list = dialog.querySelector("ul");
-  const status = dialog.querySelector("[role=status]");
-  form.hidden = hub.temporary || !hub.chat.some(message => message.role === "assistant" && message.content);
-  dialog.querySelector("[data-close]").onclick = () => dialog.close();
-  dialog.addEventListener("close", () => dialog.remove(), {once:true});
-  document.body.append(dialog);
-  dialog.showModal();
-  const active = () => dialog.isConnected && dialog.open;
-  const search = dialog.querySelector('input[type="search"]');
-  let loadVersion = 0;
-  async function loadList() {
-    const version = ++loadVersion;
-    const query = search.value.trim();
-    const chats = await api("/api/chat-archive" + (query ? "?q=" + encodeURIComponent(query) : ""));
-    if (!active() || version !== loadVersion || query !== search.value.trim()) return;
-    list.innerHTML = chats.map(chat => `<li><b>${esc(chat.title)}</b>
-      <div class="chat-detail-actions">
-      <button type="button" class="btn sm" data-action="open" data-id="${esc(chat.id)}">${TH("Open")}</button>
-      <button type="button" class="btn sm" data-action="copy" data-id="${esc(chat.id)}">${TH("Copy transcript")}</button>
-      <button type="button" class="btn sm" data-action="delete" data-id="${esc(chat.id)}">${TH("Delete")}</button></div></li>`).join("");
-    if (!chats.length) list.innerHTML = `<li>${query ? TH("No matching saved conversations.") : TH("No saved conversations.")}</li>`;
-  }
-  search.addEventListener("input", debounce(() => loadList().catch(() => { if (active()) status.textContent = T("Couldn’t search saved chats."); }), 220));
-  form.addEventListener("submit", async event => {
-    event.preventDefault();
-    if (hub.temporary) return;
-    if (hub.chat.some(message => message.pending)) {
-      status.textContent = T("Wait for the current reply before saving.");
-      return;
-    }
-    const button = form.querySelector("button");
-    button.disabled = true;
-    try {
-      const messages = hub.chat.map(({role, content}) => ({role, content}));
-      await api("/api/chat-archive", {action:"save", title:form.elements.title.value, messages});
-      form.reset();
-      status.textContent = T("Chat saved.");
-      await loadList();
-    } catch { status.textContent = T("Couldn’t save this chat."); }
-    finally { button.disabled = false; }
-  });
-  list.addEventListener("click", async event => {
-    const button = event.target.closest("[data-action]");
-    if (!button || !active()) return;
-    const {action, id} = button.dataset;
-    if (action === "open" && (hub.chat.length || hub.temporary)) {
-      status.textContent = T("Start a regular new chat before opening a saved conversation.");
-      return;
-    }
-    if (action === "delete" && !confirm(T("Permanently delete this saved conversation?"))) return;
-    button.disabled = true;
-    try {
-      if (action === "delete") {
-        await api("/api/chat-archive", {action, id});
-        status.textContent = T("Saved chat deleted.");
-        await loadList();
-        return;
-      }
-      const chat = await api("/api/chat-archive?id=" + encodeURIComponent(id));
-      if (!active()) return;
-      if (action === "copy") {
-        const text = chat.messages.map(message => (message.role === "user" ? "You: " : "Capy: ") + message.content).join("\n\n");
-        await navigator.clipboard.writeText(text);
-        status.textContent = T("Transcript copied.");
-        return;
-      }
-      if (hub.chat.length) return;
-      hub.chat.push(...chat.messages.map(message => ({...message, privateContext:true})));
-      dialog.close();
-      renderConv();
-      $("#hubq")?.focus({preventScroll:true});
-    } catch { status.textContent = T("Couldn’t complete that saved chat action."); }
-    finally { button.disabled = false; }
-  });
-  try { await loadList(); }
-  catch { if (active()) status.textContent = T("Couldn’t load saved chats."); }
-}
 
 async function handleVision(q, image) {
   const msg = { role: "assistant", content: "", html: `<span class="spinner"></span>Reading the image…`, via: "Vision",
@@ -799,6 +719,7 @@ async function finishAnswer(msg, run, q, mode, image, readAloud) {
       if ($("#chatAnnouncement")) $("#chatAnnouncement").textContent = stopped ? T("Reply stopped.") : T("Capy’s reply is ready.");
       if (!stopped && readAloud) speak(msg.spoken || msg.content);
     }
+    if (hub.chat.includes(msg) && typeof keepCurrentChat === "function") keepCurrentChat();
     const reply = String(msg.spoken || msg.content || "").slice(0, 400);
     islandPost(!stopped && !msg.retry && reply.trim() && hub.chat.includes(msg) ? "answer-done:" + reply : "answer-end");
   }

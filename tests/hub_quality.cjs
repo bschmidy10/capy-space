@@ -9,7 +9,7 @@ const url = "http://capy-fixture.invalid/";
 const get = (page, id) => page.locator("#" + id);
 const textIs = async (page, selector, snippet) =>
   page.locator(selector).filter({hasText:snippet}).first().waitFor();
-// Saved chats, Temporary chat and Answer details live in the chat toolbar's ⋯ menu.
+// Temporary chat and Answer details live in the chat toolbar's ⋯ menu.
 const fromMenu = async (page, id, key = "Enter") => {
   await get(page, "chatMore").click();
   await get(page, "chatMoreMenu").waitFor();
@@ -129,7 +129,7 @@ async function temporaryAndBranches(page) {
   });
   await fromMenu(page, "chatTemporary");
   assert.equal(await get(page, "chatTemporary").getAttribute("aria-pressed"), "true");
-  assert.equal(await get(page, "chatArchiveOpen").isDisabled(), true);
+  assert.equal(await page.locator("#chatArchiveOpen").count(), 0, "Past chats are in the Chats sidebar, not the ⋯ menu");
   await page.evaluate(() => handle("remember that this is disposable", "create"));
   assert.equal(await page.evaluate(() => requestProbe.temporary), true);
   assert.equal(await page.evaluate(() => requestProbe.web), false);
