@@ -20,7 +20,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
     private let messageButton = NSButton(title: "", target: nil, action: nil)
     private let hint = NSTextField(labelWithString: ClipboardMenuView.defaultHint)
     private static let defaultHint = "↩ Copy    ⌘1 Paste    ⇧ Plain    ⌥P Pin    ⌥S Stack"
-    private let imagesButton = NSButton(title: "Save copied images too…", target: nil, action: nil)
+    private let imagesButton = NSButton(title: "Copied images aren’t saved. Turn on in Clipboard settings…", target: nil, action: nil)
     private var scrollHeight: NSLayoutConstraint!
 
     private var entries: [ClipboardEntry] = []
@@ -97,6 +97,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         messageButton.target = self
         messageButton.action = #selector(openClipboard)
         messageButton.bezelStyle = .rounded
+        messageButton.controlSize = .small
         hint.font = .systemFont(ofSize: 10.5)
         hint.textColor = .tertiaryLabelColor
         imagesButton.target = self

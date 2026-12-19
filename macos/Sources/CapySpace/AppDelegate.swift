@@ -356,6 +356,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     private func handle(_ url: URL) {
+        if let mode = MenuBarHub.linkMode(from: url.absoluteString) {  // capy://menubar[/clipboard]
+            if let button = statusItem?.button, let popover = statusPopover, !popover.isShown {
+                popover.toggle(from: button, mode: mode == "clipboard" ? .clipboard : .hub)
+            }
+            return
+        }
         if let view = WidgetLink.view(from: url.absoluteString) {  // a desktop widget opening one of Capy's pages
             overlay?.show(view: view)
             return
@@ -702,6 +708,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         add(advanced, "Remove Capy Space from This Mac…", #selector(removeCapy))
         menu.addItem(.separator())
         add(menu, "Quit Capy Space", #selector(quit), key: "q")
+        // Symbols beside the everyday commands, as in macOS's own menus, so they're found at a glance.
+        let symbols = ["Open Capy Space": "macwindow", "Ask Capy…": "sparkles", "Click to Do": "cursorarrow.rays",
+                       "Keep Awake": "cup.and.saucer", "Take Screenshot": "camera.viewfinder",
+                       "Scrolling Screenshot": "arrow.down.doc", "Window Layouts": "rectangle.split.2x1",
+                       "All Tools": "square.grid.2x2", "Open as Window": "macwindow.on.rectangle",
+                       "Dock as Side Panel": "sidebar.right", "Pause screen history": "pause.circle",
+                       "Settings…": "gearshape", "Check for Updates…": "arrow.triangle.2.circlepath"]
+        for item in menu.items {
+            if let name = symbols[item.title] { item.image = NSImage(systemSymbolName: name, accessibilityDescription: nil) }
+        }
 
         statusMenu = menu
         statusItem = item
@@ -877,7 +893,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private func rebuildAllToolsMenu() {
         guard let menu = allToolsMenu, let tools = hubTools else { return }
         menu.removeAllItems()
-        allToolsTiles = tools.tiles
+        allToolsTiles = tools.menuTiles
         for (index, tile) in allToolsTiles.enumerated() {
             let item = NSMenuItem(title: tile.name, action: #selector(allToolsPicked(_:)), keyEquivalent: "")
             item.target = self
@@ -909,6 +925,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         case .captions: captions?.toggle()
         case .meetings: overlay?.show(view: "meetings")
         case .history: overlay?.show(view: "timeline")
+        case .images: overlay?.show(view: "create")
         case .tool(let id):
             if !ToolboxHub.shared.hasHandler(id), !tile.page.isEmpty {
                 overlay?.show(view: tile.page)
@@ -1291,6 +1308,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         } else {
             pauseItem?.title = paused ? "Resume screen history" : "Pause screen history"
         }
+        pauseItem?.image = NSImage(systemSymbolName: paused ? "play.circle" : "pause.circle", accessibilityDescription: nil)
     }
 
     @objc private func quit() { NSApp.terminate(nil) }

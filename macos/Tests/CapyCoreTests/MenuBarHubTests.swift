@@ -35,9 +35,11 @@ final class MenuBarHubTests: XCTestCase {
         let rows = try XCTUnwrap(MenuBarHub.toolRows(reply))
         let core = MenuBarHub.coreTiles(clickToDo: HotkeySpec("ctrl+option+q"), captions: nil)
         let tiles = MenuBarHub.tiles(tools: rows, core: core)
-        XCTAssertEqual(tiles.map(\.id), ["clicktodo", "snippets", "screenshot", "captions", "meetings", "history", "new-tool"])
+        XCTAssertEqual(tiles.map(\.id), ["clicktodo", "snippets", "screenshot", "captions", "meetings", "history", "create", "new-tool"])
         XCTAssertEqual(tiles[0].shortcut, "⌃⌥Q")
         XCTAssertEqual(tiles[3].shortcut, "")
+        XCTAssertEqual(tiles[3].title, "Captions")
+        XCTAssertEqual(tiles[3].name, "Live Captions")
         // Click to Do switched off has no tile.
         XCTAssertFalse(MenuBarHub.coreTiles(clickToDo: nil, captions: nil).contains { $0.id == "clicktodo" })
     }
@@ -46,11 +48,18 @@ final class MenuBarHubTests: XCTestCase {
         let tiles = MenuBarHub.tiles(tools: MenuBarHub.knownTools,
                                      core: MenuBarHub.coreTiles(clickToDo: HotkeySpec("ctrl+option+q"), captions: HotkeySpec("ctrl+option+l")))
         XCTAssertEqual(tiles.count, 12)
+        XCTAssertFalse(tiles.contains { $0.id == "app-uninstaller" })  // rarely used: in the menu only
+        let menu = MenuBarHub.tiles(tools: MenuBarHub.knownTools, core: [], includeMenuOnly: true)
+        XCTAssertEqual(menu.last?.id, "app-uninstaller")
         let grid = MenuBarHub.grid(tiles)
         XCTAssertEqual(grid.map(\.count), [4, 4, 4])
         XCTAssertEqual(MenuBarHub.grid(Array(tiles.prefix(5))).map(\.count), [4, 1])
         XCTAssertTrue(MenuBarHub.grid([]).isEmpty)
-        for tile in tiles { XCTAssertNotEqual(tile.symbol, MenuBarHub.fallbackSymbol, tile.id) }
+        for tile in tiles {
+            XCTAssertNotEqual(tile.symbol, MenuBarHub.fallbackSymbol, tile.id)
+            // Fits under a 74 pt tile at 11 pt without truncating.
+            XCTAssertLessThanOrEqual(tile.title.count, 12, tile.id)
+        }
     }
 
     func testCacheRoundTripKeepsOnlyWhatTheGridReads() throws {
@@ -74,5 +83,15 @@ final class MenuBarHubTests: XCTestCase {
         XCTAssertEqual(MenuBarHub.keepAwakeStatus(["active": true, "manual": ["until": 0]], now: now, format: format), "On")
         XCTAssertEqual(MenuBarHub.keepAwakeStatus(["active": true, "manual": ["until": 4_600]], now: now, format: format), "Until t4600")
         XCTAssertEqual(MenuBarHub.keepAwakeStatus(["active": true, "manual": NSNull()], now: now, format: format), "By a rule")
+    }
+
+    func testMenuBarLinks() {
+        XCTAssertEqual(MenuBarHub.linkMode(from: "capy://menubar"), "hub")
+        XCTAssertEqual(MenuBarHub.linkMode(from: "capy://menubar/"), "hub")
+        XCTAssertEqual(MenuBarHub.linkMode(from: "CAPY://MenuBar/Clipboard"), "clipboard")
+        XCTAssertNil(MenuBarHub.linkMode(from: "capy://menubar/other"))
+        XCTAssertNil(MenuBarHub.linkMode(from: "capy://menubar?x=1"))
+        XCTAssertNil(MenuBarHub.linkMode(from: "capy://open/home"))
+        XCTAssertNil(MenuBarHub.linkMode(from: "https://menubar"))
     }
 }
