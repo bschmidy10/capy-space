@@ -192,8 +192,20 @@ async function checkOverlayConversation(page, shot) {
   assert.equal(await el("#chatMore").isVisible(), true);
   assert.equal(await el("#chatNew").isVisible(), false);
   assert.equal(await el("#hubsend").getAttribute("aria-disabled"), "true", "Send reads as unavailable before typing");
-  assert.equal(await el("body.side-collapsed").count(), 1);
+  // The overlay opens with the labeled sidebar, and its Ask Capy page gives the main tools sections of their own.
+  assert.equal(await el("body.side-collapsed").count(), 0);
   assert.equal(await el(".home-shortcuts").count(), 0);
+  for (const name of ["Tools","Recent copies"]) await page.getByRole("heading",{name,exact:true,level:2}).waitFor();
+  // At most five tools, none of them already in the sidebar.
+  const tiles = await el(".ov-tiles [data-ov-tool]").evaluateAll(t => t.map(b => b.dataset.ovTool));
+  assert.ok(tiles.length > 0 && tiles.length <= 5, String(tiles));
+  const sidebar = await el("#appNav [data-nav]").evaluateAll(b => b.map(n => n.dataset.nav));
+  assert.deepEqual(tiles.filter(id => sidebar.includes(id)), []);
+  // The docked side panel and the window keep Ask Capy as it was.
+  await page.evaluate(() => document.body.classList.add("mac-side-panel"));
+  assert.equal(await el(".ov-dash").isVisible(), false);
+  await page.evaluate(() => document.body.classList.remove("mac-side-panel"));
+  assert.equal(await el('#appNav [role="group"][aria-labelledby="navToolsLabel"] [data-nav]').count(), 5);
   assert.equal(await el("#chatDetails").isVisible(), false);
   assert.equal(await el("#chatDetailsToggle").isVisible(), false);
   const initial = await framing();
@@ -326,7 +338,7 @@ async function checkAccessibility(page, proof) {
   await el("#sideCollapse").press("Enter");
   await sample("Collapsed desktop rail");
   const rail = children(check("complementary","App navigation"));
-  for (const name of ["Ask Capy","Screen history","Files","Clipboard","Tools","Settings","Expand navigation"]) check("button",name,{},rail);
+  for (const name of ["Ask Capy","Screen history","Files","Clipboard","Snippets","Meeting notes","All tools","Settings","Expand navigation"]) check("button",name,{},rail);
   assert.equal(await el('#appNav [data-nav="files"] + button').getAttribute("data-nav"), "clipboard");
   await el('header [data-mode="ask"]').press("Enter");
   await sample("Ask mode");
@@ -343,7 +355,7 @@ async function checkAccessibility(page, proof) {
   assert.equal(check("combobox","Search mode").value.value,"Files");
   check("textbox","Search files",{focused:true});
   await el(".nav-trigger").press("Enter"); await sample("Navigation drawer");
-  modal("Navigation"); check("button","Ask Capy",{focused:true}); check("button","Tools");
+  modal("Navigation"); check("button","Ask Capy",{focused:true}); check("button","All tools");
   check("button","Close navigation");
   await page.keyboard.press("Escape"); await el("#navDrawer").waitFor({state:"hidden"});
   await el("#commandTrigger").press("Enter"); await el("#toolQuery").fill("nonexistentfixture");
