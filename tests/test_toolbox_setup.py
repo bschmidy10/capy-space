@@ -57,6 +57,7 @@ class TranslateTests(unittest.TestCase):
 class SetupTests(unittest.TestCase):
     def setUp(self):
         toolbox.load()
+        self.enterContext(patch.object(tempfile, "tempdir", None))  # another suite may leave it pointing at a removed folder
         self.mac = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.win = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
@@ -231,7 +232,8 @@ class SetupRoutes(unittest.TestCase):
                 inner.assertEqual(inner.request("POST", "toolbox/import", {"setup": doc, "parts": ["files"]})[0], 400)
 
         result = unittest.TestResult()
-        Routes().run(result)
+        with patch.object(tempfile, "tempdir", None):
+            Routes().run(result)
         self.assertEqual(result.errors + result.failures, [])
 
 
