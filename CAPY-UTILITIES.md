@@ -103,3 +103,22 @@ footer only once. On a Mac, Auto-scroll needs the Accessibility permission.
 Capy's own windows never appear in a shot or in screen sharing. With Capy Shield on, shots are saved but not copied
 to the clipboard. Turn screenshots, saving and the Clipboard history entry on or off in **Settings › Features &
 power**, and change the shortcuts in **Settings › Appearance & shortcuts**.
+
+## Window switcher (Mac)
+
+Hold **⌥** and press **Tab**. Every window appears with a preview, most recently used first, and the one you used
+before this one is already selected. Press **Tab** again (or the arrow keys) to move, and let go of **⌥** to switch to
+that window. A quick ⌥Tab with no pause just swaps back to the previous window, without the panel flashing up.
+
+- **⌥⇧Tab** starts from the other end, and **⌥`** shows only the front app's windows.
+- **⌥⇧←** or **⌥⇧→** snaps the chosen window to the left or right half, and **⌥⇧↑** fills the screen with it.
+- **⌥S** puts the window you started from on the left half and the chosen one on the right.
+- **⌥W** closes the chosen window, **⌥M** minimizes it, **⌥H** hides its app and **⌥Q** quits it. The switcher
+  stays open so you can keep tidying.
+- **Esc** closes the switcher without switching. You can also hover and click a window.
+
+Minimized windows and hidden apps' windows come after the ones on screen. Windows on other Spaces aren't listed yet.
+Switching needs **Accessibility**, as window snapping does. Previews need **Screen Recording**; without it, each tile
+shows the app's icon. Turn previews or minimized windows off in **Settings › Window snapping**, and change the keys or
+turn the switcher off in **Settings › Toolbox**. The keys only work while the switcher is open, and Capy only checks
+whether ⌥ is still held while it's open, so the switcher costs nothing the rest of the time.

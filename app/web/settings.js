@@ -269,6 +269,12 @@ function windowSnapSection(mac, prefs) {
       ${mac ? opt("mac_window_drag_snap", "Snap by dragging to a screen edge", "Drag a window by its title bar to an edge for a half, a corner for a quarter, the top to fill the screen.") : ""}
       ${opt("window_layouts_autorestore", "Put windows back when displays change", "When you plug in a set of displays with a saved layout, its windows go back where they were.")}
     </div>
+    ${mac ? `<h3 id="winSwitchTitle">Window switcher</h3>
+    <p class="muted" id="winSwitchHelp">Hold ⌥ and press Tab to see every window, then let go to switch. While it’s open, ⌥⇧← and ⌥⇧→ snap the chosen window to a half and ⌥S puts it beside the window you started from. Change the keys or turn it off in Toolbox.</p>
+    <div class="prefs" role="group" aria-labelledby="winSwitchTitle" aria-describedby="winSwitchHelp">
+      ${opt("mac_switcher_previews", "Show window previews", "Each window’s picture instead of its app icon. Needs Screen Recording for Capy Space.")}
+      ${opt("mac_switcher_offscreen", "Include minimized and hidden windows", "They come after the windows on screen.")}
+    </div>` : ""}
     <details class="pref-sub" id="snapLayoutsBox"><summary>Saved window layouts</summary>
       <div class="prefs"><div class="pref"><span class="pref-copy"><b>This set of displays</b><span class="muted" id="snapDisplays">One layout per set of displays.</span></span>
         <button type="button" class="btn" id="snapSaveLayout">Save layout for these displays</button></div></div>

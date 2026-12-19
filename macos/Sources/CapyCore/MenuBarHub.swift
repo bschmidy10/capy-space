@@ -65,6 +65,7 @@ public enum MenuBarHub {
         "scrollshot": "arrow.down.doc",
         "snippets": "text.cursor",
         "snap": "rectangle.split.2x1",
+        "switcher": "rectangle.stack",
         "filefix": "wand.and.stars",
         "dropshelf": "tray.and.arrow.down",
         "keep-awake": "cup.and.saucer",
@@ -73,13 +74,15 @@ public enum MenuBarHub {
     public static let fallbackSymbol = "wrench.and.screwdriver"
 
     /// Tools used too rarely for the grid: they stay in the menu's All Tools list.
-    public static let menuOnly: Set<String> = ["app-uninstaller"]
+    /// The window switcher is held-key driven (⌥Tab), so a tile would mostly take room from tools you click.
+    public static let menuOnly: Set<String> = ["app-uninstaller", "switcher"]
 
     /// Short names that fit under a 74 pt tile. Anything else uses its own name.
     public static let shortTitles: [String: String] = [
         "scrollshot": "Scrolling",
         "snippets": "Snippets",
         "snap": "Windows",
+        "switcher": "Switcher",
         "filefix": "File fixes",
         "dropshelf": "Drop shelf",
         "keep-awake": "Keep awake",
@@ -97,6 +100,8 @@ public enum MenuBarHub {
          "on": true, "label": "⌃⌥R", "page": "", "order": 41],
         ["id": "snap", "name": "Window snapping", "summary": "Snap windows to halves, thirds and corners, and keep layouts.",
          "on": true, "label": "Off", "page": "", "order": 60],
+        ["id": "switcher", "name": "Window switcher", "summary": "Hold ⌥ and press Tab to see every window with a preview, then let go to switch.",
+         "on": true, "label": "⌥Tab", "page": "", "order": 61],
         ["id": "filefix", "name": "Quick file fixes", "summary": "Shrink, resize and convert pictures, videos and PDFs, and rename files in bulk.",
          "on": true, "label": "Off", "page": "filefix", "order": 70],
         ["id": "dropshelf", "name": "Drop shelf", "summary": "Shake the pointer while dragging files to park them, then drag them out anywhere.",

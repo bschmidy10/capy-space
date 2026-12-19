@@ -69,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     /// Shake while dragging files (Toolbox "dropshelf").
     private var dropShelf: DropShelf?
     private var windowSnapper: WindowSnapper?
+    private var windowSwitcher: WindowSwitcher?
     private var windowLayoutsItem: NSMenuItem?
     private var companion: ActiveCompanion?
     private var menuBarIcon: MenuBarIcon?
@@ -1047,6 +1048,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         // Window snapping: its shortcuts are the Toolbox's ("snap.<id>"); this applies its other settings.
         windowSnapper?.apply(config: config)
+        windowSwitcher?.apply(config: config)
         windowLayoutsItem?.isHidden = windowSnapper?.settings.enabled != true
         return failed
     }
@@ -1100,12 +1102,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             overlay.deliver(snapper.report())
         }
         windowSnapper = snapper
+
+        // The window switcher (⌥Tab) snaps the window it has chosen through the same snapper.
+        let switcher = WindowSwitcher()
+        switcher.snapper = snapper
+        switcher.log = { [weak overlay] message in overlay?.log(message) }
+        switcher.onNeedsPermission = { [weak self] in self?.windowSnappingNeedsPermission(feature: "The window switcher") }
+        switcher.attach(to: ToolboxHub.shared)
+        switcher.apply(config: try? Data(contentsOf: paths.config))
+        windowSwitcher = switcher
     }
 
-    private func windowSnappingNeedsPermission() {
+    private func windowSnappingNeedsPermission(feature: String = "Window snapping") {
         let alert = NSAlert()
-        alert.messageText = "Window snapping needs Accessibility"
-        alert.informativeText = "To move other apps’ windows, allow Capy Space under System Settings → Privacy & Security → Accessibility. You can turn window snapping off in Capy’s Settings instead."
+        alert.messageText = "\(feature) needs Accessibility"
+        alert.informativeText = "To move and bring forward other apps’ windows, allow Capy Space under System Settings → Privacy & Security → Accessibility. You can turn \(feature.lowercased()) off in Capy’s Settings › Toolbox instead."
         alert.addButton(withTitle: "Open Settings")
         alert.addButton(withTitle: "Not Now")
         NSApp.activate(ignoringOtherApps: true)
