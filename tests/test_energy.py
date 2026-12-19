@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -80,17 +81,19 @@ class PowerStatusCache(unittest.TestCase):
 
 
 class ForegroundTracker(unittest.TestCase):
-    def run_tracker(self, calls, seconds=0.1):
-        stop = threading.Event()
-        timer = threading.Timer(seconds, stop.set)
-        timer.start()
+    def run_tracker(self, calls, ticks=10):
+        # Count the tracker's ticks instead of timing it: a wall-clock window made this flaky on a busy CI runner.
+        class Ticks(threading.Event):
+            left = ticks
+
+            def wait(self, timeout=None):
+                self.left -= 1
+                return self.left < 0
 
         def fg():
             calls.append(1)
             return {"title": "Doc", "app": "Pages", "hwnd": 1}
-        with patch.object(screenctx, "TRACK_SECONDS", 0.01):
-            screenctx.tracker(fg, stop, idle_seconds=lambda: 100)
-        timer.join()
+        screenctx.tracker(fg, Ticks(), idle_seconds=lambda: 100)
 
     def test_idle_skips_the_window_list_while_fresh(self):
         calls = []
@@ -98,7 +101,7 @@ class ForegroundTracker(unittest.TestCase):
         self.addCleanup(setattr, screenctx, "LAST", {})
         self.run_tracker(calls)
         self.assertEqual(1, len(calls))  # first look happens, then idle: not asked again while it's fresh
-        screenctx.LAST = {**screenctx.LAST, "ts": 0}
+        screenctx.LAST = {**screenctx.LAST, "ts": time.monotonic() - screenctx.SOURCE_AGE}
         self.run_tracker(calls)
         self.assertEqual(2, len(calls))  # stale: looks once more
 
