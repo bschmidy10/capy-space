@@ -190,7 +190,7 @@ function setCapyMood(mood, on) {
 }
 (() => {
   const image = document.querySelector(".brand-home img");
-  if (!image) return;
+  if (typeof image?.replaceWith !== "function") return;  // no brand image (headless fixtures with a stand-in DOM)
   const holder = document.createElement("span");
   holder.className = "brand-mood";
   holder.dataset.mood = "idle";
