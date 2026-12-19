@@ -274,8 +274,22 @@ def handle(handler, method, ctx):
     broker = BROKER
 
     def fail(code, message):
+        if raw is None:
+            handler.close_connection = True  # an unread body follows: don't reuse this connection
         return handler._json({"error": message}, code)
 
+    # Read a small body before any answer. Winsock resets a connection closed with request bytes unread, and the
+    # app would see that instead of the reason (myrecall's _deny_post does the same for the hub's routes).
+    raw = None
+    try:
+        length = int(handler.headers.get("Content-Length", 0))
+    except ValueError:
+        length = -1
+    if method == "POST" and 0 < length <= MAX_BODY and not handler.headers.get("Transfer-Encoding"):
+        try:
+            raw = handler.rfile.read(length)
+        except OSError:
+            return None
     if (broker is None or handler.client_address[0] != "127.0.0.1"
             or handler.headers.get("Host", "").partition(":")[0] not in ("127.0.0.1", "localhost")
             or handler.headers.get("Origin") or handler.headers.get("Cookie")
@@ -288,16 +302,12 @@ def handle(handler, method, ctx):
         return handler._json({"ok": True, "tools": list(TOOLS)})
     if method != "POST" or path.path != BASE + "/call":
         return fail(404, "Unknown endpoint.")
-    try:
-        length = int(handler.headers.get("Content-Length", 0))
-    except ValueError:
-        return fail(400, "Invalid length.")
-    if not 0 < length <= MAX_BODY or handler.headers.get("Transfer-Encoding"):
+    if raw is None or len(raw) != length:
         return fail(413, "Send a small JSON request.")
     if handler.headers.get_content_type() != "application/json":
         return fail(415, "Use application/json.")
     try:
-        client, tool, args = parse_call(json.loads(handler.rfile.read(length)))
+        client, tool, args = parse_call(json.loads(raw))
     except (ValueError, TypeError, UnicodeError, RecursionError) as e:
         return fail(400, str(e) if isinstance(e, ValueError) and not isinstance(e, json.JSONDecodeError) else "Invalid request.")
     request = broker.submit(client, tool, args)
