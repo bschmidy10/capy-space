@@ -620,7 +620,7 @@ async function showAgent(task = "") {
     <section class="recipes" id="agrecipesBox" aria-labelledby="agrecipesTitle" style="margin-top:16px" hidden><h2 id="agrecipesTitle" style="font-size:16px;margin:0 0 4px">${TH("Saved recipes")}</h2>
       <p class="muted">${TH("One click repeats a task that worked. Capy still asks before each change.")}</p>
       <div id="agrecipes" class="docs"></div></section>
-    <div id="agsteps" class="docs" style="margin-top:14px"></div></div>`;
+    <div id="agsteps" class="docs" style="margin-top:14px"></div><div id="agsaveBox"></div></div>`;
   const pane = $("#agsteps"), view = navRevision, recipeList = $("#agrecipes");
   const onPage = () => navRevision === view && $("#agsteps") === pane;
   const fastDelays = [0, 40, 120];
@@ -647,13 +647,15 @@ async function showAgent(task = "") {
       : `<div class="mrec on"><div class="muted" style="font-size:12px">Step ${s.steps.length} · ${esc(p.thought || "")}</div><b style="font-size:16px">${esc(p.describe)}</b>
          <div class="row" style="margin-top:10px"><button class="btn go" id="agyes">${TH("Approve")}</button><button class="btn" id="agskip">${TH("Skip")}</button><button class="btn danger" id="agno">${TH("Stop task")}</button></div></div>`;
     const tail = live && !p ? `<div class="muted"><span class="spinner"></span>${s.state === "acting" ? T("Running the approved step…") : T("Planning the next step…")}</div>`
-      : s.outcome ? `<div class="manswer" role="status">${s.outcome === "verified" ? "✓ " : ""}${esc(s.summary)}</div>` +
-        (s.outcome === "verified" && s.task ? `<form class="row recipe-save" id="agsave" style="margin-top:10px">
-          <label class="sr-only" for="agname">${TH("Recipe name")}</label>
-          <input id="agname" class="hkrec" style="flex:1;width:auto" maxlength="80" value="${esc(s.task.slice(0, 60))}">
-          <button class="btn" type="submit">${TH("Save as recipe")}</button><span class="muted" id="agsavemsg" role="status"></span></form>` : "")
+      : s.outcome ? `<div class="manswer" role="status">${s.outcome === "verified" ? "✓ " : ""}${esc(s.summary)}</div>`
       : !live && s.state !== "idle" ? `<div class="muted" role="status">${esc(s.steps.at(-1)?.result || s.state)}</div>` : "";
     pane.innerHTML = steps + card + tail;
+    // Kept out of #agsteps, so the run's conclusion stays the last thing in the step list.
+    const saveBox = $("#agsaveBox");
+    if (saveBox) saveBox.innerHTML = live ? "" : (s.outcome === "verified" && s.task ? `<form class="row recipe-save" id="agsave" style="margin-top:10px">
+          <label class="sr-only" for="agname">${TH("Recipe name")}</label>
+          <input id="agname" class="hkrec" style="flex:1;width:auto" maxlength="80" value="${esc(s.task.slice(0, 60))}">
+          <button class="btn" type="submit">${TH("Save as recipe")}</button><span class="muted" id="agsavemsg" role="status"></span></form>` : "");
     const decide = (approve, answer) => act("decide", { approve, answer, run_id: s.run_id, decision_id: p.id });
     $("#agyes")?.addEventListener("click", () => decide(true));
     $("#agskip")?.addEventListener("click", () => decide(false));
