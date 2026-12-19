@@ -55,6 +55,8 @@ def post(h, c, u, env, app):
         app.LOCK.lock()
         if env.selections:
             env.selections.discard()
+        if getattr(env, "pages", None):
+            env.pages.discard()  # pages from the browser extension
         __import__("screenctx").revoke_sources()
         return h._json({"locked": app.LOCK.required(env.cfg)})
     try:
@@ -64,6 +66,31 @@ def post(h, c, u, env, app):
         return h._json({"error": "Invalid content length."}, 400)
     if n < 0 or h.headers.get("Transfer-Encoding"):
         return h._deny_post(400, b'{"error":"Expected a fixed content length."}', "application/json")
+    if u.path.startswith("/api/browser-extension/"):  # Settings > Browser extension: its key
+        import browserpages
+        if n > 1024:
+            return h._deny_post(413, b'{"error":"Send no parameters."}', "application/json")
+        h.rfile.read(n)
+        if not env.utilities["unlocked"]():
+            return h._json({"locked": True, "error": "Unlock Capy to change the browser extension."}, 423)
+        try:
+            return h._json(browserpages.manage(u.path.removeprefix("/api/browser-extension/"),
+                                               {"port": env.cfg.get("web_port", 18200)}))
+        except LookupError as exc:
+            return h._json({"error": str(exc)}, 404)
+    if u.path == "/api/attachments/discard-page":
+        if h.headers.get_content_type() != "application/json" or not 0 < n <= 100:
+            return h._deny_post(413, b'{"error":"Expected a page id."}', "application/json")
+        try:
+            body = json.loads(h.rfile.read(n))
+        except (UnicodeError, ValueError, RecursionError):
+            body = None
+        page_id = body.get("id") if isinstance(body, dict) else None
+        if not isinstance(page_id, str) or not re.fullmatch(r"[0-9a-f]{32}", page_id):
+            return h._json({"error": "Invalid page id."}, 400)
+        if getattr(env, "pages", None):
+            env.pages.discard(page_id)
+        return h._json({"ok": True})
     if u.path == "/api/chat-archive":
         if h.headers.get_content_type() != "application/json" or not 0 < n <= chatarchive.MAX_REQUEST:
             return h._deny_post(413, b'{"error":"Choose a smaller conversation."}', "application/json")
@@ -108,7 +135,7 @@ def post(h, c, u, env, app):
             return h._json({"error": "Choose supported text or up to four local files under 8 MB each."}, 400)
     if u.path in ("/api/attachments/ask", "/api/attachments/compare"):
         return attachments.handle_post(h, n, grant_id=env.utilities["grant_id"], data=app.DATA, frames=app.FRAMES, compare=u.path.endswith("/compare"),
-            selections=env.selections, history=app.db, decrypt=app.decrypt, chat=lambda messages, current: trustedlocal.chat(
+            selections=env.selections, pages=getattr(env, "pages", None), history=app.db, decrypt=app.decrypt, chat=lambda messages, current: trustedlocal.chat(
                 env.cfg, app.ROOT, app.ensure_llm, lambda: app._llm_proc, current, messages, max_tokens=600))
     frame_question = re.fullmatch(r"/api/frame/([0-9]{1,19})/question", u.path)
     if frame_question:

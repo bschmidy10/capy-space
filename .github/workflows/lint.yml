@@ -30,4 +30,4 @@ jobs:
       - name: Mypy (app/, see mypy.ini)
         run: mypy -p app
       - name: Web UI scripts parse
-        run: for f in app/web/*.js; do node --check "$f" || exit 1; done
+        run: for f in app/web/*.js browser-extension/*.js; do node --check "$f" || exit 1; done

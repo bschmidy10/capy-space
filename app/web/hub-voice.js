@@ -97,6 +97,8 @@ const INBOX_VIEWS = {
   agent: () => showAgent(), prefs: () => showPrefs(), meetings: () => showMeetings(), clipboard: () => showClipboard(),
   similar: m => showSimilar(m.path), filefix: () => openTile("filefix"), talk: () => showTalk(true),
   capyshield: () => openCapyUtility("capyshield"),  // another AI app asks to search: its request waits on this page
+  // The browser extension sent a page (browserpages.py): ask about it, with the popup's question if it had one.
+  page: m => window.useInCapy?.({...(m.page || {}), kind:"page", question:m.question}),
 };
 async function readInbox() {
   let msgs = [];
