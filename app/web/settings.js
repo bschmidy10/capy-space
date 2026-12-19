@@ -601,6 +601,9 @@ function renderMorePrefs(p, shortcuts) {
       ${tog("briefing_auto", T("Brief me the first time I open Capy each morning"), "Weather, your teams, headlines on your topics, what you worked on yesterday, your reminders and promises. Or just say “good morning” anytime")}
       <div class="pref"><div class="pref-copy"><label for="pref-briefing_time"><b>${TH("Briefing ready at")}</b></label><span class="muted" style="flex:1">${TH("A gentle toast at this time when you’re at your device. Leave blank to turn it off.")}</span></div>
         <input id="pref-briefing_time" data-pk="briefing_time" class="hkrec" style="width:120px" placeholder="07:30" value="${esc(p.briefing_time ?? "07:30")}"></div>
+      ${tog("recap_evening", T("End-of-day recap"), T("A notification when your Day in review is ready: what you worked on, meetings, promises and where the time went. Only on days you’re at your device"))}
+      <div class="pref"><div class="pref-copy"><label for="pref-recap_time"><b>${TH("Recap ready at")}</b></label><span class="muted" style="flex:1">${TH("When the end-of-day recap arrives, in 24-hour time.")}</span></div>
+        <input id="pref-recap_time" data-pk="recap_time" class="hkrec" style="width:120px" placeholder="18:00" value="${esc(p.recap_time ?? "18:00")}"></div>
       ${mac ? tog("activity_images", T("Image ready notifications"), T("Show a private macOS notification when an image job finishes."))
           + tog("activity_quiet_hours", T("Quiet hours"), T("Mute image and followed-game notifications between 10 p.m. and 7 a.m. local time."))
         : tog("nudges", "Nudges", "A toast when your team's game is about to start or ends, and when rain is coming at home. Quiet during Do not disturb, presentations and full screen")}

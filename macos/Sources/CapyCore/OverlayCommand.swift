@@ -19,6 +19,8 @@ public struct OverlayCommand: Equatable, Sendable {
         case scoreFinal = "score-final"
         /// Capy noticed something you promised ("I'll send the deck Friday", app/promises.py).
         case promiseFound = "promise-found"
+        /// The optional end-of-day recap is ready (app/recap.py, app/briefing.py evening_recap).
+        case recapReady = "recap-ready"
         case callPrompt = "callprompt"
         case callStarted = "callstarted"
         case callEnded = "callended"
@@ -38,6 +40,7 @@ public struct OverlayCommand: Equatable, Sendable {
     public static let views: Set<String> = [
         "home", "context", "prefs", "meetings", "files", "clipboard", "tools", "agent",
         "capyplugins", "capyshield", "capysend", "capyfind", "timeline", "create", "scoreboard", "filefix",
+        "projects", "people", "recap",
     ]
     public static let maxLength = 64
 

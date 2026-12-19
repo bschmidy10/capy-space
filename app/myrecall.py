@@ -179,6 +179,8 @@ DEFAULT_CONFIG = {
     "capy_learn": True,                   # …and notes durable things you mention in chats (always shown, with Undo)
     "briefing_auto": True,                # first time you open Capy Space in the morning: show the briefing
     "briefing_time": "07:30",             # a "your briefing is ready" toast at this time (when you're at the PC); "" = off
+    "recap_evening": False,               # an end-of-day "your day in review is ready" notification (recap.py)
+    "recap_time": "18:00",                # …at this time, when you're at the computer
     "activity_images": False,
     "activity_quiet_hours": True,
     "activity_games": [],
@@ -2707,7 +2709,7 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "web_teams": (list, None, None), "web_topics": (list, None, None), "web_brave_key": (str, None, None),
     "sim_auto": (bool, None, None), "sim_proposer": (str, None, None), "sim_mode": (str, None, None),
     "capy_memory": (bool, None, None), "capy_learn": (bool, None, None),
-    "briefing_auto": (bool, None, None), "briefing_time": (str, None, None), "nudges": (bool, None, None), "engine_watch": (bool, None, None),
+    "briefing_auto": (bool, None, None), "briefing_time": (str, None, None), "recap_evening": (bool, None, None), "recap_time": (str, None, None), "nudges": (bool, None, None), "engine_watch": (bool, None, None),
     "promises": (bool, None, None), "promises_meetings": (bool, None, None), "promises_screen": (bool, None, None),
     "promises_notify": (bool, None, None),
     "screen_aware": (bool, None, None),
@@ -3282,8 +3284,19 @@ def briefing_ctx(cfg) -> dict:
     def open_promises():
         return promises.for_briefing() if cfg.get("promises", True) else []
     return {"unlocked": lambda: not LOCK.locked(cfg), "day_summary": lambda: day_summary(cfg), "reminders": reminders,
-            "promises": open_promises, "promise_target": promises.target_name,
+            "promises": open_promises, "promise_target": promises.target_name, "recap_headline": lambda: recap_headline(cfg),
             "llm": lambda p: llm_once(cfg, p), "name": lambda: capymem.profile().get("name") if cfg.get("capy_memory", True) else ""}
+
+
+def recap_headline(cfg) -> str | None:
+    """Day in review's one line for the evening notification (counts and app names only), or None while locked."""
+    import recap
+    grant = LOCK.grant_id(cfg)
+    if grant is None:
+        return None
+    with historydb.grant(lambda: LOCK.grant_id(cfg), expected=grant), closing(db()) as c:
+        return recap.build(c, None, historydb=historydb, meeting_list=meetings.all_meetings(),
+                           promise_items=promises.load()["items"])["headline"]
 
 
 def memory_block(cfg, q: str) -> str:

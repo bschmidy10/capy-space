@@ -20,6 +20,7 @@ import json
 import logging
 import os
 import re
+import sys
 import threading
 import time
 from datetime import datetime, timedelta
@@ -312,6 +313,29 @@ def _update_source(cfg) -> str | None:
     return origin if origin.removesuffix(".git") == "https://github.com/bschmidy10/capy-space" else None
 
 
+def recap_due(cfg, now, last_sent) -> bool:
+    import recap
+    return recap.due_now(cfg, now, last_sent)
+
+
+def evening_recap(cfg, ctx) -> bool:
+    """The optional end-of-day notification: Day in review is ready. On a Mac a fixed event name crosses to the app
+    (which opens the page when clicked); on Windows the tray shows counts and app names, only while unlocked."""
+    if cfg.get("dnd"):
+        return False
+    if sys.platform == "darwin":
+        import activity
+        return activity.allowed(cfg) and activity.announce("recap-ready")
+    line = None
+    if ctx.get("recap_headline") and ctx["unlocked"]():
+        try:
+            line = ctx["recap_headline"]()
+        except Exception as e:
+            log.info("recap headline: %s", type(e).__name__)
+    nudge("Your day in review", (line + " " if line else "") + "Open Capy Space › Day in review to see it.", "recap")
+    return True
+
+
 def nudge_loop(get_cfg, make_ctx, idle_seconds, stop: threading.Event):
     """Every few minutes: game starting / final for followed teams, rain coming at home, and the briefing toast."""
     import websearch as w
@@ -361,6 +385,9 @@ def nudge_loop(get_cfg, make_ctx, idle_seconds, stop: threading.Event):
                         b = build(cfg, make_ctx(), intro=False)
                         nudge(f"{b['hello']} ☀️", headline(b) + " - say “good morning” to Capy for the full briefing.", "briefing")
                         st["brief"] = today
+                if recap_due(cfg, datetime.now(), st.get("recap")) and idle_seconds() < 600:  # you're at the computer
+                    st["recap"] = today
+                    evening_recap(cfg, make_ctx())
                 if not shieldpolicy.enabled() and cfg.get("engine_watch", True) and st.get("engine") != today:  # once a day: faster NPU engine out yet?
                     st["engine"] = today
                     try:
