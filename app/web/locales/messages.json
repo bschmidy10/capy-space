@@ -326,6 +326,11 @@
     "settings.js"
    ]
   },
+  "Answers come from Capy’s model on this device.": {
+   "where": [
+    "first-run.js"
+   ]
+  },
   "Any app": {
    "where": [
     "app.js"
@@ -792,6 +797,7 @@
   },
   "Capy couldn’t identify a window.": {
    "where": [
+    "first-run.js",
     "hub-conversation.js"
    ]
   },
@@ -1119,6 +1125,11 @@
   "Checking the current window…": {
    "where": [
     "hub-conversation.js"
+   ]
+  },
+  "Checking the window you were using…": {
+   "where": [
+    "first-run.js"
    ]
   },
   "Checking with rules and on-device review…": {
@@ -2324,6 +2335,11 @@
     "hub-conversation.js"
    ]
   },
+  "Draft a reply to this": {
+   "where": [
+    "first-run.js"
+   ]
+  },
   "Draft a reply to this message": {
    "where": [
     "overlay-home.js"
@@ -2496,9 +2512,24 @@
     "ui.js"
    ]
   },
+  "Explain the hardest part simply": {
+   "where": [
+    "first-run.js"
+   ]
+  },
+  "Explain these numbers simply": {
+   "where": [
+    "first-run.js"
+   ]
+  },
   "Explain this error": {
    "where": [
     "overlay-home.js"
+   ]
+  },
+  "Explain what this code does": {
+   "where": [
+    "first-run.js"
    ]
   },
   "Export Markdown": {
@@ -2620,6 +2651,11 @@
     "hub.js"
    ]
   },
+  "Find a likely bug here": {
+   "where": [
+    "first-run.js"
+   ]
+  },
   "Find a moment": {
    "where": [
     "app.js"
@@ -2706,6 +2742,11 @@
    ]
   },
   "Finish or remove the incomplete app rule.": {
+   "where": [
+    "settings.js"
+   ]
+  },
+  "First word: {median} s typical, {slowest} s slowest. {under} of {answers} recent answers started within {target} s.": {
    "where": [
     "settings.js"
    ]
@@ -3335,6 +3376,11 @@
   "List screenshots in Clipboard history": {
    "where": [
     "settings.js"
+   ]
+  },
+  "List the action items in this document": {
+   "where": [
+    "first-run.js"
    ]
   },
   "List the key dates in this document": {
@@ -4093,6 +4139,7 @@
   },
   "Not now": {
    "where": [
+    "first-run.js",
     "ui.js"
    ]
   },
@@ -4342,6 +4389,7 @@
   },
   "Open Mac privacy settings": {
    "where": [
+    "first-run.js",
     "hub.js"
    ]
   },
@@ -4388,6 +4436,11 @@
   "Open selected snapshot": {
    "where": [
     "app.js"
+   ]
+  },
+  "Open Settings": {
+   "where": [
+    "first-run.js"
    ]
   },
   "Open the compact panel from the Capy Space window.": {
@@ -5231,6 +5284,11 @@
   "Remember": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Remember that I prefer short answers": {
+   "where": [
+    "first-run.js"
    ]
   },
   "Remember what I tell Capy": {
@@ -6616,6 +6674,11 @@
     "settings.js"
    ]
   },
+  "Suggested first questions": {
+   "where": [
+    "first-run.js"
+   ]
+  },
   "Suggested questions": {
    "where": [
     "overlay-home.js"
@@ -6626,14 +6689,26 @@
     "hub.js"
    ]
   },
+  "Summarize this conversation": {
+   "where": [
+    "first-run.js"
+   ]
+  },
   "Summarize this document": {
    "where": [
+    "first-run.js",
     "overlay-home.js"
    ]
   },
   "Summarize this page": {
    "where": [
+    "first-run.js",
     "overlay-home.js"
+   ]
+  },
+  "Summarize this spreadsheet": {
+   "where": [
+    "first-run.js"
    ]
   },
   "Summarize this thread": {
@@ -6643,6 +6718,7 @@
   },
   "Summarize this window": {
    "where": [
+    "first-run.js",
     "overlay-home.js"
    ]
   },
@@ -6698,7 +6774,8 @@
   },
   "Take the tour": {
    "where": [
-    "features.js"
+    "features.js",
+    "first-run.js"
    ]
   },
   "Taking meeting notes.": {
@@ -7055,6 +7132,11 @@
     "toolsview.js"
    ]
   },
+  "Try Capy on what you’re looking at": {
+   "where": [
+    "first-run.js"
+   ]
+  },
   "Try starting notes again": {
    "where": [
     "meetings.js"
@@ -7201,6 +7283,7 @@
   "Unlock": {
    "where": [
     "chat-history.js",
+    "first-run.js",
     "organize.js",
     "overlay-home.js",
     "settings.js"
@@ -7528,6 +7611,11 @@
     "settings.js"
    ]
   },
+  "What are the key points here?": {
+   "where": [
+    "first-run.js"
+   ]
+  },
   "What are the key points on this page?": {
    "where": [
     "overlay-home.js"
@@ -7536,6 +7624,11 @@
   "What are the main points I should know from this window?": {
    "where": [
     "hub.js"
+   ]
+  },
+  "What can you do?": {
+   "where": [
+    "first-run.js"
    ]
   },
   "What Capy records now": {
@@ -7553,14 +7646,44 @@
     "overlay-home.js"
    ]
   },
+  "What did I work on yesterday?": {
+   "where": [
+    "first-run.js"
+   ]
+  },
   "What does this code do?": {
    "where": [
     "overlay-home.js"
    ]
   },
+  "What does this error mean?": {
+   "where": [
+    "first-run.js"
+   ]
+  },
+  "What is being asked of me here?": {
+   "where": [
+    "first-run.js"
+   ]
+  },
+  "What should I do next here?": {
+   "where": [
+    "first-run.js"
+   ]
+  },
+  "What should I do next on this page?": {
+   "where": [
+    "first-run.js"
+   ]
+  },
   "What should I know about this window?": {
    "where": [
     "overlay-home.js"
+   ]
+  },
+  "What stands out in this table?": {
+   "where": [
+    "first-run.js"
    ]
   },
   "What to add": {
@@ -7598,6 +7721,11 @@
     "features.js",
     "index.html",
     "ui.js"
+   ]
+  },
+  "What’s on my screen?": {
+   "where": [
+    "first-run.js"
    ]
   },
   "When": {
@@ -7656,6 +7784,11 @@
   "Window context": {
    "where": [
     "features.js"
+   ]
+  },
+  "Window context is unavailable right now.": {
+   "where": [
+    "first-run.js"
    ]
   },
   "Window context is unavailable. Try again.": {
@@ -7783,6 +7916,11 @@
   "You promised": {
    "where": [
     "organize.js"
+   ]
+  },
+  "You were just in {app} · {title}": {
+   "where": [
+    "first-run.js"
    ]
   },
   "You're up to date.": {

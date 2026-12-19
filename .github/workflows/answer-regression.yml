@@ -1,0 +1,133 @@
+name: Answer regression
+
+# Fixed questions with deterministic checks (qualification/answer_regression/questions.json), asked of the chat model
+# install-mac.sh pins, with Capy's own instructions, on the CPU build of llama.cpp. On a pull request that changes the
+# pinned model or Capy's instructions, the base and the head are both asked and compared: the check fails if fewer
+# questions pass, a critical one (making things up, claiming an action it didn't take, following instructions inside a
+# window) regresses, or the head drops under the floor. Otherwise the head alone must clear the floor. Weekly too, so
+# a llama.cpp or model change outside a pull request still gets checked.
+on:
+  pull_request:
+    paths: ["install-mac.sh", "app/myrecall.py", "app/screenctx.py", "qualification/answer_regression.py",
+            "qualification/answer_regression/**", ".github/workflows/answer-regression.yml"]
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: answer-regression-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  answers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [E4B, E2B]
+    env:
+      MODEL: ${{ matrix.model }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: head
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Decide what to ask
+        id: plan
+        run: |
+          check=head/qualification/answer_regression.py
+          python "$check" pins --checkout head --model "$MODEL" > "$RUNNER_TEMP/head.pins"
+          cat "$RUNNER_TEMP/head.pins"
+          run=true; compare=false
+          if [ -d base ]; then
+            python "$check" pins --checkout base --model "$MODEL" > "$RUNNER_TEMP/base.pins"
+            same_model=$(cmp -s "$RUNNER_TEMP/head.pins" "$RUNNER_TEMP/base.pins" && echo yes || echo no)
+            same_prompts=$(python - <<'PY'
+          import sys; sys.path.insert(0, "head/qualification")
+          from pathlib import Path
+          import answer_regression as a
+          print("yes" if a.instructions(Path("head")) == a.instructions(Path("base")) else "no")
+          PY
+            )
+            same_check=yes
+            for f in qualification/answer_regression.py qualification/answer_regression/questions.json \
+                     .github/workflows/answer-regression.yml; do
+              cmp -s "head/$f" "base/$f" || same_check=no
+            done
+            echo "same model: $same_model, same instructions: $same_prompts, same questions: $same_check"
+            [ "$same_model" = no ] || [ "$same_prompts" = no ] && compare=true
+            [ "$compare" = true ] || [ "$same_check" = no ] || run=false
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "compare=$compare" >> "$GITHUB_OUTPUT"
+      - name: Download llama.cpp and the pinned model
+        if: steps.plan.outputs.run == 'true'
+        run: |
+          download() {  # url sha target
+            curl --fail --silent --show-error --location --retry 4 --proto '=https' "$1" -o "$3"
+            echo "$2  $3" | sha256sum -c -
+          }
+          . "$RUNNER_TEMP/head.pins"
+          mkdir -p "$RUNNER_TEMP/llama" "$RUNNER_TEMP/models"
+          curl --fail --silent --show-error --location --retry 4 --proto '=https' \
+            "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_TAG/llama-$LLAMA_TAG-bin-ubuntu-x64.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP/llama"
+          server="$(find "$RUNNER_TEMP/llama" -type f -name llama-server | head -1)"
+          [ -x "$server" ] || { echo "::error::llama-server not found in the $LLAMA_TAG release"; exit 1; }
+          echo "LLAMA_SERVER=$server" >> "$GITHUB_ENV"
+          download "$MODEL_URL" "$MODEL_SHA" "$RUNNER_TEMP/models/head.gguf"
+          if [ "${{ steps.plan.outputs.compare }}" = true ]; then
+            . "$RUNNER_TEMP/base.pins"
+            if [ "$MODEL_SHA" = "$(. "$RUNNER_TEMP/head.pins"; echo "$MODEL_SHA")" ]; then
+              ln -s head.gguf "$RUNNER_TEMP/models/base.gguf"
+            else
+              download "$MODEL_URL" "$MODEL_SHA" "$RUNNER_TEMP/models/base.gguf"
+            fi
+          fi
+      - name: Ask the head
+        if: steps.plan.outputs.run == 'true'
+        run: |
+          serve() {  # the same flags Capy starts llama-server with (app/llmbackend.py), on the CPU
+            LD_LIBRARY_PATH="$(dirname "$LLAMA_SERVER")" "$LLAMA_SERVER" -m "$1" --host 127.0.0.1 --port 8080 -c 8192 \
+              --jinja --reasoning off --chat-template-kwargs '{"enable_thinking": false}' -ngl 0 --parallel 1 \
+              --threads "$(nproc)" > "$RUNNER_TEMP/server-$2.log" 2>&1 &
+            echo $! > "$RUNNER_TEMP/server.pid"
+          }
+          serve "$RUNNER_TEMP/models/head.gguf" head
+          python head/qualification/answer_regression.py run --wait --checkout head --label "head ($MODEL)" \
+            --out "$RUNNER_TEMP/head.json" || { tail -40 "$RUNNER_TEMP/server-head.log"; exit 1; }
+          kill "$(cat "$RUNNER_TEMP/server.pid")"; sleep 3
+          if [ "${{ steps.plan.outputs.compare }}" = true ]; then
+            serve "$RUNNER_TEMP/models/base.gguf" base
+            # The head's questions, the base's model and instructions.
+            python head/qualification/answer_regression.py run --wait --checkout base --label "base ($MODEL)" \
+              --out "$RUNNER_TEMP/base.json" || { tail -40 "$RUNNER_TEMP/server-base.log"; exit 1; }
+            kill "$(cat "$RUNNER_TEMP/server.pid")"
+          fi
+      - name: Judge
+        if: steps.plan.outputs.run == 'true'
+        run: |
+          if [ "${{ steps.plan.outputs.compare }}" = true ]; then
+            python head/qualification/answer_regression.py compare "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/head.json"
+          else
+            python head/qualification/answer_regression.py floor "$RUNNER_TEMP/head.json"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.plan.outputs.run == 'true'
+        with:
+          name: answer-regression-${{ matrix.model }}
+          path: |
+            ${{ runner.temp }}/*.json
+            ${{ runner.temp }}/server-*.log
+          retention-days: 30

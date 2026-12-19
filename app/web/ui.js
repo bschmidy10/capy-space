@@ -958,6 +958,7 @@ if (OVERLAY) {
     document.body.classList.remove("overlay-hidden");
     refreshStatus();
     prepareChatModel();
+    readWindowAhead();
     painted("ready", revision);
     if (navigationAtShow !== navRevision) return;
     if (m.view === "context") {
@@ -998,3 +999,8 @@ function prepareChatModel() {
   api("/api/llm/prepare", {}).catch(() => {});
 }
 document.addEventListener("focusin", (e) => { if (e.target?.id === "hubq") prepareChatModel(); });
+// Opening the panel with its shortcut usually means a question about the window underneath: the server starts reading
+// that window now (in memory only, for at most 20 seconds), so "Use window" answers don't wait for the screen read.
+function readWindowAhead() {
+  if (typeof api === "function") api("/api/context/prefetch", {}).catch(() => {});
+}

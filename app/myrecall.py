@@ -1348,15 +1348,103 @@ def _ensure_llm_locked(cfg) -> str | None:
 
 
 def prepare_llm(cfg) -> bool:
-    """Start loading the chat model in the background when someone is about to ask (the panel opened, the ask box got
-    focus), so the first answer doesn't also wait for the model to load. True if a load started."""
+    """Someone is about to ask (the panel opened, the ask box got focus): start loading the chat model in the
+    background so the first answer doesn't also wait for it, then have it read Capy's everyday instructions once so
+    the answer starts from llama.cpp's prompt cache. True if a load started."""
     import llmbackend
     if not cfg.get("llm_autostart") or not llmbackend.local_url(cfg["llm_url"]):
         return False
-    if _llm_start_lock.locked() or _port_open(urllib.parse.urlparse(cfg["llm_url"]).port):
-        return False  # loading or loaded
-    threading.Thread(target=ensure_llm, args=(cfg,), name="llm-prepare", daemon=True).start()
-    return True
+    if _llm_start_lock.locked():
+        return False  # loading
+    loaded = _port_open(urllib.parse.urlparse(cfg["llm_url"]).port)
+    if loaded and not _prime_due(cfg):
+        return False
+
+    def work():
+        if loaded or not ensure_llm(cfg):
+            prime_chat(cfg)
+    threading.Thread(target=work, name="llm-prepare", daemon=True).start()
+    return not loaded
+
+
+def chat_system(memory: str = "") -> str:
+    """Capy's instructions for an everyday chat answer. prime_chat() sends the same text ahead of the question."""
+    return CAPY + " Be concise and direct. " + f"Today is {datetime.now():%A %B %d, %Y}." + memory
+
+
+PRIME_EVERY = 600     # seconds: llama.cpp keeps the prefix cached, so this only refreshes it after other work
+_primed = {"key": "", "at": 0.0}
+_prime_lock = threading.Lock()
+
+
+def _prime_text(cfg) -> str:
+    return chat_system(memory_block(cfg, ""))
+
+
+def _prime_due(cfg) -> bool:
+    import llmbackend
+    if llmbackend.choose(cfg) != "llamacpp":
+        return False  # GenieX keeps its own state; only llama.cpp has a prompt cache to fill
+    key = hashlib.sha256(_prime_text(cfg).encode()).hexdigest()
+    return key != _primed["key"] or time.monotonic() - _primed["at"] > PRIME_EVERY
+
+
+def prime_chat(cfg) -> bool:
+    """Process the everyday chat instructions (and the profile Capy remembers) with a one-token request, so the next
+    question only has its own words left to read before the first word. True if the cache was filled."""
+    if not _prime_due(cfg) or not _prime_lock.acquire(blocking=False):
+        return False
+    try:
+        system = _prime_text(cfg)
+        body = json.dumps({"model": cfg["llm_model"], "max_tokens": 1, "temperature": 0, "cache_prompt": True,
+                           "messages": [{"role": "system", "content": system},
+                                        *shieldlocal.messages([{"role": "user", "content": "Hi"}], 4000)]}).encode()
+        req = urllib.request.Request(cfg["llm_url"].rstrip("/") + "/chat/completions", body,
+                                     {"Content-Type": "application/json"})
+        started = time.perf_counter()
+        with shieldlocal.open_model(req, timeout=60) as r:
+            r.read()
+        _primed.update(key=hashlib.sha256(system.encode()).hexdigest(), at=time.monotonic())
+        log.info("chat instructions cached in %.2f s", time.perf_counter() - started)
+        return True
+    except Exception as e:  # the next answer simply reads the instructions itself
+        log.info("prime chat: %s", e)
+        return False
+    finally:
+        _prime_lock.release()
+
+
+def prefetch_window(cfg) -> bool:
+    """The panel opened: start reading the window underneath, so a question about it doesn't wait for OCR."""
+    if not CAPTURE_OS or not cfg.get("screen_aware") or cfg.get("config_recovery_required"):
+        return False
+    if sys.platform == "darwin" and not capture_available():
+        return False
+    grant = LOCK.grant_id(cfg)
+    if grant is None:
+        return False
+    import screenctx
+    return screenctx.prefetch(cfg, ocr_lines, excluded, grant=grant,
+                              authorized=lambda: cfg.get("screen_aware", True) and LOCK.grant_id(cfg) == grant)
+
+
+FIRST_WORD_TARGET_S = 1.0
+
+
+def record_first_word(seconds: float):
+    """Keep the last 20 first-word times (question sent → first word streamed) for Diagnostics."""
+    recent = HEALTH.setdefault("first_words", collections.deque(maxlen=20))
+    recent.append(round(seconds, 2))
+    if seconds > FIRST_WORD_TARGET_S:
+        log.info("first word took %.2f s (target %.1f s)", seconds, FIRST_WORD_TARGET_S)
+
+
+def first_word_summary() -> dict:
+    recent = sorted(HEALTH.get("first_words") or ())
+    if not recent:
+        return {}
+    return {"answers": len(recent), "median_s": recent[len(recent) // 2], "slowest_s": recent[-1],
+            "under_target": sum(1 for x in recent if x <= FIRST_WORD_TARGET_S), "target_s": FIRST_WORD_TARGET_S}
 
 
 def ask(c, cfg, embedder: Embedder, question: str) -> dict:
@@ -2780,7 +2868,8 @@ def health(cfg: dict) -> dict:
     import memguard
     memory = memguard.GUARD.status() if memguard.GUARD is not None else None
     startup = {k: HEALTH[k] for k in ("listening_s", "chat_model_load_s", "first_word_s") if k in HEALTH}
-    return {"components": procs, "restarts": HEALTH["restarts"], "startup": startup, "uptime": round(time.time() - HEALTH.get("started", time.time())),
+    return {"components": procs, "restarts": HEALTH["restarts"], "startup": startup, "first_word": first_word_summary(),
+            "uptime": round(time.time() - HEALTH.get("started", time.time())),
             "memory": memory,
             "storage_mb": {k: round(v / 1e6, 1) for k, v in storage.items()}, "recent_problems": errors,
             "platform": capyplatform.current().name, "python": sys.version.split()[0],
@@ -3059,7 +3148,7 @@ def stream_chat(cfg, messages: list, write, system: str | None = None, limit: in
         write(err)
         return {"status": "unavailable"}
     proc = _llm_proc
-    system = system or (CAPY + " Be concise and direct. " + f"Today is {datetime.now():%A %B %d, %Y}.")
+    system = system or chat_system()
     msgs = [{"role": "system", "content": system}] + shieldlocal.messages(messages[-12:], limit)
     body = json.dumps({"model": cfg["llm_model"], "messages": msgs, "max_tokens": max_tokens, "temperature": 0.6,
                        "stream": True}).encode()
@@ -3070,8 +3159,10 @@ def stream_chat(cfg, messages: list, write, system: str | None = None, limit: in
         return dict(llmbackend.runtime_profile(proc, cfg["llm_url"], tm.get("model")), phase="answer",
                     ms=round((time.perf_counter() - t0) * 1000))
     finally:
-        if tm.get("first") and "first_word_s" not in HEALTH:  # the first answer since start, model load included
-            HEALTH["first_word_s"] = round(t0 - asked + tm["first"], 2)
+        if tm.get("first"):
+            if "first_word_s" not in HEALTH:  # the first answer since start, model load included
+                HEALTH["first_word_s"] = round(t0 - asked + tm["first"], 2)
+            record_first_word(t0 - asked + tm["first"])
         log.info("llm: %d msgs, system %d chars, history %d chars | prompt %s tok in %s ms, wrote %s tok | first word %.2fs",
                  len(msgs), len(system), sum(len(json.dumps(m["content"])) for m in msgs[1:]), tm.get("prompt_n"),
                  round(tm.get("prompt_ms") or 0), tm.get("predicted_n"), tm.get("first") or -1)
