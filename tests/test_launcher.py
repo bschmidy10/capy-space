@@ -164,7 +164,10 @@ class Scopes(unittest.TestCase):
         tool = toolbox.get("launcher")
         self.assertEqual(tool.config_keys, {"mac": "mac_minibar_hotkey", "win": "minibar_hotkey"})
         self.assertFalse(tool.managed)
-        self.assertEqual(toolbox.hotkey({}, "launcher", toolbox.MAC), "ctrl+option+space")
+        # No Mac shortcut until chosen: ⌃⌥Space is macOS's "Select next source in Input menu".
+        self.assertEqual(toolbox.hotkey({}, "launcher", toolbox.MAC), "off")
+        self.assertEqual(toolbox.hotkey({"mac_minibar_hotkey": "ctrl+option+space"}, "launcher", toolbox.MAC),
+                         "ctrl+option+space")
         self.assertEqual(toolbox.hotkey({"minibar_hotkey": "ctrl+alt+k"}, "launcher", toolbox.WIN), "ctrl+alt+k")
         for platform in toolbox.PLATFORMS:  # listed once, as a tool, not again among the core shortcuts
             self.assertNotIn("mac_minibar_hotkey", toolbox.CORE[platform])

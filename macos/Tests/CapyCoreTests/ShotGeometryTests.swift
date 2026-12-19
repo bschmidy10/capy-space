@@ -47,7 +47,8 @@ final class ShotGeometryTests: XCTestCase {
 
     func testShortcutsAndCommands() {
         XCTAssertEqual(HotkeySpec.screenshotFromConfig(data: nil)?.description, "⌃⌥S")
-        XCTAssertEqual(HotkeySpec.scrollshotFromConfig(data: nil)?.description, "⌃⌥R")
+        XCTAssertNil(HotkeySpec.scrollshotFromConfig(data: nil))  // opt-in
+        XCTAssertEqual(HotkeySpec.scrollshotFromConfig(data: Data(#"{"mac_scrollshot_hotkey": "ctrl+option+r"}"#.utf8))?.description, "⌃⌥R")
         XCTAssertNil(HotkeySpec.screenshotFromConfig(data: Data(#"{"screenshots": false}"#.utf8)))
         XCTAssertNil(HotkeySpec.scrollshotFromConfig(data: Data(#"{"mac_scrollshot_hotkey": "off"}"#.utf8)))
         XCTAssertEqual(OverlayCommand("screenshot")?.verb, .screenshot)

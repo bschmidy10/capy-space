@@ -5,7 +5,8 @@ import toolbox
 toolbox.register(toolbox.Tool(
     id="launcher", name="Launcher",
     summary="Open apps and files, do math, convert units and currencies, and run any tool from one bar.",
-    mac_hotkey="ctrl+option+space", win_hotkey="ctrl+alt+a", order=5,
+    # No Mac shortcut unless chosen: ⌃⌥Space is macOS's own "Select next source in Input menu".
+    mac_hotkey="off", win_hotkey="ctrl+alt+a", order=5,
     # The mini bar had its shortcuts before the Toolbox: keep the same keys. The Mac app (HotkeySpec.minibarFromConfig)
     # and the Click to Do helper (clicktodo.py) register them themselves.
     config_keys={"mac": "mac_minibar_hotkey", "win": "minibar_hotkey"}, managed=False,

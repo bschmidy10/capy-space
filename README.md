@@ -28,7 +28,7 @@ with a Snapdragon X Elite. Reports from other machines are welcome.
 - **Capy Shield**: block general web requests and microphone or system-audio recording
 - **Screenshots** (⌃⌥S on a Mac, Ctrl+Alt+S on Windows): capture an area or a window, mark it up (arrows, boxes,
   highlights, blur, text, numbered steps), measure pixels, pick colors, copy the text in a shot, pin a shot above every
-  app, or capture a long page while it scrolls (⌃⌥R, Ctrl+Alt+R). Each shot is copied, saved to Pictures › Capy
+  app, or capture a long page while it scrolls (Ctrl+Alt+R; on a Mac, set a shortcut in Settings). Each shot is copied, saved to Pictures › Capy
   Screenshots and listed in Clipboard history
 
 ### "Do it for me" on each platform
@@ -142,9 +142,10 @@ original working name). It asks before every download and shows its source and s
 
 **Mac**
 
-- **⌥Space** opens Capy over your screen, **⌃⌥Q** Click to Do, **⌃⌥V** the clipboard and **⌃⌥L** live captions; or
-  use the menu-bar icon. The mini bar can get its own shortcut in Settings › Shortcuts.
-- Tap **⌘** twice to ask about the window you're in
+- **⌥Space** opens Capy over your screen (or brings it forward), **⌃⌥V** the clipboard and **⌃⌥S** a screenshot; or
+  use the menu-bar icon. Click to Do, Live captions, Quick Ask and Scrolling screenshot get shortcuts in Settings ›
+  Appearance & shortcuts.
+- Turn on **Double-tap ⌘** (ask about the window you're in) or **Hold ⌘ to talk** in the menu's Keyboard shortcuts
 - **Dock as Side Panel** in the menu keeps Capy as a narrow column beside your apps
 - **Ask Capy about this** in the Services menu sends selected text or files to Capy, and Finder's Quick Actions
   summarize a file, ask about it or find similar files
