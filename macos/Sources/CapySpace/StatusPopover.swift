@@ -199,7 +199,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         banner.onFix = { [weak self] fix in self?.fix(fix) }
         toolsGrid.orientation = .vertical
         toolsGrid.alignment = .leading
-        toolsGrid.spacing = 6
+        toolsGrid.spacing = CapyDesign.Space.sm
         toolsGrid.setAccessibilityLabel("Tools")
         tools.onChange = { [weak self] in
             guard let self, self.isShown else { return }
@@ -209,13 +209,13 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         popover.behavior = .transient
         popover.delegate = self
         popover.contentViewController = controller
-        history.font = .systemFont(ofSize: 13, weight: .medium)
+        history.font = .systemFont(ofSize: CapyDesign.TextSize.label, weight: .medium)
         historySubtitle.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         historySubtitle.textColor = Self.quietText
         historySubtitle.lineBreakMode = .byTruncatingTail
         historySubtitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         for label in [historyDetail, notice] {
-            label.font = .systemFont(ofSize: 12)
+            label.font = .systemFont(ofSize: CapyDesign.TextSize.footnote)
             label.textColor = Self.quietText
         }
         historyDetail.preferredMaxLayoutWidth = 314
@@ -404,7 +404,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
             tileButtons += buttons
             let line = NSStackView(views: buttons)
             line.orientation = .horizontal
-            line.spacing = 6
+            line.spacing = CapyDesign.Space.sm
             line.alignment = .top
             toolsGrid.addArrangedSubview(line)
         }
@@ -532,14 +532,14 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         moodBadge.setAccessibilityElement(false)
         moodBadge.translatesAutoresizingMaskIntoConstraints = false
         if moodBadge.superview !== icon { icon.addSubview(moodBadge) }
-        moodCaption.font = .systemFont(ofSize: 12, weight: .medium)
+        moodCaption.font = .systemFont(ofSize: CapyDesign.TextSize.footnote, weight: .medium)
         moodCaption.textColor = Self.quietText
         shownMood = nil
         let settings = hubIconButton("gearshape", label: "Settings (⌘,)", target: self, action: #selector(openSettings))
         let more = hubIconButton("ellipsis.circle", label: "More Capy Space commands", target: self, action: #selector(openMenu))
         let header = NSStackView(views: [icon, hubBrandLabel(), moodCaption, NSView(), settings, more])
         header.distribution = .fill
-        header.spacing = 6
+        header.spacing = CapyDesign.Space.sm
         header.setCustomSpacing(2, after: settings)
 
         askField.shortcut = askShortcut?() ?? ""
@@ -553,7 +553,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         historyText.alignment = .leading
         historyText.spacing = 1
         let historyRow = NSStackView(views: [historyText, NSView(), historySwitch])
-        historyRow.spacing = 8
+        historyRow.spacing = CapyDesign.Space.md
         historyRow.distribution = .fill
         historyRow.alignment = .centerY
         let statusDivider = divider()
@@ -569,7 +569,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
                                           clipboard, statusDivider, historyRow, historyDetail, notice, footer])
         content.orientation = .vertical
         content.alignment = .leading
-        content.spacing = 8
+        content.spacing = CapyDesign.Space.md
         content.setCustomSpacing(12, after: header)
         content.setCustomSpacing(10, after: banner)
         content.setCustomSpacing(10, after: replyRow)
@@ -580,7 +580,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         content.setCustomSpacing(10, after: clipboard)
         content.setCustomSpacing(10, after: statusDivider)
         content.setCustomSpacing(4, after: historyRow)
-        content.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
+        content.edgeInsets = NSEdgeInsets(top: CapyDesign.Space.lg, left: CapyDesign.Space.inset, bottom: CapyDesign.Space.lg, right: CapyDesign.Space.inset)
         for view in hubOnly { view.isHidden = mode != .hub }
 
         let container = NSView()
@@ -588,7 +588,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *), !usesSolidBackground {
             let glass = NSGlassEffectView()
-            glass.cornerRadius = 18
+            glass.cornerRadius = CapyDesign.Radius.large
             glass.contentView = content
             surface = glass
         } else {
