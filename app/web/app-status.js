@@ -421,6 +421,7 @@ $("#lockBtn").addEventListener("click", async () => {
 });
 document.querySelectorAll("#menu .items button").forEach((b) => b.addEventListener("click", async () => {
   $("#menu").classList.remove("open");
+  if ("clearAllHistory" in b.dataset) return window.showClearHistory?.("screen", "all");
   const m = +b.dataset.min;
   if (!confirm(`Permanently delete every snapshot from the last ${m >= 60 ? m / 60 + " hour(s)" : m + " minutes"}? This cannot be undone.`)) return;
   ++deletingFrames; syncMoment();
