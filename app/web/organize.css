@@ -14,7 +14,6 @@
   border-radius: var(--menu-radius); background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow-pop); }
 .organize .org-menu button { all: unset; cursor:pointer; padding: 7px 10px; border-radius: 6px; }
 .organize .org-menu button:hover, .organize .org-menu button:focus-visible { background: var(--hover); }
-.organize .org-menu .danger { color: light-dark(#b3261e, #ff8a80); }
 
 .org-new { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin: 14px 0 22px; }
 .org-new input { flex: 1 1 260px; min-width: 0; height: var(--field-height); }
@@ -65,7 +64,8 @@
 .org-row-main { all: unset; box-sizing:border-box; cursor:pointer; flex:1; min-width:0; display:grid; gap:1px; padding: 9px 8px; border-radius: 8px; }
 .org-row-main.static { cursor: default; }
 button.org-row-main:hover { background: var(--hover); }
-.org-row-main[disabled] { cursor: default; opacity: .6; }
+.org-row-main[disabled] { cursor: default; color: var(--disabled-text); background: transparent; }
+.org-row-main[disabled] .muted { color: var(--disabled-text); }
 .org-row-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .org-row-main .muted { font-size: var(--type-label); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .org-row.done .org-row-title { text-decoration: line-through; color: var(--muted); }
@@ -84,7 +84,7 @@ button.org-row-main:hover { background: var(--hover); }
 .recap .recap-evening { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--hairline); }
 .recap .recap-toggle { display:flex; align-items:center; gap:8px; cursor:pointer; }
 
-.org-picker { width: min(640px, calc(100vw - 32px)); max-height: min(720px, calc(100vh - 48px)); padding: 18px 20px; display:flex; flex-direction:column; gap:10px; }
+.org-picker { width: 100%; max-width: 640px; box-sizing: border-box; max-height: min(720px, 90%); padding: 18px 20px; display:flex; flex-direction:column; gap:10px; }
 .org-picker:not([open]) { display:none; }
 .org-picker .chat-details-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; }
 .org-picker h2 { margin:0; font-size: var(--type-section); overflow-wrap:anywhere; }
