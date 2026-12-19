@@ -1278,6 +1278,11 @@
     "aiaccess.js"
    ]
   },
+  "See how much time you spent in each app and website this week.": {
+   "where": [
+    "index.html"
+   ]
+  },
   "Set up another app": {
    "where": [
     "aiaccess.js"
@@ -1649,6 +1654,12 @@
   "When": {
    "where": [
     "aiaccess.js"
+   ]
+  },
+  "Where my time went": {
+   "where": [
+    "index.html",
+    "ui.js"
    ]
   },
   "words-with-hyphens": {

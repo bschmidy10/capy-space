@@ -20,6 +20,7 @@ const ICON_PATHS = {
   home: '<path d="M3.5 10.2 12 3.5l8.5 6.7V19a1.5 1.5 0 0 1-1.5 1.5h-4.2v-5.6H9.2v5.6H5A1.5 1.5 0 0 1 3.5 19z"/>',
   chat: '<path d="M12 3.2l1.7 4.4 4.4 1.7-4.4 1.7L12 15.4 10.3 11 5.9 9.3l4.4-1.7z"/><path d="M18.6 14.6l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/><path d="M5.6 15.6l.6 1.5 1.5.6-1.5.6-.6 1.5-.6-1.5-1.5-.6 1.5-.6z"/>',
   timeline: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.4"/><path d="M3.5 3.8v4.6h4.6"/><path d="M12 7.5V12l3.2 2"/>',
+  timespent: '<path d="M4 20.5h16"/><path d="M6.5 17v-5M10.5 17V7M14.5 17v-7M18.5 17v-3"/>',
   recall: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m20.5 20.5-5.2-5.2"/><path d="M10.5 7.6l.8 2.1 2.1.8-2.1.8-.8 2.1-.8-2.1-2.1-.8 2.1-.8z"/>',
   askfiles: '<path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5"/><path d="M9.6 12.2a2.4 2.4 0 1 1 3.2 2.3c-.5.2-.8.6-.8 1.1v.4"/><path d="M12 18.4h.01"/>',
   files: '<path d="M3 7V5.5A1.5 1.5 0 0 1 4.5 4H9l2 2.2h8.5A1.5 1.5 0 0 1 21 7.7V11"/><path d="M3 7v11.5A1.5 1.5 0 0 0 4.5 20H11"/><circle cx="16.5" cy="16" r="3.2"/><path d="m21 20.5-2.2-2.2"/>',
@@ -220,7 +221,7 @@ const workspaceNames = {
   meetings:T("Meeting notes"), agent:T("Do it for me"), captions:T("Live Captions"), talk:T("Voice"),
   scoreboard:T("Live scores"), capysend:T("Capy Send"), filefix:T("Quick file fixes"), camera:T("Camera"), edit:T("Image Editor"), upscale:T("Upscale"),
   recall:T("Ask about history"), settings:T("Device settings"), whatsnew:T("What's new"),
-  keepawake:T("Keep awake"), appcleaner:T("Uninstall apps"),
+  keepawake:T("Keep awake"), appcleaner:T("Uninstall apps"), timespent:T("Where my time went"),
 };
 const workspaceBack = document.getElementById("workspaceBack");
 const workspaceForward = document.getElementById("workspaceForward");
@@ -567,7 +568,7 @@ function openShellDestination(id, state = null) {
     tools: () => showTools(), timeline: () => state?.selected ? timeline(false, state.selected) : openTile("timeline"), recall: () => openTile("recall"), askfiles: () => openTile("askfiles"),
     files: () => openCapyUtility("files", state?.query || ""), meetings: () => showMeetings(state?.query || ""), clicktodo: () => openTile("clicktodo"),
     create: () => showCreate(), scoreboard: () => showScoreboard(),
-    keepawake: () => showKeepAwake(), appcleaner: () => showAppCleaner(),
+    keepawake: () => showKeepAwake(), appcleaner: () => showAppCleaner(), timespent: () => showTimeSpent(""),
     captions: () => openTile("captions"), settings: () => openTile("settings"), camera: () => openTile("camera"),
     capyplugins: () => openTile("capyplugins"), capysend: () => openTile("capysend"), capyfind: () => openTile("capyfind"), capyshield: () => openTile("capyshield"),
     talk: () => showTalk(), prefs: () => showPrefs(), clipboard: () => showClipboard(state?.query || "", state?.selected), agent: () => showAgent(),

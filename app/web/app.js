@@ -188,13 +188,14 @@ function appendHistoryCards(list, rows) {
 async function timeline(append = false, selectedId = null) {
   if (!append) {
     setNav("timeline");
-    main.innerHTML = `<section class="history-page" aria-labelledby="historyTitle"><h1 id="historyTitle">Screen history</h1><details id="historyFilters"><summary>Filters and bookmarks</summary>
+    main.innerHTML = `<section class="history-page" aria-labelledby="historyTitle"><div class="history-head"><h1 id="historyTitle">Screen history</h1><button type="button" class="btn sm" id="historyWeek">Where my time went</button></div><details id="historyFilters"><summary>Filters and bookmarks</summary>
       <form id="historyFilterForm" class="row">${historyFilterFields()}
       <button class="btn">Apply filter</button>${historyFiltered() ? '<button type="button" class="btn" data-filter-clear>Clear filter</button>' : ""}</form>
       <div class="row"><select class="hkrec" data-saved-options aria-label="Saved History filters"></select><button class="btn" data-filter-save>Save filter</button><button class="btn" data-filter-remove>Remove saved filter</button></div>
       <label>Find a bookmark <input type="search" class="hkrec" maxlength="80" data-bookmark-query></label>
       <ul data-bookmarks class="chat-detail-sources" aria-label="Snapshot bookmarks"></ul><p role="status" data-filter-status></p></details><div class="history-list"></div>
       <section class="rewind-dock" aria-label="Rewind history" hidden></section></section>`;
+    $("#historyWeek").onclick = () => showTimeSpent("");
     const form = $("#historyFilterForm");
     const read = wireHistoryFilterForm(form);
     const apply = filter => { historyFilter = {...NO_HISTORY_FILTER, ...filter}; timeline(); };

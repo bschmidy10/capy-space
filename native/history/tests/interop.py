@@ -86,6 +86,7 @@ class HistoryInterop(unittest.TestCase):
         self.assertEqual(history.rows(self.db, "stats")[0], [5,123.187,125.25,1])
         self.assertEqual(history.rows(self.db,"last_before",125)[0][0],124.95)
         self.assertEqual([r[2] for r in history.rows(self.db,"day",124,125)], [124.835,124.95])
+        self.assertEqual([r[2] for r in history.rows(self.db,"time_spent",124,125)], [124.835,124.95])
         with patch.object(self.mr.clipstore,"timeline",return_value=[]), patch.object(self.mr.meetings,"all_meetings",return_value=[]):
             self.assertEqual(json.loads(self.handler("/api/rewind")[1])["frames"][:2],
                              [[4,123.187,"Fixture.exe"],[5,123.187,"Sketch"]])
