@@ -25,7 +25,6 @@ from __future__ import annotations
 import argparse
 import ctypes as C
 import json
-import os
 import platform
 import plistlib
 import re
