@@ -103,7 +103,7 @@ async function main() {
   load("ui.js", "function setNav("); // includes the real 423 / Windows Hello overlay
   run('const KIND = {text:"TXT"}');
   load("settings.js");
-  for (const name of ["hub.js", "hub-voice.js", "hub-conversation.js", "hub-web.js", "hub-routing.js"]) load(name);
+  for (const name of ["markdown.js", "hub.js", "hub-voice.js", "hub-conversation.js", "hub-web.js", "hub-routing.js"]) load(name);
   load("meetings.js"); load("features.js");
   if (init.routeQuestions) {
     context.questions = init.routeQuestions;

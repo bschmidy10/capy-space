@@ -9,6 +9,12 @@ const url = "http://capy-fixture.invalid/";
 const get = (page, id) => page.locator("#" + id);
 const textIs = async (page, selector, snippet) =>
   page.locator(selector).filter({hasText:snippet}).first().waitFor();
+// Saved chats, Temporary chat and Answer details live in the chat toolbar's ⋯ menu.
+const fromMenu = async (page, id, key = "Enter") => {
+  await get(page, "chatMore").click();
+  await get(page, "chatMoreMenu").waitFor();
+  await get(page, id).press(key);
+};
 
 async function checkLayout(page, selector) {
   for (const [width, zoom] of [[1200,1],[320,1],[640,2]]) {
@@ -52,8 +58,11 @@ async function home(page) {
   await pick("second.png");
   const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+XslkAAAAASUVORK5CYII=";
   await page.evaluate(pixel => images["second.png"].resolve(pixel), pixel);
-  await page.getByRole("dialog", {name:"Preview attachment"}).getByRole("button", {name:"Attach image"}).press("Enter");
+  // The image attaches straight away as a thumbnail chip in the composer, with no preview dialog.
   await textIs(page, "#attachmentStatus", "Image attached");
+  assert.equal(await page.locator("dialog[open]").count(), 0);
+  assert.equal(await get(page,"hubimg").locator(".composer-attachment-name").textContent(), "second.png");
+  assert.equal(await get(page,"hubscr").isVisible(), false, "Window context waits until the image is removed");
   await page.evaluate(() => images["first.png"].reject(Error("old decode")));
   assert.equal(await get(page,"hubimg").locator("img").getAttribute("src"), pixel);
   await get(page, "hubimg").getByRole("button").press("Enter");
@@ -63,7 +72,6 @@ async function home(page) {
   await textIs(page, "#attachmentStatus", "Couldn’t read");
   await pick("broken.png");
   await page.evaluate(pixel => images["broken.png"].resolve(pixel), pixel);
-  await page.getByRole("dialog", {name:"Preview attachment"}).getByRole("button", {name:"Attach image"}).press("Enter");
   await textIs(page, "#attachmentStatus", "Image attached");
   await get(page, "hubimg").getByRole("button").press("Space");
   await get(page,"hubscr").press("Enter");
@@ -119,13 +127,14 @@ async function temporaryAndBranches(page) {
       return new Response('{"t":"Verified reply"}\n');
     };
   });
-  await get(page, "chatTemporary").press("Enter");
+  await fromMenu(page, "chatTemporary");
+  assert.equal(await get(page, "chatTemporary").getAttribute("aria-pressed"), "true");
   assert.equal(await get(page, "chatArchiveOpen").isDisabled(), true);
   await page.evaluate(() => handle("remember that this is disposable", "create"));
   assert.equal(await page.evaluate(() => requestProbe.temporary), true);
   assert.equal(await page.evaluate(() => requestProbe.web), false);
   await textIs(page, "#chatAnnouncement", "reply is ready");
-  await get(page, "chatTemporary").press("Enter");
+  await fromMenu(page, "chatTemporary");
   assert.equal(await page.locator(".msg.me").count(), 0);
   await page.evaluate(async () => { await handle("first", "chat"); await handle("second", "chat"); });
   await page.getByRole("button", {name:"Actions for answer 1"}).click();
@@ -247,8 +256,24 @@ async function chatLifecycle(page) {
   assert.equal(await page.getByText("Late private reply").count(), 0);
   await ask("Stop fixture");
   await textIs(page, ".msg.ai", "Some text");
-  await get(page,"chatStop").click();
+  // Send became Stop while the reply streams. Enter neither stops it nor sends a second question.
+  const send = get(page,"hubsend");
+  assert.equal(await send.getAttribute("aria-label"), "Stop reply");
+  assert.equal(await get(page,"chatStop").count(), 0, "The toolbar has no separate Stop button");
+  await q.fill("Second question");
+  await q.press("Enter");
+  await textIs(page, "#attachmentStatus", "still answering");
+  assert.equal(await q.inputValue(), "Second question");
+  assert.equal(await page.locator(".msg.me").count(), 2);
+  assert.equal(await page.evaluate(() => requests.filter(q => q === "Second question").length), 0);
+  await page.getByRole("button", {name:"Stop reply"}).press("Enter");
   await textIs(page, ".msg.ai", "Reply stopped.");
+  assert.equal(await send.getAttribute("data-state"), "ready");
+  assert.equal(await send.getAttribute("aria-label"), null);
+  assert.equal(await get(page,"attachmentStatus").textContent(), "");
+  assert.match(await page.locator(".msg.ai").last().textContent(), /Some text/);
+  await q.fill("");
+  assert.equal(await send.getAttribute("aria-disabled"), "true", "Send reads as unavailable with nothing to send");
   await page.getByRole("button", {name:"Actions for answer 2"}).click();
   await get(page,"answerActions3").getByRole("button", {name:"Regenerate"}).click();
   await page.waitForFunction(() => requests.filter(q => q === "Stop fixture").length === 2);
@@ -259,6 +284,79 @@ async function chatLifecycle(page) {
   await get(page,"chatNew").click();
   assert.equal(await page.locator(".msg.ai").count(), 0);
   assert.equal(await q.inputValue(), "Keep this draft");
+}
+
+// Replies render Markdown without running any markup from the model; Stop keeps the sources already shown.
+async function replies(page) {
+  await page.evaluate(() => showHome(null, true));
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {configurable:true, value:{
+      writeText: async text => { window.copied = text; }
+    }});
+    window.fetch = async (_, {signal}) => new Response(new ReadableStream({start(controller) {
+      const line = value => controller.enqueue(new TextEncoder().encode(JSON.stringify(value) + "\n"));
+      line({web:{kind:"web", sources:[{n:1, title:"Fixture source", site:"example.com", url:"https://example.com/source"}]}});
+      line({t:"Intro with a citation [1].\u2063\n\n```js\nconst first = list[1];\n```\n\n"});
+      line({t:"| Name | Value |\n|---|--:|\n| one | 1 |\n\n1. step\n2. step\n\n[docs](https://example.com/docs) " +
+        "[bad](javascript:window.pwned=1) <img src=x onerror=\"window.pwned=1\"><script>window.pwned=1</script>"});
+      signal.addEventListener("abort", () => controller.error(new DOMException("Stopped", "AbortError")), {once:true});
+    }}));
+  });
+  const q = get(page, "hubq");
+  await q.fill("Show me markdown");
+  await q.press("Enter");
+  const answer = page.locator(".msg.ai").last();
+  await answer.locator("table").waitFor();
+  assert.equal(await answer.locator("pre code").textContent(), "const first = list[1];");
+  assert.equal(await answer.locator("pre .cite").count(), 0, "Citations aren't linked inside code");
+  assert.equal(await answer.locator("a.cite").count(), 1);
+  assert.deepEqual(await answer.locator("th").allTextContents(), ["Name", "Value"]);
+  assert.equal(await answer.locator("ol > li").count(), 2);
+  assert.equal(await answer.getByRole("link", {name:"docs"}).getAttribute("data-source-url"), "https://example.com/docs");
+  assert.equal(await answer.getByRole("link", {name:"docs"}).getAttribute("href"), "#");
+  assert.equal(await answer.getByRole("link", {name:"bad"}).count(), 0);
+  assert.equal(await answer.locator("img, script").count(), 0);
+  assert.equal(await page.evaluate(() => window.pwned), undefined);
+  assert.doesNotMatch(await answer.textContent(), /\u2063/);
+  // While it streams: Stop replaces Send and the answer has no Copy yet.
+  assert.equal(await page.getByRole("button", {name:"Answer details"}).count(), 0);
+  assert.equal(await page.locator(".answer-copy").isVisible(), false);
+  await answer.getByRole("button", {name:"Copy code"}).click();
+  assert.equal(await page.evaluate(() => window.copied), "const first = list[1];");
+  await answer.getByRole("button", {name:"Copy code"}).getByText("Copied").waitFor();
+  await page.getByRole("button", {name:"Stop reply"}).click();
+  await textIs(page, ".msg.ai", "Reply stopped.");
+  // Stopping keeps the web sources, citation and formatting that already arrived.
+  assert.equal(await answer.locator(".wsrc a").count(), 1);
+  assert.equal(await answer.locator("a.cite").count(), 1);
+  assert.equal(await answer.locator("table").count(), 1);
+  assert.equal(await page.locator(".answer-sources").textContent(), "1 source");
+  await page.getByRole("button", {name:"Copy answer 1"}).click();
+  await textIs(page, "#answerActionStatus1", "Answer text copied.");
+  const copied = await page.evaluate(() => window.copied);
+  assert.match(copied, /^Intro with a citation \[1\]\.\n\n```js/);
+  assert.doesNotMatch(copied, /\u2063/);
+  assert.equal(await page.evaluate(() => hub.chat.at(-1).content.includes("\u2063")), false);
+
+  // A reply that fails partway keeps what arrived, then offers Edit and retry.
+  await page.evaluate(() => {
+    window.fetch = async () => new Response(new ReadableStream({start(controller) {
+      const line = value => controller.enqueue(new TextEncoder().encode(JSON.stringify(value) + "\n"));
+      line({web:{kind:"web", sources:[{n:1, title:"Second source", site:"example.org", url:"https://example.org/s"}]}});
+      line({t:"Partial **answer** [1]\u2063"});
+      controller.enqueue(new TextEncoder().encode("{not json\n"));
+      controller.close();
+    }}));
+  });
+  await q.fill("Break midway");
+  await q.press("Enter");
+  await textIs(page, ".msg.ai", "incomplete reply");
+  const failed = page.locator(".msg.ai").last();
+  assert.equal(await failed.locator("strong").textContent(), "answer");
+  assert.equal(await failed.locator(".wsrc a").count(), 1);
+  assert.equal(await failed.locator("a.cite").count(), 1);
+  assert.equal(await failed.getByRole("button", {name:"Edit and retry"}).count(), 1);
+  assert.doesNotMatch(await failed.textContent(), /\u2063/);
 }
 
 async function chatLayout(page) {
@@ -306,7 +404,7 @@ async function chatLayout(page) {
   const checkVisible = async () => {
     const bounds = await composer.evaluate(form => {
       const panel = form.parentElement.getBoundingClientRect();
-      const send = form.querySelector("[type=submit]").getBoundingClientRect();
+      const send = document.getElementById("hubsend").getBoundingClientRect();
       const messages = document.getElementById("chatTranscript").getBoundingClientRect();
       const header = document.querySelector(".content > header").getBoundingClientRect();
       return {top:panel.top, left:panel.left,
@@ -322,7 +420,11 @@ async function chatLayout(page) {
   };
 
   assert.equal(await transcript.isVisible(), false);
-  const details = get(page,"chatDetails"), detailsButton = get(page,"chatDetailsToggle");
+  const details = get(page,"chatDetails"), detailsButton = get(page,"chatDetailsToggle"), more = get(page,"chatMore");
+  const toggleDetails = async () => {
+    await more.click();
+    await detailsButton.click();
+  };
   const picker = details.getByLabel("Answer to inspect");
   assert.equal(await details.isVisible(), false);
   for (let turn = 1; turn <= 6; turn++) {
@@ -331,7 +433,7 @@ async function chatLayout(page) {
     await followsTail();
     await checkVisible();
     if (turn === 1) {
-      await detailsButton.click();
+      await toggleDetails();
       await details.getByRole("button", {name:"Dock"}).click();
       await question.focus();
     }
@@ -345,9 +447,10 @@ async function chatLayout(page) {
   await details.getByRole("button", {name:"Close answer details"}).click();
   assert.equal(await details.isVisible(), false);
   assert.equal(await detailsButton.textContent(), "Answer details");
-  assert.equal(await detailsButton.evaluate(el => document.activeElement === el &&
+  // Focus returns to the ⋯ menu button that opened Answer details, above the transcript.
+  assert.equal(await more.evaluate(el => document.activeElement === el &&
     el.getBoundingClientRect().bottom <= document.getElementById("chatTranscript").getBoundingClientRect().top), true);
-  await detailsButton.click();
+  await toggleDetails();
   assert.equal(await picker.inputValue(), "latest");
   await picker.selectOption({label:"1. Fixture reply 1"});
   await details.getByRole("link", {name:"Fixture source"}).waitFor();
@@ -359,8 +462,8 @@ async function chatLayout(page) {
   });
   await details.getByRole("button", {name:"Dock"}).click();
   await details.getByRole("button", {name:"Jump to answer"}).click();
-  await page.getByRole("button", {name:"Actions for answer 1"}).click();
-  await get(page, "answerActions1").getByRole("button", {name:"Copy text"}).click();
+  // Copy sits beside each finished answer, not only in its ⋯ menu.
+  await page.getByRole("button", {name:"Copy answer 1"}).click();
   await textIs(page, "#answerActionStatus1", "Answer text copied.");
   assert.match(await page.evaluate(() => window.copiedAnswer), /^Fixture reply 1 1\n[\s\S]*Fixture reply 1 34$/);
   await question.fill("Keep this draft while inspecting");
@@ -369,13 +472,16 @@ async function chatLayout(page) {
   assert.equal(await page.locator("#m1").evaluate(el => document.activeElement === el &&
     Math.abs(el.getBoundingClientRect().top - document.getElementById("chatTranscript").getBoundingClientRect().top - 8) < 2), true);
   assert.equal(await question.inputValue(), "Keep this draft while inspecting");
-  await detailsButton.click();
-  await detailsButton.click();
+  await toggleDetails();
+  await toggleDetails();
   await details.getByRole("button", {name:"Dock"}).click();
   assert.equal(await picker.inputValue(), "1");
   assert.equal(await details.getByLabel("Answer mode").count(), 0);
-  await get(page,"compactMode").selectOption("chat");
-  assert.equal(await get(page,"compactMode").inputValue(), "chat");
+  await get(page,"compactMode").click();
+  await get(page,"answerOptions").getByRole("button", {name:"Chat", exact:true}).click();
+  assert.equal(await get(page,"compactMode").getAttribute("data-mode"), "chat");
+  assert.equal(await get(page,"answerOptions").locator('[data-answer-mode="chat"]').getAttribute("aria-pressed"), "true");
+  assert.equal(await get(page,"answerOptions").locator('[data-answer-mode="auto"]').getAttribute("aria-pressed"), "false");
   await ask("Streaming fixture");
   await page.waitForFunction(() => !!window.addChatLines);
   await page.evaluate(() => addChatLines("Streaming first"));
@@ -400,7 +506,7 @@ async function chatLayout(page) {
   assert.equal(await transcript.evaluate(el => document.activeElement === el), true);
 
   await question.fill("");
-  if (await details.isVisible()) await detailsButton.click();
+  if (await details.isVisible()) await toggleDetails();
   for (const [width,height,overlay] of [
     [1080,660,true], [760,520,true], [640,420,false], [320,360,true]
   ]) {
@@ -424,14 +530,14 @@ async function chatLayout(page) {
     await get(page,"answerOptions").waitFor({state:"hidden"});
   }
   await question.fill("Draft inside compact chat");
-  await detailsButton.click();
+  await toggleDetails();
   assert.equal(await details.evaluate(el => el.matches(":modal")), true);
   await page.keyboard.press("Escape");
   await details.waitFor({state:"hidden"});
   assert.equal(await question.inputValue(), "Draft inside compact chat");
   assert.equal(await detailsButton.getAttribute("aria-expanded"), "false");
-  assert.equal(await detailsButton.isVisible(), true);
-  await detailsButton.click();
+  assert.equal(await more.isVisible(), true);
+  await toggleDetails();
   await picker.selectOption({label:"1. Fixture reply 1"});
   await details.getByRole("button", {name:"Jump to answer"}).click();
   await details.waitFor({state:"hidden"});
@@ -560,10 +666,42 @@ async function jobs(page) {
     await textIs(page,".msg.ai","Image queued");
     await textIs(page,".msg.ai",expected);
     assert.equal(await page.locator("#conv .spinner").count(), 0);
-    assert.ok(await page.locator("#hubform [type=submit]").isEnabled());
+    assert.equal(await get(page,"hubsend").getAttribute("data-state"), "empty", "The finished job frees Send");
   }
   await textIs(page,".msg.ai","fixture-partial");
   assert.deepEqual(await page.evaluate(() => outcomes), []);
+
+  // Stop cancels an image job from the chat and stops watching it; New chat stops watching without cancelling.
+  await page.evaluate(() => {
+    window.cancelled = []; window.polls = 0;
+    const old = api;
+    api = async (p,b) => {
+      if (p === "/api/create") return {id:"b",status:"queued"};
+      if (p === "/api/create/job/b") { polls++; return {status:"running",progress:.5}; }
+      if (p === "/api/create/cancel") { cancelled.push(b.id); return {}; }
+      return old(p,b);
+    };
+  });
+  const pollsSettle = async () => {
+    const before = await page.evaluate(() => polls);
+    await page.waitForTimeout(1300);
+    assert.equal(await page.evaluate(() => polls), before, "The finished turn no longer polls its image job");
+  };
+  await get(page,"hubq").fill("Draw a stoppable shape");
+  await get(page,"hubq").press("Enter");
+  await textIs(page,".msg.ai","Creating image… 50%");
+  await page.getByRole("button",{name:"Stop reply"}).press("Enter");
+  await textIs(page,".msg.ai","Reply stopped.");
+  assert.equal(await page.locator(".msg.ai").last().locator(".spinner").count(), 0);
+  assert.deepEqual(await page.evaluate(() => cancelled), ["b"]);
+  await pollsSettle();
+  await get(page,"hubq").fill("Draw another shape");
+  await get(page,"hubq").press("Enter");
+  await textIs(page,".msg.ai","Creating image… 50%");
+  await get(page,"chatNew").click();
+  assert.equal(await page.locator(".msg.ai").count(), 0);
+  await pollsSettle();
+  assert.deepEqual(await page.evaluate(() => cancelled), ["b"]);
 }
 
 async function screenshots(page) {
@@ -680,10 +818,10 @@ async function screenshots(page) {
     if (["settings","macSettings"].includes(cfg.case)) await page.addStyleTag({path:path.join(cfg.web,"settings-workspace.css")});
     await page.addScriptTag({path:path.join(cfg.web,"i18n.js")});
     await page.addScriptTag({path:path.join(cfg.web,"settings.js")});
-    for (const script of ["hub.js", "hub-voice.js", "hub-conversation.js", "hub-web.js", "hub-routing.js"]) {
+    for (const script of ["markdown.js", "hub.js", "hub-voice.js", "hub-conversation.js", "hub-web.js", "hub-routing.js"]) {
       await page.addScriptTag({path:path.join(cfg.web, script)});
     }
-    await ({home,temporaryAndBranches,conversation,chatLifecycle,chatLayout,settings,macSettings,tools,jobs,screenshots})[cfg.case](page);
+    await ({home,temporaryAndBranches,conversation,chatLifecycle,replies,chatLayout,settings,macSettings,tools,jobs,screenshots})[cfg.case](page);
     assert.deepEqual(errors, []);
     assert.deepEqual(unexpected, []);
   } finally { await browser.close(); }

@@ -16,11 +16,16 @@ const PLACEHOLDER = {
   settings: T("What would you like to change?"),
 };
 const DEFAULT_PLACEHOLDER = T("Type a question…");
+const MODE_ICON = {auto:"spark", chat:"chat", files:"files", recall:"timeline", create:"create", settings:"settings"};
+const modeLabel = mode => { const [id, label] = MODES.find(([v]) => v === mode) || MODES[0]; return label || capyDestinationName(id); };
+// The composer's source note shows until the first question is sent; after that it lives in the Auto menu.
+const FOOTNOTE_SEEN = "capy.composerFootnoteSeen";
+const SEND_ARROW = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>';
+const SEND_LABEL = () => TH("Send") + SEND_ARROW;
+const BUSY_NOTE = () => T("Capy is still answering. Wait for the reply or press Stop.");
 
-function mdLite(s) {
-  return esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>").replace(/^#{1,4}\s+(.*)$/gm, "<b>$1</b>")
-    .replace(/^\s*[*-]\s+/gm, "• ");
-}
+// Replies are Markdown: markdown.js escapes the text first, then adds a fixed set of tags.
+const mdLite = s => CapyMarkdown.render(s);
 
 let clearLocalComposer = null;
 window.clearCapyAttachment = () => clearLocalComposer?.(T("Attachment cleared for privacy."));
@@ -191,12 +196,14 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
         <div class="chat-header"><h1 class="chat-title">${homeTitle(hub.mode)}</h1>
         <p class="home-lede">${TH("Ask about your screen, your files or anything you saw earlier.")}</p>
         <div class="chat-toolbar">
-          <button class="btn sm" id="chatArchiveOpen" type="button">${TH("Saved chats")}</button>
-          <button class="btn sm" id="chatNew" type="button">${TH("New chat")}</button>
-          <button class="btn sm" id="chatTemporary" type="button" aria-pressed="${hub.temporary}">${TH("Temporary chat")}</button>
           <select class="hkrec" id="chatBranches" aria-label="${TH("Switch conversation branch")}" hidden></select>
-          <button class="btn sm" id="chatStop" type="button" hidden>${TH("Stop reply")}</button>
-          <button class="btn sm chat-details-toggle" id="chatDetailsToggle" type="button" aria-controls="chatDetails" aria-expanded="false">${TH("Answer details")}</button>
+          <button class="btn sm chat-tool" id="chatNew" type="button" aria-label="${TH("New chat")}" title="${TH("New chat")}">${icon("compose")}<span class="chat-tool-label">${TH("New chat")}</span></button>
+          <button class="btn sm chat-tool ib" id="chatMore" type="button" popovertarget="chatMoreMenu" aria-label="${TH("More chat options")}" title="${TH("Saved chats, Temporary chat and answer details")}">${icon("more")}</button>
+          <div class="answer-options chat-more-menu" id="chatMoreMenu" popover="auto" role="group" aria-label="${TH("Chat options")}">
+            <button type="button" id="chatArchiveOpen" title="${TH("Save this chat or open a saved one")}">${icon("archive")}${TH("Saved chats")}</button>
+            <button type="button" id="chatTemporary" aria-pressed="${hub.temporary}" title="${TH("Chat without saving, web lookups or learning")}">${icon("incognito")}${TH("Temporary chat")}</button>
+            <button type="button" id="chatDetailsToggle" class="chat-details-toggle" aria-controls="chatDetails" aria-expanded="false" title="${TH("Model, window and sources for each answer")}">${icon("details")}${TH("Answer details")}</button>
+          </div>
         </div></div>
         <div id="chatTranscript" class="chat-transcript" role="region" aria-label="Conversation" tabindex="0"><div id="conv"></div></div>
         <button type="button" class="btn chat-latest" id="chatLatest" hidden>↓ Jump to latest</button>
@@ -204,7 +211,8 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     <div class="chat-composer"><form class="ask" id="hubform">
       ${localItem ? "" : `<div class="composer-drop-hint" aria-hidden="true">${icon("attach")}Drop an image here</div>`}
       ${localItem ? '<div id="localItemChip"><span id="localItemLabel" data-item-label>Local attachment</span><button class="btn sm" type="button" aria-label="Remove attachment">Remove</button></div>' : ""}
-      ${localItem ? "" : `<div id="windowContextChip" hidden>
+      ${localItem ? "" : `<div id="hubimg" class="composer-attachment" hidden></div>
+      <div id="windowContextChip" hidden>
         <div class="window-context-label"><b id="windowContextLabel"></b><span>${TH("Included for the next message")}</span></div>
         <button type="button" class="btn sm" aria-label="${TH("Remove window context")}">${TH("Remove")}</button>
       </div>
@@ -217,23 +225,27 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
       <textarea id="hubq" aria-label="${TH("Ask Capy")}" aria-describedby="${localItem ? "localItemLabel draftSourcePolicy" : "draftSourcePolicy"}" rows="2" placeholder="${esc(PLACEHOLDER[hub.mode] || DEFAULT_PLACEHOLDER)}"></textarea>
       <div class="askbar">
         ${localItem ? "" : `<div class="composer-source-controls">
-          <label class="mode-picker">${icon("chat")}<select class="compact-mode" id="compactMode" aria-label="${TH("Answer mode")}">${modes.map(([v, label]) => `<option value="${v}" ${hub.mode === v ? "selected" : ""}>${esc(label || capyDestinationName(v))}</option>`).join("")}</select></label>
-          <button class="btn composer-context" type="button" id="hubscr" aria-haspopup="dialog" aria-controls="windowContextReview">${icon("screen")}<span>${TH("Add current window")}</span></button>
+          <button type="button" class="btn composer-mode" id="compactMode" popovertarget="answerOptions" data-mode="${hub.mode}">${icon(MODE_ICON[hub.mode] || "chat")}<span data-mode-label>${esc(modeLabel(hub.mode))}</span><span class="sr-only">${TH("answer options")}</span>${icon("chevron", "composer-mode-chevron")}</button>
+          <div class="answer-options" id="answerOptions" popover="auto" role="group" aria-label="${TH("Answer options")}">
+            <p class="answer-options-heading" id="answerModeHeading">${TH("Answer with")}</p>
+            <div class="answer-modes" role="group" aria-labelledby="answerModeHeading">${modes.map(([v, label]) =>
+              `<button type="button" data-answer-mode="${v}" aria-pressed="${hub.mode === v}">${icon(MODE_ICON[v] || "chat")}${esc(label || capyDestinationName(v))}</button>`).join("")}</div>
+            <hr>
+            <button type="button" id="hubweb" class="${hub.web ? "on" : ""}" aria-pressed="${!!hub.web}" title="${TH("Request web sources when Shield permits")}">${icon("globe")} Use web sources</button>
+            <button type="button" id="hubdeep" aria-pressed="${!!hub.deep}" ${window.capyReviewModelAvailable === false ? "hidden" : ""}>${icon("brain")} Deep think</button>
+            <button type="button" id="hubspk" aria-pressed="${!!hub.speak}">${icon("speaker")} Read aloud</button>
+            <button type="button" id="hubtalk">${icon("talk")} ${esc(capyDestinationName("talk"))}</button>
+            <p class="answer-options-policy" id="answerSourcePolicy"></p>
+          </div>
         </div>`}
-        <div class="row">${localItem ? "" : `<span id="hubimg"></span>
+        <div class="row">${localItem ? "" : `
+        <button class="btn ib composer-context" type="button" id="hubscr" aria-haspopup="dialog" aria-controls="windowContextReview" title="${TH("Add current window")}">${icon("screen")}<span class="sr-only">${TH("Add current window")}</span></button>
         <button class="btn ib" type="button" id="hubatt" aria-label="${TH("Attach an image")}" title="${TH("Attach an image (or paste one into the box)")}">${icon("attach")}</button>
         <input type="file" id="hubfile" accept="image/*" hidden>
-        <button class="btn ib" type="button" id="hubmic" aria-label="${TH("Dictate a message")}" title="${TH("Dictate a message")}">${icon("mic")}</button>
-        <button class="btn ib" type="button" popovertarget="answerOptions" aria-label="${TH("Answer options")}" title="${TH("Answer options")}">${icon("settings")}</button>
-        <div class="answer-options" id="answerOptions" popover="auto" role="group" aria-label="${TH("Answer options")}">
-          <button type="button" id="hubweb" class="${hub.web ? "on" : ""}" aria-pressed="${!!hub.web}" title="${TH("Request web sources when Shield permits")}">${icon("globe")} Use web sources</button>
-          <button type="button" id="hubdeep" aria-pressed="${!!hub.deep}" ${window.capyReviewModelAvailable === false ? "hidden" : ""}>${icon("brain")} Deep think</button>
-          <button type="button" id="hubspk" aria-pressed="${!!hub.speak}">${icon("speaker")} Read aloud</button>
-          <button type="button" id="hubtalk">${icon("talk")} ${esc(capyDestinationName("talk"))}</button>
-        </div>`}
-        <button class="btn go" type="submit">${TH("Send")}<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button></div></div>
+        <button class="btn ib" type="button" id="hubmic" aria-label="${TH("Dictate a message")}" title="${TH("Dictate a message")}">${icon("mic")}</button>`}
+        <button class="btn go" type="submit" id="hubsend">${SEND_LABEL()}</button></div></div>
       <div id="attachmentStatus" class="muted" role="status"></div>
-      <p class="draft-source-policy" id="draftSourcePolicy">${localItem ? "On-device answer from the attached item" : T("Checking answer sources…")}</p>
+      <p class="draft-source-policy" id="draftSourcePolicy"${localItem || !localStorage.getItem(FOOTNOTE_SEEN) ? "" : " hidden"}>${localItem ? "On-device answer from the attached item" : T("Checking answer sources…")}</p>
     </form>
     ${localItem || document.body.classList.contains("overlay") ? "" : `<nav class="home-shortcuts" aria-label="${TH("Quick access")}">
       ${["files", "meetings", "create"].map(id => `<button type="button" data-home-destination="${id}">${icon(id)}${esc(capyDestinationName(id))}</button>`).join("")}
@@ -281,14 +293,20 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   for (const shortcut of main.querySelectorAll("[data-home-destination]")) {
     shortcut.onclick = () => openShellDestination(shortcut.dataset.homeDestination);
   }
-  q.addEventListener("input", () => { hub.draft = q.value; });
+  q.addEventListener("input", () => { hub.draft = q.value; syncSendButton(); });
+  q.addEventListener("focus", syncSendButton);  // text can arrive without an input event (a capy: link, dictation)
   const recent = document.getElementById("homeRecent");
   const disposeImageQueue = mountRecentImageJobs(recent);
   const details = mountChatDetails();
   const followConversation = watchConversationScroll(() => { details.dispose(); disposeImageQueue(); });
   q.openWindowContext = windowContext.choose;
+  $("#hubscr").hidden = hub.temporary || !!hub.image;
   renderConv();
   q.focus();
+  // The ⋯ menu closes once one of its commands runs, so focus moves to what the command opened.
+  $("#chatMoreMenu").addEventListener("click", event => {
+    if (event.target.closest("button") && event.target.closest("#chatMoreMenu")) $("#chatMoreMenu").hidePopover();
+  });
   $("#chatArchiveOpen").onclick = showChatArchive;
   $("#chatNew").onclick = () => {
     if (hub.branches.length && !confirm(T("Start a new chat and close the current branches?"))) return;
@@ -306,6 +324,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     windowContext.clear();
     hub.temporary = !hub.temporary;
     $("#chatTemporary").setAttribute("aria-pressed", String(hub.temporary));
+    $("#hubscr").hidden = hub.temporary || !!hub.image;
     updateDraftSourcePolicy();
     attachmentStatus.textContent = hub.temporary ? T("Temporary chat uses the local model without saved chats, web lookups, or learning.") : T("Temporary chat ended.");
     renderConv();
@@ -320,19 +339,23 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     renderConv();
     q.focus({preventScroll:true});
   };
-  $("#chatStop").onclick = () => {
-    const message = hub.chat.findLast(item => item.request && !item.request.signal.aborted);
-    if (!message) return;
-    message.request.abort();
-    message.html = mdLite(message.content) + `<p class="muted" role="status">${TH("Reply stopped.")}</p>`;
-    renderConv(message);
-    q.focus({preventScroll:true});
-  };
+  // Send turns into Stop while a reply is on its way. Enter never stops a reply and never sends a second question.
+  $("#hubsend").addEventListener("click", event => {
+    if ($("#hubsend").dataset.state !== "stop") return;
+    event.preventDefault();
+    stopReply();
+  });
   $("#hubform").addEventListener("submit", (e) => {
     e.preventDefault(); const t = q.value.trim();
     if (revision !== navRevision || !q.isConnected) return;
+    if (hub.chat.some(message => message.pending)) {
+      attachmentStatus.textContent = BUSY_NOTE();
+      return;
+    }
     if (attaching || (!t && !hub.image)) return;
     if (windowContext.awaitingConfirmation()) return;
+    localStorage.setItem(FOOTNOTE_SEEN, "1");
+    $("#draftSourcePolicy").hidden = true;
     attachmentVersion++;
     attachmentStatus.textContent = "";
     const image = hub.image;
@@ -347,10 +370,10 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     }
   });
   $("#hubatt").addEventListener("click", () => $("#hubfile").click());
-  async function attach(load, pending, failure) {
+  async function attach(load, pending, failure, name = "") {
     const version = ++attachmentVersion;
     const current = () => version === attachmentVersion && revision === navRevision && q.isConnected;
-    const send = q.form.querySelector('[type="submit"]');
+    const send = $("#hubsend");
     attaching = send.disabled = true;
     windowContext.clear();
     setImage(null);
@@ -360,23 +383,24 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
       if (!current()) return;
       if (image === null) { attachmentStatus.textContent = T("Attachment cancelled."); return; }
       if (!/^data:image\/(?:png|jpeg|webp);base64,/i.test(image || "")) throw Error();
-      setImage(image);
+      setImage(image, name);
       attachmentStatus.textContent = T("Image attached.");
     } catch {
       if (current()) attachmentStatus.textContent = failure;
     } finally {
-      if (current()) attaching = send.disabled = false;
+      if (current()) {
+        attaching = send.disabled = false;
+        syncSendButton();
+      }
     }
   }
-  const attachFile = (file, preview = false) => attach(async () => {
-    const image = await shrinkImage(file);
-    if (!preview) return image;
-    return previewChatAttachment(image, file.name);
-  }, T("Reading image…"), T("Couldn’t read or attach that image."));
+  // Attached images show as a thumbnail chip in the composer: no extra confirmation step.
+  const attachFile = file => attach(() => shrinkImage(file), T("Reading image…"), T("Couldn’t read or attach that image."),
+    file.name || T("Pasted image"));
   $("#hubfile").addEventListener("change", e => {
     const file = e.target.files[0];
     e.target.value = "";
-    if (file) attachFile(file, true);
+    if (file) attachFile(file);
   });
   const composer = q.closest(".chat-composer");
   let fileDragDepth = 0;
@@ -400,7 +424,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     if (!event.dataTransfer.files.length) return;
     event.preventDefault();
     const [file] = event.dataTransfer.files;
-    if (file.type.startsWith("image/")) attachFile(file, true);
+    if (file.type.startsWith("image/")) attachFile(file);
     else attachmentStatus.textContent = T("Use Files to ask about documents. This attachment accepts images.");
   });
   q.addEventListener("paste", e => {
@@ -431,13 +455,23 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   });
   const selectMode = (value, focusComposer = true) => {
     hub.mode = value;
-    $("#compactMode").value = value;
+    const picker = $("#compactMode");
+    picker.dataset.mode = value;
+    picker.querySelector("[data-mode-label]").textContent = modeLabel(value);
+    picker.firstElementChild.outerHTML = icon(MODE_ICON[value] || "chat");
+    for (const choice of $("#answerOptions").querySelectorAll("[data-answer-mode]")) {
+      choice.setAttribute("aria-pressed", String(choice.dataset.answerMode === value));
+    }
     $(".chat-title").textContent = homeTitle(value);
     q.placeholder = PLACEHOLDER[value] || DEFAULT_PLACEHOLDER;
     $("#answerOptions").hidePopover();
+    syncSendButton();
     if (focusComposer) q.focus();
   };
-  $("#compactMode").onchange = e => selectMode(e.target.value);
+  $("#answerOptions").addEventListener("click", event => {
+    const choice = event.target.closest("[data-answer-mode]");
+    if (choice) selectMode(choice.dataset.answerMode);
+  });
   $("#hubmic").addEventListener("click", micToggle);
   $("#hubdeep").addEventListener("click", () => { hub.deep = !hub.deep; $("#hubdeep").setAttribute("aria-pressed", String(hub.deep)); });
   $("#hubweb").addEventListener("click", () => { hub.web = !hub.web; $("#hubweb").classList.toggle("on", hub.web); $("#hubweb").setAttribute("aria-pressed", String(hub.web)); updateDraftSourcePolicy(); $("#answerOptions").hidePopover(); q.focus(); });
@@ -530,46 +564,93 @@ function updateDraftSourcePolicy() {
   else if (hub.web) label += ". Web sources requested";
   else label += ". Public lookups may use the web";
   status.textContent = label;
+  const menu = $("#answerSourcePolicy");
+  if (menu) menu.textContent = label;
 }
 window.addEventListener("capy-shield-protection", updateDraftSourcePolicy);
 
-function setImage(dataUrl) {
+// One button sends and stops. While a reply is on its way it reads Stop and ends that reply; with nothing to send it
+// stays focusable but reads as unavailable.
+function syncSendButton() {
+  const send = $("#hubsend"), q = $("#hubq");
+  if (!send || !q || $("#localItemChip")) return;
+  const busy = hub.chat.some(message => message.pending);
+  const stoppable = hub.chat.some(message => message.pending && message.request && !message.request.signal.aborted);
+  const state = stoppable ? "stop" : busy ? "busy" : q.value.trim() || hub.image ? "ready" : "empty";
+  if (send.dataset.state === state) return;
+  send.dataset.state = state;
+  const note = $("#attachmentStatus");
+  if (!busy && note?.textContent === BUSY_NOTE()) note.textContent = "";
+  send.type = state === "stop" ? "button" : "submit";
+  if (state === "stop") {
+    send.innerHTML = icon("stop") + TH("Stop");
+    send.setAttribute("aria-label", T("Stop reply"));
+    send.title = T("Stop reply");
+  } else {
+    send.innerHTML = SEND_LABEL();
+    send.removeAttribute("aria-label");
+    send.title = state === "busy" ? T("Capy is still answering") : state === "empty" ? T("Type a question to send") : "";
+  }
+  if (state === "ready" || state === "stop") send.removeAttribute("aria-disabled");
+  else send.setAttribute("aria-disabled", "true");
+}
+
+// Stop the reply on its way. The turn keeps what already arrived (text, web cards, citations and sources) and a note
+// that it stopped. The stopped turn replaces the running one, so a late result can't paint over it.
+function stopReply() {
+  const message = hub.chat.findLast(item => item.pending && item.request && !item.request.signal.aborted);
+  if (!message) return false;
+  const index = hub.chat.indexOf(message);
+  message.request.abort();
+  clearInterval(message.liveTimer);
+  if (message.imageJob) api("/api/create/cancel", {id:message.imageJob}).catch(() => {});
+  const stopped = {...message, pending:false, request:null, liveTimer:null, stopped:true,
+    content:String(message.content || "").replace(/\u2063/g, ""), html:settledHtml(message.html)};
+  stopped.spoken = stopped.content;
+  hub.chat[index] = stopped;
+  const entry = conversationRows.get(message);
+  if (entry) conversationRows.set(stopped, entry);
+  renderConv(stopped);
+  if (typeof watchLive === "function") watchLive(stopped);
+  if ($("#chatAnnouncement")) $("#chatAnnouncement").textContent = T("Reply stopped.");
+  $("#hubq")?.focus({preventScroll:true});
+  return true;
+}
+
+// A turn's placeholder ("Preparing a reply…", a spinner) isn't part of the answer once it has stopped or failed.
+function settledHtml(html) {
+  if (!html) return null;
+  return /class="(?:spinner|capythink)"/.test(html) ? null : html;
+}
+
+function setImage(dataUrl, name = "") {
   hub.image = dataUrl;
   const slot = $("#hubimg"); if (!slot) return;
-  slot.innerHTML = dataUrl ? '<span class="att"><img alt="Attached image"><button type="button" title="Remove">✕</button></span>' : "";
+  slot.hidden = !dataUrl;
+  slot.innerHTML = dataUrl ? `<img alt="${TH("Attached image")}"><span class="composer-attachment-name"></span>
+    <button type="button" class="btn ib" aria-label="${TH("Remove image")}" title="${TH("Remove image")}">✕</button>` : "";
   if (typeof dataUrl === "string" && /^data:image\/(?:png|jpeg|webp);base64,/i.test(dataUrl)) {
     slot.querySelector("img").src = dataUrl;
+    slot.querySelector(".composer-attachment-name").textContent = name || T("Image");
   }
   slot.querySelector("button")?.addEventListener("click", () => {
     setImage(null);
     $("#attachmentStatus").textContent = T("Image removed.");
     $("#hubatt").focus();
   });
+  if ($("#hubscr")) $("#hubscr").hidden = hub.temporary || !!dataUrl;
   updateDraftSourcePolicy();
+  syncSendButton();
 }
 
-function previewChatAttachment(image, name) {
-  return new Promise(resolve => {
-    const dialog = document.createElement("dialog");
-    dialog.id = "chatAttachmentPreview";
-    dialog.setAttribute("aria-label", T("Preview attachment"));
-    dialog.innerHTML = `<form method="dialog"><h2>${TH("Preview attachment")}</h2><p>${esc(name)}</p>
-      <img alt="${TH("Selected attachment")}" style="max-width:min(75vw,600px);max-height:60vh">
-      <div class="chat-detail-actions"><button class="btn" value="cancel">${TH("Cancel")}</button>
-      <button class="btn primary" value="attach">${TH("Attach image")}</button></div></form>`;
-    dialog.querySelector("img").src = image;
-    dialog.addEventListener("close", () => { dialog.remove(); resolve(dialog.returnValue === "attach" ? image : null); }, {once:true});
-    document.body.append(dialog);
-    showShellDialog(dialog);
-  });
-}
-
+// A failed turn keeps what already arrived, then says what went wrong with a way to retry.
 function failedReply(msg, error, question, mode, image = null) {
   const message = error.message || T("The request failed.");
   msg.spoken = message;
   msg.retry = {question, mode, image, window: !!msg.generation?.windowSource};
-  const partial = msg.content ? mdLite(msg.content) + "<br>" : "";
-  msg.html = partial + `<p role="status">${esc(message)}</p><button type="button" class="btn" data-reuse-turn="${hub.chat.indexOf(msg)}">${TH("Edit and retry")}</button>`;
+  msg.error = message;
+  msg.content = String(msg.content || "").replace(/\u2063/g, "");
+  msg.html = settledHtml(msg.html);
   renderConv();
 }
 
@@ -588,7 +669,6 @@ window.syncCapyChatAccess = (unlocked, force = false) => {
   if (!revoke) return;
   window.dispatchEvent(new Event("capy-window-context-revoked"));
   $("#chatArchiveDialog")?.close();
-  $("#chatAttachmentPreview")?.close();
   $("#capySourcePassage")?.close();
   window.clearCapyWorkspaceFilters?.();
   hub.branches.forEach(branch => branch.forEach(stopLive));

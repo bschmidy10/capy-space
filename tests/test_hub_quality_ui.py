@@ -33,6 +33,9 @@ class HubQualityTests(unittest.TestCase):
     def test_lock_discards_private_chat_and_late_replies(self):
         self.exercise("chatLifecycle")
 
+    def test_markdown_replies_stop_and_partial_failures_keep_sources(self):
+        self.exercise("replies")
+
     def test_long_chat_keeps_composer_visible_and_respects_scroll_position(self):
         self.exercise("chatLayout")
 

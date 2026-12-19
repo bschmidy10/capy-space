@@ -198,7 +198,7 @@
     "hub-conversation.js"
    ]
   },
-  "Answer mode": {
+  "answer options": {
    "where": [
     "hub.js"
    ]
@@ -231,6 +231,11 @@
   "Answer unpinned.": {
    "where": [
     "hub-conversation.js"
+   ]
+  },
+  "Answer with": {
+   "where": [
+    "hub.js"
    ]
   },
   "Answered from saved history": {
@@ -430,14 +435,10 @@
     "hub.js"
    ]
   },
-  "Attach image": {
-   "where": [
-    "hub.js"
-   ]
-  },
   "Attached image": {
    "where": [
-    "hub-conversation.js"
+    "hub-conversation.js",
+    "hub.js"
    ]
   },
   "Attachment cancelled.": {
@@ -693,6 +694,16 @@
     "hub-voice.js"
    ]
   },
+  "Capy is still answering": {
+   "where": [
+    "hub.js"
+   ]
+  },
+  "Capy is still answering. Wait for the reply or press Stop.": {
+   "where": [
+    "hub.js"
+   ]
+  },
   "Capy is still locked. You can try again.": {
    "where": [
     "hub-voice.js"
@@ -819,7 +830,17 @@
     "settings.js"
    ]
   },
+  "Chat options": {
+   "where": [
+    "hub.js"
+   ]
+  },
   "Chat saved.": {
+   "where": [
+    "hub.js"
+   ]
+  },
+  "Chat without saving, web lookups or learning": {
    "where": [
     "hub.js"
    ]
@@ -1188,6 +1209,11 @@
     "app-status.js"
    ]
   },
+  "Code copied.": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Collapse navigation": {
    "where": [
     "index.html",
@@ -1264,6 +1290,11 @@
     "filefix.js"
    ]
   },
+  "Copied": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Copilot key": {
    "where": [
     "hub.js",
@@ -1272,7 +1303,18 @@
   },
   "Copy": {
    "where": [
-    "features.js"
+    "features.js",
+    "hub-conversation.js"
+   ]
+  },
+  "Copy answer text": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
+  "Copy answer {n}": {
+   "where": [
+    "hub-conversation.js"
    ]
   },
   "Copy as Markdown": {
@@ -1333,7 +1375,6 @@
   "Copy text": {
    "where": [
     "features.js",
-    "hub-conversation.js",
     "index.html"
    ]
   },
@@ -1412,6 +1453,11 @@
     "meetings.js"
    ]
   },
+  "Couldn’t copy": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Couldn’t copy diagnostics.": {
    "where": [
     "settings.js"
@@ -1423,6 +1469,11 @@
    ]
   },
   "Couldn’t copy the answer.": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
+  "Couldn’t copy the code.": {
    "where": [
     "hub-conversation.js"
    ]
@@ -1926,7 +1977,7 @@
   },
   "Edit and retry": {
    "where": [
-    "hub.js"
+    "hub-conversation.js"
    ]
   },
   "Edit exclusions": {
@@ -2449,6 +2500,11 @@
   "Ignore next copy": {
    "where": [
     "features.js"
+   ]
+  },
+  "Image": {
+   "where": [
+    "hub.js"
    ]
   },
   "Image attached.": {
@@ -3033,6 +3089,16 @@
     "shieldclient.js"
    ]
   },
+  "Model, window and sources for each answer": {
+   "where": [
+    "hub.js"
+   ]
+  },
+  "More chat options": {
+   "where": [
+    "hub.js"
+   ]
+  },
   "Morning briefing": {
    "where": [
     "index.html"
@@ -3499,6 +3565,11 @@
     "ui.js"
    ]
   },
+  "Open as window": {
+   "where": [
+    "ui.js"
+   ]
+  },
   "Open Capy Space": {
    "where": [
     "settings.js"
@@ -3512,6 +3583,11 @@
   "Open file": {
    "where": [
     "features.js"
+   ]
+  },
+  "Open in a window": {
+   "where": [
+    "ui.js"
    ]
   },
   "Open Mac privacy settings": {
@@ -3657,6 +3733,11 @@
   "Paste when selecting in the Clipboard picker": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Pasted image": {
+   "where": [
+    "hub.js"
    ]
   },
   "Pattern words: {name} the current name, {n} a number, {n:02} a two-digit number, {date} the date changed, {parent} the folder.": {
@@ -3889,11 +3970,6 @@
     "capyshield.js"
    ]
   },
-  "Preview attachment": {
-   "where": [
-    "hub.js"
-   ]
-  },
   "Preview closed for masking. Recheck to review the new request.": {
    "where": [
     "capyshield.js"
@@ -3956,7 +4032,8 @@
   },
   "Privacy controls": {
    "where": [
-    "features.js"
+    "features.js",
+    "index.html"
    ]
   },
   "Privacy dashboard": {
@@ -4263,6 +4340,11 @@
     "settings.js"
    ]
   },
+  "Remove image": {
+   "where": [
+    "hub.js"
+   ]
+  },
   "Remove rule": {
    "where": [
     "settings.js"
@@ -4336,6 +4418,7 @@
   },
   "Reply stopped.": {
    "where": [
+    "hub-conversation.js",
     "hub.js"
    ]
   },
@@ -4594,6 +4677,11 @@
     "settings.js"
    ]
   },
+  "Save this chat or open a saved one": {
+   "where": [
+    "hub.js"
+   ]
+  },
   "Save to": {
    "where": [
     "settings.js"
@@ -4605,6 +4693,11 @@
    ]
   },
   "Saved chats": {
+   "where": [
+    "hub.js"
+   ]
+  },
+  "Saved chats, Temporary chat and answer details": {
    "where": [
     "hub.js"
    ]
@@ -4726,11 +4819,6 @@
     "index.html",
     "settings.js",
     "ui.js"
-   ]
-  },
-  "Screen history controls": {
-   "where": [
-    "index.html"
    ]
   },
   "Screen history paused.": {
@@ -4944,11 +5032,6 @@
   "Select": {
    "where": [
     "features.js"
-   ]
-  },
-  "Selected attachment": {
-   "where": [
-    "hub.js"
    ]
   },
   "Selected clip preview": {
@@ -5317,7 +5400,8 @@
    "where": [
     "features.js",
     "filefix.js",
-    "hub-voice.js"
+    "hub-voice.js",
+    "hub.js"
    ]
   },
   "Stop and write notes": {
@@ -5794,6 +5878,11 @@
   "Type a question or use the microphone to dictate. Select Window to add an open window as a source.": {
    "where": [
     "features.js"
+   ]
+  },
+  "Type a question to send": {
+   "where": [
+    "hub.js"
    ]
   },
   "Type a question…": {

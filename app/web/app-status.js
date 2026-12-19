@@ -86,6 +86,7 @@ function displayShield(policy) {
     shieldIndicator.querySelector("[data-shield-label]").textContent = label;
     shieldIndicator.setAttribute("aria-label", label + ". Open Capy Shield settings");
     shieldIndicator.title = label;
+    syncPrivacyPill();
   }
   if (previous !== confirmedShield) window.dispatchEvent(new CustomEvent("capy-shield-protection", {
     detail: {enabled: confirmedShield !== false, healthy: confirmedShield !== null}
@@ -162,6 +163,23 @@ const capturePresentation = {
 };
 const captureDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
+// One privacy pill in the toolbar: Shield's state as its icon, screen history's state as its text. It opens the
+// privacy controls (Shield and history). Red stays reserved for recording audio, so the pill shows no red dot.
+function syncPrivacyPill() {
+  const button = $("#status");
+  if (!button) return;
+  const state = shieldIndicator.dataset.state || "unknown";
+  const shieldLabel = state === "on" ? "Shield on" : state === "off" ? "Shield off" : "Shield unverified";
+  const glyph = button.querySelector("[data-privacy-shield]");
+  if (glyph && glyph.dataset.state !== state) {
+    glyph.dataset.state = state;
+    glyph.innerHTML = icon(state === "on" ? "lock" : state === "off" ? "shieldoff" : "capyshield");
+  }
+  const name = `${shieldLabel}. ${button.dataset.history || "Offline"}. Open privacy controls`;
+  if (button.title !== name) button.title = name;
+  if (button.getAttribute("aria-label") !== name) button.setAttribute("aria-label", name);
+}
+
 function displayHistoryStatus(status) {
   let label = "Offline", detail = "", dotClass = "dot", explanation = "";
   const mode = status?.capture_state;
@@ -185,13 +203,12 @@ function displayHistoryStatus(status) {
       dotClass = "dot rec";
     }
   }
-  const button = $("#status"), dot = button.firstElementChild, caption = button.lastElementChild;
-  const name = label + detail + ". Open screen history controls";
+  const button = $("#status"), dot = button.querySelector(".dot"), caption = button.lastElementChild;
   // Keep the focused button and its children stable across identical polling results.
   if (dot.className !== dotClass) dot.className = dotClass;
   if (caption.textContent !== label) caption.textContent = label;
-  if (button.title !== name) button.title = name;
-  if (button.getAttribute("aria-label") !== name) button.setAttribute("aria-label", name);
+  if (button.dataset.history !== label + detail) button.dataset.history = label + detail;
+  syncPrivacyPill();
 
   const timestamp = status?.last_saved ?? status?.newest;
   const lastSaved = Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp * 1000) : null;
