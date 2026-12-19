@@ -11,6 +11,7 @@ import threading
 import time
 from typing import Any
 
+import historyrules
 import shieldpolicy
 
 # Top-level names in the data folder, grouped into the parts people recognize. Anything else counts as "Other".
@@ -112,6 +113,9 @@ def recording(cfg: dict, *, paused: bool, capture_available: bool, mac: bool) ->
     else:
         history = (f"Pictures and text of the screen every {cfg.get('interval_seconds', 3)} seconds, "
                    f"kept for {cfg.get('retention_days', 30)} days.")
+        own = historyrules.history_rules_summary(cfg)
+        if own:
+            history += f" Kept for their own time: {own}."
     detect = cfg.get("meetings_detect", "ask")
     clipboard_extra = [label for key, label in (("clipboard_images", "images"), ("clipboard_media", "formatting"))
                        if cfg.get(key)]
@@ -164,10 +168,20 @@ def network(cfg: dict) -> dict:
     }
 
 
+def ai_apps() -> dict:
+    """Other AI apps' requests to search Capy's memory (aiaccess.py): who, what kind, when and your answer. The
+    search text stays in Capy Shield, which needs unlocking."""
+    import aiaccess
+    if aiaccess.BROKER is None:
+        return {"enabled": False, "requests": []}
+    return aiaccess.BROKER.summary()
+
+
 def summary(cfg: dict, *, root: Path, paused: bool, capture_available: bool, mac: bool) -> dict:
     return {
         "recording": recording(cfg, paused=paused, capture_available=capture_available, mac=mac),
         "excluded": exclusions(cfg),
         "storage": storage(root),
         "network": network(cfg),
+        "ai_apps": ai_apps(),
     }

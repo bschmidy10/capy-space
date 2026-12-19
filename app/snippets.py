@@ -178,6 +178,30 @@ class Store:
             state["snippets"] = kept
             self._write(state)
 
+    def merge(self, incoming: list[dict]) -> int:
+        """Add snippets from another computer (Settings › Toolbox › Import). One with a trigger already here replaces
+        it and keeps its id; snippets past MAX_SNIPPETS are left out. Returns how many were added or replaced."""
+        with _lock:
+            state = json.loads(json.dumps(self.load()))
+            items = state["snippets"]
+            where = {s["trigger"]: i for i, s in enumerate(items)}
+            done = 0
+            for raw in incoming:
+                clean = check({k: v for k, v in raw.items() if k != "id"})
+                if clean["trigger"] in where:
+                    i = where[clean["trigger"]]
+                    items[i] = {**clean, "id": items[i]["id"]}
+                elif len(items) < MAX_SNIPPETS:
+                    clean["id"] = uuid.uuid4().hex[:12]
+                    where[clean["trigger"]] = len(items)
+                    items.append(clean)
+                else:
+                    continue
+                done += 1
+            if done:
+                self._write(state)
+            return done
+
     def set_enabled(self, enabled: bool):
         with _lock:
             state = json.loads(json.dumps(self.load()))

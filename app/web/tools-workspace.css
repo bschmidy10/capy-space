@@ -89,3 +89,32 @@
   .tools-workspace :focus-visible,.tools-search:focus-within { outline:2px solid Highlight; }
   .workspace-nav button[aria-current="page"] { border:1px solid Highlight; }
 }
+
+/* Where my time went (timespent.js): one series in the accent ink, thin bars with rounded ends. */
+.timespent { max-width: 920px; }
+.timespent .ts-week { display:flex; align-items:center; gap:8px; margin:0 0 18px; }
+.timespent .ts-week b { min-width: 13ch; text-align:center; font-variant-numeric: tabular-nums; }
+.timespent .ts-total b { font-size: 2rem; font-weight: 680; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.timespent .ts-total span { color: var(--muted); }
+.timespent .ts-total p { margin: 2px 0 0; }
+.timespent .ts-days { list-style:none; padding:0; margin:18px 0 26px; display:grid; grid-template-columns:repeat(7, 1fr); gap:10px; }
+.timespent .ts-day { display:flex; flex-direction:column; align-items:center; gap:6px; }
+.timespent .ts-day-value { font-size: var(--type-label); color: var(--muted); font-variant-numeric: tabular-nums; min-height: 1.2em; }
+.timespent .ts-day-track { display:flex; align-items:flex-end; justify-content:center; width:100%; height:120px;
+  border-bottom: 1px solid var(--hairline); }
+.timespent .ts-day-bar { display:block; width: min(28px, 60%); min-height: 0; border-radius: 4px 4px 0 0; background: var(--capy-accent); }
+.timespent .ts-day-name { font-size: var(--type-label); color: var(--muted); }
+.timespent .ts-day.today .ts-day-name { color: var(--text); font-weight: 650; }
+.timespent .ts-columns { display:grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px 28px; }
+.timespent .ts-list { list-style:none; padding:0; margin:0; }
+.timespent .ts-row { all: unset; box-sizing:border-box; width:100%; cursor:pointer; display:grid;
+  grid-template-columns: minmax(0, 9rem) 1fr 7.5ch 4ch; align-items:center; gap:10px; padding:7px 8px; border-radius: 8px; }
+.timespent .ts-row:hover { background: var(--hover); }
+.timespent .ts-row:focus-visible { outline: 2px solid var(--workspace-focus); outline-offset: 1px; }
+.timespent .ts-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.timespent .ts-meter { height: 6px; border-radius: 3px; background: var(--hairline); overflow:hidden; }
+.timespent .ts-meter span { display:block; height:100%; border-radius: 3px; background: var(--capy-accent); }
+.timespent .ts-time { font-variant-numeric: tabular-nums; text-align:right; }
+.timespent .ts-share { font-variant-numeric: tabular-nums; text-align:right; font-size: var(--type-label); }
+.timespent .ts-other, .timespent .ts-note { font-size: var(--type-label); }
+.timespent .ts-note { margin-top: 22px; max-width: 60ch; }

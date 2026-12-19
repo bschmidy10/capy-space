@@ -62,7 +62,7 @@ def write_body(stream, body):
 
 
 def private_get(path):
-    return path in ("/api/timeline", "/api/history/apps", "/api/search", "/api/rewind", "/api/life/sources") or bool(
+    return path in ("/api/timeline", "/api/history/apps", "/api/history/week", "/api/search", "/api/rewind", "/api/life/sources") or bool(
         re.fullmatch(r"/(?:api/frame/[0-9]+|img/[0-9]+(?:_t)?)", path))
 
 
@@ -113,6 +113,7 @@ _SQL = {
     "vectors": "SELECT id,emb FROM frames WHERE typeof(emb)='blob' AND length(emb)=? ORDER BY id",
     "last_before": "SELECT max(ts) FROM frames WHERE ts<?",
     "day": "SELECT app,title,ts FROM frames WHERE ts>=? AND ts<? ORDER BY ts,id",
+    "time_spent": "SELECT app,site,ts FROM frames WHERE ts>=? AND ts<? ORDER BY ts,id",
 }
 
 _Emit = ctypes.CFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t)

@@ -115,7 +115,9 @@ struct SummarizeClipboardIntent: AppIntent {
     }
 }
 
-/// Siri phrases and Spotlight suggestions for the actions above; every action is also in the Shortcuts app.
+/// Siri phrases and Spotlight suggestions for the most used actions; every action (the Toolbox ones are in
+/// ToolboxIntents.swift) is also in the Shortcuts app and, on macOS 26, in Spotlight. macOS shows at most 10 of these,
+/// so Shrink Files, Turn Off Keep Awake and the other paste stack actions are left to Shortcuts and Spotlight.
 struct CapyShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: AskCapyIntent(), phrases: ["Ask \(.applicationName)", "Ask \(.applicationName) a question"],
@@ -136,6 +138,15 @@ struct CapyShortcuts: AppShortcutsProvider {
                     shortTitle: "Pause Screen History", systemImageName: "pause.circle")
         AppShortcut(intent: OpenCapyIntent(), phrases: ["Open \(.applicationName)"],
                     shortTitle: "Open Capy Space", systemImageName: "pawprint")
+        AppShortcut(intent: TakeScreenshotIntent(), phrases: ["Take a screenshot with \(.applicationName)",
+                                                              "\(.applicationName) screenshot"],
+                    shortTitle: "Take Screenshot", systemImageName: "camera.viewfinder")
+        AppShortcut(intent: KeepAwakeIntent(), phrases: ["Keep my Mac awake with \(.applicationName)",
+                                                         "\(.applicationName) keep awake"],
+                    shortTitle: "Keep Mac Awake", systemImageName: "cup.and.saucer")
+        AppShortcut(intent: PasteNextIntent(), phrases: ["Paste next with \(.applicationName)",
+                                                         "\(.applicationName) paste next"],
+                    shortTitle: "Paste Next", systemImageName: "square.stack.3d.up")
     }
 }
 

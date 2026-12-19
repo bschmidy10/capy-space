@@ -20,7 +20,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
     private let messageButton = NSButton(title: "", target: nil, action: nil)
     private let hint = NSTextField(labelWithString: ClipboardMenuView.defaultHint)
     private static let defaultHint = "↩ Copy    ⌘1 Paste    ⇧ Plain    ⌥P Pin    ⌥S Stack"
-    private let imagesButton = NSButton(title: "Save copied images too…", target: nil, action: nil)
+    private let imagesButton = NSButton(title: "Copied images aren’t saved. Turn on in Clipboard settings…", target: nil, action: nil)
     private var scrollHeight: NSLayoutConstraint!
 
     private var entries: [ClipboardEntry] = []
@@ -29,6 +29,8 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
     /// How the Paste next shortcut reads ("⌃⌥⇧V"), or nil when it is off; set by AppDelegate from the Toolbox.
     var pasteNextLabel: (() -> String?)?
     private var state = State.loading
+    /// Why the service skipped the last copy ("…came from a private browsing window"), shown under the list.
+    private var skipNotice = ""
     private var generation = 0
     private var loading = false
     private var searchWork: DispatchWorkItem?
@@ -97,6 +99,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         messageButton.target = self
         messageButton.action = #selector(openClipboard)
         messageButton.bezelStyle = .rounded
+        messageButton.controlSize = .small
         hint.font = .systemFont(ofSize: 10.5)
         hint.textColor = .tertiaryLabelColor
         imagesButton.target = self
@@ -183,6 +186,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         } else if let page = ClipboardMenu.page(from: reply) {
             entries = page.entries
             state = page.historyOn ? .ready : .off(page.notice.isEmpty ? "Clipboard history is off." : page.notice)
+            skipNotice = page.historyOn ? page.notice : ""
             imagesButton.isHidden = page.imagesOn || !page.historyOn
         } else {
             entries = []
@@ -218,6 +222,9 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
             message.stringValue = entries.isEmpty
                 ? (query.isEmpty ? "Copy something and it shows up here." : "No clips match “\(ClipboardMenu.preview(query, limit: 40))”.")
                 : ""
+            if query.isEmpty, !skipNotice.isEmpty {
+                message.stringValue = message.stringValue.isEmpty ? skipNotice : message.stringValue + "\n" + skipNotice
+            }
         }
         message.isHidden = message.stringValue.isEmpty
         onResize?()

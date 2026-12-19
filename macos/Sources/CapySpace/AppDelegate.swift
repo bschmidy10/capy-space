@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var permissionsItem: NSMenuItem?
     private static let checkupShownPreference = "PermissionsCheckupShown"
     private var overlay: OverlayController?
-    private var client: HubClient?
+    private(set) var client: HubClient?
     private var hotKey: GlobalHotKey?
     private var commandTapShortcut: GlobalCommandTap?
     private var snippets: SnippetExpander?
@@ -57,8 +57,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var clickToDo: ClickToDo?
     private var clickToDoHotKey: GlobalHotKey?
     private var clickToDoItem: NSMenuItem?
-    private var keepAwakeMenu: KeepAwakeMenu?
-    private var screenshots: ScreenshotTool?
+    private(set) var keepAwakeMenu: KeepAwakeMenu?
+    private(set) var screenshots: ScreenshotTool?
     private var screenshotHotKey: GlobalHotKey?
     private var scrollshotHotKey: GlobalHotKey?
     private var screenshotItem: NSMenuItem?
@@ -69,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     /// Shake while dragging files (Toolbox "dropshelf").
     private var dropShelf: DropShelf?
     private var windowSnapper: WindowSnapper?
+    private var windowSwitcher: WindowSwitcher?
     private var windowLayoutsItem: NSMenuItem?
     private var companion: ActiveCompanion?
     private var menuBarIcon: MenuBarIcon?
@@ -200,6 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         overlay.onToggleCaptions = { [weak self] in self?.captions?.toggle() }
         overlay.onRunTool = { [weak self] id in self?.runToolFromOverlay(id) }
+        overlay.captionsShown = { [weak self] in self?.captions?.isShown ?? false }
         // "Open in Capy Space" from the mini bar: the question goes to the hub's inbox, then the hub opens.
         minibar.openInCapy = { [weak self, weak client] question in
             guard let client else { return }
@@ -284,6 +286,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         case .companion: companion?.refresh()
         case .imageReady: postActivity("A Capy image is ready", view: "create")
         case .scoreFinal: postActivity("A game you follow has a final score", view: "scoreboard")
+        case .promiseFound:
+            postActivity("Capy noticed something you promised to do. Ask “what did I promise?” to add it to Reminders.",
+                         view: "home")
         case .clickToDo: openClickToDo()
         case .dropShelf: dropShelf?.toggle()
         case .screenshot: takeScreenshot()
@@ -357,6 +362,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     private func handle(_ url: URL) {
+        if let mode = MenuBarHub.linkMode(from: url.absoluteString) {  // capy://menubar[/clipboard]
+            if let button = statusItem?.button, let popover = statusPopover, !popover.isShown {
+                popover.toggle(from: button, mode: mode == "clipboard" ? .clipboard : .hub)
+            }
+            return
+        }
         if let view = WidgetLink.view(from: url.absoluteString) {  // a desktop widget opening one of Capy's pages
             overlay?.show(view: view)
             return
@@ -511,13 +522,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 }
                 return
             }
-            let results = reply["results"] as? [[String: Any]] ?? []
-            let done = results.filter { $0["out"] != nil }.count
-            let failed = results.filter { $0["error"] != nil }.count
-            let saved = max(0, ((reply["before"] as? Double) ?? 0) - ((reply["after"] as? Double) ?? 0))
-            var text = done == 0 ? "Those files are already as small as Capy can make them."
-                : "Saved \(ByteCountFormatter.string(fromByteCount: Int64(saved), countStyle: .file)) on \(done) file\(done == 1 ? "" : "s"). The smaller copies are beside the originals."
-            if failed > 0 { text += " \(failed) couldn’t be shrunk: open Quick file fixes to see why." }
+            guard let outcome = ToolboxActions.shrinkOutcome(from: reply) else { return }
+            var text = ToolboxActions.shrinkSentence(outcome) { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
+            if outcome.failed.count > 1 { text += " Open Quick file fixes to see the others." }
             self.postActivity(text, view: "filefix", unique: true)
         }
     }
@@ -587,7 +594,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         return result
     }
 
-    private func readyClient() async throws -> HubClient {
+    func readyClient() async throws -> HubClient {
         guard let client else { throw CapyIntentError.unavailable }
         for _ in 0..<10 {
             if terminating { break }
@@ -703,6 +710,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         add(advanced, "Remove Capy Space from This Mac…", #selector(removeCapy))
         menu.addItem(.separator())
         add(menu, "Quit Capy Space", #selector(quit), key: "q")
+        // Symbols beside the everyday commands, as in macOS's own menus, so they're found at a glance.
+        let symbols = ["Open Capy Space": "macwindow", "Ask Capy…": "sparkles", "Click to Do": "cursorarrow.rays",
+                       "Keep Awake": "cup.and.saucer", "Take Screenshot": "camera.viewfinder",
+                       "Scrolling Screenshot": "arrow.down.doc", "Window Layouts": "rectangle.split.2x1",
+                       "All Tools": "square.grid.2x2", "Open as Window": "macwindow.on.rectangle",
+                       "Dock as Side Panel": "sidebar.right", "Pause screen history": "pause.circle",
+                       "Settings…": "gearshape", "Check for Updates…": "arrow.triangle.2.circlepath"]
+        for item in menu.items {
+            if let name = symbols[item.title] { item.image = NSImage(systemSymbolName: name, accessibilityDescription: nil) }
+        }
 
         statusMenu = menu
         statusItem = item
@@ -878,7 +895,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private func rebuildAllToolsMenu() {
         guard let menu = allToolsMenu, let tools = hubTools else { return }
         menu.removeAllItems()
-        allToolsTiles = tools.tiles
+        allToolsTiles = tools.menuTiles
         for (index, tile) in allToolsTiles.enumerated() {
             let item = NSMenuItem(title: tile.name, action: #selector(allToolsPicked(_:)), keyEquivalent: "")
             item.target = self
@@ -910,6 +927,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         case .captions: captions?.toggle()
         case .meetings: overlay?.show(view: "meetings")
         case .history: overlay?.show(view: "timeline")
+        case .images: overlay?.show(view: "create")
         case .tool(let id):
             if !ToolboxHub.shared.hasHandler(id), !tile.page.isEmpty {
                 overlay?.show(view: tile.page)
@@ -919,17 +937,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
     }
 
-    /// A tile on the overlay's Ask Capy page: tools that act on the screen (Click to Do, Screenshot, Scrolling shot,
-    /// Drop shelf…) run here with the overlay out of the way. Tiles with a hub page open it in the page itself.
+    /// A tile on the overlay's Ask Capy page, run the way the menu-bar hub runs it (runHubTile). Tools that act on
+    /// the screen (Screenshot, Scrolling screenshot, Drop shelf…) wait for the overlay to get out of the way first;
+    /// Click to Do hides it itself. Tiles with a hub page never come here: the page opens them in place.
     private func runToolFromOverlay(_ id: String) {
-        switch id {
-        case "clicktodo": openClickToDo()  // hides the overlay first
-        case "captions": captions?.toggle()
-        default:
-            overlay?.hide(restoreFocus: true)
-            // Let the previous app take focus before a capture starts, as from the menu-bar hub.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { ToolboxHub.shared.open(id) }
-        }
+        let action: HubTile.Action = id == "clicktodo" ? .clickToDo : id == "captions" ? .captions : .tool(id)
+        let tile = HubTile(id: id, title: id, symbol: "", action: action, order: 0)
+        guard case .tool = action else { runHubTile(tile); return }
+        overlay?.hide(restoreFocus: true)
+        // Let the previous app take focus before a capture starts.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in self?.runHubTile(tile) }
     }
 
     @objc private func toggleMinibar() {
@@ -1020,7 +1037,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         toolbox.client = client
         toolbox.log = { [weak self] line in self?.overlay?.log(line) }
         toolbox.openPage = { [weak self] page in self?.overlay?.toggle(view: page) }
-        toolbox.handle("clipboard.next") { [weak self] in self?.pasteNextFromStack() }
+        toolbox.handle("clipboard.next") { [weak self] in self?.pasteNextFromStackKey() }
         // The hub's and launcher's Screenshot tiles capture straight away, with no trip through the server.
         toolbox.handle("screenshot") { [weak self] in self?.takeScreenshot() }
         toolbox.handle("scrollshot") { [weak self] in self?.takeScrollingScreenshot() }
@@ -1044,6 +1061,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         // Window snapping: its shortcuts are the Toolbox's ("snap.<id>"); this applies its other settings.
         windowSnapper?.apply(config: config)
+        windowSwitcher?.apply(config: config)
         windowLayoutsItem?.isHidden = windowSnapper?.settings.enabled != true
         return failed
     }
@@ -1059,20 +1077,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     /// Paste next (Settings › Toolbox › Clipboard): copy the next clip queued in the paste stack and paste it into the
-    /// app in front. Capy stays in the background, so focus never moves.
-    private func pasteNextFromStack() {
+    /// app in front. Capy stays in the background, so focus never moves. The Paste Next action shares this
+    /// (ToolboxIntents.swift).
+    private func pasteNextFromStackKey() {
         guard let client else { return }
-        client.call(ClipboardMenu.stackNextPath, body: [:], includeErrors: true) { reply in
-            guard let id = ClipboardMenu.nextID(from: reply) else { NSSound.beep(); return }
-            client.call(ClipboardMenu.copyPath(id), body: ["plain": false], includeErrors: true) { copied in
-                guard copied?["ok"] as? Bool == true else { NSSound.beep(); return }
-                guard AXIsProcessTrusted() else {
-                    // Pasting types ⌘V into the other app, which macOS allows only with Accessibility access.
-                    _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-                    return
-                }
-                StatusPopover.pressCommandV()
-            }
+        Task {
+            do { _ = try await pasteNextFromStack(client: client) } catch { NSSound.beep() }
         }
     }
 
@@ -1097,12 +1107,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             overlay.deliver(snapper.report())
         }
         windowSnapper = snapper
+
+        // The window switcher (⌥Tab) snaps the window it has chosen through the same snapper.
+        let switcher = WindowSwitcher()
+        switcher.snapper = snapper
+        switcher.log = { [weak overlay] message in overlay?.log(message) }
+        switcher.onNeedsPermission = { [weak self] in self?.windowSnappingNeedsPermission(feature: "The window switcher") }
+        switcher.attach(to: ToolboxHub.shared)
+        switcher.apply(config: try? Data(contentsOf: paths.config))
+        windowSwitcher = switcher
     }
 
-    private func windowSnappingNeedsPermission() {
+    private func windowSnappingNeedsPermission(feature: String = "Window snapping") {
         let alert = NSAlert()
-        alert.messageText = "Window snapping needs Accessibility"
-        alert.informativeText = "To move other apps’ windows, allow Capy Space under System Settings → Privacy & Security → Accessibility. You can turn window snapping off in Capy’s Settings instead."
+        alert.messageText = "\(feature) needs Accessibility"
+        alert.informativeText = "To move and bring forward other apps’ windows, allow Capy Space under System Settings → Privacy & Security → Accessibility. You can turn \(feature.lowercased()) off in Capy’s Settings › Toolbox instead."
         alert.addButton(withTitle: "Open Settings")
         alert.addButton(withTitle: "Not Now")
         NSApp.activate(ignoringOtherApps: true)
@@ -1305,6 +1324,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         } else {
             pauseItem?.title = paused ? "Resume screen history" : "Pause screen history"
         }
+        pauseItem?.image = NSImage(systemSymbolName: paused ? "play.circle" : "pause.circle", accessibilityDescription: nil)
     }
 
     @objc private func quit() { NSApp.terminate(nil) }

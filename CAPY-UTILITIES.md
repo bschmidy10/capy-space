@@ -103,3 +103,42 @@ footer only once. On a Mac, Auto-scroll needs the Accessibility permission.
 Capy's own windows never appear in a shot or in screen sharing. With Capy Shield on, shots are saved but not copied
 to the clipboard. Turn screenshots, saving and the Clipboard history entry on or off in **Settings › Features &
 power**, and change the shortcuts in **Settings › Appearance & shortcuts**.
+
+## Window switcher (Mac)
+
+Hold **⌥** and press **Tab**. Every window appears with a preview, most recently used first, and the one you used
+before this one is already selected. Press **Tab** again (or the arrow keys) to move, and let go of **⌥** to switch to
+that window. A quick ⌥Tab with no pause just swaps back to the previous window, without the panel flashing up.
+
+- **⌥⇧Tab** starts from the other end, and **⌥`** shows only the front app's windows.
+- **⌥⇧←** or **⌥⇧→** snaps the chosen window to the left or right half, and **⌥⇧↑** fills the screen with it.
+- **⌥S** puts the window you started from on the left half and the chosen one on the right.
+- **⌥W** closes the chosen window, **⌥M** minimizes it, **⌥H** hides its app and **⌥Q** quits it. The switcher
+  stays open so you can keep tidying.
+- **Esc** closes the switcher without switching. You can also hover and click a window.
+
+Minimized windows and hidden apps' windows come after the ones on screen. Windows on other Spaces aren't listed yet.
+Switching needs **Accessibility**, as window snapping does. Previews need **Screen Recording**; without it, each tile
+shows the app's icon. Turn previews or minimized windows off in **Settings › Window snapping**, and change the keys or
+turn the switcher off in **Settings › Toolbox**. The keys only work while the switcher is open, and Capy only checks
+whether ⌥ is still held while it's open, so the switcher costs nothing the rest of the time.
+
+## Move your Toolbox setup to another Mac or PC
+
+Open **Settings → Toolbox → Move your setup to another Mac or PC** and choose **Export setup**. You get one file
+(`capy-toolbox-<date>.json`) with your tool switches and shortcuts, your snippets and your saved window layouts. On the
+other computer, choose **Import setup…** and pick the file. Capy shows what would change before anything does, and you
+can leave out shortcuts, snippets or layouts.
+
+- **Shortcuts** move to the other keyboard the way Capy's own defaults pair up: ⌃ stays Ctrl, ⌥ becomes Alt and ⌘
+  becomes Win, so ⌃⌥V on a Mac is Ctrl+Alt+V on a PC. A shortcut you already set on that kind of computer wins over a
+  translated one. A shortcut the system, Capy or another tool already uses is skipped and named, never forced.
+- **Snippets** are matched by trigger. One from the file replaces the snippet with the same trigger.
+- **Window layouts** keep each window's place as a share of the screen, so they fit any display. Apps are matched
+  across systems (Chrome, Edge, Firefox, Slack, Teams, Zoom, VS Code, Office and others; Finder pairs with File
+  Explorer). Windows of apps Capy can't match are left out. A layout from another computer doesn't restore by itself
+  when displays change: pick it from the saved list, and windows on a display this computer doesn't have go to the
+  main one.
+
+The file holds only settings, no screen history or clipboard contents. It isn't encrypted, so anyone with the file can
+read your snippets.

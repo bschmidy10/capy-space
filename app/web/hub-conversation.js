@@ -554,6 +554,7 @@ function aiBody(m) {
   const mem = (m.mem || []).map((x) => `<div class="memchip ${x.undone ? "undone" : ""}">${x.undone ? "Forgotten" : x.learned ? "Saved to memory" : "Remembered"}: ${esc(x.text)}
     ${x.undone ? "" : `<button type="button" data-memundo="${esc(x.id)}">Undo</button>`}</div>`).join("");
   if (m.briefing) return briefingCard(m.briefing, text) + mem + (m.via || fb ? `<div class="via">${esc(m.via || "")}${fb}</div>` : "");
+  if (m.promises) return text + promiseCard(m.promises.items, m.promises.target, "") + mem;
   const see = m.screen ? `<div class="seechip">${m.screen.thumb ? `<img src="${m.screen.thumb}" alt="">` : ""}<span>Window source
     <b>${esc((m.screen.title || "").slice(0, 70))}</b><i>${esc((m.screen.app || "").replace(/\.exe$/i, ""))}</i></span></div>` : "";
   const scoresSetup = m.web?.kind === "scoreboard" && m.web.outcome === "source_disabled" ?
@@ -574,9 +575,53 @@ function briefingCard(b, intro) {  // ☀️ the morning briefing: Capy's opener
       ${y.meetings && y.meetings.length ? `<div class="muted">Meetings: ${y.meetings.map(esc).join(", ")}</div>` : ""}</div>` : ""}
     ${b.reminders && b.reminders.length ? `<div class="wcard"><div class="wh">Reminders</div>${b.reminders.map((r) => `<div class="remrow ${r.done ? "done" : ""}">
       <span>${esc(r.text.replace(/^Reminder:\s*/, ""))}</span>${r.done ? "" : `<button type="button" class="btn" data-remdone="${esc(r.id)}">Done</button>`}</div>`).join("")}</div>` : ""}
-    ${b.locked ? `<div class="muted">Unlock Capy Space to add what you worked on yesterday and your reminders.</div>` : ""}
+    ${b.promises && b.promises.length ? promiseCard(b.promises, b.promise_target, "Promises you made") : ""}
+    ${b.locked ? `<div class="muted">Unlock Capy Space to add what you worked on yesterday, your reminders and your promises.</div>` : ""}
     ${b.setup && b.setup.length ? `<div class="muted">Set your ${b.setup.map(esc).join(", ")} in Settings → Web answers.</div>` : ""}</div>`;
 }
+
+// Promises ("I'll send the deck Friday", app/promises.py): offered from meetings and mail or chat windows. Nothing
+// reaches Reminders or To Do until Add is pressed.
+function promiseCard(items, target, title) {
+  if (!items || !items.length) return "";
+  const where = (p) => p.source?.kind === "meeting" ? `From “${p.source.label}”` : p.source?.label ? `Seen in ${p.source.label}` : "";
+  const rows = items.map((p) => {
+    const closed = p.status === "done" || p.status === "dismissed";
+    const meta = [p.due_label, where(p)].filter(Boolean).map(esc).join(" · ");
+    const state = p.status === "done" ? "Done" : p.status === "dismissed" ? "Removed" : p.status === "added" ? `In ${esc(p.added_to || target)}` : "";
+    const buttons = closed ? "" : `${p.status === "new" && target ? `<button type="button" class="btn" data-promise="add" data-pid="${esc(p.id)}">Add to ${esc(target)}</button>` : ""}
+      <button type="button" class="btn" data-promise="done" data-pid="${esc(p.id)}">Done</button>
+      ${p.status === "new" ? `<button type="button" class="btn" data-promise="dismiss" data-pid="${esc(p.id)}" title="Not a promise of yours">Not mine</button>` : ""}`;
+    return `<div class="remrow promiserow ${closed ? "done" : ""} ${p.overdue && !closed ? "overdue" : ""}" title="${esc(p.quote || "")}">
+      <span><b>${esc(p.task)}</b>${meta ? `<br><span class="muted">${meta}</span>` : ""}${state ? ` <span class="pill2">${state}</span>` : ""}
+      ${p.error ? `<br><span class="muted" role="alert">${esc(p.error)}</span>` : ""}</span>
+      <span class="promisebtns">${buttons}</span></div>`;
+  }).join("");
+  return `<div class="wcard">${title ? `<div class="wh">${esc(title)}</div>` : ""}${rows}</div>`;
+}
+
+document.addEventListener("click", async (e) => {  // a promise: Add to Reminders / To Do, Done, Not mine
+  const b = e.target.closest("[data-promise]");
+  if (!b || b.disabled) return;
+  const act = b.dataset.promise, id = b.dataset.pid;
+  b.disabled = true;
+  let r = null;
+  try { r = await api(`/api/promises/${encodeURIComponent(id)}/${act}`, {}); } catch (err) {
+    let text = String(err.message || err);
+    try { text = JSON.parse(text).error || (JSON.parse(text).locked ? "Unlock Capy Space first." : text); } catch { /* plain text */ }
+    r = { error: text };
+  }
+  const each = (f) => hub.chat.forEach((m) => [...(m.briefing?.promises || []), ...(m.promises?.items || [])].forEach((p) => { if (p.id === id) f(p); }));
+  each((p) => {
+    p.error = r && r.error ? r.error : "";
+    if (r && !r.error) {
+      if (act === "add") Object.assign(p, { status: "added", added_to: r.to || "" });
+      else p.status = act === "done" ? "done" : "dismissed";
+      if (r.message && act === "add") p.error = r.copied ? r.message : "";
+    }
+  });
+  renderConv();
+});
 
 document.addEventListener("click", async (e) => {  // a reminder in the briefing: done -> forgotten
   const b = e.target.closest("[data-remdone]");

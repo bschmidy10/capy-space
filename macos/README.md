@@ -7,8 +7,9 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
 ## What it does
 
 - **Menu bar hub**: Click the Capy Space icon for everything in one place (`StatusPopover.swift`): **Ask Capy or
-  open anything…** (the launcher), a grid of every switched-on tool (Screenshot, Scrolling shot, Click to Do, Live
-  Captions, Meeting notes, Screen history, Snippets, Windows, File fixes, Drop shelf, Keep awake, Uninstall app),
+  open anything…** (the launcher), a Control Center-style grid of every switched-on tool (Click to Do, Snippets,
+  Screenshot, Scrolling, Captions, Meetings, History, Images, Windows, File fixes, Drop shelf, Keep awake; rarely used
+  tools such as the app uninstaller are in the menu's All Tools only),
   your clipboard history, screen history's state with Pause, any running meeting or image job, and Open Capy Space.
   The grid is read from Settings › Toolbox (`GET /api/toolbox`, ordered by `MenuBarHub` in CapyCore), so a tool added
   to `app/toolbox_tools` shows up by itself; **Customize…** opens Settings › Toolbox. The last list is cached, so the
@@ -23,7 +24,7 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   to copy and paste into the app you were in (needs Accessibility), **⇧** for plain text, **⌘1–⌘9** to paste one of
   the first nine, **⌥P** to pin, **⌥S** to add a clip to the paste stack and **⌥⌫** (with the search empty) to
   delete. **⌃⌥⇧V** pastes the stack's clips one by one into the app in front. Right-click a clip for the same commands. It reads the same history as
-  the Clipboard page, so locking Capy Space hides it and images show only when "Save copied images" is on.
+  the Clipboard page, so locking Capy Space hides it and copied images and screenshots show as thumbnails, like Maccy ("Save copied images" is on by default for new installs; turn it on in Clipboard settings on an older one).
 - **Runs the server**: starts `venv/bin/python app/myrecall.py` from the install folder, restarts it if it crashes,
   and stops it (SIGTERM, so meeting notes are saved) when you quit. The packaged app always uses its sealed runtime
   and requires its own authenticated child. macOS grants Screen Recording and Accessibility under "Capy Space".
@@ -112,6 +113,13 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   History**, **Search My Files**, **Summarize Clipboard**, **Open Capy Space**, **Start Meeting Notes** and **Pause
   Screen History**. Siri knows phrases such as "Ask Capy Space" and "Summarize my clipboard with Capy Space", and
   macOS 26 and later can offer the actions in Spotlight. Build the app with full Xcode to include discovery metadata.
+- **Toolbox actions** for Shortcuts and Spotlight: **Take Screenshot** (an area or window, the whole screen, or a
+  scrolling area; hands the PNG to the next action), **Keep Mac Awake** (until turned off or for 30 minutes to 8
+  hours) and **Turn Off Keep Awake**, **Shrink Files** (pictures, PDFs and videos at Light, Balanced or Smallest;
+  hands on the smaller copies), and the paste stack's **Paste Next from Paste Stack**, **Add Last Copy to Paste
+  Stack** and **Clear Paste Stack**. They run the same code as the menu bar and the hub, so Capy Shield and the lock
+  apply the same way: with Shield on, a screenshot is saved but not passed on. Siri and Spotlight also know "Take a
+  screenshot with Capy Space", "Keep my Mac awake with Capy Space" and "Paste next with Capy Space".
 - **Click to Do › Add to calendar** reads the event, shows it, and asks: **Add to Calendar** saves it to your default
   calendar (it asks only for write access), **Open in Calendar…** opens it to review first.
 - **Clipboard history** keeps copied files (their paths, never their contents) with Settings › **Save formatting and

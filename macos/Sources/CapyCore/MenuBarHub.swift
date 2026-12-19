@@ -10,6 +10,7 @@ public struct HubTile: Equatable, Sendable {
         case captions
         case meetings
         case history
+        case images
     }
 
     public let id: String
@@ -64,6 +65,7 @@ public enum MenuBarHub {
         "scrollshot": "arrow.down.doc",
         "snippets": "text.cursor",
         "snap": "rectangle.split.2x1",
+        "switcher": "rectangle.stack",
         "filefix": "wand.and.stars",
         "dropshelf": "tray.and.arrow.down",
         "keep-awake": "cup.and.saucer",
@@ -71,11 +73,16 @@ public enum MenuBarHub {
     ]
     public static let fallbackSymbol = "wrench.and.screwdriver"
 
+    /// Tools used too rarely for the grid: they stay in the menu's All Tools list.
+    /// The window switcher is held-key driven (⌥Tab), so a tile would mostly take room from tools you click.
+    public static let menuOnly: Set<String> = ["app-uninstaller", "switcher"]
+
     /// Short names that fit under a 74 pt tile. Anything else uses its own name.
     public static let shortTitles: [String: String] = [
-        "scrollshot": "Scrolling shot",
+        "scrollshot": "Scrolling",
         "snippets": "Snippets",
         "snap": "Windows",
+        "switcher": "Switcher",
         "filefix": "File fixes",
         "dropshelf": "Drop shelf",
         "keep-awake": "Keep awake",
@@ -93,6 +100,8 @@ public enum MenuBarHub {
          "on": true, "label": "⌃⌥R", "page": "", "order": 41],
         ["id": "snap", "name": "Window snapping", "summary": "Snap windows to halves, thirds and corners, and keep layouts.",
          "on": true, "label": "Off", "page": "", "order": 60],
+        ["id": "switcher", "name": "Window switcher", "summary": "Hold ⌥ and press Tab to see every window with a preview, then let go to switch.",
+         "on": true, "label": "⌥Tab", "page": "", "order": 61],
         ["id": "filefix", "name": "Quick file fixes", "summary": "Shrink, resize and convert pictures, videos and PDFs, and rename files in bulk.",
          "on": true, "label": "Off", "page": "filefix", "order": 70],
         ["id": "dropshelf", "name": "Drop shelf", "summary": "Shake the pointer while dragging files to park them, then drag them out anywhere.",
@@ -137,22 +146,27 @@ public enum MenuBarHub {
                                  summary: "Act on anything on screen: copy text, look it up, summarize or ask.",
                                  symbol: "cursorarrow.rays", shortcut: clickToDo.description, action: .clickToDo, order: 20))
         }
-        tiles.append(HubTile(id: "captions", title: "Live Captions",
+        tiles.append(HubTile(id: "captions", title: "Captions", name: "Live Captions",
                              summary: "Caption and translate any audio playing on this Mac.",
                              symbol: "captions.bubble", shortcut: captions?.description ?? "", action: .captions, order: 45))
-        tiles.append(HubTile(id: "meetings", title: "Meeting notes",
+        tiles.append(HubTile(id: "meetings", title: "Meetings", name: "Meeting notes",
                              summary: "Take notes from a call, and read the ones you took.",
                              symbol: "waveform", page: "meetings", action: .meetings, order: 50))
-        tiles.append(HubTile(id: "history", title: "Screen history",
+        tiles.append(HubTile(id: "history", title: "History", name: "Screen history",
                              summary: "Scroll back through what was on your screen.",
                              symbol: "clock.arrow.circlepath", page: "timeline", action: .history, order: 55))
+        tiles.append(HubTile(id: "create", title: "Images", name: "Image Creator",
+                             summary: "Make or edit a picture from a description, on this Mac.",
+                             symbol: "photo.on.rectangle", page: "create", action: .images, order: 58))
         return tiles
     }
 
-    /// Core tiles and tool tiles together, by order (ties keep core first, then the Toolbox's order).
-    public static func tiles(tools rows: [[String: Any]], core: [HubTile]) -> [HubTile] {
+    /// Core tiles and tool tiles together, by order (ties keep core first, then the Toolbox's order). The grid
+    /// leaves out `menuOnly` tools; the menu's All Tools list passes `includeMenuOnly`.
+    public static func tiles(tools rows: [[String: Any]], core: [HubTile], includeMenuOnly: Bool = false) -> [HubTile] {
+        let tools = toolTiles(rows).filter { includeMenuOnly || !menuOnly.contains($0.id) }
         let all = core.enumerated().map { (0, $0.offset, $0.element) }
-            + toolTiles(rows).enumerated().map { (1, $0.offset, $0.element) }
+            + tools.enumerated().map { (1, $0.offset, $0.element) }
         return all.sorted { ($0.2.order, $0.0, $0.1) < ($1.2.order, $1.0, $1.1) }.map(\.2)
     }
 
@@ -185,6 +199,18 @@ public enum MenuBarHub {
             return "Until " + format(Date(timeIntervalSince1970: until))
         }
         return manual != nil ? "On" : "By a rule"
+    }
+
+    /// `capy://menubar` opens the hub under the menu-bar icon and `capy://menubar/clipboard` the clipboard alone
+    /// (for Shortcuts, scripts and screenshots). Returns "hub" or "clipboard", or nil for any other link.
+    public static func linkMode(from link: String) -> String? {
+        guard let url = URL(string: link), url.scheme?.lowercased() == "capy", url.host?.lowercased() == "menubar",
+              url.query == nil, url.fragment == nil else { return nil }
+        switch url.path.lowercased() {
+        case "", "/": return "hub"
+        case "/clipboard": return "clipboard"
+        default: return nil
+        }
     }
 
     private static func isID(_ text: String) -> Bool {

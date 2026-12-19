@@ -51,7 +51,7 @@ const STATE = platform => ({platform, target_ms: 100, failed: [], clashes: [],
           const bridge = new EventTarget();
           window.chrome = {webview: {platform: "macos", postMessage: m => {
             if (m === "reload-shortcuts") setTimeout(() => bridge.dispatchEvent(Object.assign(new Event("message"),
-              {data: {type: "shortcuts-applied", failed: window.taken || []}})));
+              {data: {type: "shortcuts-applied", failed: window.taken || []}})), 150);  // the app takes a moment to register keys
           }, addEventListener: (...a) => bridge.addEventListener(...a), removeEventListener: (...a) => bridge.removeEventListener(...a)}};
         }
         window.api = async (path, body) => {
@@ -120,9 +120,13 @@ const STATE = platform => ({platform, target_ms: 100, failed: [], clashes: [],
         s.clashes = [{id: "clipboard", label: "X", with: "Spotlight"}];
         window.reply = {...s, error: "⌘Space is already used by Spotlight. Choose other keys."}; });
       await page.focus('[data-toolbox-key="clipboard"]');
-      // (Not ⌘Space itself: on a macOS runner the system takes it before the page sees it.)
-      await page.keyboard.press("Control+Alt+Space");
+      // (Not ⌘Space or ⌃⌥Space: on a macOS runner the system takes those for Spotlight
+      // and input-source switching before the page sees them.)
+      await page.keyboard.press("Control+Alt+Y");
       await page.waitForFunction(() => /already used by Spotlight/.test(document.querySelector("#toolboxStatus").textContent));
+      // An earlier save finishing late doesn't draw its message over this one.
+      await page.waitForTimeout(400);
+      assert.match(await page.textContent("#toolboxStatus"), /already used by Spotlight/);
       assert.equal(await page.inputValue('[data-toolbox-key="clipboard"]'), clipLabel);
       assert.match(await page.textContent('[data-tool="clipboard"]'), /also used by Spotlight/);
 

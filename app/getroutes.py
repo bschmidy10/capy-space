@@ -6,6 +6,7 @@ utilities…) and `app` reads myrecall's module globals when used, so tests that
 import capyplatform
 import capyutilities
 import clipstore
+import datetime
 import editsessions
 import history as historydb
 import json
@@ -105,6 +106,9 @@ def get(h, c, u, qs, env, app):
         if u.path == "/api/briefing":  # the morning briefing (yesterday + reminders only while unlocked)
             import briefing
             return h._json(briefing.build(env.cfg, app.briefing_ctx(env.cfg), intro=qs.get("intro", ["1"])[0] == "1"))
+        if u.path == "/api/promises":  # "I'll send the deck Friday": promises from meetings and the screen
+            import promiseroutes
+            return promiseroutes.get(h, u, env, app)
         if u.path == "/api/memory":  # Capy's memory (locked with the rest of your personal data)
             import capymem
             return h._json(capymem.public())
@@ -180,6 +184,17 @@ def get(h, c, u, qs, env, app):
             return h._json([row[0] for row in c.execute(
                 "SELECT app FROM frames WHERE ts >= ? AND app != '' GROUP BY app COLLATE NOCASE "
                 "ORDER BY MAX(ts) DESC LIMIT 40", [time.time() - 30 * 86400])])
+        if u.path == "/api/history/week":
+            # Where my time went: active minutes per day, app and website for one Monday-to-Sunday week.
+            import timereport
+            raw = qs.get("week", [""])[0]
+            try:
+                day = datetime.date.fromisoformat(raw) if raw else None
+                if day is not None and (not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw) or not 2000 <= day.year <= 2100):
+                    raise ValueError
+            except ValueError:
+                return h._json({"error": "Choose a valid week."}, 400)
+            return h._json(timereport.week(c, day))
         if u.path == "/api/history/sites":
             # Websites seen in the last 90 days, most recent first, for the History filter suggestions.
             return h._json([row[0] for row in c.execute(
@@ -300,6 +315,12 @@ def get(h, c, u, qs, env, app):
             return h._json(app.window_layouts_report(env.cfg))
         if u.path == "/api/toolbox":
             return h._json(app.toolbox_report(env.cfg))
+        if u.path == "/api/toolbox/export":  # Settings › Toolbox › Move your setup: one file for another Mac or PC
+            import toolboxsetup
+            body = json.dumps(app.toolbox_export(env.cfg), ensure_ascii=False, indent=1).encode("utf-8")
+            return h._send(200, body, "application/json; charset=utf-8",
+                           {"Content-Disposition": f'attachment; filename="{toolboxsetup.filename()}"',
+                            "Cache-Control": "no-store"})
         if u.path == "/api/hub/prefs" and sys.platform == "darwin":
             return h._json({**app.mac_hotkey_report(env.cfg), **app.window_options(env.cfg),
                             "briefing_auto": env.cfg.get("briefing_auto", True)})
@@ -399,6 +420,17 @@ def get(h, c, u, qs, env, app):
                 return h._send(404, b"", "text/plain")
             return h._send(200, app.Path(r["path"]).read_bytes(), "application/octet-stream",
                               {"X-File-Name": urllib.parse.quote(app.Path(r["path"]).name)})
+        if u.path == "/api/screenshots":
+            import screenshots
+            q = qs.get("q", [""])[0].strip()[:300]
+            on = screenshots.enabled(env.cfg)
+            return h._json({"enabled": on, "results": screenshots.search(q) if on else [],
+                            "status": screenshots.status() if on else {"state": "off", "count": 0}})
+        m = re.fullmatch(r"/api/screenshots/thumb/(\d+)", u.path)
+        if m:
+            import screenshots
+            b = screenshots.thumb(int(m.group(1))) if screenshots.enabled(env.cfg) else None
+            return h._send(200, b, "image/webp") if b else h._send(404, b"", "text/plain")
         m = re.fullmatch(r"/api/files/thumb/(\d+)", u.path)
         if m:
             b = app.file_thumb(int(m.group(1)))
@@ -408,7 +440,7 @@ def get(h, c, u, qs, env, app):
         if u.path in ("/app.js", "/app-images.js", "/app-status.js", "/settings.js", "/hub.js", "/hub-voice.js",
                      "/hub-conversation.js", "/hub-web.js", "/hub-routing.js", "/meetings.js", "/i18n.js", "/translations.js",
                      "/ui.js", "/features.js", "/toolsview.js", "/devicechecks.js", "/snippets.js", "/keepawake.js",
-                     "/appcleaner.js", "/toolbox.js", "/overlay-home.js") or u.path in capyutilities.ASSETS:
+                     "/appcleaner.js", "/toolbox.js", "/timespent.js", "/overlay-home.js") or u.path in capyutilities.ASSETS:
             return h._send(200, (app.WEB_DIR / u.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
         if u.path in ("/icon-192.png", "/favicon-32.png", "/favicon.ico"):
             p = app.WEB_DIR / ("favicon-32.png" if u.path == "/favicon.ico" else u.path[1:])

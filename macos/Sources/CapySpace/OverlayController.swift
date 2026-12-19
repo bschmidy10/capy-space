@@ -120,6 +120,8 @@ final class OverlayController: NSObject {
     var onToggleCaptions: (() -> Void)?
     /// A Tools tile on the overlay's Ask Capy page asked to run a native tool ("run-tool:<id>"), such as Screenshot.
     var onRunTool: ((String) -> Void)?
+    /// Whether Live Captions is showing, for the page's Captions tile ("tool-states" asks; the reply is a message).
+    var captionsShown: (() -> Bool)?
     /// Settings asked about saved window layouts ("window-layouts[:save|:restore:<id>|:delete:<id>]").
     var onWindowLayouts: ((String, @escaping ([String: Any]) -> Void) -> Void)?
     /// Ask Capy started a reply, finished one (with its text, for the menu-bar icon's tooltip), or stopped one.
@@ -652,7 +654,11 @@ final class OverlayController: NSObject {
         case "report-problem": hide(restoreFocus: false); onReportProblem?()
         case "remove-capy": hide(restoreFocus: false); onRemoveCapy?()
         case "reload-shortcuts": post(["type": "shortcuts-applied", "failed": onReloadShortcuts?() ?? []])
-        case "toggle-captions": onToggleCaptions?()
+        case "toggle-captions":
+            onToggleCaptions?()
+            // The panel can take a moment (permission, audio start): report the state once it has settled.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.postToolStates() }
+        case "tool-states": postToolStates()
         case "toggle-workspace": toggleWorkspace()
         case "toggle-side-panel": toggleSidePanel()
         case "quick-look-close": closeQuickLook()
@@ -678,6 +684,10 @@ final class OverlayController: NSObject {
                 onWindowLayouts?(text) { [weak self] reply in self?.post(reply) }
             }
         }
+    }
+
+    private func postToolStates() {
+        post(["type": "tool-states", "captions": captionsShown?() ?? false])
     }
 
     func log(_ text: String) {

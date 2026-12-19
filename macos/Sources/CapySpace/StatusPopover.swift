@@ -71,19 +71,22 @@ struct CapyStatus {
 final class StatusPopover: NSObject, NSPopoverDelegate {
     enum Mode { case hub, clipboard }
 
+    /// Secondary text that stays readable on glass over a dark or busy desktop (secondaryLabelColor is too faint there).
+    static var quietText: NSColor { hubText(0.68) }
+
     private let client: HubClient
     private let tools: HubToolList
     private let popover = NSPopover()
     private let controller = NSViewController()
-    private let history = NSTextField(labelWithString: "Checking screen history…")
-    private let historyDot = NSImageView()
+    /// Screen history as a switch row: "Screen history" over a status line ("On · saved 3:42 PM"), switch on the right.
+    private let history = NSTextField(labelWithString: "Screen history")
+    private let historySubtitle = NSTextField(labelWithString: "Checking…")
+    private let historySwitch = NSSwitch()
     private let historyDetail = NSTextField(wrappingLabelWithString: "")
-    private let lastSaved = NSTextField(labelWithString: "")
     private var contentStack: NSStackView?
-    private var meetings: NSButton!
-    private var images: NSButton!
+    private var meetings: HubRowButton!
+    private var images: HubRowButton!
     private let notice = NSTextField(wrappingLabelWithString: "")
-    private var pause: NSButton!
     private var recordingSettings: NSButton!
     private var askRow: HubRowButton!
     private let toolsGrid = NSStackView()
@@ -144,13 +147,18 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         }
         clipboard.onPicked = { [weak self] choice in self?.picked(choice) }
         clipboard.onCancel = { [weak self] in self?.close() }
-        pause = makeButton("Pause", #selector(toggleHistory))
-        pause.controlSize = .small
+        historySwitch.controlSize = .small
+        historySwitch.target = self
+        historySwitch.action = #selector(toggleHistory)
+        historySwitch.setAccessibilityLabel("Screen history")
         recordingSettings = makeButton("Open System Settings…", #selector(showRecordingSettings))
+        recordingSettings.controlSize = .small
         recordingSettings.setAccessibilityLabel("Open Screen Recording Settings")
-        meetings = makeButton("Meeting notes", #selector(openMeetings))
-        images = makeButton("Image Creator", #selector(openImages))
-        askRow = HubRowButton(title: "Ask Capy or open anything…", symbol: "sparkle.magnifyingglass", target: self,
+        meetings = HubRowButton(title: "Meeting notes", symbol: "waveform", style: .plain, target: self,
+                                action: #selector(openMeetings))
+        images = HubRowButton(title: "Image Creator", symbol: "photo.on.rectangle", style: .plain, target: self,
+                              action: #selector(openImages))
+        askRow = HubRowButton(title: "Ask Capy or open anything…", symbol: "sparkles", target: self,
                               action: #selector(openAsk))
         askRow.setAccessibilityLabel("Ask Capy")
         askRow.setAccessibilityHelp("Ask a question, open an app or file, do math, or run any Capy tool.")
@@ -158,9 +166,6 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         toolsGrid.alignment = .leading
         toolsGrid.spacing = 6
         toolsGrid.setAccessibilityLabel("Tools")
-        historyDot.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 7, weight: .regular)
-        historyDot.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
-        historyDot.setAccessibilityElement(false)
         tools.onChange = { [weak self] in
             guard let self, self.isShown else { return }
             self.renderTiles()
@@ -170,9 +175,13 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         popover.delegate = self
         popover.contentViewController = controller
         history.font = .systemFont(ofSize: 13, weight: .medium)
-        for label in [historyDetail, lastSaved, notice] {
+        historySubtitle.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        historySubtitle.textColor = Self.quietText
+        historySubtitle.lineBreakMode = .byTruncatingTail
+        historySubtitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        for label in [historyDetail, notice] {
             label.font = .systemFont(ofSize: 12)
-            label.textColor = .secondaryLabelColor
+            label.textColor = Self.quietText
         }
         historyDetail.preferredMaxLayoutWidth = 314
         notice.preferredMaxLayoutWidth = 314
@@ -300,7 +309,8 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         for row in MenuBarHub.grid(tools.tiles) {
             let buttons = row.map { tile -> HubTileButton in
                 let button = HubTileButton(tile: tile, target: self, action: #selector(tilePressed(_:)))
-                if tile.id == "keep-awake" { button.menu = keepAwakeMenu }
+                if tile.id == "keep-awake" { button.menu = keepAwakeMenu; button.isToggle = true }
+                if tile.action == .captions { button.isToggle = true }
                 if tile.action == .meetings { button.activeColor = .systemRed }
                 return button
             }
@@ -308,6 +318,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
             let line = NSStackView(views: buttons)
             line.orientation = .horizontal
             line.spacing = 6
+            line.alignment = .top
             toolsGrid.addArrangedSubview(line)
         }
         renderTileStates()
@@ -323,6 +334,8 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
                 button.setCaption(live ? "Notes · live" : nil)
             case .captions:
                 button.isActive = isShowing?(tile) ?? false
+            case .images:
+                button.isActive = (status?.imageJobs ?? 0) > 0
             case .tool("keep-awake"):
                 let caption = MenuBarHub.keepAwakeStatus(keepAwakeState)
                 button.isActive = caption != nil
@@ -340,6 +353,9 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         case .tool("keep-awake"):
             toggleKeepAwake()
             return
+        case .images:
+            openImages()
+            return
         case .tool("snap"):
             if let menu = windowMenu?() {
                 menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.isFlipped ? sender.bounds.maxY + 4 : -4), in: sender)
@@ -355,6 +371,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     }
 
     @objc private func openAsk() { handedOff = true; close(); askCapy?() }
+    @objc private func openClipboardPage() { handedOff = true; close(); open?("clipboard") }
     @objc private func openToolSettings() { handedOff = true; close(); open?("tools") }
     @objc private func openSettings() { handedOff = true; close(); open?("prefs") }
 
@@ -425,6 +442,15 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         #endif
     }
 
+    /// "Tools ……… Customize…": a section heading with a quiet link on the right.
+    private func sectionHeader(_ title: String, link: String, action: Selector) -> NSStackView {
+        let button = hubLinkButton(link, target: self, action: action)
+        let row = NSStackView(views: [hubSectionLabel(title), NSView(), button])
+        row.distribution = .fill
+        row.alignment = .firstBaseline
+        return row
+    }
+
     private func divider() -> NSBox {
         let box = NSBox()
         box.boxType = .separator
@@ -433,47 +459,60 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
 
     private func rebuildContent() {
         usesSolidBackground = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-        style(pause)
         style(recordingSettings)
-        style(meetings)
-        style(images)
-        let title = NSTextField(labelWithString: "Capy Space")
-        title.font = .systemFont(ofSize: 15, weight: .semibold)
+        let appIcon: NSImage? = NSApp.applicationIconImage
+        let icon = NSImageView(image: appIcon ?? NSImage())
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        icon.setAccessibilityElement(false)
+        icon.translatesAutoresizingMaskIntoConstraints = false
         let settings = hubIconButton("gearshape", label: "Settings (⌘,)", target: self, action: #selector(openSettings))
         let more = hubIconButton("ellipsis.circle", label: "More Capy Space commands", target: self, action: #selector(openMenu))
-        let header = NSStackView(views: [title, NSView(), settings, more])
+        let header = NSStackView(views: [icon, hubBrandLabel(), NSView(), settings, more])
         header.distribution = .fill
-        header.spacing = 4
+        header.spacing = 6
+        header.setCustomSpacing(2, after: settings)
 
         askRow.shortcut = askShortcut?() ?? ""
-        let toolsHeader = NSStackView(views: [hubSectionLabel("Tools"), NSView(),
-                                              hubLinkButton("Customize…", target: self, action: #selector(openToolSettings))])
-        toolsHeader.distribution = .fill
+        askRow.setAccessibilityLabel("Ask Capy")
+        let toolsHeader = sectionHeader("Tools", link: "Customize…", action: #selector(openToolSettings))
         renderTiles()
-        let clipboardDivider = divider()
-        hubOnly = [askRow, toolsHeader, toolsGrid, clipboardDivider]
+        hubOnly = [askRow, toolsHeader, toolsGrid]
+        let clipboardHeader = sectionHeader("Clipboard", link: "Open Clipboard", action: #selector(openClipboardPage))
 
-        let historyRow = NSStackView(views: [historyDot, history, NSView(), pause])
-        historyRow.spacing = 6
+        let historyText = NSStackView(views: [history, historySubtitle])
+        historyText.orientation = .vertical
+        historyText.alignment = .leading
+        historyText.spacing = 1
+        let historyRow = NSStackView(views: [historyText, NSView(), recordingSettings, historySwitch])
+        historyRow.spacing = 8
         historyRow.distribution = .fill
+        historyRow.alignment = .centerY
         let statusDivider = divider()
         let build = NSTextField(labelWithString: AppBuild.installed.label)
-        build.font = .systemFont(ofSize: 11)
-        build.textColor = .secondaryLabelColor
+        build.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        build.textColor = Self.quietText
         build.isHidden = build.stringValue.isEmpty
-        let footer = NSStackView(views: [build, NSView(), hubLinkButton("Updates…", target: self, action: #selector(openUpdater)),
-                                         makeButton("Open Capy Space", #selector(openCapy))])
+        let openButton = makeButton("Open Capy Space", #selector(openCapy))
+        openButton.controlSize = .small
+        let footer = NSStackView(views: [build, NSView(), hubLinkButton("Check for Updates…", target: self, action: #selector(openUpdater)),
+                                         openButton])
         footer.distribution = .fill
-        footer.spacing = 8
+        footer.spacing = 10
+        footer.alignment = .firstBaseline
 
-        let content = NSStackView(views: [header, askRow, toolsHeader, toolsGrid, clipboardDivider, clipboard, statusDivider,
-                                          historyRow, historyDetail, lastSaved, recordingSettings, notice, meetings, images,
-                                          footer])
+        let content = NSStackView(views: [header, askRow, toolsHeader, toolsGrid, clipboardHeader, clipboard, statusDivider,
+                                          historyRow, historyDetail, notice, meetings, images, footer])
         content.orientation = .vertical
         content.alignment = .leading
         content.spacing = 8
-        content.setCustomSpacing(4, after: toolsHeader)
-        content.setCustomSpacing(2, after: historyRow)
+        content.setCustomSpacing(12, after: header)
+        content.setCustomSpacing(14, after: askRow)
+        content.setCustomSpacing(6, after: toolsHeader)
+        content.setCustomSpacing(12, after: toolsGrid)
+        content.setCustomSpacing(6, after: clipboardHeader)
+        content.setCustomSpacing(10, after: clipboard)
+        content.setCustomSpacing(10, after: statusDivider)
+        content.setCustomSpacing(4, after: historyRow)
         content.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
         for view in hubOnly { view.isHidden = mode != .hub }
 
@@ -504,9 +543,11 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
             surface.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -4),
             content.widthAnchor.constraint(equalToConstant: 342),
             header.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -28),
+            icon.widthAnchor.constraint(equalToConstant: 20),
+            icon.heightAnchor.constraint(equalToConstant: 20),
         ]
-        let fullWidth: [NSView] = [askRow, toolsHeader, historyRow, historyDetail, clipboard, clipboardDivider,
-                                   statusDivider, notice, footer]
+        let fullWidth: [NSView] = [askRow, toolsHeader, clipboardHeader, historyRow, historyDetail, clipboard,
+                                   statusDivider, notice, meetings, images, footer]
         for view in fullWidth {
             constraints.append(view.widthAnchor.constraint(equalTo: header.widthAnchor))
         }
@@ -545,50 +586,58 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
 
     private func render() {
         let value = status
-        history.stringValue = value?.historyTitle ?? (isShown ? "Waiting for the local service…" : "Checking screen history…")
-        historyDot.contentTintColor = value.map { status -> NSColor in
-            if status.needsRecordingPermission { return .systemOrange }
-            if status.captureState == "on" || status.captureState == "unchanged" || status.captureState == "waiting"
-                || status.captureState == "skipped" { return .systemGreen }
-            return .tertiaryLabelColor
-        } ?? .tertiaryLabelColor
+        let needsPermission = value?.needsRecordingPermission == true
+        if value == nil {
+            history.stringValue = "Screen history"
+            historySubtitle.stringValue = isShown ? "Waiting for the local service…" : "Checking…"
+            historySubtitle.textColor = Self.quietText
+        } else if needsPermission {
+            history.stringValue = "Screen history"
+            historySubtitle.stringValue = "Needs Screen Recording access"
+            historySubtitle.textColor = .systemOrange
+        } else {
+            history.stringValue = "Screen history"
+            var line = value?.historyTitle.replacingOccurrences(of: "Screen history ", with: "").capitalizedFirst ?? ""
+            if let timestamp = value?.lastSaved, value?.paused != true {
+                let format: Date.FormatStyle = Calendar.current.isDateInToday(timestamp)
+                    ? .dateTime.hour().minute() : .dateTime.month(.abbreviated).day().hour().minute()
+                line += " · saved " + timestamp.formatted(format)
+            }
+            historySubtitle.stringValue = line
+            historySubtitle.textColor = Self.quietText
+        }
+        historySwitch.state = value?.paused == false ? .on : .off
+        historySwitch.isHidden = value == nil || (needsPermission && value?.paused == true)
+        historySwitch.isEnabled = !changingCapture && value != nil && (value?.paused == false || value?.captureAvailable == true)
+        historySwitch.setAccessibilityValueDescription(historySubtitle.stringValue)
         historyDetail.stringValue = value?.historyDetail ?? ""
         historyDetail.isHidden = historyDetail.stringValue.isEmpty
-        if let timestamp = value?.lastSaved {
-            lastSaved.stringValue = "Last saved \(timestamp.formatted(date: .abbreviated, time: .shortened))"
-        } else {
-            lastSaved.stringValue = "No captures saved yet"
-        }
-        lastSaved.isHidden = value == nil
-        let needsPermission = value?.needsRecordingPermission == true
         recordingSettings.isHidden = !needsPermission
-        pause.title = value?.paused == true ? "Resume" : "Pause"
-        pause.setAccessibilityLabel(value?.paused == true ? "Resume screen history" : "Pause screen history")
-        pause.isHidden = needsPermission && value?.paused == true
-        pause.isEnabled = !changingCapture && (value?.paused == false || value?.captureAvailable == true)
         notice.isHidden = notice.stringValue.isEmpty
         meetings.isHidden = value?.recording != true && (value?.meetingJobs ?? 0) == 0
         images.isHidden = value?.imageFailed != true && (value?.imageJobs ?? 0) == 0
+        meetings.iconTint = value?.recording == true ? .systemRed : nil
         if value?.recording == true {
-            meetings.title = "Open live meeting notes"
+            meetings.text = "Taking meeting notes"
+            meetings.trailingNote = "Open"
         } else if let count = value?.meetingJobs, count > 0 {
-            meetings.title = "Open meeting notes (\(count) processing)"
-        } else {
-            meetings.title = "Meeting notes"
+            meetings.text = count == 1 ? "Writing meeting notes" : "Writing \(count) sets of meeting notes"
+            meetings.trailingNote = "Open"
         }
+        images.iconTint = value?.imageFailed == true ? .systemOrange : nil
         if value?.imageFailed == true {
-            images.title = "Review failed image job"
+            images.text = "An image job failed"
+            images.trailingNote = "Review"
         } else if let count = value?.imageJobs, count > 0 {
-            images.title = count == 1 ? "Open active image job" : "Open image job (\(count) active)"
-        } else {
-            images.title = "Image Creator"
+            images.text = count == 1 ? "Creating an image" : "Creating \(count) images"
+            images.trailingNote = "Open"
         }
         renderTileStates()
         resize()
     }
 
     @objc private func toggleHistory() {
-        guard let status, let changeHistory, !changingCapture else { return }
+        guard let status, let changeHistory, !changingCapture else { render(); return }
         generation += 1
         refreshing = false
         changingCapture = true
@@ -614,4 +663,9 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     @objc private func openMenu() { handedOff = true; close(); showMenu?() }
     @objc private func openUpdater() { handedOff = true; close(); checkForUpdates?() }
     @objc private func showRecordingSettings() { handedOff = true; close(); openRecordingSettings?() }
+}
+
+private extension String {
+    /// "paused" → "Paused".
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }

@@ -166,6 +166,15 @@ class Routes(unittest.TestCase):
         self.assertTrue(report["window_layouts_autorestore"])
         self.assertFalse(mr.window_layouts_autorestore({"window_layouts_autorestore": False}))
 
+    def test_window_switcher_options_are_saved_and_reported(self):
+        import myrecall as mr
+        cfg = {}
+        with patch.object(mr, "_persist_prefs", side_effect=lambda c, ch: c.update(ch)):
+            report = mr.window_layouts_action(cfg, {"action": "options", "mac_switcher_previews": False})
+        self.assertEqual(cfg, {"mac_switcher_previews": False})
+        self.assertFalse(report["mac_switcher_previews"])
+        self.assertTrue(report["mac_switcher_offscreen"])
+
 
 if __name__ == "__main__":
     unittest.main()

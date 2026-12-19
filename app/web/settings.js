@@ -269,6 +269,12 @@ function windowSnapSection(mac, prefs) {
       ${mac ? opt("mac_window_drag_snap", "Snap by dragging to a screen edge", "Drag a window by its title bar to an edge for a half, a corner for a quarter, the top to fill the screen.") : ""}
       ${opt("window_layouts_autorestore", "Put windows back when displays change", "When you plug in a set of displays with a saved layout, its windows go back where they were.")}
     </div>
+    ${mac ? `<h3 id="winSwitchTitle">Window switcher</h3>
+    <p class="muted" id="winSwitchHelp">Hold ⌥ and press Tab to see every window, then let go to switch. While it’s open, ⌥⇧← and ⌥⇧→ snap the chosen window to a half and ⌥S puts it beside the window you started from. Change the keys or turn it off in Toolbox.</p>
+    <div class="prefs" role="group" aria-labelledby="winSwitchTitle" aria-describedby="winSwitchHelp">
+      ${opt("mac_switcher_previews", "Show window previews", "Each window’s picture instead of its app icon. Needs Screen Recording for Capy Space.")}
+      ${opt("mac_switcher_offscreen", "Include minimized and hidden windows", "They come after the windows on screen.")}
+    </div>` : ""}
     <details class="pref-sub" id="snapLayoutsBox"><summary>Saved window layouts</summary>
       <div class="prefs"><div class="pref"><span class="pref-copy"><b>This set of displays</b><span class="muted" id="snapDisplays">One layout per set of displays.</span></span>
         <button type="button" class="btn" id="snapSaveLayout">Save layout for these displays</button></div></div>
@@ -507,6 +513,11 @@ function renderMorePrefs(p, shortcuts) {
     </div>
     <h3>Screen history</h3><div class="prefs">
       <div class="pref"><label for="pref-retention_days"><b>Keep screen history for</b></label><span class="pref-measure"><input type="number" id="pref-retention_days" data-pk="retention_days" min="1" max="3650" value="${p.retention_days}" class="hkrec" style="width:80px"> days</span></div>
+      <div class="pref app-rules-pref"><div class="pref-copy"><b id="app-rules-title">Keep some apps for a different time</b><span class="muted">For example Slack for 7 days and Safari for 90. A website like slack.com works in any browser. You can also check an app more or less often.</span></div>
+        <textarea id="pref-app-history" data-pk="app_history_rules" data-list="1" hidden aria-hidden="true" tabindex="-1">${lines(p.app_history_rules)}</textarea>
+        <div class="app-rules" role="group" aria-labelledby="app-rules-title"><div class="app-rules-list"></div>
+          <datalist id="app-rules-apps"></datalist>
+          <button type="button" class="btn sm app-rule-add">Add app or website</button></div></div>
       <div class="pref"><label for="pref-history_max_gb"><span class="pref-copy"><b>Limit screen history to</b><span class="muted">The oldest snapshots are removed first. 0 means no limit.</span></span></label><span class="pref-measure"><input type="number" id="pref-history_max_gb" data-pk="history_max_gb" min="0" max="10000" value="${p.history_max_gb ?? 20}" class="hkrec" style="width:80px"> GB</span></div>
       <div class="pref"><label for="pref-history_compact_days"><span class="pref-copy"><b>Shrink snapshots older than</b><span class="muted">Saves them smaller while plugged in. Text and search stay the same. 0 turns this off.</span></span></label><span class="pref-measure"><input type="number" id="pref-history_compact_days" data-pk="history_compact_days" min="0" max="3650" value="${p.history_compact_days ?? 7}" class="hkrec" style="width:80px"> days</span></div>
       ${tog("exclude_private", "Skip private browsing", mac ? "Skip private windows and browser windows whose privacy mode Capy can’t verify." : "Skip InPrivate, Incognito, and private browsing windows.")}
@@ -517,11 +528,6 @@ function renderMorePrefs(p, shortcuts) {
     </div>
     <details class="pref-sub" id="prefs-capture-advanced"><summary>Advanced capture</summary>
     <div class="prefs">
-      <div class="pref app-rules-pref"><div class="pref-copy"><b id="app-rules-title">Per-app rules</b><span class="muted">Check some apps more or less often, or keep their history for a different time.</span></div>
-        <textarea id="pref-app-history" data-pk="app_history_rules" data-list="1" hidden aria-hidden="true" tabindex="-1">${lines(p.app_history_rules)}</textarea>
-        <div class="app-rules" role="group" aria-labelledby="app-rules-title"><div class="app-rules-list"></div>
-          <datalist id="app-rules-apps"></datalist>
-          <button type="button" class="btn sm app-rule-add">Add app</button></div></div>
       <div class="pref"><label for="pref-interval_seconds"><b>Check the screen every</b></label><span class="pref-measure"><input type="number" id="pref-interval_seconds" data-pk="interval_seconds" min="1" max="60" value="${p.interval_seconds}" class="hkrec" style="width:80px"> seconds</span></div>
       <div class="pref"><label for="pref-idle_pause_seconds"><b>Pause after no activity for</b></label><span class="pref-measure"><input type="number" id="pref-idle_pause_seconds" data-pk="idle_pause_seconds" min="30" max="7200" value="${p.idle_pause_seconds}" class="hkrec" style="width:90px"> seconds</span></div>
     </div>
@@ -583,12 +589,16 @@ function renderMorePrefs(p, shortcuts) {
     </details>
     <details class="pref-sub" id="prefs-briefings"><summary>Briefings &amp; notifications</summary>
     <div class="prefs">
-      ${tog("briefing_auto", "Brief me the first time I open Capy each morning", "Weather, your teams, headlines on your topics, what you worked on yesterday and your reminders. Or just say “good morning” anytime")}
+      ${tog("briefing_auto", "Brief me the first time I open Capy each morning", "Weather, your teams, headlines on your topics, what you worked on yesterday, your reminders and promises. Or just say “good morning” anytime")}
       <div class="pref"><div class="pref-copy"><label for="pref-briefing_time"><b>Briefing ready at</b></label><span class="muted" style="flex:1">A gentle toast at this time when you’re at your device. Leave blank to turn it off.</span></div>
         <input id="pref-briefing_time" data-pk="briefing_time" class="hkrec" style="width:120px" placeholder="07:30" value="${esc(p.briefing_time ?? "07:30")}"></div>
       ${mac ? tog("activity_images", "Image ready notifications", "Show a private macOS notification when an image job finishes.")
           + tog("activity_quiet_hours", "Quiet hours", "Mute image and followed-game notifications between 10 p.m. and 7 a.m. local time.")
         : tog("nudges", "Nudges", "A toast when your team's game is about to start or ends, and when rain is coming at home. Quiet during Do not disturb, presentations and full screen")}
+      ${tog("promises", "Keep track of my promises", `When you say “I’ll send the deck Friday”, Capy offers to add it to ${mac ? "Reminders" : "To Do"} and lists it in your briefing. Ask “what did I promise?” anytime. Nothing is added until you press Add`)}
+      ${tog("promises_meetings", "…from meetings", "Your own lines and the action items assigned to you in meeting notes")}
+      ${tog("promises_screen", "…from mail and chat on screen", "Lines like “I’ll get back to you tomorrow” that Capy reads in mail and chat windows saved to your history. Capy can’t always tell who wrote them, so it only offers")}
+      ${tog("promises_notify", "…and tell me when one turns up", "At most one notification every 20 minutes")}
     </div>
     <div class="prefs">
       ${tog("dnd", "Do not disturb", "Mute Capy Space notifications.")}
@@ -627,6 +637,7 @@ function renderMorePrefs(p, shortcuts) {
       ${windows ? tog("clicktodo", "Click to Do", "Hotkey overlay to act on anything on screen") : ""}
       ${tog("livecaptions", "Live captions", "Caption and translate audio")}
       ${tog("fileindex", "File search indexing", "Index documents and images in your folders")}
+      ${tog("screenshot_search", "Screenshot search", `Read the words in your screenshots on this device, so asking for “the screenshot with…” finds them. Recognized secrets are left out.${mac ? " macOS asks once to let Capy read the Desktop." : ""}`)}
       ${tog("clipboard_history", "Clipboard history", "Save copied text on this device. Capy skips excluded apps, private windows, and recognized secrets.")}
       ${tog("clipboard_auto_paste", "Paste when selecting in the Clipboard picker", "Paste into the app you opened the picker from. When off, Enter copies and Alt+Enter pastes.")}
       ${windows || mac ? tog("clipboard_images", "Save copied images", "Save copied images in Clipboard history. Images may contain private details.") : ""}
@@ -919,6 +930,7 @@ async function renderPrivacyDashboard() {
   const parts = d.storage.parts.filter(part => part.bytes > 0).sort((a, b) => b.bytes - a.bytes);
   const largest = parts.length ? parts[0].bytes : 1;
   const requests = net.requests || [];
+  const ai = d.ai_apps || {enabled: false, requests: []}, aiRows = ai.requests || [];
   el.innerHTML = `<div class="privacy-dashboard">
     <h3>What Capy records now</h3>
     <ul class="privacy-list">${d.recording.map(row => `<li><span class="pref-copy"><b>${esc(row.label)}</b><span class="muted">${esc(row.detail)}</span></span>${onOff(row.on)}</li>`).join("")}</ul>
@@ -944,6 +956,12 @@ async function renderPrivacyDashboard() {
       <tbody>${requests.map(r => `<tr><td>${esc(r.host)}${r.port && r.port !== 443 ? `:${r.port}` : ""}</td><td>${esc(r.reason)}</td><td>${r.count}</td><td>${esc(privacyTime(r.last))}</td></tr>`).join("")}</tbody></table>
       ${requests.length >= net.limit ? `<p class="muted">Showing the latest ${net.limit}.</p>` : ""}`
       : `<p class="privacy-empty">No web requests since ${esc(privacyTime(net.since))}.</p>`}
+    <h3>AI apps that asked to search your memory</h3>
+    <p class="muted">${ai.enabled ? "AI app access is on. Each request waits for your Allow or Deny in Capy Shield." : "AI app access is off. Other AI apps can’t search Capy."}
+      The latest 50 requests are listed. Search text is shown only in Capy Shield.</p>
+    ${aiRows.length ? `<table class="privacy-requests"><thead><tr><th scope="col">App</th><th scope="col">Searched</th><th scope="col">Your answer</th><th scope="col">Results</th><th scope="col">When</th></tr></thead>
+      <tbody>${aiRows.map(r => `<tr><td>${esc(r.client)}</td><td>${esc(r.what)}</td><td>${esc(aiAccessDecision(r.decision))}</td><td>${r.decision === "allowed" ? r.results : "–"}</td><td>${esc(privacyTime(r.ts))}</td></tr>`).join("")}</tbody></table>`
+      : `<p class="privacy-empty">No AI app has asked yet.</p>`}
     <div class="row"><button type="button" class="btn sm" id="privacyRefresh">Refresh</button></div>
   </div>`;
   $("#privacyRefresh").onclick = () => renderPrivacyDashboard().catch(() => {
@@ -1279,7 +1297,8 @@ async function renderSim() {
 }
 
 
-// Per-app capture rules as rows (app, check interval, days kept). The hidden textarea stays the saved value.
+// Per-app and per-website rules as rows (name, days kept, optional check interval).
+// The hidden textarea stays the saved value, "Name | seconds | days", with blank seconds for the usual interval.
 function wireAppRules(box, p) {
   const store = box.querySelector("#pref-app-history");
   const list = box.querySelector(".app-rules-list");
@@ -1291,11 +1310,13 @@ function wireAppRules(box, p) {
   const row = ([app = "", seconds = "", days = ""] = []) => {
     const item = document.createElement("div");
     item.className = "app-rule";
-    item.innerHTML = `<input class="hkrec" data-rule="app" list="app-rules-apps" maxlength="120" aria-label="App name" placeholder="App name">
-      <label class="pref-measure">every <input class="hkrec" data-rule="seconds" type="number" min="1" max="60" aria-label="Seconds between checks"> s</label>
+    item.innerHTML = `<input class="hkrec" data-rule="app" list="app-rules-apps" maxlength="120" aria-label="App name" placeholder="App or website">
       <label class="pref-measure">keep <input class="hkrec" data-rule="days" type="number" min="1" max="3650" aria-label="Days to keep"> days</label>
+      <label class="pref-measure">check every <input class="hkrec" data-rule="seconds" type="number" min="1" max="60" aria-label="Seconds between checks"
+        placeholder="${Number(p.interval_seconds) || 3}" title="Leave blank to use the usual interval"> s</label>
       <button type="button" class="btn sm app-rule-remove" aria-label="Remove rule">Remove</button>`;
-    const [name, every, keep] = item.querySelectorAll("input");
+    const name = item.querySelector('[data-rule="app"]'), every = item.querySelector('[data-rule="seconds"]'),
+      keep = item.querySelector('[data-rule="days"]');
     name.value = app; every.value = seconds; keep.value = days;
     item.querySelector(".app-rule-remove").setAttribute("aria-label", "Remove rule" + (app ? " for " + app : ""));
     return item;
@@ -1304,12 +1325,14 @@ function wireAppRules(box, p) {
     list.replaceChildren(...parse(store.value).map(row));
   };
   const sync = () => {
-    const rows = [...list.querySelectorAll(".app-rule")].map(item => [...item.querySelectorAll("input")]);
+    const rows = [...list.querySelectorAll(".app-rule")].map(item => ["app", "seconds", "days"]
+      .map(key => item.querySelector(`[data-rule="${key}"]`)));
+    // The check interval is optional; a row needs a name and a number of days.
     const incomplete = rows.some(([name, every, keep]) => (name.value.trim() || every.value || keep.value) &&
-      !(name.value.trim() && every.value && keep.value && every.validity.valid && keep.validity.valid));
+      !(name.value.trim() && keep.value && every.validity.valid && keep.validity.valid));
     store.setCustomValidity(incomplete ? "Finish or remove the incomplete app rule." : "");
     store.value = rows.filter(([name]) => name.value.trim())
-      .map(([name, every, keep]) => `${name.value.replace(/[|\r\n]/g, " ").trim()} | ${every.value} | ${keep.value}`).join("\n");
+      .map(([name, every, keep]) => `${name.value.replace(/[|\r\n]/g, " ").trim()} |${every.value ? ` ${every.value} ` : " "}| ${keep.value}`).join("\n");
     store.dispatchEvent(new Event("input", {bubbles:true}));
   };
   list.addEventListener("input", event => { if (event.target.matches("[data-rule]")) sync(); });
@@ -1323,15 +1346,18 @@ function wireAppRules(box, p) {
     (next?.querySelector("input") || box.querySelector(".app-rule-add")).focus();
   });
   box.querySelector(".app-rule-add").addEventListener("click", async () => {
-    const item = row(["", String(p.interval_seconds || 3), String(p.retention_days || 30)]);
+    const item = row(["", "", String(p.retention_days || 30)]);
     list.append(item);
     item.querySelector("input").focus();
     sync();
     if (appsLoaded) return;
     appsLoaded = true;
     try {
-      const apps = await api("/api/history/apps");
-      options.replaceChildren(...(Array.isArray(apps) ? apps : []).filter(a => typeof a === "string")
+      // Recent apps first, then recent websites, so either can be picked as a rule.
+      const [apps, sites] = await Promise.all([api("/api/history/apps"), api("/api/history/sites").catch(() => [])]);
+      const names = [...(Array.isArray(apps) ? apps : []), ...(Array.isArray(sites) ? sites : [])]
+        .filter(a => typeof a === "string");
+      options.replaceChildren(...[...new Set(names)]
         .map(app => Object.assign(document.createElement("option"), {value:app})));
     } catch { appsLoaded = false; }
   });

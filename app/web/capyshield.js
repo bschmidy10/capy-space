@@ -7,6 +7,7 @@ async function showCapyShield(initialText = "", initialImage = null) {
     <p>Prepare a copy on this device and review the exact content and recipient.</p>
     <p id="shield-policy" role="status">Checking Shield protection. Sending is disabled.</p>
     <button class="btn" id="shield-status-retry" hidden>Retry Shield status</button>
+    <section id="shield-ai" aria-label="AI apps"></section>
     <style>
       .capytools[aria-label="Capy Shield"] :is([tabindex],select):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
       .shield-workspace {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:16px;align-items:start;margin:16px 0}
@@ -268,6 +269,8 @@ async function showCapyShield(initialText = "", initialImage = null) {
   catch { note("image", "The local image editor is unavailable."); }
   initialImage = null;
   custom.imageChanged();
+  try { mountAiAccess(el("ai")); }
+  catch { note("ai", "AI app access is unavailable."); }
   try { mountShieldClient(el("client")); }
   catch { note("client", "The local client bridge is unavailable."); }
 

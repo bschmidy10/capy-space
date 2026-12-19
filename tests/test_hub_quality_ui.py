@@ -36,6 +36,9 @@ class HubQualityTests(unittest.TestCase):
     def test_long_chat_keeps_composer_visible_and_respects_scroll_position(self):
         self.exercise("chatLayout")
 
+    def test_screenshot_results_in_the_launcher(self):
+        self.exercise("screenshots")
+
     def test_preference_save_races_and_responsive_power(self):
         self.exercise("settings")
 

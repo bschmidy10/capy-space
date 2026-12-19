@@ -186,8 +186,16 @@ async function checkOverlayConversation(page, shot) {
   // The overlay opens with the labeled sidebar, and its Ask Capy page gives the main tools sections of their own.
   assert.equal(await el("body.side-collapsed").count(), 0);
   assert.equal(await el(".home-shortcuts").count(), 0);
-  for (const name of ["Tools","Clipboard","Snippets"]) await page.getByRole("heading",{name,exact:true,level:2}).waitFor();
-  assert.equal(await el(".ov-tiles [data-ov-tool]").count() >= 10, true);
+  for (const name of ["Tools","Recent copies"]) await page.getByRole("heading",{name,exact:true,level:2}).waitFor();
+  // At most five tools, none of them already in the sidebar.
+  const tiles = await el(".ov-tiles [data-ov-tool]").evaluateAll(t => t.map(b => b.dataset.ovTool));
+  assert.ok(tiles.length > 0 && tiles.length <= 5, String(tiles));
+  const sidebar = await el("#appNav [data-nav]").evaluateAll(b => b.map(n => n.dataset.nav));
+  assert.deepEqual(tiles.filter(id => sidebar.includes(id)), []);
+  // The docked side panel and the window keep Ask Capy as it was.
+  await page.evaluate(() => document.body.classList.add("mac-side-panel"));
+  assert.equal(await el(".ov-dash").isVisible(), false);
+  await page.evaluate(() => document.body.classList.remove("mac-side-panel"));
   assert.equal(await el('#appNav [role="group"][aria-labelledby="navToolsLabel"] [data-nav]').count(), 5);
   assert.equal(await el("#chatDetails").isVisible(), false);
   assert.equal(await el("#chatDetailsToggle").isVisible(), false);
