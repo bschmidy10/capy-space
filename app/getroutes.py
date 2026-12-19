@@ -155,6 +155,7 @@ def get(h, c, u, qs, env, app):
                                "policy_fingerprint": app.policy_fingerprint(env.cfg),
                                "ui_version": ui_version, "platform": capyplatform.current().name, "meeting": meetings.REC.status(), "power": power.describe(env.cfg),
                                "quiet": app.quiet(env.cfg), "dnd": bool(env.cfg.get("dnd")), "theme": env.cfg.get("theme", "auto"),
+                               "density": env.cfg.get("density", "comfortable"), "text_size": env.cfg.get("text_size", "standard"),
                                "transparency_reduced": not transparency_enabled, "hub_style": env.cfg.get("hub_style", "overlay"),
                                "selfcheck": app.selfcheck_summary(), "nudges": list(__import__("briefing").NUDGES),
                                "lock": app.LOCK.status(env.cfg), "shield": shieldpolicy.status(),
@@ -433,12 +434,12 @@ def get(h, c, u, qs, env, app):
         if m:
             b = app.file_thumb(int(m.group(1)))
             return h._send(200, b, "image/webp") if b else h._send(404, b"", "text/plain")
-        if u.path in ("/liquid.css", "/tools-workspace.css", "/plugins-workspace.css", "/settings-workspace.css", "/clipboard-workspace.css", "/workspace.css", "/navigation.css", "/overlay-home.css", "/theme.css"):
+        if u.path in ("/liquid.css", "/tools-workspace.css", "/plugins-workspace.css", "/settings-workspace.css", "/clipboard-workspace.css", "/workspace.css", "/navigation.css", "/overlay-home.css", "/theme.css", "/tokens.css"):
             return h._send(200, (app.WEB_DIR / u.path[1:]).read_bytes(), "text/css; charset=utf-8")
         if u.path in ("/app.js", "/app-images.js", "/app-status.js", "/settings.js", "/hub.js", "/hub-voice.js",
                      "/hub-conversation.js", "/hub-web.js", "/hub-routing.js", "/meetings.js", "/i18n.js", "/translations.js",
                      "/ui.js", "/features.js", "/toolsview.js", "/devicechecks.js", "/snippets.js", "/keepawake.js",
-                     "/appcleaner.js", "/toolbox.js", "/timespent.js", "/recentlydeleted.js", "/markdown.js", "/overlay-home.js") or u.path in capyutilities.ASSETS:
+                     "/appcleaner.js", "/toolbox.js", "/timespent.js", "/recentlydeleted.js", "/markdown.js", "/overlay-home.js", "/keyboard.js") or u.path in capyutilities.ASSETS:
             return h._send(200, (app.WEB_DIR / u.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
         if u.path in ("/icon-192.png", "/favicon-32.png", "/favicon.ico"):
             p = app.WEB_DIR / ("favicon-32.png" if u.path == "/favicon.ico" else u.path[1:])

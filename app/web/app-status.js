@@ -272,6 +272,8 @@ async function refreshStatus() {
     $("#toggle").dataset.paused = s.paused ? "1" : "";
     const since = s.oldest ? `since ${new Date(s.oldest * 1000).toLocaleDateString()}` : "";
     if (s.theme && s.theme !== document.documentElement.dataset.theme) applyTheme(s.theme);
+    if ((s.density && s.density !== document.documentElement.dataset.density) ||
+        (s.text_size && s.text_size !== document.documentElement.dataset.textSize)) applyReading({density:s.density, text_size:s.text_size});
     const lk = s.lock || {};
     if (lk.locked) clearWorkspaceState();
     if (lk.locked && window.chrome?.webview?.platform === "macos") window.chrome.webview.postMessage("quick-look-close");

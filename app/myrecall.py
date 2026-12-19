@@ -162,6 +162,8 @@ DEFAULT_CONFIG = {
     "dnd": False,                         # Do not disturb: no Capy Space prompts or notifications
     "theme": "auto",                      # "auto" (follow Windows light/dark), "dark" or "light"
     "hub_style": "overlay",               # full-screen glass, active cursor companion, or classic window
+    "density": "comfortable",             # "comfortable" or "compact" rows, toolbars and margins
+    "text_size": "standard",              # answer text: "standard", "large" or "larger"
     "web_auto": True,                     # go online by itself for live questions (scores, news, weather, markets...)
     "web_home_city": "",                  # weather when no city is named
     "web_units": "us",                    # "us" (°F, mph) or "metric"
@@ -2612,6 +2614,7 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "exclude_private": (bool, None, None), "exclude_sites": (list, None, None), "redact_secrets": (bool, None, None),
     "lock_with_hello": (bool, None, None), "lock_minutes": (int, 0, 240),
     "meetings_detect_browsers": (bool, None, None), "meetings_speakers": (bool, None, None), "meetings_calendar": (bool, None, None), "dnd": (bool, None, None), "theme": (str, None, None), "hub_style": (str, None, None),
+    "density": (str, None, None), "text_size": (str, None, None),
     "web_auto": (bool, None, None), "web_home_city": (str, None, None), "web_units": (str, None, None),
     "web_teams": (list, None, None), "web_topics": (list, None, None), "web_brave_key": (str, None, None),
     "sim_auto": (bool, None, None), "sim_proposer": (str, None, None), "sim_mode": (str, None, None),
@@ -2627,6 +2630,7 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "wake_word": (bool, None, None), "voice_name": (str, None, None), "deep_draft": (bool, None, None),
 }
 PREF_CHOICES = {"low_power": ("auto", "on", "off"), "meetings_detect": ("ask", "auto", "off"), "captions_source": ("system", "mic"), "theme": ("auto", "dark", "light"),
+                "density": ("comfortable", "compact"), "text_size": ("standard", "large", "larger"),
                 "hub_style": ("overlay", "active", "window"), "web_units": ("us", "metric"), "sim_proposer": ("hybrid", "gemma", "inkling"),
                 "sim_mode": ("auto", "suggest")}
 if not (IS_WINDOWS or sys.platform == "darwin"):  # the companion is pythonw.exe on Windows, the menu-bar app on a Mac

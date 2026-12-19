@@ -254,6 +254,11 @@
     "hub-conversation.js"
    ]
   },
+  "Answer text size": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Answer to inspect": {
    "where": [
     "hub.js"
@@ -443,6 +448,7 @@
     "features.js",
     "hub.js",
     "index.html",
+    "keyboard.js",
     "ui.js"
    ]
   },
@@ -1355,6 +1361,11 @@
     "ui.js"
    ]
   },
+  "Close keyboard shortcuts": {
+   "where": [
+    "keyboard.js"
+   ]
+  },
   "Close navigation": {
    "where": [
     "index.html"
@@ -1373,6 +1384,11 @@
   "Close snapshot": {
    "where": [
     "index.html"
+   ]
+  },
+  "Close the overlay": {
+   "where": [
+    "keyboard.js"
    ]
   },
   "Closest passages": {
@@ -1406,9 +1422,24 @@
     "capyshield.js"
    ]
   },
+  "Comfortable": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Commands": {
    "where": [
     "index.html"
+   ]
+  },
+  "Compact": {
+   "where": [
+    "settings.js"
+   ]
+  },
+  "Compact fits more rows on screen": {
+   "where": [
+    "settings.js"
    ]
   },
   "Compact side panel": {
@@ -2088,6 +2119,11 @@
     "settings.js"
    ]
   },
+  "Density": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Deny": {
    "where": [
     "aiaccess.js"
@@ -2397,6 +2433,11 @@
     "index.html"
    ]
   },
+  "Extra large": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Features & power": {
    "where": [
     "settings.js"
@@ -2684,6 +2725,11 @@
     "index.html"
    ]
   },
+  "Go to a page or tool": {
+   "where": [
+    "keyboard.js"
+   ]
+  },
   "Go to page or tool": {
    "where": [
     "index.html"
@@ -2795,6 +2841,11 @@
    ]
   },
   "Hotkey overlay to act on anything on screen": {
+   "where": [
+    "settings.js"
+   ]
+  },
+  "How big Capy’s answers read": {
    "where": [
     "settings.js"
    ]
@@ -2986,6 +3037,11 @@
     "snippets.js"
    ]
   },
+  "J, K and ? work whenever you're not typing in a box.": {
+   "where": [
+    "keyboard.js"
+   ]
+  },
   "Joins the PDFs into one, in the order shown.": {
    "where": [
     "filefix.js"
@@ -3050,10 +3106,16 @@
   },
   "Keyboard shortcuts": {
    "where": [
+    "keyboard.js",
     "settings.js"
    ]
   },
   "Labels each voice in the transcript (Speaker 1, Speaker 2…) and names them when the meeting makes it clear. Voice prints stay in memory during the meeting and are never saved": {
+   "where": [
+    "settings.js"
+   ]
+  },
+  "Large": {
    "where": [
     "settings.js"
    ]
@@ -3437,6 +3499,11 @@
     "index.html"
    ]
   },
+  "Moving around": {
+   "where": [
+    "keyboard.js"
+   ]
+  },
   "Moving windows…": {
    "where": [
     "settings.js"
@@ -3527,6 +3594,11 @@
     "hub.js"
    ]
   },
+  "New line": {
+   "where": [
+    "keyboard.js"
+   ]
+  },
   "New name": {
    "where": [
     "filefix.js"
@@ -3555,6 +3627,11 @@
   "Next": {
    "where": [
     "features.js"
+   ]
+  },
+  "Next item in a list": {
+   "where": [
+    "keyboard.js"
    ]
   },
   "Next match": {
@@ -3824,6 +3901,11 @@
     "settings.js"
    ]
   },
+  "Number keys with {key} open pages, J and K move through lists, and ? lists them all.": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Off. No AI app can search Capy.": {
    "where": [
     "aiaccess.js"
@@ -3858,6 +3940,11 @@
    "where": [
     "features.js",
     "hub-conversation.js"
+   ]
+  },
+  "On the Clipboard page, Ctrl with a number copies that clip instead.": {
+   "where": [
+    "keyboard.js"
    ]
   },
   "On-device voice for spoken answers": {
@@ -4019,6 +4106,11 @@
     "hub-conversation.js"
    ]
   },
+  "Open the selected item": {
+   "where": [
+    "keyboard.js"
+   ]
+  },
   "Open the Windows camera settings.": {
    "where": [
     "index.html"
@@ -4117,7 +4209,8 @@
   },
   "Pages": {
    "where": [
-    "index.html"
+    "index.html",
+    "keyboard.js"
    ]
   },
   "Passphrase": {
@@ -4433,6 +4526,16 @@
   "Previous": {
    "where": [
     "features.js"
+   ]
+  },
+  "Previous item in a list": {
+   "where": [
+    "keyboard.js"
+   ]
+  },
+  "Previous or next page": {
+   "where": [
+    "keyboard.js"
    ]
   },
   "Previous page": {
@@ -5479,6 +5582,11 @@
     "app.js"
    ]
   },
+  "Search this page or your history": {
+   "where": [
+    "keyboard.js"
+   ]
+  },
   "Search tools": {
    "where": [
     "toolsview.js"
@@ -5586,6 +5694,11 @@
     "meetings.js"
    ]
   },
+  "Send your question": {
+   "where": [
+    "keyboard.js"
+   ]
+  },
   "Sending reveals the reviewed content, your IP address and any account used to the provider. Shield collects no analytics.": {
    "where": [
     "capyshield.js"
@@ -5669,6 +5782,11 @@
     "toolsview.js"
    ]
   },
+  "Shortcuts inside Capy": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Shortcuts saved.": {
    "where": [
     "settings.js"
@@ -5690,12 +5808,22 @@
     "settings.js"
    ]
   },
+  "Show all…": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Show in folder": {
    "where": [
     "app.js",
     "filefix.js",
     "hub-routing.js",
     "settings.js"
+   ]
+  },
+  "Show keyboard shortcuts": {
+   "where": [
+    "keyboard.js"
    ]
   },
   "Show window previews": {
@@ -5890,6 +6018,11 @@
    "where": [
     "index.html",
     "ui.js"
+   ]
+  },
+  "Standard": {
+   "where": [
+    "settings.js"
    ]
   },
   "Start": {
@@ -6239,6 +6372,11 @@
   "This item is no longer available. Choose it again.": {
    "where": [
     "hub.js"
+   ]
+  },
+  "This list": {
+   "where": [
+    "keyboard.js"
    ]
   },
   "This Mac has enough memory for deep think, Inkling 2 Mini (about 18.7 GB), which reasons through hard questions when you say “think hard”. Download it from Media setup in the Capy Space menu.": {
