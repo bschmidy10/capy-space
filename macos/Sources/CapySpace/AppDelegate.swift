@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var permissionsItem: NSMenuItem?
     private static let checkupShownPreference = "PermissionsCheckupShown"
     private var overlay: OverlayController?
-    private var client: HubClient?
+    private(set) var client: HubClient?
     private var hotKey: GlobalHotKey?
     private var commandTapShortcut: GlobalCommandTap?
     private var snippets: SnippetExpander?
@@ -57,8 +57,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var clickToDo: ClickToDo?
     private var clickToDoHotKey: GlobalHotKey?
     private var clickToDoItem: NSMenuItem?
-    private var keepAwakeMenu: KeepAwakeMenu?
-    private var screenshots: ScreenshotTool?
+    private(set) var keepAwakeMenu: KeepAwakeMenu?
+    private(set) var screenshots: ScreenshotTool?
     private var screenshotHotKey: GlobalHotKey?
     private var scrollshotHotKey: GlobalHotKey?
     private var screenshotItem: NSMenuItem?
@@ -516,13 +516,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 }
                 return
             }
-            let results = reply["results"] as? [[String: Any]] ?? []
-            let done = results.filter { $0["out"] != nil }.count
-            let failed = results.filter { $0["error"] != nil }.count
-            let saved = max(0, ((reply["before"] as? Double) ?? 0) - ((reply["after"] as? Double) ?? 0))
-            var text = done == 0 ? "Those files are already as small as Capy can make them."
-                : "Saved \(ByteCountFormatter.string(fromByteCount: Int64(saved), countStyle: .file)) on \(done) file\(done == 1 ? "" : "s"). The smaller copies are beside the originals."
-            if failed > 0 { text += " \(failed) couldn’t be shrunk: open Quick file fixes to see why." }
+            guard let outcome = ToolboxActions.shrinkOutcome(from: reply) else { return }
+            var text = ToolboxActions.shrinkSentence(outcome) { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
+            if outcome.failed.count > 1 { text += " Open Quick file fixes to see the others." }
             self.postActivity(text, view: "filefix", unique: true)
         }
     }
@@ -592,7 +588,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         return result
     }
 
-    private func readyClient() async throws -> HubClient {
+    func readyClient() async throws -> HubClient {
         guard let client else { throw CapyIntentError.unavailable }
         for _ in 0..<10 {
             if terminating { break }
@@ -1023,7 +1019,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         toolbox.client = client
         toolbox.log = { [weak self] line in self?.overlay?.log(line) }
         toolbox.openPage = { [weak self] page in self?.overlay?.toggle(view: page) }
-        toolbox.handle("clipboard.next") { [weak self] in self?.pasteNextFromStack() }
+        toolbox.handle("clipboard.next") { [weak self] in self?.pasteNextFromStackKey() }
         // The hub's and launcher's Screenshot tiles capture straight away, with no trip through the server.
         toolbox.handle("screenshot") { [weak self] in self?.takeScreenshot() }
         toolbox.handle("scrollshot") { [weak self] in self?.takeScrollingScreenshot() }
@@ -1062,20 +1058,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     /// Paste next (Settings › Toolbox › Clipboard): copy the next clip queued in the paste stack and paste it into the
-    /// app in front. Capy stays in the background, so focus never moves.
-    private func pasteNextFromStack() {
+    /// app in front. Capy stays in the background, so focus never moves. The Paste Next action shares this
+    /// (ToolboxIntents.swift).
+    private func pasteNextFromStackKey() {
         guard let client else { return }
-        client.call(ClipboardMenu.stackNextPath, body: [:], includeErrors: true) { reply in
-            guard let id = ClipboardMenu.nextID(from: reply) else { NSSound.beep(); return }
-            client.call(ClipboardMenu.copyPath(id), body: ["plain": false], includeErrors: true) { copied in
-                guard copied?["ok"] as? Bool == true else { NSSound.beep(); return }
-                guard AXIsProcessTrusted() else {
-                    // Pasting types ⌘V into the other app, which macOS allows only with Accessibility access.
-                    _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-                    return
-                }
-                StatusPopover.pressCommandV()
-            }
+        Task {
+            do { _ = try await pasteNextFromStack(client: client) } catch { NSSound.beep() }
         }
     }
 

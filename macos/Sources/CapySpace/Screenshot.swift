@@ -30,6 +30,16 @@ final class ScreenshotTool {
     private var pins: [PinnedShotPanel] = []
     var onNeedsPermission: (() -> Void)?
     var log: ((String) -> Void)?
+    /// The Take Screenshot action (Shortcuts, Spotlight, Siri) waiting for this capture's result.
+    private var shortcutWaiter: CheckedContinuation<ShortcutShot, Never>?
+
+    /// What a capture started by the Take Screenshot action hands back.
+    enum ShortcutShot {
+        case image(Data)
+        /// Capy Shield is on: the shot was saved, but not handed to another app (as it isn't copied either).
+        case shielded
+        case cancelled
+    }
 
     init(client: HubClient) {
         self.client = client
@@ -42,7 +52,9 @@ final class ScreenshotTool {
     func capture(scrolling: Bool = false) {
         guard !isBusy else { return }
         let mouse = NSEvent.mouseLocation
-        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main else { return }
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main else {
+            return resolveShortcut(.cancelled)
+        }
         opening = true
         previousApp = NSWorkspace.shared.frontmostApplication
         preview?.close()
@@ -56,6 +68,42 @@ final class ScreenshotTool {
             } catch {
                 log?("Screenshot: capture failed: \(error.localizedDescription)")
                 if CGPreflightScreenCaptureAccess() { NSSound.beep() } else { onNeedsPermission?() }
+                resolveShortcut(.cancelled)
+            }
+        }
+    }
+
+    /// The Take Screenshot action: an area, window or scrolling shot picked as usual, or the whole screen under the
+    /// pointer straight away. Waits for the shot (saved, copied and previewed like any other) and hands back its PNG.
+    func captureForShortcut(scrolling: Bool = false, wholeScreen: Bool = false) async -> ShortcutShot {
+        guard !isBusy, shortcutWaiter == nil else { return .cancelled }
+        return await withCheckedContinuation { waiter in
+            shortcutWaiter = waiter
+            if wholeScreen { captureWholeScreen() } else { capture(scrolling: scrolling) }
+        }
+    }
+
+    private func resolveShortcut(_ shot: ShortcutShot) {
+        shortcutWaiter?.resume(returning: shot)
+        shortcutWaiter = nil
+    }
+
+    private func captureWholeScreen() {
+        let mouse = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main else {
+            return resolveShortcut(.cancelled)
+        }
+        opening = true
+        preview?.close()
+        Task {
+            defer { opening = false }
+            do {
+                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                finish(try await Self.captureDisplay(screen, content: content), source: "screen", scale: screen.backingScaleFactor)
+            } catch {
+                log?("Screenshot: capture failed: \(error.localizedDescription)")
+                if !CGPreflightScreenCaptureAccess() { onNeedsPermission?() }
+                resolveShortcut(.cancelled)
             }
         }
     }
@@ -70,7 +118,10 @@ final class ScreenshotTool {
         window.hasShadow = false
         let view = CaptureView(frame: NSRect(origin: .zero, size: screen.frame.size), image: image, screen: screen,
                                windows: windows, scrolling: scrolling)
-        view.onCancel = { [weak self] in self?.closeOverlay(restoreFocus: true) }
+        view.onCancel = { [weak self] in
+            self?.closeOverlay(restoreFocus: true)
+            self?.resolveShortcut(.cancelled)
+        }
         view.onRegion = { [weak self, weak view] rect, source in
             guard let self, let view else { return }
             self.closeOverlay(restoreFocus: true)
@@ -78,6 +129,8 @@ final class ScreenshotTool {
                 self.startScrolling(rect: rect, on: screen)
             } else if let crop = image.cropping(to: view.pixels(rect).integral) {
                 self.finish(crop, source: source, scale: screen.backingScaleFactor)
+            } else {
+                self.resolveShortcut(.cancelled)
             }
         }
         view.onWindow = { [weak self, weak view] shot in
@@ -97,6 +150,7 @@ final class ScreenshotTool {
             let closed = MainActor.assumeIsolated { () -> Bool in
                 guard let self, self.overlay != nil else { return false }
                 self.closeOverlay(restoreFocus: true)
+                self.resolveShortcut(.cancelled)
                 return true
             }
             return closed ? nil : event
@@ -129,7 +183,11 @@ final class ScreenshotTool {
             let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
             finish(image, source: "window", scale: scale)
         } catch {
-            if let crop = fallback.cropping(to: view.pixels(shot.rect).integral) { finish(crop, source: "window", scale: scale) }
+            if let crop = fallback.cropping(to: view.pixels(shot.rect).integral) {
+                finish(crop, source: "window", scale: scale)
+            } else {
+                resolveShortcut(.cancelled)
+            }
         }
     }
 
@@ -173,7 +231,7 @@ final class ScreenshotTool {
     /// Saves the shot through the hub (Screenshots folder and clipboard history), copies it unless Capy Shield is on,
     /// and shows the preview.
     func finish(_ image: CGImage, source: String, scale: CGFloat, showPreview: Bool = true) {
-        guard let png = Self.png(image) else { return }
+        guard let png = Self.png(image) else { return resolveShortcut(.cancelled) }
         Task {
             let reply = await client.upload("/api/shots/save?source=\(source)", data: png)
             let json = reply.flatMap { try? JSONSerialization.jsonObject(with: $0.0) as? [String: Any] }
@@ -183,9 +241,11 @@ final class ScreenshotTool {
             }
             if json?["shield"] as? Bool == true {
                 note = "Capy Shield is on: saved, not copied"
+                self.resolveShortcut(.shielded)
             } else {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setData(png, forType: .png)
+                self.resolveShortcut(.image(png))
             }
             if showPreview { self.showPreview(image, scale: scale, note: note) }
         }
@@ -246,13 +306,16 @@ final class ScreenshotTool {
             self?.scroller = nil
             Task { await self?.stitch(frames, scale: screen.backingScaleFactor) }
         }
-        capture.onCancel = { [weak self] in self?.scroller = nil }
+        capture.onCancel = { [weak self] in
+            self?.scroller = nil
+            self?.resolveShortcut(.cancelled)
+        }
         scroller = capture
         capture.start()
     }
 
     private func stitch(_ frames: [CGImage], scale: CGFloat) async {
-        guard let first = frames.first else { return }
+        guard let first = frames.first else { return resolveShortcut(.cancelled) }
         if frames.count == 1 { return finish(first, source: "scroll", scale: scale) }
         let packed = await Task.detached(priority: .userInitiated) { () -> Data in
             var body = Data()
