@@ -13,6 +13,7 @@ the Desktop, they need no embedding model, and a pass costs one folder listing w
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 import io
 import logging
 import os
@@ -213,8 +214,15 @@ def listing(roots: list[tuple[Path, bool]], listed: set | None = None):
 
 # --------------------------------------------------------------------------- index
 
+@contextmanager
 def connect():
-    return capydb.connect(DATA / DB_NAME, rows=True, timeout=30, check_same_thread=False)
+    """A connection that commits on success and is always closed (sqlite3's own `with` only commits)."""
+    c = capydb.connect(DATA / DB_NAME, rows=True, timeout=30, check_same_thread=False)
+    try:
+        with c:
+            yield c
+    finally:
+        c.close()
 
 
 def init_db():
