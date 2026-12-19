@@ -77,6 +77,11 @@
     "hub.js"
    ]
   },
+  "Add reminder": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Add something for Capy to remember…": {
    "where": [
     "settings.js"
@@ -85,6 +90,11 @@
   "Add this to the app’s MCP settings. It contains a key: anyone with it can ask you for searches, so keep it private. Setting up another app replaces this key.": {
    "where": [
     "aiaccess.js"
+   ]
+  },
+  "Add to {app}": {
+   "where": [
+    "hub-conversation.js"
    ]
   },
   "Added to Apple Notes, in the Capy Space folder.": {
@@ -647,6 +657,7 @@
   "Cancel": {
    "where": [
     "features.js",
+    "hub-conversation.js",
     "hub.js",
     "toolsview.js"
    ]
@@ -1435,6 +1446,11 @@
     "meetings.js"
    ]
   },
+  "Couldn’t add the reminder.": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Couldn’t answer from this item. Your question is ready to retry.": {
    "where": [
     "hub.js"
@@ -1976,6 +1992,16 @@
     "hub.js"
    ]
   },
+  "Draft a reply I can send, based on this: {answer}": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
+  "Draft a reply I can send, based on your answer.": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Draft and review": {
    "where": [
     "settings.js"
@@ -1993,7 +2019,8 @@
   },
   "Draft reply": {
    "where": [
-    "features.js"
+    "features.js",
+    "hub-conversation.js"
    ]
   },
   "Drag a window by its title bar to an edge for a half, a corner for a quarter, the top to fill the screen.": {
@@ -2160,6 +2187,16 @@
   "file": {
    "where": [
     "filefix.js"
+   ]
+  },
+  "File": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
+  "FILE": {
+   "where": [
+    "hub-conversation.js"
    ]
   },
   "File fix": {
@@ -3098,7 +3135,8 @@
   },
   "Meeting": {
    "where": [
-    "app.js"
+    "app.js",
+    "hub-conversation.js"
    ]
   },
   "Meeting name": {
@@ -3305,6 +3343,11 @@
   "Next page": {
    "where": [
     "capyshield.js"
+   ]
+  },
+  "Next steps for answer {n}": {
+   "where": [
+    "hub-conversation.js"
    ]
   },
   "Next workspace": {
@@ -3581,7 +3624,8 @@
   },
   "On screen": {
    "where": [
-    "features.js"
+    "features.js",
+    "hub-conversation.js"
    ]
   },
   "On the Clipboard page, Ctrl with a number copies that clip instead.": {
@@ -3678,9 +3722,19 @@
     "ui.js"
    ]
   },
+  "open in Clipboard": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Open Mac privacy settings": {
    "where": [
     "hub.js"
+   ]
+  },
+  "Open meeting": {
+   "where": [
+    "hub-conversation.js"
    ]
   },
   "Open navigation": {
@@ -3728,6 +3782,11 @@
     "meetings.js"
    ]
   },
+  "open the meeting here": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Open the selected item": {
    "where": [
     "keyboard.js"
@@ -3743,6 +3802,16 @@
     "meetings.js"
    ]
   },
+  "open this moment": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
+  "open this passage": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Open your reminders and morning briefing.": {
    "where": [
     "index.html"
@@ -3750,7 +3819,13 @@
   },
   "Open {name}": {
    "where": [
+    "hub-conversation.js",
     "hub-routing.js"
+   ]
+  },
+  "Opened {name}.": {
+   "where": [
+    "hub-conversation.js"
    ]
   },
   "Opening tool…": {
@@ -3796,6 +3871,16 @@
   "Outgoing text": {
    "where": [
     "capyshield.js"
+   ]
+  },
+  "p. {page}": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
+  "Page {page}": {
+   "where": [
+    "hub-conversation.js"
    ]
   },
   "Pages": {
@@ -4403,6 +4488,16 @@
     "settings.js"
    ]
   },
+  "Remind me to": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
+  "Reminder added.": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Reminders": {
    "where": [
     "hub-conversation.js"
@@ -4791,6 +4886,11 @@
     "settings.js"
    ]
   },
+  "Save to Notes": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Saved chat deleted.": {
    "where": [
     "hub.js"
@@ -5168,6 +5268,11 @@
     "hub.js"
    ]
   },
+  "Send or clear your current draft first.": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Send or clear your draft before starting another question.": {
    "where": [
     "hub-conversation.js"
@@ -5175,7 +5280,6 @@
   },
   "Send to Apple Notes": {
    "where": [
-    "hub-conversation.js",
     "meetings.js"
    ]
   },
@@ -5437,10 +5541,14 @@
     "hub-routing.js"
    ]
   },
+  "Source": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Sources": {
    "where": [
-    "features.js",
-    "hub-routing.js",
+    "hub-conversation.js",
     "hub.js"
    ]
   },
@@ -5795,6 +5903,7 @@
   },
   "The source could not be opened.": {
    "where": [
+    "hub-conversation.js",
     "hub-web.js"
    ]
   },
@@ -6580,6 +6689,11 @@
     "meetings.js"
    ]
   },
+  "You asked Capy: {question}": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "You can also say “start meeting notes”. Headphones give the cleanest separation between your microphone and system audio.": {
    "where": [
     "meetings.js"
@@ -6624,6 +6738,11 @@
   "{app} wants to search your {what}": {
    "where": [
     "aiaccess.js"
+   ]
+  },
+  "{clock} in": {
+   "where": [
+    "hub-conversation.js"
    ]
   },
   "{count} result": {
