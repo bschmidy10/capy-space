@@ -359,7 +359,7 @@ body.overlay #main > .conversation-home.in-chat {
 .source-thumb img { inline-size: 100%; block-size: 100%; object-fit: cover; object-position: top center; }
 .source-thumb .ico { inline-size: 18px; block-size: 18px; }
 .source-thumb:has(.source-stamp) .ico { margin-block-end: 12px; }
-.source-badge { font-size: 10.5px; font-weight: 700; letter-spacing: .04em; }
+.source-badge { font-size: 10.5px; font-weight: 700; }
 .source-badge[data-kind="pdf"] { color: var(--pdf-ink); }
 .source-badge[data-kind="word"] { color: var(--word-ink); }
 .source-badge[data-kind="slides"] { color: var(--slides-ink); }
