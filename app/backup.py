@@ -1,7 +1,7 @@
 """MyRecall encrypted backup and restore.
 
 What's in a backup: screen history (snapshots, their text and search vectors), meeting notes and transcripts, and
-settings. Not included: AI models (re-downloadable), the file-search index (rebuilt from your folders), the hub's
+settings plus workspace libraries and saved chats. Not included: AI models (re-downloadable), the file-search index (rebuilt from your folders), the hub's
 browser profile and logs.
 
 On this PC the data is encrypted with DPAPI, which only this Windows account can read. A backup is re-encrypted with
@@ -24,6 +24,7 @@ import json
 import os
 import sqlite3
 import capydb
+import backup_workspace
 import struct
 import tempfile
 import threading
@@ -342,7 +343,8 @@ def create(ctx: dict, passphrase: str, folder: str | None = None) -> dict:
                 with _writer(stream, passphrase, frame_count, len(mfiles)) as put:
                     check()
                     config = Path(ctx["CONFIG_PATH"])
-                    put({"type": "config"}, _bounded_read(config, MAX_CONFIG) if config.exists() else b"{}")
+                    workspace = backup_workspace.pack(ctx, _bounded_read, check)
+                    put({"type": "config", **workspace}, _bounded_read(config, MAX_CONFIG) if config.exists() else b"{}")
                     JOB.update(phase="screen history")
                     for n, row in enumerate(frames, 1):
                         check()
@@ -368,8 +370,22 @@ def create(ctx: dict, passphrase: str, folder: str | None = None) -> dict:
                 os.fsync(stream.fileno())
                 size = os.fstat(stream.fileno()).st_size
             check()
+            JOB.update(phase="verifying the saved records")
+            with open(tmp, "rb", buffering=0) as source:
+                header, raw = _header(source, with_raw=True)
+                with closing(_records(source, passphrase, header, raw, check)) as records:
+                    for meta, parts in records:
+                        if meta["type"] == "config":
+                            if meta.get("workspace_v1") != workspace.get("workspace_v1"):
+                                raise ValueError("Backup workspace check failed.")
+                            backup_workspace.unpack(meta)
+                            if not isinstance(json.loads(parts[0]), dict):
+                                raise ValueError("Invalid settings.")
+            check()
             tmp.rename(path)  # On Windows an existing backup can never be replaced.
-            JOB.update(state="done", phase="done", size=size, seconds=round(time.time() - JOB["started"], 1))
+            if "verified" in ctx:
+                ctx["verified"]()
+            JOB.update(state="done", phase="done", verified=True, size=size, seconds=round(time.time() - JOB["started"], 1))
         except Exception as e:
             JOB.update(state="error", error=str(e))
             if owned:
@@ -431,11 +447,13 @@ def _stage_restore(ctx, records, stage, manifest, db, settings, check):
     """Stage privately until the record iterator verifies the terminal and exact EOF."""
     have = {r[0] for r in db.execute("SELECT path FROM frames")}
     config = None
+    workspace = {}
     JOB["phase"] = "checking backup and preparing files"
     for index, (meta, blobs) in enumerate(records, 1):
         check()
         kind = meta["type"]
         if kind == "config" and len(blobs) == 1:
+            workspace = backup_workspace.unpack(meta)
             if settings:
                 config = json.loads(blobs[0] or b"{}")
                 if not isinstance(config, dict):
@@ -466,7 +484,7 @@ def _stage_restore(ctx, records, stage, manifest, db, settings, check):
                 JOB["skipped"] += 1
         else:
             raise ValueError("Unrecognized record in backup.")
-    return config
+    return config, workspace
 
 
 def _write_config(path, content):
@@ -480,7 +498,7 @@ def _write_config(path, content):
         tmp.unlink(missing_ok=True)
 
 
-def _publish_restore(ctx, stage, manifest, db, config, check):
+def _publish_restore(ctx, stage, manifest, db, config, check, workspace):
     JOB["phase"] = "merging verified records"
     created = []
     cfg_path = Path(ctx["CONFIG_PATH"])
@@ -525,6 +543,9 @@ def _publish_restore(ctx, stage, manifest, db, config, check):
                 else:
                     created.append(target)
             added += 1
+        n, skipped = backup_workspace.publish(ctx, workspace, stage, created, db, check)
+        added += n
+        JOB["skipped"] += skipped
         if config is not None:
             check()
             previous_config = cfg_path.read_bytes() if cfg_path.exists() else None
@@ -572,8 +593,14 @@ def restore(ctx: dict, path: str, passphrase: str, settings: bool = False) -> di
                 stage = Path(resources.enter_context(tempfile.TemporaryDirectory(dir=ctx["DATA"], prefix="restore-")))
                 manifest = resources.enter_context(closing(sqlite3.connect(stage / "manifest.db")))
                 manifest.execute("CREATE TABLE records(n INTEGER PRIMARY KEY, protected BLOB NOT NULL)")
-                config = _stage_restore(ctx, records, stage, manifest, db, settings, check)
-                _publish_restore(ctx, stage, manifest, db, config, check)
+                config, workspace = _stage_restore(ctx, records, stage, manifest, db, settings, check)
+                import projects
+                import promises
+                with projects._lock, promises._lock:
+                    _publish_restore(ctx, stage, manifest, db, config, check, workspace)
+                    for store in (projects, promises):
+                        if store.PATH.parent == ctx["DATA"] and store.PATH.name in workspace:
+                            store._cache.clear()
             if "on_done" in ctx:
                 ctx["on_done"]()
             JOB.update(state="done", phase="done", seconds=round(time.time() - JOB["started"], 1))

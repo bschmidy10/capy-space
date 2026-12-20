@@ -291,7 +291,7 @@ def get(h, c, u, qs, env, app):
             folder = app.Path(env.cfg.get("backup_folder") or backup.default_folder())
             shieldpolicy.require_local_path(folder)
             return h._json({"job": {k: v for k, v in backup.JOB.items()}, "folder": str(folder),
-                               "backups": backup.list_backups(folder)})
+                               "daily": (app.DATA / "backup-schedule.bin").is_file(), "backups": backup.list_backups(folder)})
         if u.path == "/api/selfcheck":
             return h._json({"last": app.SELFCHECK.last, "models": app.SELFCHECK.models, "running": app.SELFCHECK.running})
         if u.path == "/api/agent/status":
@@ -381,7 +381,7 @@ def get(h, c, u, qs, env, app):
         if u.path in ("/app.js", "/app-images.js", "/app-status.js", "/settings.js", "/hub.js", "/hub-voice.js",
                      "/hub-conversation.js", "/hub-web.js", "/hub-routing.js", "/meetings.js", "/i18n.js", "/translations.js",
                      "/ui.js", "/features.js", "/toolsview.js", "/devicechecks.js", "/snippets.js", "/keepawake.js",
-                     "/appcleaner.js", "/toolbox.js", "/timespent.js", "/recentlydeleted.js", "/organize.js", "/markdown.js", "/work-assist.js", "/home-layout.js", "/overlay-home.js", "/chat-history.js", "/keyboard.js", "/first-run.js") or u.path in capyutilities.ASSETS:
+                     "/appcleaner.js", "/toolbox.js", "/timespent.js", "/recentlydeleted.js", "/organize.js", "/markdown.js", "/workspace-tools.js", "/work-assist.js", "/home-layout.js", "/overlay-home.js", "/chat-history.js", "/keyboard.js", "/first-run.js") or u.path in capyutilities.ASSETS:
             return h._send(200, (app.WEB_DIR / u.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
         if u.path in ("/icon-192.png", "/favicon-32.png", "/favicon.ico"):
             p = app.WEB_DIR / ("favicon-32.png" if u.path == "/favicon.ico" else u.path[1:])

@@ -204,6 +204,7 @@ DEFAULT_CONFIG = {
     "power_save": True,                   # battery-aware: on battery, pause indexing and check the screen less often
     "power_pause_history_on_saver": True, # energy saver on (or battery low): pause screen history, like Windows Recall
     "power_low_percent": 20,              # battery % treated like energy saver
+    "writing_style": 0,
     "llm_adaptive": False,
     "low_power": "auto",                  # low-power mode: "auto" (energy saver / Low Power Mode / low battery), "on", "off"
     "captions_language": None,            # None = auto-detect, or e.g. "es"
@@ -1620,7 +1621,7 @@ SENSITIVE_PREFS = ("lock_with_hello", "lock_minutes", "exclude_processes", "excl
                    "exclude_private", "redact_secrets", "retention_days", "web_brave_key", "screen_aware", "clipboard_history", "clipboard_media", "clipboard_images", "hub_style", "fileindex", "files_roots", "screenshot_search")
 MASK = "••••••••"
 LOCKED_PATHS = re.compile(r"^/(api/(timeline|today|history/(apps|sites|week)|search|frame/\d+(?:/question)?|ask|files|files/passages|files/answer|files/thumb/\d+|screenshots|screenshots/thumb/\d+|screenshots/open|"
-                          r"backup/create|backup/restore|files/similar|clips|clips/(manager|clear)|clips/\d+/(action|delete|copy|copy-result|pin|image)|life/sources|life/answer|rewind|agent/start|recipes(?:/(?:save|run|rename|delete))?|recently-deleted(?:/(?:restore|delete|empty))?|sim/status|memory|memory/clear|"
+                          r"backup/create|backup/restore|backup/schedule|files/similar|clips|clips/(manager|clear)|clips/\d+/(action|delete|copy|copy-result|pin|image)|life/sources|life/answer|rewind|agent/start|recipes(?:/(?:save|run|rename|delete))?|recently-deleted(?:/(?:restore|delete|empty))?|sim/status|memory|memory/clear|"
                           r"meetings(/[0-9a-f]{12}(\.md|/ask)?)?)|img/\d+(_t)?)$")
 
 
@@ -2693,6 +2694,7 @@ def watchdog(cfg: dict, embedder, stop: threading.Event):
 PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "interval_seconds": (int, 1, 60), "idle_pause_seconds": (int, 30, 7200), "input_free_recheck_seconds": (int, 0, 600), "llm_unload_on_battery_minutes": (int, 0, 240), "llm_unload_idle_minutes": (int, 0, 1440), "retention_days": (int, 1, 3650),
     "history_max_gb": (int, 0, 10000), "history_compact_days": (int, 0, 3650),
+    "writing_style": (int, 0, 32),
     "llm_adaptive": (bool, None, None),
     "llm_context_tokens": (int, 4096, 32768), "llm_threads": (int, 0, 128), "llm_smart": (bool, None, None),
     "exclude_processes": (list, None, None), "exclude_title_keywords": (list, None, None), "app_history_rules": (list, None, None),
@@ -2870,7 +2872,7 @@ def health(cfg: dict) -> dict:
     startup = {k: HEALTH[k] for k in ("listening_s", "chat_model_load_s", "first_word_s") if k in HEALTH}
     return {"components": procs, "restarts": HEALTH["restarts"], "startup": startup, "first_word": first_word_summary(),
             "uptime": round(time.time() - HEALTH.get("started", time.time())),
-            "memory": memory,
+            "memory": memory, "power": power.describe(cfg),
             "storage_mb": {k: round(v / 1e6, 1) for k, v in storage.items()}, "recent_problems": errors,
             "platform": capyplatform.current().name, "python": sys.version.split()[0],
             "chat_backend": __import__("llmbackend").choose(cfg),
@@ -4267,6 +4269,9 @@ def main():
         os.kill(os.getpid(), signal.SIGTERM)  # the same clean shutdown as Quit; the menu-bar app starts a new one
     memguard.on_pressure(VEC.invalidate)
     memguard.on_pressure(FILEVEC.release)
+    import backup_schedule
+    threading.Thread(target=backup_schedule.run, name="scheduled-backup", daemon=True,
+                     args=(backup_ctx(cfg, lambda: LOCK.grant_id(cfg)), cfg, stop)).start()
     memguard.start(cfg, stop, supervised=bool(mac_host), children=_engines, request_exit=_restart_service)
     HEALTH["started"] = time.time()
     log.info("Capy Space started on http://127.0.0.1:%d", cfg["web_port"])

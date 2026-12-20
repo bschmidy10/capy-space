@@ -84,7 +84,7 @@ function showProject(pid) {
   main.innerHTML = `<section class="hub organize project" aria-labelledby="projectTitle">
     <button type="button" class="btn sm org-back" data-back>‹ ${TH("All projects")}</button>
     <div class="org-head"><h1 id="projectTitle" tabindex="-1"><span class="spinner"></span></h1>
-      <div class="org-actions" hidden><button type="button" class="btn primary" data-add>${icon("attach")}${TH("Add to project")}</button>
+      <div class="org-actions" hidden><button type="button" class="btn" data-suggest>${TH("Suggest related items")}</button><button type="button" class="btn primary" data-add>${icon("attach")}${TH("Add to project")}</button>
         <details class="org-more"><summary class="btn" aria-label="${TH("More project actions")}">…</summary><div class="org-menu">
           <button type="button" data-rename>${TH("Rename…")}</button><button type="button" class="danger" data-delete>${TH("Delete project…")}</button></div></details></div></div>
     <p class="muted" id="projectMeta"></p>
@@ -96,6 +96,17 @@ function showProject(pid) {
     <div id="projectItems"><div class="empty"><span class="spinner"></span></div></div></section>`;
   const section = main.querySelector(".project");
   section.querySelector("[data-back]").onclick = () => showProjects();
+  section.querySelector("[data-suggest]").onclick = () => {
+    const added = new Set((ORG.projectItems || []).map(i=>i.kind+":"+i.ref.id));
+    window.capyAssist.open("project", ORG.projectName || "", {
+      has:(kind,id)=>added.has(kind+":"+id),
+      async add(kind,row) {
+        await quietApi('/api/projects/'+pid+'/add', {kind,ref:row.ref,label:row.label,meta:row.meta});
+        added.add(kind+":"+row.ref.id);
+        if (ORG.project===pid && window.capyUnlocked && capyOnScreen()) renderProject(pid);
+      }
+    });
+  };
   section.querySelector("[data-add]").onclick = () => openProjectPicker(pid);
   section.querySelector("[data-rename]").onclick = async () => {
     section.querySelector(".org-more").open = false;

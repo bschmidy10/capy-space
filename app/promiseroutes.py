@@ -14,7 +14,7 @@ def get(h, u, env, app):
         return NOT_HANDLED
     if app.LOCK.locked(env.cfg):
         return h._json({"locked": True}, 423)
-    return h._json({"promises": promises.open_items(), "target": promises.target_name(),
+    return h._json({"waiting": promises.waiting(), "promises": promises.open_items(), "target": promises.target_name(),
                     "enabled": bool(env.cfg.get("promises", True))})
 
 
@@ -23,6 +23,17 @@ def post(h, u, body, env, app):
         return NOT_HANDLED
     if app.LOCK.locked(env.cfg):
         return h._json({"locked": True}, 423)
+    if u.path == "/api/promises/waiting":
+        grant = env.utilities["grant_id"]()
+        def check():
+            if grant is None or env.utilities["grant_id"]() != grant:
+                raise PermissionError("Unlock to edit follow-ups.")
+        try:
+            return h._json(promises.follow_up(body, check))
+        except ValueError as e:
+            return h._json({"error": str(e)}, 400)
+        except PermissionError:
+            return h._json({"locked": True}, 423)
     m = re.fullmatch(r"/api/promises/([0-9a-f]{12})/(add|done|dismiss)", u.path)
     if not m:
         return h._send(404, b"not found", "text/plain")

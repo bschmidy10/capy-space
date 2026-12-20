@@ -11,6 +11,11 @@ import power
 
 
 class AdaptiveReasoningTests(unittest.TestCase):
+    def test_only_fixed_writing_rules(self):
+        self.assertIn("Prefer contractions", chatroutes.writing_guidance({"writing_style": 5}, "Draft an email"))
+        self.assertEqual(chatroutes.writing_guidance({"writing_style": 5}, "What is 2+2?"), "")
+        self.assertEqual(chatroutes.writing_guidance({"writing_style": "unsafe"}, "Write something"), "")
+
     def test_routing(self):
         info = dict(footprint_mb=240, soft_mb=2048, engines_mb={"chat": 2000})
         guard = Mock()

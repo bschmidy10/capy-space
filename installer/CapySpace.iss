@@ -84,20 +84,24 @@ begin
   Result := '';
   if (DownloadsPage <> nil) and (not DownloadsPage.Values[1]) then
     Result := Result + ' -NoOptional';
+  if (DownloadsPage <> nil) and DownloadsPage.Values[2] then
+    Result := Result + ' -InstallPrerequisites';
 end;
 
 procedure InitializeWizard();
 begin
   DownloadsPage := CreateInputOptionPage(wpReady,
     'Downloads', 'Capy Space downloads its engine and AI models once.',
-    'Everything runs on this PC afterwards. Python 3.11 and the .NET 9 Desktop Runtime must already be installed ' +
-    '(winget install Python.Python.3.11 Microsoft.DotNet.DesktopRuntime.9).' + #13#10 + #13#10 +
+    'Capy needs Python 3.11 and the .NET 9 Desktop Runtime. Install them yourself or choose WinGet below. ' +
+    'Windows may ask for administrator permission or license acceptance.' + #13#10 + #13#10 +
     'Capy Space will download: llama.cpp from GitHub (about 30 MB), its native components from this release, the ' +
     'search model EmbeddingGemma 300M (about 330 MB, Gemma Terms of Use: ai.google.dev/gemma/terms) and the chat ' +
     'model Gemma 4 E4B (about 5 GB, Apache-2.0).',
     False, False);
   DownloadsPage.Add('I agree to these downloads and the Gemma Terms of Use for the search model');
   DownloadsPage.Add('Also download optional photo search (EmbeddingGemma 2, about 825 MB)');
+  DownloadsPage.Add('Use WinGet for missing Python 3.11 and .NET 9 Desktop Runtime');
+  DownloadsPage.Values[2] := False;
   DownloadsPage.Values[0] := False;
   DownloadsPage.Values[1] := False;
 end;

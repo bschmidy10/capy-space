@@ -13,8 +13,9 @@
     -NativeZip  install the native components from this zip (path or URL) instead of the GitHub release
     -NoRegister skip autostart, Start menu, Explorer menu and capy: link registration (portable or test installs)
     -NoOptional skip the optional photo search model
+    -InstallPrerequisites use WinGet to install missing Python 3.11 and .NET 9 Desktop after explicit opt-in
 #>
-param([switch]$Clean, [switch]$Check, [switch]$Yes, [string]$NativeZip, [switch]$NoRegister, [switch]$NoOptional)
+param([switch]$Clean, [switch]$Check, [switch]$Yes, [string]$NativeZip, [switch]$NoRegister, [switch]$NoOptional, [switch]$InstallPrerequisites)
 $ErrorActionPreference = 'Stop'
 $Root = Join-Path $env:LOCALAPPDATA 'MyRecall'
 $Venv = Join-Path $Root 'venv'
@@ -50,7 +51,36 @@ if (Test-Path $ReleasePath) { $ReleaseInfo = Get-Content $ReleasePath -Raw | Con
 "Capy Space installer · $Arch · " + $(if ($Snapdragon) { 'Snapdragon NPU found' } else { 'no Snapdragon NPU' })
 
 # --- Python -------------------------------------------------------------------------------------------------------
-$sysPy = (Get-Command python -ErrorAction SilentlyContinue).Source
+function Find-CapyPython {
+    $candidates = @(
+        (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python311\python.exe')
+        (Join-Path $env:ProgramFiles 'Python311\python.exe')
+        (Get-Command python.exe -CommandType Application -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
+    )
+    foreach ($candidate in $candidates) {
+        if (-not $candidate -or $candidate -like '*\WindowsApps\*' -or -not (Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
+        $version = & $candidate -c "import sys,struct; print('%d.%d-%d' % (*sys.version_info[:2], struct.calcsize('P')*8))" 2>$null
+        if ($LASTEXITCODE -eq 0 -and $version -eq '3.11-64') { return $candidate }
+    }
+}
+function Test-CapyDesktopRuntime {
+    $exe = Join-Path $env:ProgramFiles 'dotnet\dotnet.exe'
+    if (-not (Test-Path -LiteralPath $exe)) { $exe = (Get-Command dotnet.exe -ErrorAction SilentlyContinue).Source }
+    if ($exe) { return [bool]((& $exe --list-runtimes) -match '^Microsoft\.WindowsDesktop\.App 9\.') }
+    return $false
+}
+function Install-CapyPrerequisite([string]$Package) {
+    if (-not (Get-Command winget.exe -CommandType Application -ErrorAction SilentlyContinue)) {
+        throw "Install App Installer or install $Package manually, then rerun setup."
+    }
+    & winget.exe install --id $Package --exact --source winget --interactive | Out-Host
+    if ($LASTEXITCODE) { throw "WinGet could not install $Package. Install it manually, then rerun setup." }
+}
+$sysPy = Find-CapyPython
+if ($InstallPrerequisites -and -not $Check -and -not $sysPy) {
+    Install-CapyPrerequisite 'Python.Python.3.11'
+    $sysPy = Find-CapyPython
+}
 $pyInfo = if ($sysPy) { & $sysPy -c "import platform,sys;print(platform.machine(), '%d.%d' % sys.version_info[:2])" } else { $null }
 $Report['python'] = if ($pyInfo) { "$pyInfo ($sysPy)" } else { "missing: winget install Python.Python.3.11" }
 $Report['environment'] = if (Test-Path $Py) { "ok ($Venv)" } else { 'missing (created by the installer)' }
@@ -72,7 +102,12 @@ function Test-Native {
     return $true
 }
 $Report['native components'] = if (-not $NativeSet) { "no prebuilt set for $Arch yet (build with native\build.ps1)" } elseif (Test-Native) { "ok (v$($Manifest.version))" } else { "missing or out of date (v$($Manifest.version), $($NativeFiles.Count) files)" }
-$dotnet = try { (& dotnet --list-runtimes 2>$null) -match '^Microsoft\.WindowsDesktop\.App 9\.' } catch { $null }
+$dotnet = Test-CapyDesktopRuntime
+if ($InstallPrerequisites -and -not $Check -and -not $dotnet) {
+    Install-CapyPrerequisite 'Microsoft.DotNet.DesktopRuntime.9'
+    $dotnet = Test-CapyDesktopRuntime
+    if (-not $dotnet) { throw 'Restart setup after .NET 9 Desktop Runtime finishes installing.' }
+}
 $Report['.NET 9 Desktop Runtime'] = if ($dotnet) { 'ok' } else { 'missing (needed for the full-screen overlay): winget install Microsoft.DotNet.DesktopRuntime.9' }
 $Report['NPU engine (GenieX)'] = if (-not $Snapdragon) { 'not needed on this PC' } elseif (Test-Path $geniex) { 'ok' } else { 'missing: install GenieX CLI from Qualcomm AI Hub (geniex.aihub.qualcomm.com)' }
 $Report['llama.cpp (CPU)'] = if (Test-Path (Join-Path $Bin 'llama-server.exe')) { 'ok' } else { 'missing' }

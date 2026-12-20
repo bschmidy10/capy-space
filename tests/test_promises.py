@@ -29,6 +29,24 @@ class Store(unittest.TestCase):
         self.announce = self.enterContext(patch.object(promises, "announce"))
 
 
+class FollowUpTests(Store):
+    def test_due_done_and_distinct_from_my_promises(self):
+        item = promises.follow_up({"owner": "Taylor", "task": "Project estimate", "due": "2020-01-01"})
+        self.assertTrue(item["overdue"])
+        self.assertEqual(promises.open_items(), [])
+        self.assertEqual(promises.for_briefing(), [])
+        self.assertEqual(promises.waiting()[0]["source"]["label"], "Taylor")
+        promises.follow_up({"id": item["id"], "due": "2099-12-01"})
+        self.assertFalse(promises.waiting()[0]["overdue"])
+        promises.follow_up({"id": item["id"], "done": True})
+        self.assertEqual(promises.waiting(), [])
+
+    def test_revocation_before_write(self):
+        with self.assertRaises(PermissionError):
+            promises.follow_up({"owner": "Alex", "task": "Send quote"}, Mock(side_effect=PermissionError))
+        self.assertEqual(promises.waiting(), [])
+
+
 class FindTests(unittest.TestCase):
     def found(self, text):
         return [(f["task"], f["due"]) for f in promises.find(text, WED)]

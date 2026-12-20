@@ -181,6 +181,11 @@ def post(h, c, u, body, env, app):
     if u.path.startswith("/api/backup/"):
         import backup
         try:
+            if u.path == "/api/backup/schedule":
+                import backup_schedule
+                ctx = app.backup_ctx(env.cfg, env.utilities["grant_id"])
+                return h._json(backup_schedule.configure(ctx, body.get("enabled"), body.get("passphrase"),
+                                                       env.cfg.get("backup_folder") or backup.default_folder()))
             if u.path == "/api/backup/create":
                 folder = str(body.get("folder") or env.cfg.get("backup_folder") or "") or None
                 app.shieldpolicy.require_local_path(folder or backup.default_folder())
