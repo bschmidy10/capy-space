@@ -4275,6 +4275,9 @@ def main():
     memguard.on_pressure(VEC.invalidate)
     memguard.on_pressure(FILEVEC.release)
     import backup_schedule
+    import snippet_sync
+    threading.Thread(target=snippet_sync.run, name="snippet-library", daemon=True,
+                     args=(backup_ctx(cfg, lambda: LOCK.grant_id(cfg)), stop)).start()
     threading.Thread(target=backup_schedule.run, name="scheduled-backup", daemon=True,
                      args=(backup_ctx(cfg, lambda: LOCK.grant_id(cfg)), cfg, stop)).start()
     memguard.start(cfg, stop, supervised=bool(mac_host), children=_engines, request_exit=_restart_service)
