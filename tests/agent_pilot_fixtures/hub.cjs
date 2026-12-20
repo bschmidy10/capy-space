@@ -102,6 +102,7 @@ async function main() {
   run("schedulePoll = () => ({stop() {}, now() {}})"); // polls never advance on the frozen clock, like setInterval
   load("ui.js", "function setNav("); // includes the real 423 / Windows Hello overlay
   run('const KIND = {text:"TXT"}');
+  load("workspace-tools.js");
   load("settings.js");
   for (const name of ["markdown.js", "hub.js", "hub-voice.js", "hub-conversation.js", "hub-web.js", "hub-routing.js"]) load(name);
   load("meetings.js"); load("features.js");

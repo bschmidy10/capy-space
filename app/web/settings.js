@@ -702,7 +702,7 @@ function renderMorePrefs(p, shortcuts) {
     <div class="prefs" id="scbox"></div>
     </details>
     <details class="pref-sub"><summary>${TH("Local model tuning")}</summary><div class="prefs">
-      <div class="pref"><div class="pref-copy"><b>${TH("Writing style")}</b><span id="styleSummary" class="muted">${esc(capyWork.describe(p.writing_style))}</span></div>
+      <div class="pref"><div class="pref-copy"><b>${TH("Writing style")}</b><span id="styleSummary" class="muted">${esc(window.capyWork?.describe(p.writing_style) || "")}</span></div>
         <button class="btn sm" type="button" id="editWriting">${TH("Customize writing")}</button></div>
       ${tog("llm_adaptive", T("Automatic deep think"), T("For complex requests, use the installed deep model when plugged in with enough memory. Short replies use your usual model. No downloads."))}
       ${p.smart_model_installed ? tog("llm_smart", T("Use the smarter chat model"), `${esc(p.smart_model_name || T("The smarter model"))} gives better answers than the standard model and uses more memory while loaded. It switches on the next question.`)
@@ -753,7 +753,9 @@ function renderMorePrefs(p, shortcuts) {
   }
   devicePanel.addEventListener("toggle", mountDeviceChecks);
   if (document.readyState !== "complete") window.addEventListener("DOMContentLoaded", mountDeviceChecks, {once:true});
-  box.querySelector("#editWriting").onclick = () => capyWork.writing(p);
+  const writingButton = box.querySelector("#editWriting");
+  if (window.capyWork) writingButton.onclick = () => capyWork.writing(p);
+  else writingButton.closest(".pref").hidden = true;
   const loaders = [
     ["prefs-backup", "bkbox", renderBackup], ["prefs-memory", "membox", renderMemory], ["prefs-browser", "browserbox", renderBrowserExtension],
     ["prefs-power", "pwrbox", renderPower], ["prefs-keepawake", "kabox", () => renderKeepAwake()], ["prefs-health", "prefsHealth", renderPrefsHealth],
@@ -1107,8 +1109,10 @@ async function renderPrefsHealth() {
       ${h.recent_problems.length ? `<details style="margin-top:8px"><summary class="muted">Recent warnings (${h.recent_problems.length})</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(h.recent_problems.join("\n"))}</pre></details>` : ""}
       <div class="chat-detail-actions"><button class="btn" type="button" id="copyCapyDiagnostics">${TH("Copy diagnostics")}</button><span role="status"></span></div>
     </div>`;
-  el.insertAdjacentHTML("afterbegin",capyWork.resources(h));
-  el.querySelector("[data-refresh-health]").onclick = renderPrefsHealth;
+  if (window.capyWork) {
+    el.insertAdjacentHTML("afterbegin",capyWork.resources(h));
+    el.querySelector("[data-refresh-health]").onclick = renderPrefsHealth;
+  }
   const copy = $("#copyCapyDiagnostics");
   copy.onclick = async () => {
     const snapshot = {
