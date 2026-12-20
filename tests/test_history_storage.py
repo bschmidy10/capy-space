@@ -7,7 +7,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 from PIL import Image
@@ -91,6 +91,18 @@ class HistoryStorage(unittest.TestCase):
         done, saved = app.compact_frames(self.db, {"history_compact_days": 1}, stop=threading.Event(), now=10 * DAY)
         self.assertEqual((done, saved), (2, 0))
         self.assertEqual((self.root / "f1.bin").read_bytes(), b"x" * 10)
+
+    def test_vacuum_with_sqlcipher_text_page_size(self):
+        # Keep both thresholds intact when the Mac driver returns a numeric string.
+        for free, total, expected in [(0, 8, False), (15624, 20000, False),
+                                      (15625, 62501, False), (15625, 62500, True)]:
+            with self.subTest(free=free, total=total):
+                db = Mock()
+                db.execute.return_value.fetchone.side_effect = [(free,), (total,), ("4096",)]
+                self.assertIs(app.vacuum_if_bloated(db), expected)
+                commands = [call.args[0] for call in db.execute.call_args_list]
+                self.assertEqual("VACUUM" in commands, expected)
+                self.assertEqual("PRAGMA wal_checkpoint(TRUNCATE)" in commands, expected)
 
     def test_vacuum_returns_space_after_large_deletes(self):
         c = self.db
