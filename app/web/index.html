@@ -844,6 +844,16 @@
     </div>
     <button type="button" id="historyPrivacySettings" hidden>Open Screen Recording Settings</button>
     <button id="toggle" title="Pause or resume screen history"><span class="tgl"></span><span class="lbl" id="toggleLbl">Pause history</span></button>
+    <details id="privateMode">
+      <summary>Private mode</summary>
+      <p class="muted">Pause screen history, clipboard capture and automatic learning. Regular chats and meeting notes still save. Use Temporary chat for unsaved questions.</p>
+      <label>Duration <select id="privateDuration" class="hkrec">
+        <option value="15">15 minutes</option><option value="60">1 hour</option><option value="-1">Until I turn it off</option>
+      </select></label>
+      <button type="button" id="privateToggle">Start private mode</button>
+      <p class="muted" id="privateStatus" role="status"></p>
+    </details>
+    <button type="button" id="forgetHour">Forget the last hour…</button>
     <p id="historyControlFeedback" role="status"></p>
     <div class="menu" id="menu">
       <button id="menuBtn" aria-expanded="false" aria-controls="deleteRecentChoices" data-icon="trash"><span class="lbl">Delete recent…</span></button>

@@ -302,6 +302,18 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   if (localItem) return mountLocalComposer(localItem, revision, q, attachmentStatus);
   hub.draft = q.value;
   const windowContext = mountWindowContext(q, revision);
+  // A volatile copy only while a normal empty chat is visible. Never use Web Storage for draft text.
+  if (window.chrome?.webview?.platform === "macos") {
+    const sendDraft = () => window.chrome.webview.postMessage("draft:" + (
+      window.capyPrivate === false && window.capyUnlocked && !hub.temporary && !hub.chat.length &&
+      !hub.image && !localItem && q.isConnected && !document.hidden ? q.value : ""));
+    const clearDraft = () => window.chrome.webview.postMessage("draft:");
+    q.addEventListener("input", sendDraft, {signal:windowContext.signal});
+    q.form.addEventListener("submit", clearDraft, {capture:true, signal:windowContext.signal});
+    windowContext.signal.addEventListener("abort", clearDraft, {once:true});
+    $("#chatTemporary").addEventListener("click", clearDraft, {signal:windowContext.signal});
+    window.addEventListener("capy-private-start", clearDraft, {signal:windowContext.signal});
+  }
   updateDraftSourcePolicy();
   for (const shortcut of main.querySelectorAll("[data-home-destination]")) {
     shortcut.onclick = () => openShellDestination(shortcut.dataset.homeDestination);
@@ -335,6 +347,9 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     discardChatFrom(0);
     q.focus({preventScroll:true});
   };
+  window.addEventListener("capy-private-start", () => {
+    if (q.isConnected) windowContext.forget();
+  }, {signal:windowContext.signal});
   $("#chatTemporary").onclick = () => {
     if (hub.chat.length && !hub.temporary) {
       attachmentStatus.textContent = T("Start a new chat before turning on Temporary chat.");

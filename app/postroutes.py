@@ -22,6 +22,7 @@ import meetingroutes
 import moment
 import organizeroutes
 import promiseroutes
+import privacy_session
 import recentlydeleted
 import os
 import re
@@ -231,6 +232,37 @@ def post(h, c, u, env, app):
             import launcher
             launcher.instance(app.DATA).usage.record(str(body.get("id") or "")[:1024])
             return h._json({"ok": True})
+        if u.path in ("/api/privacy/start", "/api/privacy/resume"):
+            minutes = body.get("minutes") if u.path.endswith("/start") else 0
+            if u.path.endswith("/start") and (minutes == 0 or
+                    (privacy_session.until(env.state) and app.LOCK.locked(env.cfg))):
+                return h._json({"error": "Unlock before changing an active private session."}, 423)
+            try:
+                import screenctx
+                deadline = privacy_session.change(env.state, minutes)
+                screenctx.clear_prefetch()
+                return h._json({"private_until": deadline})
+            except ValueError:
+                return h._json({"error": "Choose a private mode duration."}, 400)
+        if u.path in ("/api/privacy/preview", "/api/privacy/forget"):
+            import recent_privacy
+            try:
+                with historydb.grant(env.utilities["grant_id"]), app.closing(app.db()) as history:
+                    if u.path.endswith("/preview"):
+                        result = recent_privacy.preview(history)
+                    else:
+                        try:
+                            result = recent_privacy.confirm(history, app, body.get("token"))
+                        finally:
+                            with app._LIFE_LOCK:
+                                app._LIFE.clear()
+                            import screenctx
+                            screenctx.clear_prefetch()
+                    return h._json(result)
+            except recent_privacy.Expired:
+                return h._json({"error": "The preview expired or changed. Review it again."}, 409)
+            except OSError:
+                return h._json({"error": "Some items may remain. Review the last hour again."}, 500)
         if u.path == "/api/pause":
             env.state.set("paused", True)
             return h._json({"paused": True})
@@ -353,7 +385,9 @@ def post(h, c, u, env, app):
         if u.path == "/api/llm/prepare":  # the panel opened or the ask box got focus: load the chat model now
             return h._json({"started": app.prepare_llm(env.cfg)})
         if u.path == "/api/context/prefetch":  # the panel opened: read the window underneath ahead of a question
-            return h._json({"started": app.prefetch_window(env.cfg)})
+            with privacy_session.gate:
+                started = not privacy_session.until(getattr(env, "state", None)) and app.prefetch_window(env.cfg)
+            return h._json({"started": started})
         if u.path == "/api/windows/layouts":
             return h._json(app.window_layouts_action(env.cfg, body))
         if u.path == "/api/toolbox":
@@ -463,7 +497,7 @@ def shot_post(h, u, n, env, app):
         now = time.time()
         path = shots.save(raw, env.cfg, source, now)
         clip = None
-        if env.cfg.get("clipboard_history", True) and env.cfg.get("screenshot_history", True):
+        if not privacy_session.until(env.state) and env.cfg.get("clipboard_history", True) and env.cfg.get("screenshot_history", True):
             with app.closing(app.db()) as c:
                 clip = clipstore.record(c, "image", shots.history_label(image), raw, now, "Capy Screenshot", None,
                                         app.encrypt)

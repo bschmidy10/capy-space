@@ -24,6 +24,7 @@ import socket
 import stat
 import sqlite3
 import capydb
+import privacy_session
 import subprocess
 import sys
 import threading
@@ -319,10 +320,13 @@ class State:
         if STATE_PATH.exists():
             try:
                 self.data.update(json.loads(STATE_PATH.read_text()))
+                if type(self.data.get("private_until", 0)) not in (int, float):
+                    self.data["private_until"] = -1
                 if type(self.data["paused"]) is not bool:
                     self.data["paused"] = True
             except Exception:
                 self.data["paused"] = True
+                self.data["private_until"] = -1
         self.last_capture = 0.0
         self.last_skip_reason = ""
         self.frames_today = 0
@@ -349,8 +353,11 @@ class State:
 
     def set(self, k, v):
         with self.lock:
-            self.data[k] = v
-            STATE_PATH.write_text(json.dumps(self.data))
+            updated = {**self.data, k: v}
+            tmp = STATE_PATH.with_suffix(".state-tmp")
+            tmp.write_text(json.dumps(updated))
+            tmp.replace(STATE_PATH)
+            self.data = updated
 
 
 # --------------------------------------------------------------------------- encryption at rest (platform layer)
@@ -760,6 +767,8 @@ def excluded(cfg, fg: dict, *, capture=False, clip=False) -> str | None:
         return "privacy settings are unavailable"
     if capture and (not fg.get("hwnd") or not fg.get("app") or not fg.get("title")):
         return "couldn't identify the window"
+    if privacy_session.remote(fg):
+        return "remote support window"
     names = {fg["app"].lower(), (fg.get("bundle") or "").lower()} - {""}
     if any(p.lower() in names for p in cfg["exclude_processes"]):
         return f"excluded app {fg['app']}"
@@ -774,14 +783,16 @@ def excluded(cfg, fg: dict, *, capture=False, clip=False) -> str | None:
             return f"excluded title keyword '{k}'"
     sites = cfg.get("exclude_sites") or []
     want_private = cfg.get("exclude_private", True)
-    if fg.get("hwnd") and (sites or want_private or capture):
+    if fg.get("hwnd") and (sites or want_private or capture or clip):
         import browser
         if capture:
             b = browser.inspect(fg["hwnd"], fg["app"], fg["title"], need_url=True,
                                 need_private=want_private, fresh=True)
         else:
-            b = browser.inspect(fg["hwnd"], fg["app"], fg["title"], need_url=bool(sites), need_private=want_private)
+            b = browser.inspect(fg["hwnd"], fg["app"], fg["title"], need_url=bool(sites) or clip, need_private=want_private)
         fg["url"] = b["url"]
+        if privacy_session.remote(fg):
+            return "remote support window"
         fg["site"] = historydb.site_key(b["host"] or "") if b["browser"] else None
         if b["browser"] and want_private and b["private"]:
             return "private browsing window"
@@ -809,7 +820,7 @@ def capture_available() -> bool:
 
 def screen_history_status(cfg, state: State, newest: float | None) -> dict:
     available = capture_available()
-    paused = bool(state.get("paused"))
+    paused = bool(state.get("paused") or privacy_session.until(state))
     reason = state.last_skip_reason
     if not CAPTURE_OS:
         mode = "viewer"
@@ -892,7 +903,8 @@ def capture_loop(cfg, state: State, stop: threading.Event):
             if stop.wait(interval):
                 break
             try:
-                if state.get("paused") or cfg.get("config_recovery_required"):
+                epoch = privacy_session.stamp(state)
+                if state.get("paused") or privacy_session.until(state) or cfg.get("config_recovery_required"):
                     state.last_skip_reason = "paused"
                     continue
                 if pm == "saver" and cfg.get("power_pause_history_on_saver", True):
@@ -964,9 +976,14 @@ def capture_loop(cfg, state: State, stop: threading.Event):
                         or screenctx.source_identity(current) != screenctx.source_identity(fg)):
                     state.last_skip_reason = "source changed"
                     continue
-                save_frame(c, cfg, img, fg, text)
+                with privacy_session.gate:
+                    if not privacy_session.permitted(state, epoch):
+                        continue
+                    save_frame(c, cfg, img, fg, text)
                 try:  # "I'll send the deck Friday" in a mail or chat window: offer it as a reminder (no model call)
-                    promises.from_screen(cfg, text, fg)
+                    with privacy_session.gate:
+                        if privacy_session.permitted(state, epoch):
+                            promises.from_screen(cfg, text, fg)
                 except Exception as e:
                     log.info("promises from screen: %s", e)
                 unchanged = 0
@@ -1595,7 +1612,7 @@ def quiet(cfg) -> str | None:
 
 LOCK = HelloLock()
 # also behind the lock: anything that erases or rewrites your data, and the live meeting transcript
-LOCKED_EXTRA = re.compile(r"^/api/(history/delete_all|delete|clips/clear|clips/\d+/delete|meetings/[0-9a-f]{12}/(delete|rename|renotes|segment|action)|"
+LOCKED_EXTRA = re.compile(r"^/api/(privacy/(preview|forget|resume)|history/delete_all|delete|clips/clear|clips/\d+/delete|meetings/[0-9a-f]{12}/(delete|rename|renotes|segment|action)|"
                           r"memory/(add|delete)|sim/(approve|reject|revert|feedback|feedback/remove|run)|meetings/live)$")
 # preferences that weaken privacy: changing them needs Capy Space unlocked (and turning the lock off needs Hello again)
 SENSITIVE_PREFS = ("lock_with_hello", "lock_minutes", "exclude_processes", "exclude_title_keywords", "exclude_sites", "app_history_rules",
@@ -1774,7 +1791,7 @@ def clip_capture_status(cfg, state):
     watcher = getattr(state, "clipboard_watcher", None)
     listening = getattr(watcher, "listening", False) is True
     history = cfg.get("clipboard_history", True) is True
-    paused = IS_WINDOWS and bool(state.get("paused"))
+    paused = bool(privacy_session.until(state)) or (IS_WINDOWS and bool(state.get("paused")))
     skipped = getattr(watcher, "skipped", "")
     if not history:
         reason = "Clipboard history is off."
@@ -1791,7 +1808,7 @@ def clip_capture_status(cfg, state):
 
 
 def clip_capture_source(cfg, state, kind):
-    if not cfg.get("clipboard_history", True) or (IS_WINDOWS and state.get("paused")):
+    if privacy_session.until(state) or not cfg.get("clipboard_history", True) or (IS_WINDOWS and state.get("paused")):
         return None
     if kind == "image" and not clip_images_enabled(cfg):
         return None
@@ -1812,6 +1829,8 @@ def clip_capture_source(cfg, state, kind):
 
 def clip_skip_description(why: str) -> str:
     """A fixed description of why `excluded` skipped a copy: never the app name, title or site it named."""
+    if why == "remote support window":
+        return "Remote support copies are never added to clipboard history."
     if why == "private browsing window":
         return "The last copy came from a private browsing window, so it wasn’t saved."
     if why.startswith("can't confirm"):
@@ -1832,13 +1851,16 @@ def make_clip_handler(cfg, state, source=None):
     source = source or (lambda kind: clip_capture_source(cfg, state, kind))
 
     def store(text, kind="text", payload=None):
+        epoch = privacy_session.stamp(state)
         fg = source(kind)
         if not fg or not isinstance(text, str) or len(text) > clipstore.MAX_TEXT:
             return
         import redact
-        if redact.PRIVATE_KEY.search(text) or any(redact.find(line) for line in text.splitlines()):
+        if redact.unsafe_copy(text):
             return
-        with closing(db()) as c:
+        with privacy_session.gate, closing(db()) as c:
+            if not privacy_session.permitted(state, epoch) or privacy_session.remote(fg):
+                return
             clipstore.record(c, kind, text, payload, time.time(), fg["app"], fg.get("title"), encrypt)
         EMBED_WAKE.set()
     return store
@@ -1856,12 +1878,14 @@ def make_clip_watcher(cfg, state, *, ignore_next=None):
     clipboard = _clipboard_module()
     consume_skip = ignore_next or getattr(state, "ignore_clipboard_notification", None)
     origin = None
+    epoch = None
 
     def identity(fg):
         return tuple(fg.get(k) for k in ("hwnd", "app", "exe", "title", "url")) if fg else None
 
     def begin_copy():
-        nonlocal origin
+        nonlocal origin, epoch
+        epoch = privacy_session.stamp(state)
         origin = None
         own = bool(consume_skip and consume_skip())
         try:
@@ -1876,7 +1900,7 @@ def make_clip_watcher(cfg, state, *, ignore_next=None):
 
     def current(kind):
         fg = clip_capture_source(cfg, state, kind)
-        return fg if origin and identity(fg) == origin else None
+        return fg if origin and privacy_session.permitted(state, epoch) and identity(fg) == origin else None
 
     store = make_clip_handler(cfg, state, current)
     return clipboard.ClipWatcher(store, on_item=lambda kind, text, payload: store(text, kind, payload),

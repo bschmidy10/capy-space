@@ -550,3 +550,9 @@ body.overlay #main .conversation-home #homeRecent > summary { color: var(--text)
 @keyframes question-enter {
   from { translate: 0 5px; }
 }
+
+#privateMode { padding: 4px 9px; }
+#privateMode summary { cursor: pointer; }
+#privateMode label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#privateMode select { min-width: 0; max-width: 100%; }
+#privateMode p { font-size: 12px; line-height: 1.5; white-space: normal; }

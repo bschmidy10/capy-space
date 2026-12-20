@@ -424,15 +424,15 @@ def _examples(path, cfg, ctx):
                 and row.get("lineage_status") != "quarantined" and row.get("source") not in ("synthetic", "public")]
 
 
-def prune_traces(days: int = 30, *, remove_id=None):
+def prune_traces(days: int | None = 30, *, remove_id=None, remove_ids=()):
     """Retire proven sources. Keep private legacy rows with unknown lineage in encrypted quarantine."""
     with _lock:
         journal = DIR / "trace_removals.json"
         pending = set(_read(journal, [], strict=True))
-        retired = pending.copy()
+        retired = pending.union(remove_ids)
         if remove_id is not None:
             retired.add(remove_id)
-        cutoff = time.time() - days * 86400
+        cutoff = time.time() - days * 86400 if days is not None else float("-inf")
         lines = TRACES.read_bytes().splitlines() if TRACES.exists() else []
         records = []
         live = set()

@@ -95,6 +95,10 @@ final class OverlayController: NSObject {
     private var loadGeneration = 0
     private var retryTimer: Timer?
     private var revealTimer: Timer?
+    private var healthTask: Task<Void, Never>?
+    private var probeNumber = 0
+    private var recoveryDraft: String?
+    private var restoringDraft = false
     private var lastLoadError: String?
     /// How the hub is presented: over the whole screen (the default), as a normal window, or as the compact side
     /// panel docked to the right edge (hubwin.toggle_dock on Windows).
@@ -555,6 +559,10 @@ final class OverlayController: NSObject {
         closeQuickLook()
         guard isShown else { return }
         isShown = false
+        healthTask?.cancel()
+        healthTask = nil
+        probeNumber += 1
+        if !restoringDraft { recoveryDraft = nil }
         escapeShortcut = nil
         awaitingReveal = false
         showGeneration += 1
@@ -581,10 +589,54 @@ final class OverlayController: NSObject {
         awaitingReveal = false
         panel.orderFrontRegardless()
         focus()
+        monitorContent()
         deliverSelection()
         if let start = warmShowStarted {
             let elapsed = (DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000
             log("show (\(why)) visible_ms=\(elapsed)")
+        }
+    }
+
+    /// Probe only a visible hub. Two consecutive missed checks tolerate a slow paint
+    /// or a trip through sleep. Reuse the process-crash retry limit on recovery.
+    private func monitorContent() {
+        healthTask?.cancel()
+        let generation = showGeneration
+        healthTask = Task { @MainActor [weak self] in
+            var misses = 0
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { return }
+                guard let self, self.isShown, self.showGeneration == generation else { return }
+                guard self.isReady, self.panel.isVisible, self.panel.attachedSheet == nil,
+                      NSApp.modalWindow == nil, !self.webView.isLoading else { misses = 0; continue }
+                self.probeNumber += 1
+                let probe = self.probeNumber
+                let script = """
+                    (() => {
+                      const main = document.querySelector('#main');
+                      return !!main?.childElementCount && !!main.getClientRects().length &&
+                        !document.body.classList.contains('overlay-hidden');
+                    })()
+                    """
+                self.checkContent(script, probe: probe)
+                do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { return }
+                guard self.isShown, self.showGeneration == generation else { return }
+                if self.panel.attachedSheet != nil || NSApp.modalWindow != nil { misses = 0; continue }
+                misses = self.probeNumber == probe ? misses + 1 : 0
+                if misses >= 2 {
+                    self.log("visible hub stopped responding; reloading")
+                    self.recoverContent()
+                    return
+                }
+            }
+        }
+    }
+
+    // Keep the evaluation independent of its deadline. An unresponsive process may never answer.
+    private func checkContent(_ script: String, probe: Int) {
+        webView.evaluateJavaScript(script) { [weak self] result, _ in
+            guard let self, self.probeNumber == probe, result as? Bool == true else { return }
+            self.probeNumber += 1
         }
     }
 
@@ -743,6 +795,12 @@ final class OverlayController: NSObject {
               hub.isHubPage(message.frameInfo.request.url?.absoluteString),
               hub.isHubPage(webView.url?.absoluteString),
               let text = message.body as? String else { return }
+        if text.hasPrefix("draft:") {
+            guard isShown else { return }
+            let draft = String(text.dropFirst(6))
+            recoveryDraft = draft.isEmpty || draft.utf8.count > 16000 ? nil : draft
+            return
+        }
         switch text {
         case "hide": closeHub()
         case "media-setup": onMediaSetup?()
@@ -850,10 +908,14 @@ extension OverlayController: WKNavigationDelegate {
         retryDelay = 1
         onAvailabilityChange?(true)
         sendAppearance()
+        let draft = restoringDraft ? recoveryDraft : nil
+        restoringDraft = false
+        recoveryDraft = nil
         if let request = pending {
             pending = nil
             if OverlayToggle.pendingShowIsFresh(age: Date().timeIntervalSince(request.at), explained: request.explained) {
                 show(view: request.view)
+                if let draft, request.view == "home" { post(["type": "recover-draft", "text": draft]) }
             }
         }
     }
@@ -871,6 +933,10 @@ extension OverlayController: WKNavigationDelegate {
     /// The page's process ended (a crash, or macOS reclaiming memory): load it again, and if it was open, open it
     /// again on the same page. A page that keeps crashing stays closed and reloads with the usual back-off.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        recoverContent()
+    }
+
+    private func recoverContent() {
         let now = Date()
         crashTimes = crashTimes.filter { now.timeIntervalSince($0) < 60 } + [now]
         let repeated = crashTimes.count > 2
@@ -879,7 +945,9 @@ extension OverlayController: WKNavigationDelegate {
         let wasShown = isShown
         isReady = false  // nothing to post to: the page is gone
         onAnswer?(.ended)  // the page that was answering is gone, so its answer-end never comes
+        restoringDraft = wasShown && !repeated && view == "home" && recoveryDraft != nil
         if wasShown { hide(restoreFocus: true) }
+        if !restoringDraft { recoveryDraft = nil }
         if wasShown && !repeated { pending = (view, now, false) }
         if repeated { scheduleRetry() } else { load() }
     }

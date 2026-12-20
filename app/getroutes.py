@@ -7,6 +7,7 @@ import capyplatform
 import capyutilities
 import clipstore
 import datetime
+import privacy_session
 import history as historydb
 import json
 import math
@@ -62,7 +63,7 @@ def get(h, c, u, qs, env, app):
         if u.path == "/api/context/window":
             if env.cfg.get("config_recovery_required"):
                 return h._json({"reason": "Restore Capy’s privacy settings before using a window."})
-            if not app.CAPTURE_OS or not env.cfg.get("screen_aware"):
+            if privacy_session.until(getattr(env, "state", None)) or not app.CAPTURE_OS or not env.cfg.get("screen_aware"):
                 return h._json({"reason": "Window context is off. You can enable it in Privacy settings."})
             if sys.platform == "darwin" and not app.capture_available():
                 return h._json({"reason": "Allow Screen Recording in Mac privacy settings and reopen Capy.",
@@ -151,7 +152,7 @@ def get(h, c, u, qs, env, app):
             size = app.frame_storage_bytes(app.FRAMES)
             ui_version = int(max(f.stat().st_mtime for f in app.WEB_DIR.glob("*")))
             _, _, transparency_enabled = app.windows_appearance()
-            return h._json({**app.screen_history_status(env.cfg, env.state, newest), "frames": n, "oldest": oldest, "newest": newest,
+            return h._json({**app.screen_history_status(env.cfg, env.state, newest), "private_until": privacy_session.until(getattr(env, "state", None)), "frames": n, "oldest": oldest, "newest": newest,
                                "startup_fingerprint": app.STARTUP_FINGERPRINT, "native_files_at_startup": app.STARTUP_NATIVE_FILES,
                                "policy_fingerprint": app.policy_fingerprint(env.cfg),
                                "ui_version": ui_version, "platform": capyplatform.current().name, "meeting": meetings.REC.status(), "power": power.describe(env.cfg),
