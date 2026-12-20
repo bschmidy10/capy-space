@@ -146,3 +146,9 @@ can leave out shortcuts, snippets or layouts.
 
 The file holds only settings, no screen history or clipboard contents. It isn't encrypted, so anyone with the file can
 read your snippets.
+
+### Advanced snippets
+
+Type `;;` on Mac with Snippets enabled and unlocked to search by name or trigger. An existing `;;` shortcut takes priority. Include enabled text templates with `{include:;sig}`, use `{choice:Plan=Basic|Plus}{if:Plan=Plus} with support{end}`, and count weekdays with `{date+3b}` (holidays count). Mac formatted paste supports bold, HTTPS links and a small PNG logo. Other platforms get plain text.
+
+Form actions on Mac support `{tab}`, `{return}` and `{delay:250}` in milliseconds. Review the actions before insertion. Return may submit a form. Script actions prompt you to select a trusted local file for that insertion using JavaScript for Automation, AppleScript or zsh. The chosen program runs with your account access. No script or path is read from the template. Standard output is inserted as text. Keep actions in plain templates. Usage counts measure prepared expansions, including canceled insertions. The latest 40 replaced or deleted versions are retained in the local snippet file.

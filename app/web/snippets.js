@@ -63,6 +63,14 @@ async function showSnippets(initialQuery = "") {
             <option value="ai">${TH("AI: rewrite the text I copied")}</option></select></label>
           <label class="snip-row"><span id="snipBodyLabel">${TH("Text to type")}</span><textarea id="snipBody" class="glass-inset" required></textarea></label>
           <div class="snip-tokens" role="group" aria-label="${TH("Insert a placeholder")}"></div>
+          <details><summary>Advanced options</summary>
+            <p class="muted">Include another snippet with <code>{include:;sig}</code>. Try <code>{choice:Plan=Basic|Plus}{if:Plan=Plus} with support{end}</code>. Use <code>{date+2b}</code> for two business days.</p>
+            <p class="muted">On Mac, type <code>;;</code> to look up a snippet. Form actions include <code>{tab}</code>, <code>{return}</code> and <code>{delay:500}</code>. Use <code>{script:javascript}</code>, <code>{script:applescript}</code> or <code>{script:shell}</code> to choose a local file at insertion.</p>
+            <label><input id="snipRich" type="checkbox"> Formatted Mac paste</label>
+            <div id="snipFormat" hidden><p class="muted">Use **bold** or [label](https://example.org). Attach a small PNG logo for a signature.</p>
+              <input type="file" id="snipLogo" accept="image/png" aria-label="Signature logo">
+              <button class="btn" type="button" id="snipRemoveLogo">Remove logo</button></div>
+          </details>
           <label><input type="checkbox" id="snipOn" checked> ${TH("On")}</label>
           <h3>${TH("Preview")}</h3>
           <div class="snip-preview" id="snipPreview" aria-live="polite"></div>
@@ -70,6 +78,11 @@ async function showSnippets(initialQuery = "") {
           <div class="row"><button class="btn primary" type="submit">${TH("Save")}</button>
             <button class="btn" type="button" id="snipDelete">${TH("Delete")}</button></div>
         </form>
+        <p class="muted" id="snipUsage"></p>
+        <details><summary>Recent versions</summary>
+          <p class="muted">The latest 40 edits and deletions stay on this device. Select a version to review, then save to restore it.</p>
+          <select id="snipHistory" aria-label="Version to review"></select>
+        </details>
         <details><summary>${TH("Placeholders")}</summary><p class="muted">${TH("{date} or {date:YYYY-MM-DD}, {date+3d} for three days from now (d, w, m, y). {time} or {time:HH:mm}. {clipboard} for what you copied. {cursor} for where the caret ends up. {field:Name} or {field:Name=default} asks before typing, and {choice:When=today|tomorrow} gives a pick list. An AI snippet rewrites the text you copied with the local model: copy, then type its trigger.")}</p></details>
       </section>
     </div>
@@ -81,7 +94,34 @@ async function showSnippets(initialQuery = "") {
   const trigger = $s("#snipTrigger"), name = $s("#snipName"), kind = $s("#snipKind"), body = $s("#snipBody");
   const on = $s("#snipOn"), search = $s("#snipSearch"), enabled = $s("#snipEnabled"), preview = $s("#snipPreview");
   search.value = initialQuery;
-  let items = [], current = null, previewTimer = 0;
+  let items = [], current = null, previewTimer = 0, usage = {}, logo = "", versions = [];
+  const rich = $s("#snipRich"), image = $s("#snipLogo"), history = $s("#snipHistory");
+  function updateFormat() {
+    rich.disabled = kind.value === "ai";
+    $s("#snipFormat").hidden = !rich.checked || rich.disabled;
+    $s("#snipRemoveLogo").hidden = !logo;
+  }
+  rich.onchange = updateFormat;
+  image.onchange = () => {
+    const file = image.files[0];
+    if (!file) return;
+    if (file.size > 66000 || file.type !== "image/png") { image.value=""; say("Use a PNG up to 66 KB."); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (image.files[0] !== file) return;
+      logo = String(reader.result).split(",")[1];
+      updateFormat();
+    };
+    reader.readAsDataURL(file);
+  };
+  $s("#snipRemoveLogo").onclick = () => { image.value=""; logo=""; updateFormat(); };
+  history.onchange = () => {
+    const old = versions[history.selectedIndex-1];
+    if (!old) return;
+    const live = items.find(item => item.id === old.id);
+    edit({...old, id:live?.id});
+    say("Review this version. Save to restore.");
+  };
 
   for (const [token, label] of snippetTokens) {
     const button = document.createElement("button");
@@ -130,6 +170,12 @@ async function showSnippets(initialQuery = "") {
     name.value = snippet?.name || "";
     kind.value = snippet?.kind || "text";
     body.value = snippet?.body || "";
+    history.selectedIndex = 0;
+    rich.checked = !!snippet?.formatted;
+    image.value = "";
+    logo = snippet?.logo || "";
+    const [count, keys] = usage[snippet?.id] || [0,0];
+    $s("#snipUsage").textContent = count+" expansions prepared · "+keys+" characters saved (estimated)";
     on.checked = snippet ? snippet.enabled : true;
     $s("#snipDelete").hidden = !snippet;
     syncKind();
@@ -139,6 +185,7 @@ async function showSnippets(initialQuery = "") {
   }
 
   function syncKind() {
+    updateFormat();
     $s("#snipBodyLabel").textContent = kind.value === "ai" ? T("Instruction for the local model") : T("Text to type");
   }
 
@@ -153,6 +200,8 @@ async function showSnippets(initialQuery = "") {
         preview.textContent = kind.value === "ai"
           ? T("The local model gets this instruction with the text you copied:") + "\n" + reply.text
           : asks + reply.text + (reply.cursor_back ? "\n\n" + T("The caret ends {count} characters before the end.", {count: reply.cursor_back}) : "");
+        if (reply.steps) preview.textContent = asks + reply.steps.map(step =>
+          step.text + (step.action === "finish" ? "" : " [" + step.action + " " + (step.arg ?? "") + "] ")).join("");
         preview.classList.remove("error");
       } catch (error) {
         if (alive()) preview.textContent = error.message;
@@ -165,6 +214,10 @@ async function showSnippets(initialQuery = "") {
       const reply = await snippetApi("/api/snippets");
       if (!alive()) return;
       items = reply.snippets;
+      usage = reply.usage || {};
+      versions = reply.versions || [];
+      history.replaceChildren(new Option("Select a version…"));
+      for (const v of versions) history.add(new Option(v.trigger+" · "+v.name+" · "+v.saved.replace("T"," ")));
       enabled.checked = reply.enabled;
       if (reply.toolbox_on === false) say(T("Snippets is switched off in Settings › Toolbox."));
       edit(current && items.find(s => s.id === current.id) || items[0] || null);
@@ -178,6 +231,7 @@ async function showSnippets(initialQuery = "") {
     say(T("Saving…"));
     try {
       const snippet = {trigger:trigger.value.trim(), name:name.value.trim(), kind:kind.value, body:body.value, enabled:on.checked};
+      if (rich.checked && !rich.disabled) { snippet.formatted=true; if (logo) snippet.logo=logo; }
       if (current?.id) snippet.id = current.id;
       const reply = await snippetApi("/api/snippets/save", {snippet});
       if (!alive()) return;

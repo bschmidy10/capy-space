@@ -62,7 +62,7 @@ final class SnippetExpander {
             let version = reply["version"] as? String
             if version != self.version || triggers.isEmpty != self.matcher.isEmpty {
                 self.version = version
-                self.matcher.setTriggers(triggers)
+                self.matcher.setTriggers(triggers.isEmpty || triggers.contains(";;") ? triggers : triggers + [";;"])
             }
             // The tap exists only while there is something to expand and macOS allows it.
             if self.matcher.isEmpty || !GlobalCommandTap.isPermitted {
@@ -187,15 +187,41 @@ final class SnippetExpander {
 
     private func expand(_ trigger: String, in target: NSRunningApplication?) async {
         guard safe(target) else { return }
-        guard var reply = await post(["trigger": trigger]) else { return }
+        let typed = trigger
+        var trigger = typed
+        if typed == ";;", let data = await client.fetchJSON("/api/snippets") as? [String: Any],
+           let rows = data["snippets"] as? [[String: Any]], !rows.contains(where: { $0["trigger"] as? String == typed }) {
+            let choices = rows.filter { $0["enabled"] as? Bool == true }
+            guard !choices.isEmpty, safe(target) else { return }
+            let combo = NSComboBox(frame: NSRect(x: 0, y: 0, width: 345, height: 26))
+            let labels = choices.map { ($0["name"] as? String ?? "") + "  ·  " + ($0["trigger"] as? String ?? "") }
+            combo.addItems(withObjectValues: labels)
+            combo.completes = true
+            combo.placeholderString = "Type the name or abbreviation"
+            let alert = NSAlert()
+            alert.messageText = "Insert a snippet"
+            alert.accessoryView = combo
+            alert.window.initialFirstResponder = combo
+            alert.addButton(withTitle: "Insert")
+            alert.addButton(withTitle: "Cancel")
+            NSApp.activate()
+            let response = alert.runModal()
+            await bringBack(target)
+            let q = combo.stringValue.trimmingCharacters(in: .whitespaces)
+            guard response == .alertFirstButtonReturn, !q.isEmpty,
+                  let index = labels.firstIndex(where: { $0.localizedCaseInsensitiveContains(q) }),
+                  let choice = choices[index]["trigger"] as? String else { return }
+            trigger = choice
+        }
+        guard safe(target), var reply = await post(["trigger": trigger]), safe(target) else { return }
         var erased = false
         if reply["status"] as? String == "fields" {
-            Self.press(Self.deletes(trigger.count))
+            Self.press(Self.deletes(typed.count))
             erased = true
             let values = askFields(name: reply["name"] as? String ?? trigger, fields: SnippetField.parse(reply))
             await bringBack(target)
             guard let values else {
-                if safe(target) { type(trigger) }  // cancelled: put the trigger back
+                if safe(target) { type(typed) }  // cancelled: put the trigger back
                 return
             }
             guard let filled = await post(["trigger": trigger, "values": values]) else { return }
@@ -206,24 +232,30 @@ final class SnippetExpander {
                 NSSound.beep()
                 log?("Snippets: \(reply["error"] as? String ?? "couldn’t expand")")
             }
-            if erased, safe(target) { type(trigger) }
+            if erased, safe(target) { type(typed) }
             return
         }
         guard safe(target) else { return }  // the person moved on, or into a password field, while Capy worked
-        if !erased { Self.press(Self.deletes(trigger.count)) }
-        if SnippetMatcher.shouldPaste(text) {
+        if let actions = reply["steps"] as? [[String: Any]] {
+            await performActions(actions, target: target, typed: typed, erased: erased)
+            return
+        }
+        if !erased { Self.press(Self.deletes(typed.count)) }
+        if let rich = reply["html"] as? String {
+            await paste(text, html: rich)
+        } else if SnippetMatcher.shouldPaste(text) {
             await paste(text)
         } else {
             type(text)
         }
         let back = min(reply["cursor_back"] as? Int ?? 0, 10_000)
-        if back > 0 { Self.press(Array(repeating: CGKeyCode(kVK_LeftArrow), count: back)) }
+        if back > 0, safe(target) { Self.press(Array(repeating: CGKeyCode(kVK_LeftArrow), count: back)) }
     }
 
     /// AI snippets can wait on the local model, so this uses the patient session.
     private func post(_ body: [String: Any]) async -> [String: Any]? {
         await withCheckedContinuation { resume in
-            client.call("/api/snippets/expand", body: body, includeErrors: true, patient: true) {
+            client.call("/api/snippets/expand", body: body.merging(["supports_actions": true]) { _, v in v }, includeErrors: true, patient: true) {
                 resume.resume(returning: $0)
             }
         }
@@ -307,7 +339,7 @@ final class SnippetExpander {
     }
 
     /// Paste through the clipboard, then put back what was there (unless something else was copied meanwhile).
-    private func paste(_ text: String) async {
+    private func paste(_ text: String, html: String? = nil) async {
         let board = NSPasteboard.general
         let saved: [NSPasteboardItem] = (board.pasteboardItems ?? []).map { item in
             let copy = NSPasteboardItem()
@@ -319,6 +351,7 @@ final class SnippetExpander {
         board.clearContents()
         let item = NSPasteboardItem()
         item.setString(text, forType: .string)
+        if let html { item.setString(html, forType: .html) }
         // nspasteboard.org markers: clipboard history apps (Capy's own included) don't keep this.
         item.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
         item.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.AutoGeneratedType"))
@@ -329,5 +362,99 @@ final class SnippetExpander {
         guard board.changeCount == ours else { return }
         board.clearContents()
         if !saved.isEmpty { board.writeObjects(saved) }
+    }
+}
+
+extension SnippetExpander {
+    /// Only a file chosen on this Mac for this insertion can run. A snippet cannot supply code or a path.
+    private func localScript(_ language: String) async -> String? {
+        let chooser = NSOpenPanel()
+        chooser.title = "Select a trusted local \(language) file"
+        chooser.message = "Running this file gives it your account’s access. Its output will be inserted as plain text."
+        chooser.prompt = "Run once"
+        chooser.allowsMultipleSelection = false
+        guard chooser.runModal() == .OK, let file = chooser.url, file.isFileURL,
+              (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return nil }
+        return await Task.detached(priority: .userInitiated) {
+            let task = Process(), output = Pipe()
+            switch language {
+            case "javascript":
+                task.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+                task.arguments = ["-l", "JavaScript", file.path]
+            case "applescript":
+                task.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+                task.arguments = [file.path]
+            case "shell":
+                task.executableURL = URL(fileURLWithPath: "/bin/zsh")
+                task.arguments = ["-f", file.path]
+            default: return nil
+            }
+            task.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": NSHomeDirectory()]
+            task.standardInput = FileHandle.nullDevice
+            task.standardError = FileHandle.nullDevice
+            task.standardOutput = output
+            do { try task.run() } catch { return nil }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 15) {
+                if task.isRunning { task.terminate() }
+            }
+            var bytes = Data()
+            while let chunk = try? output.fileHandleForReading.read(upToCount: 4096), !chunk.isEmpty {
+                bytes.append(chunk)
+                if bytes.count > 65536 { task.terminate(); return nil }
+            }
+            task.waitUntilExit()
+            guard task.terminationStatus == 0 else { return nil }
+            return String(data: bytes, encoding: .utf8)?.trimmingCharacters(in: .newlines)
+        }.value
+    }
+
+    private func performActions(_ steps: [[String: Any]], target: NSRunningApplication?, typed: String, erased: Bool) async {
+        guard let target, safe(target), steps.count <= 13 else { return }
+        let alert = NSAlert()
+        alert.messageText = "Insert in \(target.localizedName ?? "this app")?"
+        alert.informativeText = "Return can send a message or submit a form. Check the sequence first."
+        let preview = NSTextView(frame: NSRect(x: 0, y: 0, width: 380, height: 180))
+        preview.isEditable = false
+        preview.string = steps.map { step in
+            let action = step["action"] as? String ?? ""
+            let text = step["text"] as? String ?? ""
+            return action == "finish" ? text : text + "\n→ " + action.uppercased() + " " + String(describing: step["arg"] ?? "") + "\n"
+        }.joined()
+        let scroll = NSScrollView(frame: preview.frame)
+        scroll.documentView = preview
+        scroll.hasVerticalScroller = true
+        alert.accessoryView = scroll
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Insert")
+        NSApp.activate()
+        var approved = alert.runModal() == .alertSecondButtonReturn
+        var chunks: [String] = []
+        for step in steps where approved {
+            var chunk = step["text"] as? String ?? ""
+            if step["action"] as? String == "script" {
+                guard let language = step["arg"] as? String, let output = await localScript(language) else {
+                    approved = false
+                    break
+                }
+                chunk += output
+            }
+            chunks.append(chunk)
+        }
+        await bringBack(target)
+        guard safe(target) else { return }
+        guard approved else { if erased { type(typed) }; return }
+        if !erased { Self.press(Self.deletes(typed.count)) }
+        for (step, text) in zip(steps, chunks) {
+            guard safe(target) else { return }
+            if !text.isEmpty { await paste(text) }
+            guard safe(target) else { return }
+            switch step["action"] as? String {
+            case "tab": Self.press([CGKeyCode(kVK_Tab)])
+            case "return": Self.press([CGKeyCode(kVK_Return)])
+            case "delay": try? await Task.sleep(for: .milliseconds(min(3000, step["arg"] as? Int ?? 0)))
+            default: continue
+            }
+            try? await Task.sleep(for: .milliseconds(120))
+        }
     }
 }

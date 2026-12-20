@@ -81,14 +81,20 @@ def handle(h, method, u, env, app):
             if not isinstance(text, str) or len(text) > snippets.MAX_BODY:
                 raise ValueError("Write the snippet text first.")
             values = body.get("values") if isinstance(body.get("values"), dict) else {}
+            text = snippets.resolve(box, text, env.cfg)
             return h._json({**snippets.render(text, values, clipboard="(clipboard text)"),
                             "fields": snippets.fields(text)})
         if u.path == "/api/snippets/expand":
             values = body.get("values")
             if values is not None and not isinstance(values, dict):
                 raise ValueError("Fill-ins must be name and value pairs.")
-            return h._json(snippets.expand(box, body.get("trigger"), values, clipboard=clipboard_text,
-                                           ai=local_ai(env.cfg), cfg=env.cfg))
+            result = snippets.expand(box, body.get("trigger"), values, clipboard=clipboard_text,
+                                     ai=local_ai(env.cfg), cfg=env.cfg)
+            if result.get("status") == "ok":
+                if "steps" in result and body.get("supports_actions") is not True:
+                    return h._json({"status": "error", "error": "Actions require a compatible Mac."})
+                box.note_use(body["trigger"], len(result["text"]))
+            return h._json(result)
         return h._json({"error": "Unknown snippets route."}, 404)
     except snippets.SnippetError as exc:
         return h._json({"error": str(exc)}, 400)
