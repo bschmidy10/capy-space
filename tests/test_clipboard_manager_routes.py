@@ -97,6 +97,7 @@ class ClipboardManagerTests(unittest.TestCase):
         gone = self.record("text","Clear this")
         self.assertEqual(self.request("POST",f"clips/{keep}/pin",{"pinned":True})[1]["pin_key"],"a")
         page = self.request("GET","clips/manager?limit=1&offset=0")[1]
+        self.assertEqual(page.pop("picker"), {"auto": False, "preview": True})
         self.assertEqual(page.pop("capture"), mr.clip_capture_status(self.cfg, self.state))
         self.assertEqual(page,{"items":[{
             "id":keep,"ts":5,"app":"Demo","text":"Pinned example","kind":"text","pinned":True,"pin_key":"a"}],"more":True})
