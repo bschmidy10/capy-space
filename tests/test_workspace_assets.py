@@ -27,6 +27,22 @@ class ShellAssets(HTMLParser):
 
 
 class WorkspaceAssets(unittest.TestCase):
+    def test_in_process_script_routes_without_network(self):
+        import getroutes
+        from types import SimpleNamespace
+        from urllib.parse import urlparse
+
+        shell = ShellAssets()
+        shell.feed((myrecall.WEB_DIR / "index.html").read_text(encoding="utf-8"))
+        handler = SimpleNamespace(_send=lambda code, data, mime: (code, data, mime))
+        for path, expected in shell.urls.items():
+            if expected == "text/javascript":
+                with self.subTest(path=path):
+                    code, data, mime = getroutes.get(handler, None, urlparse(path), {}, None, myrecall)
+                    self.assertEqual((code, mime.split(";")[0]), (200, expected))
+                    self.assertEqual(data, (myrecall.WEB_DIR / path[1:]).read_bytes())
+
+
     def test_authenticated_shell_serves_every_script_and_stylesheet(self):
         handler = myrecall.make_handler({}, None, None, "fixture", threading.Event())
         server = self.enterContext(ThreadingHTTPServer(("127.0.0.1", 0), handler))
@@ -45,7 +61,7 @@ class WorkspaceAssets(unittest.TestCase):
             self.assertEqual((code, mime), (200, "text/html"))
             shell = ShellAssets()
             shell.feed(html.decode("utf-8"))
-            for entry in ("/clipboard-workspace.css", "/toolsview.js", "/tools-workspace.css", "/plugins-workspace.css", "/settings-workspace.css", "/workspace.css", "/navigation.css", "/theme.css", "/settings.js", "/toolbox.js", "/devicechecks.js", "/overlay-home.css", "/overlay-home.js", "/tokens.css", "/keyboard.js", "/chat-history.css", "/chat-history.js", "/first-run.js"):
+            for entry in ("/clipboard-workspace.css", "/toolsview.js", "/tools-workspace.css", "/plugins-workspace.css", "/settings-workspace.css", "/workspace.css", "/navigation.css", "/theme.css", "/settings.js", "/toolbox.js", "/devicechecks.js", "/overlay-home.css", "/home-layout.js", "/overlay-home.js", "/tokens.css", "/keyboard.js", "/chat-history.css", "/chat-history.js", "/first-run.js"):
                 self.assertIn(entry, shell.urls)
             for path, expected in shell.urls.items():
                 with self.subTest(path=path):
