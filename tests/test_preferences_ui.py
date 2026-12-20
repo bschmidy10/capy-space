@@ -27,7 +27,7 @@ async function exercise(page) {
   });
   await page.goto(url + (cfg.fragment || ""));
   await page.addStyleTag({content:cfg.css});
-  await page.evaluate(({failRead, mac, rules}) => {
+  await page.evaluate(({failRead, mac, rules, clear}) => {
     window.$ = selector => document.querySelector(selector);
     window.main = document.querySelector("main");
     // Shell helpers from ui.js and app.js, which this fixture doesn't load.
@@ -63,6 +63,10 @@ async function exercise(page) {
     }
     window.icon = () => "";
     window.esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+    window.clears = [];
+    window.unlocks = 0;
+    window.requireUnlock = async () => { ++window.unlocks; };
+    window.showShellDialog = dialog => dialog.showModal();
     window.deviceRequests = [];
     window.reads = [];
     window.writes = [];
@@ -80,6 +84,13 @@ async function exercise(page) {
         writes.push(body);
         Object.assign(macShortcuts, body);
         return structuredClone(macShortcuts);
+      }
+      if (clear && body !== undefined && ["/api/delete", "/api/history/delete_all", "/api/clips/clear"].includes(path)) {
+        clears.push([path, body]);
+        // The first erase of everything finds Capy locked: the page unlocks and tries once more.
+        if (path === "/api/clips/clear" && !body.keep_pinned && clears.length === 3)
+          throw Object.assign(Error("Capy Space is locked. Unlock it and try again."), {status:423});
+        return {deleted:{"/api/delete":4, "/api/history/delete_all":1, "/api/clips/clear":12}[path]};
       }
       if (body !== undefined) { writes.push(path); throw Error("Unexpected write: " + path); }
       if (path === "/api/hub/inbox") return [];
@@ -120,7 +131,7 @@ async function exercise(page) {
       reads.push(path);
       return new Response(null, {status:423});
     };
-  }, {failRead:cfg.failRead, mac:["mac", "privacy"].includes(cfg.case), rules:cfg.case === "rules"});
+  }, {failRead:cfg.failRead, mac:["mac", "privacy"].includes(cfg.case), rules:cfg.case === "rules", clear:cfg.case === "clear"});
   await page.addScriptTag({path:cfg.i18nScript});
   await page.addScriptTag({path:cfg.deviceScript});
   await page.evaluate(() => {
@@ -303,6 +314,66 @@ async function exercise(page) {
     await get("prefs-privacy").waitFor();
     assert.ok(await get("prefs-privacy").isVisible());
     assert.deepEqual(await reads(), ["/api/prefs/all","/api/prefs/all","/api/hub/prefs"]);
+  } else if (cfg.case === "clear") {
+    // Clear history sits in plain view in Privacy & recording, with screen and clipboard side by side.
+    const status = get("clearHistoryStatus"), dialog = get("clearHistoryDialog"), go = get("clearHistoryGo");
+    const clears = () => page.evaluate(() => window.clears);
+    assert.ok(await page.getByLabel("Clear screen history").isVisible());
+    assert.ok(await page.getByLabel("Clear clipboard history").isVisible());
+    // A time range asks once, then deletes. Cancel deletes nothing and returns focus.
+    await page.getByLabel("Clear screen history").selectOption("60");
+    await get("clearScreen").press("Enter");
+    assert.equal(await get("clearHistoryTitle").innerText(), "Clear the last hour of screen history?");
+    assert.equal(await get("clearHistoryTyped").isVisible(), false);
+    await get("clearHistoryCancel").press("Enter");
+    assert.equal(await dialog.isVisible(), false);
+    assert.equal(await page.evaluate(() => document.activeElement.id), "clearScreen");
+    assert.deepEqual(await clears(), []);
+    await get("clearScreen").press("Enter");
+    await go.press("Enter");
+    await page.getByText("Deleted 4 snapshots.").waitFor();
+    // Everything needs DELETE typed first.
+    await page.getByLabel("Clear screen history").selectOption("all");
+    await get("clearScreen").press("Enter");
+    assert.equal(await get("clearHistoryTitle").innerText(), "Delete all screen history?");
+    assert.ok(await go.isDisabled());
+    await get("clearHistoryTyped").locator("input").fill("delete");
+    assert.ok(await go.isDisabled());
+    await get("clearHistoryTyped").locator("input").fill("DELETE");
+    if (cfg.shot) {
+      await page.setViewportSize({width:1100, height:900});
+      await page.screenshot({path:cfg.shot + "-confirm-light.png"});
+    }
+    await go.press("Enter");
+    await page.getByText("Deleted 1 snapshot.").waitFor();
+    // Clipboard: unpinned keeps pins; all clips unlocks Capy when it's locked, then deletes.
+    await page.getByLabel("Clear clipboard history").selectOption("all");
+    await get("clearClips").press("Enter");
+    assert.equal(await get("clearHistoryTitle").innerText(), "Delete all clips, including pins?");
+    await get("clearHistoryTyped").locator("input").fill("DELETE");
+    await go.press("Enter");
+    await page.getByText("Deleted 12 clips.").waitFor();
+    assert.equal(await page.evaluate(() => window.unlocks), 1);
+    await page.getByLabel("Clear clipboard history").selectOption("unpinned");
+    await get("clearClips").press("Enter");
+    assert.equal(await get("clearHistoryTyped").isVisible(), false);
+    await go.press("Enter");
+    await status.getByText("Deleted 12 clips.").waitFor();
+    assert.deepEqual(await clears(), [["/api/delete", {minutes:60}], ["/api/history/delete_all", {confirm:"DELETE"}],
+      ["/api/clips/clear", {confirm:"DELETE"}], ["/api/clips/clear", {confirm:"DELETE"}],
+      ["/api/clips/clear", {confirm:"DELETE", keep_pinned:true}]]);
+    // Settings search finds both.
+    await get("prefSearch").fill("clear clipboard");
+    assert.ok(await page.locator("#prefResults").getByText("Clear clipboard history").first().isVisible());
+    if (cfg.shot) {
+      await get("prefSearch").fill("");
+      await get("prefClearSearch").click().catch(() => {});
+      await page.evaluate(() => document.querySelector("#prefs-delete").scrollIntoView({block:"center"}));
+      await get("prefs-delete").screenshot({path:cfg.shot + "-light.png"});
+      await page.emulateMedia({colorScheme:"dark"});
+      await page.evaluate(() => document.documentElement.style.colorScheme = "dark");
+      await get("prefs-delete").screenshot({path:cfg.shot + "-dark.png"});
+    }
   } else if (cfg.case === "privacy") {
     // The dashboard loads only when opened, shows settings and sizes (never content), and escapes what it shows.
     assert.equal((await reads()).includes("/api/privacy/summary"), false);
@@ -465,6 +536,9 @@ class PreferencesBrowserTests(unittest.TestCase):
 
     def test_workspace_sections_reflow_at_desktop_mobile_and_zoom(self):
         self.exercise(case="responsive")
+
+    def test_clear_screen_and_clipboard_history(self):
+        self.exercise(case="clear", shot=os.environ.get("CAPY_CLEAR_HISTORY_SHOT", ""))
 
     def test_shortcut_save_feedback_and_later_draft(self):
         self.exercise(case="shortcuts")

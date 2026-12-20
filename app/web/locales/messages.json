@@ -200,15 +200,30 @@
     "features.js"
    ]
   },
+  "All clips, including pins": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "All projects": {
    "where": [
     "organize.js"
+   ]
+  },
+  "All screen history": {
+   "where": [
+    "settings.js"
    ]
   },
   "All tools": {
    "where": [
     "index.html",
     "ui.js"
+   ]
+  },
+  "All unpinned clips will be permanently deleted, including any in Recently deleted. Pinned clips stay.": {
+   "where": [
+    "settings.js"
    ]
   },
   "Allow Accessibility for Capy Space in System Settings so it can move windows.": {
@@ -755,6 +770,7 @@
     "features.js",
     "hub-conversation.js",
     "hub.js",
+    "settings.js",
     "toolsview.js"
    ]
   },
@@ -1231,14 +1247,29 @@
     "settings.js"
    ]
   },
+  "Clear clipboard history": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Clear filters": {
    "where": [
     "toolsview.js"
    ]
   },
+  "Clear history": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Clear including pins…": {
    "where": [
     "features.js"
+   ]
+  },
+  "Clear screen history": {
+   "where": [
+    "settings.js"
    ]
   },
   "Clear settings search": {
@@ -1251,6 +1282,21 @@
     "capyshield.js"
    ]
   },
+  "Clear the last 15 minutes of screen history?": {
+   "where": [
+    "settings.js"
+   ]
+  },
+  "Clear the last 24 hours of screen history?": {
+   "where": [
+    "settings.js"
+   ]
+  },
+  "Clear the last hour of screen history?": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Clear this list": {
    "where": [
     "aiaccess.js"
@@ -1258,12 +1304,14 @@
   },
   "Clear unpinned": {
    "where": [
-    "features.js"
+    "features.js",
+    "settings.js"
    ]
   },
   "Clear unpinned clips?": {
    "where": [
-    "features.js"
+    "features.js",
+    "settings.js"
    ]
   },
   "Clear unpinned…": {
@@ -1272,6 +1320,21 @@
    ]
   },
   "Clear web cache": {
+   "where": [
+    "settings.js"
+   ]
+  },
+  "Clearing clipboard history…": {
+   "where": [
+    "settings.js"
+   ]
+  },
+  "Clearing screen history…": {
+   "where": [
+    "settings.js"
+   ]
+  },
+  "Clear…": {
    "where": [
     "settings.js"
    ]
@@ -2040,19 +2103,16 @@
     "snippets.js"
    ]
   },
-  "Delete all": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Delete all clips": {
    "where": [
-    "features.js"
+    "features.js",
+    "settings.js"
    ]
   },
   "Delete all clips, including pins?": {
    "where": [
-    "features.js"
+    "features.js",
+    "settings.js"
    ]
   },
   "Delete all screen history": {
@@ -2060,14 +2120,19 @@
     "settings.js"
    ]
   },
+  "Delete all screen history?": {
+   "where": [
+    "settings.js"
+   ]
+  },
+  "Delete all screen history…": {
+   "where": [
+    "index.html"
+   ]
+  },
   "Delete everything in Recently deleted now? This can’t be undone.": {
    "where": [
     "recentlydeleted.js"
-   ]
-  },
-  "Delete history": {
-   "where": [
-    "settings.js"
    ]
   },
   "Delete last 15 minutes": {
@@ -2139,6 +2204,18 @@
    "where": [
     "recentlydeleted.js"
    ]
+  },
+  "Deleted {count} clip.": {
+   "where": [
+    "settings.js"
+   ],
+   "plural": "Deleted {count} clips."
+  },
+  "Deleted {count} snapshot.": {
+   "where": [
+    "settings.js"
+   ],
+   "plural": "Deleted {count} snapshots."
   },
   "Deleted {when}": {
    "where": [
@@ -2434,9 +2511,19 @@
     "capyshield.js"
    ]
   },
+  "Every saved clip and pin will be permanently deleted, including any in Recently deleted. This can’t be undone.": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Every saved clip and pin will be permanently deleted.": {
    "where": [
     "features.js"
+   ]
+  },
+  "Every snapshot and its text will be permanently deleted, including any in Recently deleted. This can’t be undone.": {
+   "where": [
+    "settings.js"
    ]
   },
   "Everyone from your meeting notes. Open someone to see your meetings with them, what you promised each other and messages that mention them.": {
@@ -3198,9 +3285,24 @@
     "settings.js"
    ]
   },
+  "Last 15 minutes": {
+   "where": [
+    "settings.js"
+   ]
+  },
+  "Last 24 hours": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Last day": {
    "where": [
     "app.js"
+   ]
+  },
+  "Last hour": {
+   "where": [
+    "settings.js"
    ]
   },
   "Last met {date}": {
@@ -4589,7 +4691,12 @@
     "app.js"
    ]
   },
-  "Permanently delete ALL screen history? This cannot be undone.": {
+  "Permanently deletes saved clips, including any in Recently deleted. What you copy next is still saved while Clipboard history is on.": {
+   "where": [
+    "settings.js"
+   ]
+  },
+  "Permanently deletes snapshots and their text, including any in Recently deleted. Your files, creations and settings stay.": {
    "where": [
     "settings.js"
    ]
@@ -5285,11 +5392,6 @@
   "Remove {name} from this project": {
    "where": [
     "organize.js"
-   ]
-  },
-  "Removes every snapshot and its text. Your files, creations and settings stay.": {
-   "where": [
-    "settings.js"
    ]
   },
   "Rename": {
@@ -6336,6 +6438,11 @@
     "recentlydeleted.js"
    ]
   },
+  "Snapshots from that time will be permanently deleted, including any in Recently deleted. This can’t be undone.": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Snapshots used": {
    "where": [
     "app.js"
@@ -7077,11 +7184,6 @@
     "snippets.js"
    ]
   },
-  "Type DELETE in the box to confirm.": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Type DELETE to confirm": {
    "where": [
     "features.js",
@@ -7194,6 +7296,11 @@
     "chat-history.js"
    ]
   },
+  "Unlock Capy to clear history. Nothing was deleted.": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Unlock Capy to connect the browser extension.": {
    "where": [
     "settings.js"
@@ -7242,6 +7349,11 @@
   "Unpin answer": {
    "where": [
     "hub-conversation.js"
+   ]
+  },
+  "Unpinned clips": {
+   "where": [
+    "settings.js"
    ]
   },
   "Unpinned clips cleared.": {

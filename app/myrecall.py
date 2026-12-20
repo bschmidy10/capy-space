@@ -4174,9 +4174,13 @@ def main():
         threading.Thread(target=WAKE.run, args=(cfg, stop, on_wake, grant), name="wakeword", daemon=True).start()
     import websearch
     threading.Thread(target=websearch.keep_fresh, args=(lambda: cfg, stop), name="web-fresh", daemon=True).start()
-    import sim
-    threading.Thread(target=sim.auto_loop, args=(lambda: cfg, lambda: sim_ctx(cfg, embedder), idle_seconds, lambda: power.status()["ac"], stop),
-                     name="sim-auto", daemon=True).start()
+    try:  # SIM's background rounds are an extra: a missing or broken sim.py must not stop Capy Space from starting
+        import sim
+    except Exception:
+        log.exception("SIM is unavailable; Capy Space runs without self-improvement rounds")
+    else:
+        threading.Thread(target=sim.auto_loop, args=(lambda: cfg, lambda: sim_ctx(cfg, embedder), idle_seconds, lambda: power.status()["ac"], stop),
+                         name="sim-auto", daemon=True).start()
     websearch.EMBED = lambda texts: embedder.embed(texts)  # meaning-based ranking of web passages (local nomic embedder)
     websearch.PREFS = lambda: cfg                          # "my team", "at home" -> your followed teams / home city
     import capymem
