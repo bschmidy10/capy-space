@@ -22,7 +22,9 @@ An AI snippet treats its rendered body as an instruction for the local model and
 """
 from __future__ import annotations
 
+import base64
 import calendar
+import html
 import datetime as dt
 import json
 import os
@@ -81,7 +83,7 @@ DEFAULTS = [
 
 _TRIGGER = re.compile(r"[^\s{}]{2,%d}" % MAX_TRIGGER)
 _TOKEN = re.compile(r"\{\{|\}\}|\{([a-z]+)([^{}]*)\}")
-_OFFSET = re.compile(r"([+-])(\d{1,4})([dwmy])")
+_OFFSET = re.compile(r"([+-])(\d{1,4})([bdwmyh])")
 _FIELD_NAME = re.compile(r"[^{}=|:\n]{1,40}")
 _DATE_PARTS = re.compile(r"YYYY|YY|MMMM|MMM|MM|M|DD|D|dddd|ddd|HH|H|hh|h|mm|ss|A|a|\[[^\]]*\]")
 _lock = threading.RLock()
@@ -131,7 +133,7 @@ class Store:
     def listing(self, cfg: dict | None = None) -> dict:
         state = self.load()
         return {"enabled": state["enabled"], "toolbox_on": toolbox_on(cfg), "version": state["version"],
-                "snippets": state["snippets"], "tool": {k: v for k, v in TOOLBOX_ENTRY.items() if k != "keywords"}}
+                "snippets": state["snippets"], "usage": state.get("usage", {}), "versions": state.get("versions", []), "tool": {k: v for k, v in TOOLBOX_ENTRY.items() if k != "keywords"}}
 
     def triggers(self, cfg: dict | None = None) -> dict:
         """What a watcher needs, and nothing more: the bodies stay here."""
@@ -146,6 +148,23 @@ class Store:
             return None
         return next((s for s in state["snippets"] if s["enabled"] and s["trigger"] == trigger), None)
 
+    def note_use(self, trigger, characters):
+        with _lock:
+            state = json.loads(json.dumps(self.load()))
+            item = next((s for s in state["snippets"] if s["trigger"] == trigger), None)
+            if not item:
+                return
+            counts = state.setdefault("usage", {}).setdefault(item["id"], [0, 0])
+            counts[0] += 1
+            counts[1] += max(0, characters - len(trigger))
+            self._write(state)
+
+    @staticmethod
+    def archive(state, item):
+        versions = state.setdefault("versions", [])
+        versions.insert(0, dict(item, saved=dt.datetime.now().isoformat(timespec="seconds")))
+        del versions[40:]
+
     def save(self, snippet: dict) -> dict:
         with _lock:
             state = json.loads(json.dumps(self.load()))
@@ -157,6 +176,7 @@ class Store:
             if clean.get("id"):
                 for i, s in enumerate(items):
                     if s["id"] == clean["id"]:
+                        self.archive(state, s)
                         items[i] = clean
                         break
                 else:
@@ -175,6 +195,8 @@ class Store:
             kept = [s for s in state["snippets"] if s["id"] != snippet_id]
             if len(kept) == len(state["snippets"]):
                 raise LookupError("That snippet no longer exists.")
+            self.archive(state, next(s for s in state["snippets"] if s["id"] == snippet_id))
+            state.get("usage", {}).pop(snippet_id, None)
             state["snippets"] = kept
             self._write(state)
 
@@ -190,6 +212,7 @@ class Store:
                 clean = check({k: v for k, v in raw.items() if k != "id"})
                 if clean["trigger"] in where:
                     i = where[clean["trigger"]]
+                    self.archive(state, items[i])
                     items[i] = {**clean, "id": items[i]["id"]}
                 elif len(items) < MAX_SNIPPETS:
                     clean["id"] = uuid.uuid4().hex[:12]
@@ -229,7 +252,7 @@ def _clean_state(raw) -> dict:
         clean["id"] = str(s.get("id") or uuid.uuid4().hex[:12])[:40]
         items.append(clean)
     return {"enabled": raw.get("enabled", True) is not False, "version": str(raw.get("version") or "1")[:40],
-            "snippets": items}
+            "snippets": items, "usage": raw.get("usage", {}), "versions": raw.get("versions", [])[:40]}
 
 
 def check(snippet) -> dict:
@@ -255,6 +278,20 @@ def check(snippet) -> dict:
     parse(body)  # raises SnippetError for a malformed placeholder
     out = {"trigger": trigger, "name": name.strip()[:MAX_NAME] or trigger, "kind": kind,
            "body": body.replace("\r\n", "\n"), "enabled": snippet.get("enabled", True) is not False}
+    if snippet.get("formatted") is True and kind == "text":
+        out["formatted"] = True
+        logo = snippet.get("logo")
+        if logo:
+            if not isinstance(logo, str) or len(logo) > 90000 or not re.fullmatch(r"[a-zA-Z0-9+/]+=*", logo):
+                raise SnippetError("Choose a smaller PNG.")
+            try:
+                png = base64.b64decode(logo, validate=True)
+                if not png.startswith(b"\x89PNG\r\n\x1a\n") or len(png) < 24 or any(
+                        not 0 < int.from_bytes(png[i:i+4], "big") <= 600 for i in (16, 20)):
+                    raise ValueError
+            except ValueError:
+                raise SnippetError("Use a PNG no larger than 600 pixels per side.")
+            out["logo"] = logo
     if snippet.get("id"):
         out["id"] = str(snippet["id"])[:40]
     return out
@@ -280,6 +317,16 @@ def parse(body: str) -> list:
             if offset and not _OFFSET.fullmatch(offset):
                 raise SnippetError(f"Write a date offset like {{date+3d}} (d, w, m or y), not {m.group(0)}.")
             parts.append((kind, (offset, fmt)))
+        elif kind == "include" and arg.startswith(":") and _TRIGGER.fullmatch(arg[1:]):
+            parts.append((kind, arg[1:]))
+        elif kind == "if" and arg.startswith(":") and "=" in arg and _FIELD_NAME.fullmatch(arg[1:].split("=", 1)[0]):
+            parts.append((kind, arg[1:].split("=", 1)))
+        elif kind in ("end", "tab", "return") and not arg:
+            parts.append((kind, None))
+        elif kind == "delay" and re.fullmatch(r":\d{1,4}", arg) and int(arg[1:]) <= 3000:
+            parts.append((kind, int(arg[1:])))
+        elif kind == "script" and arg in (":javascript", ":applescript", ":shell"):
+            parts.append((kind, arg[1:]))
         elif kind in ("clipboard", "cursor") and not arg:
             if kind == "cursor" and ("cursor", None) in parts:
                 raise SnippetError("Use {cursor} once.")
@@ -297,6 +344,14 @@ def parse(body: str) -> list:
             raise SnippetError(f"Capy doesn’t know {m.group(0)}. Write {{{{ and }}}} for literal braces.")
     if pos < len(body):
         parts.append(_literal(body[pos:]))
+    level = 0
+    for part in parts:
+        if isinstance(part, tuple):
+            level += (part[0] == "if") - (part[0] == "end")
+            if not 0 <= level <= 8:
+                raise SnippetError("Check conditional sections. Nest up to eight.")
+    if level:
+        raise SnippetError("Close each conditional section with {end}.")
     return parts
 
 
@@ -304,6 +359,35 @@ def _literal(text: str) -> str:
     if "{" in text or "}" in text:
         raise SnippetError("Close every { with }, or write {{ and }} for literal braces.")
     return text
+
+
+def resolve(store, body, cfg, chain=(), budget=None):
+    if budget is None:
+        budget = [64]
+
+    def insert(match):
+        trigger = match[1]
+        budget[0] -= 1
+        s = store.find(trigger, cfg)
+        if not s or s["kind"] != "text":
+            raise SnippetError("Choose an enabled text snippet to include.")
+        if trigger in chain or len(chain) >= 8 or budget[0] < 0:
+            raise SnippetError("Circular or excessive snippet nesting.")
+        return resolve(store, s["body"], cfg, (*chain, trigger), budget)
+
+    result = re.sub(r"(?<!\{)\{include:([^\s{}]{2,32})\}", insert, body)
+    if len(result) > MAX_BODY:
+        raise SnippetError("The combined snippet is too long.")
+    return result
+
+
+def formatted_html(text, logo=""):
+    safe = html.escape(text)
+    safe = re.sub(r"\*\*([^*\n]+)\*\*", r"<strong>\1</strong>", safe)
+    safe = re.sub(r"\[([^\]\n]+)\]\((https://[^\s<>()]+)\)", r'<a href="\2">\1</a>', safe)
+    if logo:
+        safe += '<br><img alt="Logo" src="data:image/png;base64,' + logo + '">'
+    return "<div>" + safe.replace("\n", "<br>") + "</div>"
 
 
 def fields(body: str) -> list[dict]:
@@ -334,7 +418,26 @@ def render(body: str, values: dict | None = None, *, clipboard: str = "", now: d
     defaults = {f["name"]: f["default"] for f in fields(body) if "default" in f}
     out: list[str] = []
     cursor_at = None
+    conditions = [True]
+    steps: list[dict] = []
+    start = 0
+    defaults.update({f["name"]: f["options"][0] for f in fields(body) if "options" in f})
     for p in parse(body):
+        if isinstance(p, tuple) and p[0] == "if":
+            key, expected = p[1]
+            conditions.append(conditions[-1] and values.get(key, defaults.get(key)) == expected)
+            continue
+        if isinstance(p, tuple) and p[0] == "end":
+            conditions.pop()
+            continue
+        if not conditions[-1]:
+            continue
+        if isinstance(p, tuple) and p[0] in ("tab", "return", "delay", "script"):
+            steps.append({"text": "".join(out[start:]), "action": p[0], "arg": p[1]})
+            start = len(out)
+            if len(steps) > 12 or sum(x["arg"] for x in steps if x["action"] == "delay") > 5000:
+                raise SnippetError("Use at most 12 actions and 5 seconds of delays.")
+            continue
         if isinstance(p, str):
             out.append(p)
             continue
@@ -355,6 +458,13 @@ def render(body: str, values: dict | None = None, *, clipboard: str = "", now: d
             out.append(str(value) if str(value) in arg[1] else arg[1][0])
     text = "".join(out)
     back = 0 if cursor_at is None else caret_steps(text[cursor_at:])
+    if len(text) > 200000:
+        raise SnippetError("The expanded snippet is too large.")
+    if steps:
+        if cursor_at is not None:
+            raise SnippetError("Cursor placement is unavailable with actions.")
+        steps.append({"text": "".join(out[start:]), "action": "finish"})
+        return {"text": text, "cursor_back": 0, "steps": steps}
     return {"text": text, "cursor_back": back}
 
 
@@ -379,6 +489,15 @@ def shift(when: dt.datetime, offset: str) -> dt.datetime:
         raise SnippetError(f"Write a date offset like +3d, not {offset}.")
     sign, amount, unit = match.groups()
     n = int(amount) * (-1 if sign == "-" else 1)
+    if unit == "h":
+        return when + dt.timedelta(hours=n)
+    if unit == "b":
+        remaining = abs(n)
+        while remaining:
+            when += dt.timedelta(days=1 if n > 0 else -1)
+            if when.weekday() < 5:
+                remaining -= 1
+        return when
     if unit == "d":
         return when + dt.timedelta(days=n)
     if unit == "w":
@@ -492,6 +611,7 @@ def expand(store: Store, trigger: str, values: dict | None = None, *, clipboard=
     snippet = store.find(trigger, cfg) if isinstance(trigger, str) else None
     if snippet is None:
         return {"status": "none"}
+    snippet = dict(snippet, body=resolve(store, snippet["body"], cfg, (trigger,)))
     asks = fields(snippet["body"])
     if asks and values is None:
         return {"status": "fields", "fields": asks, "name": snippet["name"], "trigger": trigger}
@@ -504,6 +624,10 @@ def expand(store: Store, trigger: str, values: dict | None = None, *, clipboard=
             clip = ""
     result = render(snippet["body"], values, clipboard=clip, now=now)
     if snippet["kind"] == "text":
+        if snippet.get("formatted"):
+            if "steps" in result:
+                raise SnippetError("Use plain text for keyboard and script actions.")
+            result["html"] = formatted_html(result["text"], snippet.get("logo", ""))
         return {"status": "ok", **result}
     rewrites = needs_clipboard(snippet)
     if rewrites and not clip.strip():
