@@ -2,6 +2,7 @@ import AppKit
 import CapyCore
 import CoreImage
 import ScreenCaptureKit
+import Vision
 import UniformTypeIdentifiers
 
 /// Capy Screenshot on the Mac, the counterpart of app/shotwin.py on Windows (Shottr-style):
@@ -268,7 +269,11 @@ final class ScreenshotTool {
         let editor = ShotEditorWindow(image: image, scale: scale)
         editor.onCopy = { [weak self] rendered in self?.finish(rendered, source: "edit", scale: scale, showPreview: false) }
         editor.onPin = { [weak self] rendered in self?.pin(rendered, scale: scale) }
-        editor.onCopyText = { [weak self, weak editor] in self?.copyText(image) { editor?.show(status: $0) } }
+        editor.sharingAllowed = { [weak self] in
+            let state = await self?.client.request("/api/clicktodo/state", body: [:])
+            return state?["shield"] as? Bool == false
+        }
+        editor.onCopyText = { [weak self, weak editor] in guard let shot = editor?.snapshot() else { return }; self?.copyText(shot) { editor?.show(status: $0) } }
         editor.onClosed = { [weak self, weak editor] in self?.editors.removeAll { $0 === editor } }
         editors.append(editor)
         NSApp.activate(ignoringOtherApps: true)
@@ -288,7 +293,13 @@ final class ScreenshotTool {
     func copyText(_ image: CGImage, done: @escaping (String) -> Void) {
         Task {
             let lines = await Task.detached(priority: .userInitiated) { ClickToDo.recognize(image) }.value
-            let text = ScreenText.blocks(lines).map(\.text).joined(separator: "\n\n")
+            let codes = await Task.detached(priority: .userInitiated) {
+                let request = VNDetectBarcodesRequest()
+                request.symbologies = [.qr]
+                try? VNImageRequestHandler(cgImage: image).perform([request])
+                return (request.results ?? []).compactMap(\.payloadStringValue)
+            }.value
+            let text = (ScreenText.blocks(lines).map(\.text) + codes).joined(separator: "\n\n")
             guard !text.isEmpty else { return done("No text found in this shot") }
             let state = await client.request("/api/clicktodo/state", body: [:])
             if state?["shield"] as? Bool == true { return done("Capy Shield is on: text not copied") }
@@ -676,6 +687,24 @@ enum MarkRenderer {
             let ink = color(mark.color)
             let width = 4 * scale
             switch mark.kind {
+            case .pen:
+                let line = NSBezierPath()
+                line.move(to: mark.start)
+                for p in mark.path { line.line(to: p) }
+                ink.setStroke()
+                line.lineWidth = width
+                line.lineJoinStyle = .round
+                line.lineCapStyle = .round
+                line.stroke()
+            case .spot:
+                let shade = NSBezierPath(rect: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+                shade.appendRoundedRect(mark.box, xRadius: 6 * scale, yRadius: 6 * scale)
+                shade.windingRule = .evenOdd
+                NSColor.black.withAlphaComponent(0.6).setFill()
+                shade.fill()
+            case .mask:
+                NSColor.black.setFill()
+                mark.box.integral.fill()
             case .highlight:
                 color(mark.color == "#FF3B30" ? "#FFD60A" : mark.color, alpha: 0.43).setFill()
                 NSBezierPath(rect: mark.box).fill()
@@ -804,7 +833,9 @@ final class BlurCache {
 
 @MainActor
 final class ShotEditorWindow: NSWindow, NSWindowDelegate {
-    private let canvas: ShotCanvas
+    let canvas: ShotCanvas
+    var sharingAllowed: (() async -> Bool)?
+    func snapshot() -> CGImage? { canvas.commitText(); return canvas.rendered() }
     private let status = NSTextField(labelWithString: "")
     private var toolButtons: [ShotTool: NSButton] = [:]
     private var swatches: [String: NSButton] = [:]
@@ -860,12 +891,15 @@ final class ShotEditorWindow: NSWindow, NSWindowDelegate {
             ShotPreviewPanel.button("Pin", self, #selector(pin)), ShotPreviewPanel.button("Save as…", self, #selector(saveAs)),
             ShotPreviewPanel.button("Copy", self, #selector(copyShot)),
         ]
-        let bar = NSStackView(views: tools + [NSView()] + colors + [NSView()] + actions)
+        let bar = NSStackView(views: tools + [NSView()] + colors)
+        let actionsBar = NSStackView(views: [editorMenu(), NSView()] + actions)
+        actionsBar.spacing = 5
+        actionsBar.setHuggingPriority(.defaultLow, for: .horizontal)
         bar.spacing = 4
         bar.setHuggingPriority(.defaultLow, for: .horizontal)
         status.textColor = .secondaryLabelColor
         status.font = .systemFont(ofSize: 11)
-        let stack = NSStackView(views: [bar, canvas, status])
+        let stack = NSStackView(views: [bar, actionsBar, canvas, status])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 8
@@ -873,6 +907,7 @@ final class ShotEditorWindow: NSWindow, NSWindowDelegate {
         canvas.translatesAutoresizingMaskIntoConstraints = false
         bar.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
+            actionsBar.widthAnchor.constraint(equalTo: bar.widthAnchor),
             canvas.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24),
             canvas.heightAnchor.constraint(greaterThanOrEqualToConstant: 120),
             bar.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24),
@@ -890,6 +925,8 @@ final class ShotEditorWindow: NSWindow, NSWindowDelegate {
         for (key, button) in toolButtons { button.state = key == tool ? .on : .off }
         status.stringValue = switch tool {
         case .measure: "Drag to measure. Click to measure the space around a point."
+        case .crop: "Drag to crop, or click a flat area to fit its edges. ⌘Z restores the previous image."
+        case .erase: "Drag around an object to fill it from nearby edges. Use Mask text for sensitive content."
         case .pick: "Click a pixel to copy its color."
         case .step: "Click to place the next number."
         case .text: "Click where the text goes, type, then press Return."
@@ -973,15 +1010,60 @@ final class ShotEditorWindow: NSWindow, NSWindowDelegate {
 /// The shot and its marks, scaled to fit. Marks are kept in image pixels.
 @MainActor
 final class ShotCanvas: NSView, NSTextFieldDelegate {
-    private let image: CGImage
+    private var image: CGImage
     private let pixelScale: CGFloat
-    private let blur: BlurCache
+    private var blur: BlurCache
+    private var history: [(CGImage, [ShotMark])] = []
+    private var luminance: [UInt8]?
+    private var revision = 0
+    func replace(_ next: CGImage?) {
+        guard let next else { onStatus?("Image is too large or could not be processed."); return }
+        history.append((image, marks))
+        while history.count > 1 && (history.count > 8 || history.reduce(0, { $0 + $1.0.bytesPerRow * $1.0.height }) > 160_000_000) {
+            history.removeFirst()
+        }
+        reset(next, [])
+    }
+
+    private func reset(_ next: CGImage, _ previous: [ShotMark]) {
+        image = next
+        marks = previous
+        luminance = nil
+        blur = BlurCache(image: next, scale: pixelScale)
+        revision += 1
+        needsDisplay = true
+        onStatus?("\(next.width) × \(next.height) px · ⌘Z to undo")
+    }
+
+    func maskText() {
+        commitText()
+        guard let shot = rendered() else { return }
+        let version = revision
+        let old = marks
+        onStatus?("Finding words on this Mac…")
+        Task {
+            let boxes = await Task.detached { ClickToDo.recognize(shot).flatMap(\.words).map(\.box) }.value
+            guard version == revision, old == marks else { return onStatus?("Image changed. Try masking again.") ?? () }
+            guard !boxes.isEmpty else { onStatus?("No words detected. Review the screenshot."); return }
+            let masks = boxes.map { box -> ShotMark in
+                let r = box.insetBy(dx: -3, dy: -3).integral
+                return ShotMark(kind: .mask, start: r.origin, end: CGPoint(x: r.maxX, y: r.maxY))
+            }
+            replace(MarkRenderer.render(shot, marks: masks, scale: pixelScale) { _ in nil })
+            onStatus?("Check all masks before sharing. OCR may miss text. The original is unchanged.")
+        }
+    }
     private var marks: [ShotMark] = []
     private var draft: ShotMark?
     private var dragStart: CGPoint?
     private var textField: NSTextField?
     private var textAt: CGPoint = .zero
-    private lazy var gray: [UInt8] = Self.grayPixels(image)
+    private var gray: [UInt8] {
+        if let luminance { return luminance }
+        let values = Self.grayPixels(image)
+        luminance = values
+        return values
+    }
     var tool: ShotTool = .arrow
     var color = ShotGeometry.colors[0]
     var onStatus: ((String) -> Void)?
@@ -1036,7 +1118,10 @@ final class ShotCanvas: NSView, NSTextFieldDelegate {
 
     func undoLast() {
         if isTyping { return cancelText() }
-        guard !marks.isEmpty else { return }
+        guard !marks.isEmpty else {
+            if let (last, previous) = history.popLast() { reset(last, previous) }
+            return
+        }
         marks.removeLast()
         needsDisplay = true
     }
@@ -1047,12 +1132,16 @@ final class ShotCanvas: NSView, NSTextFieldDelegate {
         if tool == .text { return placeText(at: point, event: event) }
         commitText()
         dragStart = point
+        if tool == .pen { draft = ShotMark(kind: .pen, start: point, color: color) }
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard let start = dragStart else { return }
         let point = imagePoint(event)
         switch tool {
+        case .pen: draft?.path.append(point)
+        case .crop, .erase: draft = ShotMark(kind: .rect, start: start, end: point, color: "#0A84FF")
+        case .spot: draft = ShotMark(kind: .spot, start: start, end: point)
         case .arrow: draft = ShotMark(kind: .arrow, start: start, end: point, color: color)
         case .rect: draft = ShotMark(kind: .rect, start: start, end: point, color: color)
         case .highlight: draft = ShotMark(kind: .highlight, start: start, end: point, color: color)
@@ -1068,8 +1157,23 @@ final class ShotCanvas: NSView, NSTextFieldDelegate {
         dragStart = nil
         let point = imagePoint(event)
         let click = hypot(point.x - start.x, point.y - start.y) < 4 * pixelScale
+        let stroke = draft
         draft = nil
+        needsDisplay = true
         switch tool {
+        case .pen:
+            if var stroke { stroke.path.append(point); marks.append(stroke) }
+        case .crop, .erase:
+            let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+            var box = ShotMark(kind: .rect, start: start, end: point).box.integral.intersection(bounds)
+            if tool == .crop, click, bounds.contains(point) {
+                let x = Int(point.x), y = Int(point.y), data = gray
+                let a = ShotGeometry.span(Array(data[(y * image.width)..<((y + 1) * image.width)]), at: x)
+                let b = ShotGeometry.span((0..<image.height).map { data[$0 * image.width + x] }, at: y)
+                box = CGRect(x: a.lowerBound, y: b.lowerBound, width: a.count, height: b.count)
+            }
+            guard box.width > 1, box.height > 1, let source = rendered() else { return }
+            replace(tool == .crop ? source.cropping(to: box) : ShotStudio.erase(source, in: box))
         case .pick:
             let hex = color(at: point)
             if !hex.isEmpty {
@@ -1087,7 +1191,7 @@ final class ShotCanvas: NSView, NSTextFieldDelegate {
             let across = ShotGeometry.span(row, at: x), down = ShotGeometry.span(column, at: y)
             marks.append(ShotMark(kind: .measure, start: CGPoint(x: across.lowerBound, y: y), end: CGPoint(x: across.upperBound + 1, y: y), color: color))
             marks.append(ShotMark(kind: .measure, start: CGPoint(x: x, y: down.lowerBound), end: CGPoint(x: x, y: down.upperBound + 1), color: color))
-        case .arrow, .rect, .highlight, .blur, .measure:
+        case .arrow, .rect, .highlight, .blur, .measure, .spot:
             guard !click else { break }
             let kind = ShotMark.Kind(rawValue: tool.rawValue) ?? .arrow
             marks.append(ShotMark(kind: kind, start: start, end: point, color: color))

@@ -4,6 +4,16 @@ import XCTest
 @testable import CapyCore
 
 final class ShotGeometryTests: XCTestCase {
+    func testEditorLimitsAndExplicitDestinations() {
+        XCTAssertTrue(ShotGeometry.safeSize(CGSize(width: 3840, height: 2160)))
+        XCTAssertFalse(ShotGeometry.safeSize(CGSize(width: 32000, height: 32000)))
+        XCTAssertFalse(ShotGeometry.safeSize(.zero))
+        XCTAssertNotNil(ShotGeometry.uploadURL("https://example.s3.us-east-1.amazonaws.com/key?X-Amz-Signature=demo"))
+        XCTAssertNil(ShotGeometry.uploadURL("https://example.s3.amazonaws.com.other.com/key?X-Amz-Signature=demo"))
+        XCTAssertNil(ShotGeometry.uploadURL("http://example.s3.amazonaws.com/key?X-Amz-Signature=demo"))
+        XCTAssertNil(ShotGeometry.uploadURL("https://example.s3.amazonaws.com/key"))
+    }
+
     func testMeasureLabelsMatchWindows() {
         XCTAssertEqual(ShotGeometry.measureLabel(from: .zero, to: CGPoint(x: 240, y: 18)), "240 × 18 px")
         XCTAssertEqual(ShotGeometry.measureLabel(from: .zero, to: CGPoint(x: 480, y: 36), scale: 2), "240 × 18 px")

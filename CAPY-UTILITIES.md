@@ -94,6 +94,10 @@ marked-up shot, **Save as…** picks a file, and **Undo** (⌘Z / Ctrl+Z) remove
 or pinch to zoom, hold ⌘ (Ctrl on Windows) while scrolling to fade it, and double-click or press Esc to close it.
 Right-click for Copy, Edit, Copy text and Actual size.
 
+In the Mac editor, **F** draws freehand, **O** spotlights a rectangle, and **C** crops a dragged area or finds the edges of a flat region on click. **E** fills a dragged region using the surrounding pixels. It works best on simple backgrounds. Under **Image**, add a gradient frame, resize, place a second image beside or below the first, overlay it at half opacity, or save both as a two-frame GIF. Mask detected text covers individual words. Inspect the result before sharing, as recognition can miss words. The original PNG and earlier copies are separate.
+
+**Image → Upload PNG to S3** uses a presigned HTTPS PUT link for a single upload, only after destination review with Shield off. No permanent AWS keys are needed. Copy text also reads QR codes without opening their links.
+
 **Copy text** reads the shot on this device (Vision on a Mac, Windows OCR) and copies the text.
 
 **Scrolling capture** (⌃⌥R, Ctrl+Alt+R): drag over the part of the window that scrolls, then scroll down slowly, or
