@@ -25,6 +25,15 @@ class PrivacySessionTests(unittest.TestCase):
         for text in ("Meet after lunch at 11", "https://example.org/Q2-Demo123", "Notes for Friday", "hello", "123"):
             self.assertFalse(redact.unsafe_copy(text), text)
 
+    def test_clipboard_markup_is_not_a_password(self):
+        from clipformats import _BasicHTML, _Skipped, _screen
+        _screen("Version:1.0\r\nStartHTML:0000000105\r\nEndHTML:0000000305\r\n<b>Safe</b>")
+        _BasicHTML(False).sanitized("<b>Safe</b>", None)
+        with self.assertRaises(_Skipped):
+            _screen('<i title="password: sensitive-word">Safe</i>')
+        with self.assertRaises(_Skipped):
+            _BasicHTML(False).sanitized("<b>436</b>028", None)
+
     def test_remote_matching(self):
         for fg in ({"app": "Screen Sharing"}, {"exe": r"C:\Windows\System32\mstsc.exe"},
                    {"app": "ncplayer.app"}, {"bundle": "com.microsoft.rdc.macos"},
