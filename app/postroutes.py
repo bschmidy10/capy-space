@@ -251,7 +251,13 @@ def post(h, c, u, env, app):
                     if u.path.endswith("/preview"):
                         result = recent_privacy.preview(history)
                     else:
-                        result = recent_privacy.confirm(history, app, body.get("token"))
+                        try:
+                            result = recent_privacy.confirm(history, app, body.get("token"))
+                        finally:
+                            with app._LIFE_LOCK:
+                                app._LIFE.clear()
+                            import screenctx
+                            screenctx.clear_prefetch()
                     return h._json(result)
             except recent_privacy.Expired:
                 return h._json({"error": "The preview expired or changed. Review it again."}, 409)

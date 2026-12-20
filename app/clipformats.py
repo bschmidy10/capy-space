@@ -16,13 +16,17 @@ def _safe_text(text):
         raise _Skipped("empty or invalid text")
     if len(text.encode("utf-16-le")) > 2 * MAX_CHARS:
         raise _Skipped("text too long or incomplete")
-    _screen(text)
+    import redact
+    if redact.unsafe_copy(text):
+        raise _Skipped("sensitive content")
     return text
 
 
 def _screen(text):
+    # The CF_HTML envelope contains machine-generated offsets. Check metadata for
+    # explicit secrets here, then apply password heuristics to sanitized visible text.
     import redact
-    if redact.unsafe_copy(text):
+    if redact.PRIVATE_KEY.search(text) or any(redact.find(line) for line in text.splitlines()):
         raise _Skipped("sensitive content")
 
 
