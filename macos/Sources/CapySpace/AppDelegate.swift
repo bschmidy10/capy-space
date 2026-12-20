@@ -708,7 +708,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         help.addItem(.separator())
         permissionsItem = add(help, "Permissions checkup…", #selector(openPermissionsCheckup))
         let shortcuts = addSubmenu(help, "Keyboard shortcuts")
-        commandTapItem = add(shortcuts, "Double-tap ⌘ for window context", #selector(toggleCommandTapShortcut))
+        commandTapItem = add(shortcuts, "Double-tap ⌘ to toggle Capy Space", #selector(toggleCommandTapShortcut))
         voiceModeItem = add(shortcuts, "Hold ⌘ to talk to Capy", #selector(toggleVoiceMode))
         commandTapPermissionItem = add(shortcuts, "Allow Input Monitoring…",
                                        #selector(requestCommandTapPermission))
@@ -1334,7 +1334,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         if let tap = commandTapShortcut {
             if doubleTap {
-                tap.onDoubleTap = { [weak self] in self?.overlay?.toggleWindowContext() }
+                tap.onDoubleTap = { [weak self] in self?.overlay?.toggle() }
             } else {
                 tap.onDoubleTap = nil
             }

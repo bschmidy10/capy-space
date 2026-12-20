@@ -86,10 +86,11 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   has three global shortcuts on (⌥Space, ⌃⌥V clipboard, ⌃⌥S screenshot); Click to Do, Live Captions, Quick Ask and
   Scrolling screenshot are off until set in Settings, and an install upgraded from before keeps the ones it had.
   **Check Shortcuts…** also names clashes with macOS's own shortcuts (input sources, Spotlight) and with VoiceOver's ⌃⌥.
-- **Double-tap Command** (off until turned on in the menu's Keyboard shortcuts; an upgraded install keeps its
-  setting): Two quick taps on the same Command key open the current-window chooser, or close it when it is
-  already open and in front. The shortcut uses a listen-only Input Monitoring permission. Review the window label, choose **Use window**, and send a question to capture it. You can also open
-  the chooser from the **Window** button in Ask Capy or through **Go to** (⇧⌘K).
+- **Double-tap Command** opens Ask Capy or closes the overlay. If a window or side panel is behind another app,
+  the gesture brings it forward. Enable it in Keyboard shortcuts. It uses listen-only Input Monitoring and stays
+  off on new installs until you turn it on. Upgrades keep your setting.
+  To ask about a window, select **Add current window** in Ask Capy or use **Go to** (⇧⌘K). Review the window
+  label, choose **Use window**, and send a question to capture it.
 - **Hold Command to talk:** Hold one Command key on its own for a moment (0.4 s) and speak. The screen dims and
   blurs slightly while a glass card shows your words live; let go and Ask Capy opens with the question and answers or
   acts on it. Any other key, modifier or click cancels, so ⌘ shortcuts are unaffected. Speech is recognized by macOS's

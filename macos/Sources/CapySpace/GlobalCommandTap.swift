@@ -5,7 +5,7 @@ import Foundation
 import CapyCore
 
 /// Observes events without consuming them. Ordinary key and mouse events only cancel a pending gesture; their values
-/// are never read or stored. One tap serves both Command gestures: double-tap (window context) and hold (voice mode).
+/// are never read or stored. One tap serves both Command gestures: double-tap (toggle Capy) and hold (voice mode).
 @MainActor
 final class GlobalCommandTap {
     static var isPermitted: Bool { CGPreflightListenEventAccess() }

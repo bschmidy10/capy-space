@@ -328,20 +328,15 @@ final class OverlayController: NSObject {
 
     // MARK: Commands (the same verbs as the Windows host: show [view], hide, toggle)
 
-    /// "Bring Capy to me" (OverlayToggle): hides Capy only when it's on screen and has the keyboard. Otherwise it
-    /// comes forward, and a page other than the one showing opens instead. Nil is the Capy shortcut itself, which
-    /// leaves the page as it was.
+    /// Both the main shortcut and double-tap ⌘ use nil. Open Ask Capy when hidden, or
+    /// focus or dismiss the current page without requesting the window chooser.
     func toggle(view: String? = nil) {
-        apply(OverlayToggle.decide(requested: view, shown: isShown, onScreen: isOnScreen, focused: isInFront,
-                                   currentView: currentView))
-    }
-
-    /// Double-tap ⌘: open the window-context page, or close the hub if it's up with the keyboard, on any page.
-    func toggleWindowContext() {
-        let decision = OverlayToggle.decideWindowContext(shown: isShown, onScreen: isOnScreen, focused: isInFront,
-                                                         currentView: currentView)
-        log("double-tap ⌘: \(decision) shown=\(isShown) onScreen=\(isOnScreen) focused=\(isFocused) "
-            + "active=\(NSApp.isActive) key=\(panel.isKeyWindow) view=\(currentView ?? "-")")
+        let decision = OverlayToggle.decide(requested: view, shown: isShown, onScreen: isOnScreen,
+                                            focused: isInFront, currentView: currentView)
+        if view == nil {
+            log("toggle: \(decision) shown=\(isShown) onScreen=\(isOnScreen) focused=\(isFocused) "
+                + "active=\(NSApp.isActive) key=\(panel.isKeyWindow) view=\(currentView ?? "-")")
+        }
         apply(decision)
     }
 

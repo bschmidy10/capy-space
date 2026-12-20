@@ -880,8 +880,7 @@ if (OVERLAY) {
     // A normal window and the docked side panel stay put; only the full-screen overlay closes on Esc.
     if (hasNativeWindow && (hostPresentation ? hostPresentation !== "overlay"
       : document.body.classList.contains("mac-window") || document.body.classList.contains("mac-side-panel"))) return;
-    // The double-Command shortcut opens a modal window review. Escape must leave the Mac
-    // overlay in one press even then. Let open controls run their normal cancel handlers too.
+    // Escape exits the Mac overlay even during a window review. Let open controls cancel too.
     const busy = document.querySelector(":popover-open, .tour, .viewer.open, dialog[open]:not(#chatDetails), #chatDetails:modal") ||
       (typeof viewing !== "undefined" && viewing);
     if (!busy) e.preventDefault();
