@@ -111,3 +111,9 @@ On physical battery, the baseline and exact installed release each completed eig
 The two-seed AC comparison ran 158 synthetic trials in 18 minutes 2 seconds. All produced a user-visible reply and 118 met their independent criterion. Clarifying and consulting an authorized second source each verified 10/14 with zero unsupported claims. Partial delivery and the Inkling arm each verified 8/14. Every Inkling call hit the bounded 96-token allowance without a usable decision, including 10 repairs. This measures the constrained decision interface. [Summary](results/escalation-ac-two-seed-summary.json) · [Call and outcome records](results/escalation-ac-two-seed.json)
 
 On Qwen CPU, replay-selected routing and fixed lookup both verified 24/24. The selected route used 36 answer-path calls versus 48 for fixed lookup. First visible response p50/p95 was 0.46/7.20 seconds versus 0.62/7.73 seconds. All 24 foreground-contention trials observed overlapping requests. Fresh fixed and adaptive screening each verified 6/8. There were two seeds for each family and condition. Keep the production Gemma policy fixed. The Qwen finding concerns the measured fixture routes on that specific CPU model. [Matched uncertainty by family](results/escalation-ac-two-seed.json) · [Wall-clock receipt](results/escalation-ac-two-seed-timing.json)
+
+### Attended desktop checks
+
+On a disposable profile with test data, run `python3 qualification/device_pass.py --build <version> --output <new-report.json>`
+on each physical target. Record a pass only for behavior actually observed. The report contains platform, build and outcomes.
+Exit 1 indicates a failed check and exit 2 means incomplete coverage. Keep reports separate from simulated test runs.

@@ -112,3 +112,26 @@ def redact(img: Image.Image, lines: list[dict]) -> tuple[Image.Image, str, int]:
             t = t[:s] + f"[redacted {kind}]" + t[e:]
         texts.append(t)
     return img, "\n".join(texts), count
+
+
+# Clipboard copies often lack the "password:" prefix that appears in a screenshot.
+# Keep this stricter policy local to the clipboard to avoid masking invoice IDs in documents.
+def unsafe_copy(text: str) -> bool:
+    if PRIVATE_KEY.search(text):
+        return True
+    for line in text.splitlines():
+        if find(line):
+            return True
+        s = line.strip()
+        if re.fullmatch(r"(?:\d[ -]?){4,8}", s):
+            return True
+        if re.search(r"(?i)\b(?:otp|verification code|security code|one.time (?:code|password)|backup code|recovery code)\b\W{0,12}[a-z\d-]{4,}", s):
+            return True
+        if re.fullmatch(r"(?:[A-Za-z0-9]{4,8}[- ]){2,11}[A-Za-z0-9]{4,8}", s) and sum(c.isdigit() for c in s) >= 3:
+            return True
+        if not 8 <= len(s) <= 160 or any(ch.isspace() for ch in s) or "://" in s:
+            continue
+        kinds = sum(bool(re.search(pattern, s)) for pattern in (r"[A-Z]", r"[a-z]", r"\d", r"[^\w]|_"))
+        if kinds == 4 or (kinds == 3 and len(s) >= 12 and len(set(s)) >= 8 and "." not in s):
+            return True
+    return False

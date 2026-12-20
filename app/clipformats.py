@@ -22,7 +22,7 @@ def _safe_text(text):
 
 def _screen(text):
     import redact
-    if redact.PRIVATE_KEY.search(text) or any(redact.find(line) for line in text.splitlines()):
+    if redact.unsafe_copy(text):
         raise _Skipped("sensitive content")
 
 

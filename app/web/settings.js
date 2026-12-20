@@ -49,7 +49,7 @@ async function showPrefs() {
   if (!p) {
     const mac = nativeMac ? await api("/api/hub/prefs").catch(() => null) : null;
     if (revision !== navRevision) return;
-    const check = `<div class="prefs"><div class="pref"><span>${TH("Check your global shortcut and double-tap Command.")}</span>
+    const check = `<div class="prefs"><div class="pref"><span>${TH("Test the main shortcut, double-tap Command and hold to talk.")}</span>
       <button type="button" class="btn" id="prefShortcutKey">${TH("Check shortcuts…")}</button></div></div>`;
     const shortcuts = !nativeMac ? "" : mac?.platform === "macos" ? macShortcutEditor(mac) + check + windowSnapSection(true, mac)
       : `<h3>${TH("Keyboard shortcuts")}</h3>${check}`;

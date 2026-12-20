@@ -35,6 +35,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private static let checkupShownPreference = "PermissionsCheckupShown"
     private var overlay: OverlayController?
     private(set) var client: HubClient?
+    private weak var shortcutTest: NSTextField?
+    private var testedShortcuts = Set<String>()
+    private func testing(_ key: String) -> Bool {
+        guard let label = shortcutTest else { return false }
+        testedShortcuts.insert(key)
+        label.stringValue = "Detected  " + testedShortcuts.sorted().joined(separator: "  ·  ")
+        return true
+    }
     private var hotKey: GlobalHotKey?
     private var commandTapShortcut: GlobalCommandTap?
     private var snippets: SnippetExpander?
@@ -1098,6 +1106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         hotkeySpec = HotkeySpec.fromConfig(data: config)
         hotKey = GlobalHotKey(hotkeySpec) { [weak self] in
             MainActor.assumeIsolated {
+                if self?.testing("Main shortcut") == true { return }
                 // With Active Overlay on, the Capy shortcut opens its panel about the window under the pointer, unless
                 // the hub is up and focused: then it closes the hub, as it does without Active Overlay.
                 let hubFocused = self?.overlay?.isInFront ?? false
@@ -1334,7 +1343,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         if let tap = commandTapShortcut {
             if doubleTap {
-                tap.onDoubleTap = { [weak self] in self?.overlay?.toggle() }
+                tap.onDoubleTap = { [weak self] in
+                    if self?.testing("Double ⌘") != true { self?.overlay?.toggle() }
+                }
             } else {
                 tap.onDoubleTap = nil
             }
@@ -1359,6 +1370,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     private func voiceHold(_ event: CommandHoldGesture.Output) {
+        if shortcutTest != nil {
+            if event == .began { _ = testing("Hold ⌘") }
+            return
+        }
         switch event {
         case .began: voiceMode?.begin()
         case .ended: voiceMode?.finish()
@@ -1423,7 +1438,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         if command == .needsPermission {
             alert.addButton(withTitle: "Open Input Monitoring")
         }
-        if alert.runModal() == .alertSecondButtonReturn { requestCommandTapPermission() }
+        let feedback = NSTextField(wrappingLabelWithString:
+            "Try any ready shortcut now. Capy will show it here without opening the overlay or using the microphone.")
+        feedback.frame = NSRect(x: 0, y: 0, width: 320, height: 55)
+        feedback.setAccessibilityLabel("Detected shortcuts")
+        alert.accessoryView = feedback
+        testedShortcuts.removeAll()
+        shortcutTest = feedback
+        let choice = alert.runModal()
+        shortcutTest = nil
+        testedShortcuts.removeAll()
+        if choice == .alertSecondButtonReturn { requestCommandTapPermission() }
     }
 
     @objc private func requestCommandTapPermission() {

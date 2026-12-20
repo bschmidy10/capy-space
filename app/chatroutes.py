@@ -9,6 +9,8 @@ import json
 import re
 import time
 
+import privacy_session
+
 NOT_HANDLED = object()
 
 
@@ -178,7 +180,9 @@ def post(h, c, u, body, env, app):
         has_image = isinstance(last, list) and any(p.get("type") == "image_url" for p in last)
         q = (" ".join(p.get("text", "") for p in last if p.get("type") == "text") if isinstance(last, list) else str(last)).strip()[:1000]
         force, deep = bool(body.get("web")), bool(body.get("deep"))
-        temporary = body.get("temporary") is True
+        state = getattr(env, "state", None)
+        epoch = privacy_session.stamp(state)
+        temporary = body.get("temporary") is True or bool(privacy_session.until(state))
         h.send_response(200)
         h.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
         h.send_header("Cache-Control", "no-store")
@@ -282,17 +286,20 @@ def post(h, c, u, body, env, app):
             except OSError:
                 pass
         finally:
-            if q and not temporary and not info and not mc and not has_image and env.cfg.get("capy_memory", True) and env.cfg.get("capy_learn", True):
+            if q and not temporary and privacy_session.permitted(state, epoch) and not info and not mc and not has_image and env.cfg.get("capy_memory", True) and env.cfg.get("capy_learn", True):
                 try:  # anything durable you said about yourself -> a visible, undoable note (Gemma, NPU)
                     import capymem
-                    learned = capymem.learn(q, lambda p: app.llm_once(env.cfg, p))
+                    def extract(prompt):
+                        response = app.llm_once(env.cfg, prompt)
+                        return response if privacy_session.permitted(state, epoch) else ""
+                    learned = capymem.learn(q, extract)
                     if learned:
                         emit({"memory": {"learned": [{"id": i["id"], "text": i["text"]} for i in learned]}})
                 except (ConnectionError, OSError):
                     pass
                 except Exception:
                     app.log.exception("memory learn")
-            if q and not temporary:  # the encrypted question log SIM learns from (and what 👍 / 👎 refer to)
+            if q and not temporary and privacy_session.permitted(state, epoch):  # the encrypted question log SIM learns from (and what 👍 / 👎 refer to)
                 try:
                     import sim
                     tid = sim.trace(q, (info or {}).get("kind") or "chat", (info or {}).get("intent"),

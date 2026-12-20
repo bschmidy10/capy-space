@@ -197,7 +197,7 @@ class ClipWatcher:
                 return
             if text:
                 import redact
-                if redact.PRIVATE_KEY.search(text) or any(redact.find(line) for line in text.splitlines()):
+                if redact.unsafe_copy(text):
                     self.skipped = "sensitive content"
                     return
             if "public.file-url" not in types:

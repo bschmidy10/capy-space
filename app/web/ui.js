@@ -948,6 +948,17 @@ if (OVERLAY) {
   });
   window.chrome.webview.addEventListener("message", async (e) => {
     const m = e.data || {};
+    if (hasNativeWindow && m.type === "recover-draft") {
+      const revision = handoff;
+      const status = await api("/api/status").catch(() => null);
+      const input = document.getElementById("hubq");
+      if (revision === handoff && status?.lock?.locked === false && !status.private_until &&
+          input && !input.value && !hub.temporary && !hub.image && !hub.chat.length && typeof m.text === "string") {
+        input.value = m.text;
+        input.dispatchEvent(new Event("input", {bubbles:true}));
+      }
+      return;
+    }
     if (hasNativeWindow && m.type === "appearance") {
       applyHostAppearance(m);
       return;
@@ -1031,6 +1042,6 @@ document.addEventListener("focusin", (e) => { if (e.target?.id === "hubq") prepa
 // Opening the panel with its shortcut usually means a question about the window underneath: the server starts reading
 // that window now (in memory only, for at most 20 seconds), so "Use window" answers don't wait for the screen read.
 function readWindowAhead() {
-  if (typeof hub !== "undefined" && hub.temporary) return;
+  if (window.capyPrivate || (typeof hub !== "undefined" && hub.temporary)) return;
   if (typeof api === "function") api("/api/context/prefetch", {}).catch(() => {});
 }

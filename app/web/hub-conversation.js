@@ -65,13 +65,13 @@ function mountWindowContext(composer, revision) {
   }
   async function suggest() {
     const request = ++suggesting;
-    if (!capyOnScreen() || signal.aborted || hub.temporary) return;
+    if (!capyOnScreen() || signal.aborted || hub.temporary || window.capyPrivate) return;
     let result = null;
     try {  // _fetch: a locked Capy suggests nothing rather than asking to unlock
       const r = await _fetch("/api/context/window", {cache:"no-store", headers:{"X-MyRecall":"1"}});
       result = r.ok ? await r.json() : null;
     } catch { /* no suggestion */ }
-    if (request !== suggesting || signal.aborted || !composer.isConnected || !capyOnScreen() || hub.temporary) return;
+    if (request !== suggesting || signal.aborted || !composer.isConnected || !capyOnScreen() || hub.temporary || window.capyPrivate) return;
     if (chatUnlocked === false && result?.source) return;
     // One preview supplies both the chip and the welcome card. Never retain the old single-use source.
     home.querySelector("#firstRun")?.remove();

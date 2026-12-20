@@ -205,6 +205,11 @@ function displayHistoryStatus(status) {
       dotClass = "dot rec";
     }
   }
+  if (status?.private_until) {
+    label = T("Private mode");
+    explanation = T("Screen history, clipboard capture and automatic learning are paused.");
+    dotClass = "dot paused";
+  }
   const button = $("#status"), dot = button.querySelector(".dot"), caption = button.lastElementChild;
   // Keep the focused button and its children stable across identical polling results.
   if (dot.className !== dotClass) dot.className = dotClass;
@@ -225,7 +230,15 @@ function displayHistoryStatus(status) {
   }
   saved.hidden = !status;
   $("#historyPrivacySettings").hidden = mode !== "permission" || window.chrome?.webview?.platform !== "macos";
-  $("#toggle").hidden = mode === "permission" && status.paused;
+  $("#toggle").hidden = !!status?.private_until || (mode === "permission" && status.paused);
+  if (status && $("#privateToggle")) {
+    const end = status.private_until || 0;
+    window.capyPrivate = !!end;
+    $("#privateToggle").textContent = end ? T("End private mode") : T("Start private mode");
+    $("#privateDuration").disabled = !!end;
+    $("#privateStatus").textContent = end > 0 ? T("Until {time}", {time:new Date(end * 1000).toLocaleTimeString()}) :
+      end ? T("On until you turn it off") : T("Shortcut inside Capy · Control + Shift + P");
+  }
   $("#toggle").disabled = !status || ((status.capture_available === false || mode === "settings")
     && (mode !== "permission" || status.paused));
 }
@@ -254,6 +267,10 @@ async function refreshStatus() {
       }
     }
     if (momentCheck === momentStatusVersion) {
+      window.capyUnlocked = s.lock?.locked === false;
+      if (!window.capyUnlocked || s.private_until) {
+        if (window.chrome?.webview?.platform === "macos") window.chrome.webview.postMessage("draft:");
+      }
       setMomentAccess(s.lock?.locked === false);
       window.syncCapyChatAccess?.(s.lock?.locked === false);
     }
@@ -389,6 +406,51 @@ $("#toggle").addEventListener("click", async () => {
   } catch (error) {
     feedback.textContent = error.message || T("Couldn’t change screen history.");
   }
+});
+let changingPrivacy = false;
+async function changePrivateMode() {
+  if (changingPrivacy) return;
+  changingPrivacy = true;
+  const feedback = $("#historyControlFeedback");
+  try {
+    const active = window.capyPrivate;
+    const result = await api(active ? "/api/privacy/resume" : "/api/privacy/start",
+      active ? {} : {minutes:Number($("#privateDuration").value)});
+    window.capyPrivate = !!result.private_until;
+    feedback.textContent = window.capyPrivate ? T("Private mode is on.") : T("Previous capture settings restored.");
+    await refreshStatus();
+    if (window.capyPrivate) {
+      window.dispatchEvent(new Event("capy-private-start"));
+    }
+  } catch (error) { feedback.textContent = error.message || T("Check privacy settings and try again."); }
+  finally { changingPrivacy = false; }
+}
+$("#privateToggle")?.addEventListener("click", changePrivateMode);
+document.addEventListener("keydown", event => {
+  if (event.defaultPrevented || event.isComposing || !event.ctrlKey || !event.shiftKey ||
+      event.metaKey || event.altKey || event.code !== "KeyP" || document.querySelector("dialog[open]")) return;
+  event.preventDefault();
+  if (!event.repeat) changePrivateMode();
+});
+$("#forgetHour")?.addEventListener("click", async () => {
+  const feedback = $("#historyControlFeedback");
+  try {
+    const {counts:c, token, end} = await api("/api/privacy/preview", {});
+    const names = {moments:"Screen snapshots", copies:"Unpinned copies", bin:"Recently deleted snapshots and clips",
+      memories:"Automatically learned memories", promises:"Promises from screen history", traces:"Answer logs and linked feedback"};
+    if (!Object.values(c).some(Boolean)) { feedback.textContent = T("Nothing to forget in the last hour."); return; }
+    const rows = Object.entries(names).map(([k, label]) => T(label) + " · " + c[k]).join("\n");
+    const period = [end - 3600, end].map(t => new Date(t * 1000).toLocaleTimeString()).join(" – ");
+    if (!confirm(T("Permanently forget this hour?") + "\n" + period + "\n\n" + rows + "\n\n" +
+      T("Includes matching search entries. Pinned copies, saved chats, explicit memories, meetings, backups, files and the system clipboard stay in place. This cannot be undone."))) return;
+    await api("/api/privacy/forget", {token});
+    closeViewer();
+    window.hideClipboard?.();
+    window.syncCapyChatAccess?.(false, true);
+    if (typeof showHome === "function") await showHome(null, true);
+    feedback.textContent = T("Removed the reviewed items.");
+    await refreshStatus();
+  } catch (error) { feedback.textContent = error.message || T("Review the last hour again."); }
 });
 $("#menuBtn").addEventListener("click", () => $("#menu").classList.toggle("open"));
 $("#lockBtn").addEventListener("click", async () => {
