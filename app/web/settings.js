@@ -969,12 +969,17 @@ function wireClearHistory() {
   };
   input.addEventListener("input", () => { go.disabled = input.value !== "DELETE"; });
   $("#clearHistoryCancel").addEventListener("click", () => dialog.close());
-  dialog.addEventListener("close", () => { if (!busy) pending?.opener?.focus(); });
+  // showModal restores the opener synchronously. A queued close event can land
+  // after the user has already focused a different history button.
+  dialog.addEventListener("close", () => {
+    if (!dialog.open && !busy && document.activeElement === document.body) pending?.opener?.focus();
+  });
   $("#clearScreen").addEventListener("click", e => open("screen", $("#clearScreenRange").value, e.currentTarget));
   $("#clearClips").addEventListener("click", e => open("clips", $("#clearClipScope").value, e.currentTarget));
   go.addEventListener("click", async () => {
     const job = pending;
-    if (!job || busy || (job.plan.typed && input.value !== "DELETE")) return;
+    if (!dialog.open || !job || busy || (job.plan.typed && input.value !== "DELETE")) return;
+    pending = null;
     busy = true;
     dialog.close();
     status.textContent = job.kind === "screen" ? T("Clearing screen history…") : T("Clearing clipboard history…");
