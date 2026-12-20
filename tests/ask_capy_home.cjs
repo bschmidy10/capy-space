@@ -101,7 +101,7 @@ const TODAY = now => ({
   moments: [{id:41, ts:now - 300, app:"Figma", title:"Overlay home"}, {id:40, ts:now - 2400, app:"Mail", title:"Re: Offsite plans"}],
 });
 
-async function open(browser, options) {
+async function open(browser, options = {}) {
   const context = await browser.newContext({offline:true, serviceWorkers:"block", viewport:{width:1512, height:940}});
   const page = await context.newPage(), errors = [];
   page.setDefaultTimeout(4000);
