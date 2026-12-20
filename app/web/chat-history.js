@@ -63,7 +63,7 @@ function chatAge(ts) {
   return d.toLocaleDateString([], {month:"short", day:"numeric"});
 }
 
-function mountChatHistory(home, revision) {
+function mountChatHistory(home, revision, signal) {
   if (!home || home.querySelector("#chatHistory")) return;
   const aside = document.createElement("aside");
   aside.id = "chatHistory";
@@ -106,7 +106,8 @@ function mountChatHistory(home, revision) {
   const observer = new ResizeObserver(() => requestAnimationFrame(layout));
   observer.observe(home);
   const inspector = $("#chatDetails");
-  if (inspector) new MutationObserver(() => alive() && layout()).observe(inspector, {attributes:true, attributeFilter:["open"]});
+  const inspectorObserver = new MutationObserver(() => alive() && layout());
+  if (inspector) inspectorObserver.observe(inspector, {attributes:true, attributeFilter:["open"]});
   function setOpen(value, focus = true) {
     if (docked) localStorage.setItem(CHAT_HISTORY_PREF, value ? "open" : "closed");
     else drawerOpen = value;
@@ -126,7 +127,7 @@ function mountChatHistory(home, revision) {
   document.addEventListener("pointerdown", event => {
     if (!alive() || docked || !drawerOpen || aside.contains(event.target) || toggle?.contains(event.target)) return;
     setOpen(false, false);
-  }, {capture:true});
+  }, {capture:true, signal});
   layout();
 
   // ---- the list
@@ -161,6 +162,8 @@ function mountChatHistory(home, revision) {
     if (focused) lists.querySelector(`[data-chat-open="${CSS.escape(focused)}"]`)?.focus({preventScroll:true});
   }
   async function load() {
+    if (!alive()) return;
+    if (chatUnlocked === false) return hideChatHistory();
     const version = ++chatHistory.load, query = search.value.trim();
     try {
       const rows = await quietApi("/api/chat-archive" + (query ? "?q=" + encodeURIComponent(query) : ""));
@@ -179,6 +182,11 @@ function mountChatHistory(home, revision) {
   aside.reload = load;
   aside.redraw = draw;
   let typing = 0;
+  signal.addEventListener("abort", () => {
+    observer.disconnect();
+    inspectorObserver.disconnect();
+    clearTimeout(typing);
+  }, {once:true});
   search.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(load, 200); });
   load();
 
@@ -279,5 +287,11 @@ function mountChatHistory(home, revision) {
   };
 }
 
+function hideChatHistory() {
+  ++chatHistory.load;
+  chatHistory.rows = [];
+  chatHistory.locked = true;
+  redrawChatHistory();
+}
 function refreshChatHistory() { $("#chatHistory")?.reload?.(); }
 function redrawChatHistory() { $("#chatHistory")?.redraw?.(); }

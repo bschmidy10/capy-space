@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from urllib.parse import urlparse
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
@@ -51,6 +52,16 @@ class HistoryFilterTests(unittest.TestCase):
         self.assertEqual(columns.count("site"), 1)
         self.mr.init_db()
         self.assertEqual([row[1] for row in self.db.execute("PRAGMA table_info(frames)")].count("site"), 1)
+
+    def test_website_suggestions_require_unlock_and_a_history_connection(self):
+        path = "/api/history/sites"
+        self.assertTrue(self.mr.LOCKED_PATHS.match(path))
+        self.assertTrue(history.private_get(path))
+        handler = Mock()
+        handler._json = lambda body: body
+        with patch("getroutes.time.time", return_value=START + 91 * DAY):
+            sites = getroutes.get(handler, self.db, urlparse(path), {}, Mock(), self.mr)
+        self.assertEqual(sites, ["notgithub.com", "mail.google.com", "docs.github.com"])
 
     def test_search_narrows_by_app_website_and_dates(self):
         self.assertEqual(sorted(self.search()), [1, 2, 3, 4, 5])

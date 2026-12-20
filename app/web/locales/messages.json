@@ -1482,6 +1482,11 @@
     "ui.js"
    ]
   },
+  "Close side panel": {
+   "where": [
+    "ui.js"
+   ]
+  },
   "Close snapshot": {
    "where": [
     "index.html"
@@ -2715,11 +2720,6 @@
     "index.html"
    ]
   },
-  "Find a page or tool from the Go to menu. Use back and forward to revisit workspaces.": {
-   "where": [
-    "features.js"
-   ]
-  },
   "Find a person": {
    "where": [
     "organize.js"
@@ -3050,17 +3050,7 @@
     "hub.js"
    ]
   },
-  "Image Creator on Mac": {
-   "where": [
-    "features.js"
-   ]
-  },
   "Image description as plain text": {
-   "where": [
-    "features.js"
-   ]
-  },
-  "Image generation retries on CPU when Metal can’t start.": {
    "where": [
     "features.js"
    ]
@@ -3444,6 +3434,7 @@
   },
   "Loading…": {
    "where": [
+    "overlay-home.js",
     "settings.js"
    ]
   },
@@ -5426,6 +5417,11 @@
     "organize.js"
    ]
   },
+  "Reopening the overlay refreshes Today, recent copies and the current window. Locking Capy clears private previews.": {
+   "where": [
+    "features.js"
+   ]
+  },
   "Replace client key": {
    "where": [
     "shieldclient.js"
@@ -5562,6 +5558,11 @@
     "capyshield.js"
    ]
   },
+  "Return to overlay": {
+   "where": [
+    "ui.js"
+   ]
+  },
   "Review and approve steps for a desktop task.": {
    "where": [
     "index.html"
@@ -5585,11 +5586,6 @@
   "Review model": {
    "where": [
     "settings.js"
-   ]
-  },
-  "Review the current window’s name and choose Use window before sending a question.": {
-   "where": [
-    "features.js"
    ]
   },
   "Review the recipient and outgoing content below.": {
@@ -5959,6 +5955,7 @@
   },
   "Search": {
    "where": [
+    "features.js",
     "index.html"
    ]
   },
@@ -6096,8 +6093,13 @@
   },
   "Search your screen history… (Ctrl+K)": {
    "where": [
-    "app-status.js",
-    "index.html"
+    "index.html",
+    "ui.js"
+   ]
+  },
+  "Search your screen history… (⌘K)": {
+   "where": [
+    "ui.js"
    ]
   },
   "Searched": {
@@ -6714,11 +6716,6 @@
     "meetings.js"
    ]
   },
-  "Switch between overlay and native window": {
-   "where": [
-    "ui.js"
-   ]
-  },
   "Switch between overlay and window": {
    "where": [
     "index.html"
@@ -6777,6 +6774,7 @@
   },
   "Temporary chat": {
    "where": [
+    "features.js",
     "hub.js"
    ]
   },
@@ -6908,6 +6906,11 @@
   "The request failed.": {
    "where": [
     "hub.js"
+   ]
+  },
+  "The search shortcut now focuses Meeting notes, Snippets and Plugins. Website suggestions are back in Screen history and Settings.": {
+   "where": [
+    "features.js"
    ]
   },
   "The self-improvement record includes your questions, so it's locked.": {
@@ -7159,7 +7162,7 @@
     "snippets.js"
    ]
   },
-  "Type a question or use the microphone to dictate. Select Window to add an open window as a source.": {
+  "Type a question or use the microphone to dictate. Choose Add current window to review a window before including it.": {
    "where": [
     "features.js"
    ]
@@ -7309,6 +7312,11 @@
   "Unlock Capy to see recent meetings and copies.": {
    "where": [
     "hub.js"
+   ]
+  },
+  "Unlock Capy to see what you copied.": {
+   "where": [
+    "overlay-home.js"
    ]
   },
   "Unlock Capy to see your meetings, promises and recent moments.": {
@@ -7757,11 +7765,6 @@
     "settings.js"
    ]
   },
-  "Window context": {
-   "where": [
-    "features.js"
-   ]
-  },
   "Window context is unavailable right now.": {
    "where": [
     "first-run.js"
@@ -7795,6 +7798,11 @@
   "Window source": {
    "where": [
     "hub-conversation.js"
+   ]
+  },
+  "Window suggestions disappear when you start a temporary chat.": {
+   "where": [
+    "features.js"
    ]
   },
   "Window switcher": {

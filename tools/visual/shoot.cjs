@@ -43,6 +43,8 @@ const FIXTURES = {
     {id:3, kind:"text", text:"Quarterly review moved to Thursday 10:00", app:"Mail", ts:DAY - 120, pinned:true},
     {id:2, kind:"text", text:"https://example.com/roadmap", app:"Safari", ts:DAY - 900},
     {id:1, kind:"text", text:"npm run build -- --watch", app:"Terminal", ts:DAY - 3600}],
+  "/api/utilities/plugins/status": {plugins:[], providers:[], protection:{healthy:true, enabled:true},
+    local_plugins:[{id:"quote-compare", label:"Compare quotes", description:"Compare two quotes on this device."}]},
   "/api/meetings": [
     {id:"m1", title:"Design review", started:DAY - 7200, duration:1820, summary:"Agreed on the new home layout.", actions:2},
     {id:"m2", title:"Weekly planning", started:DAY - 90000, duration:2400, summary:"Sprint goals and owners.", actions:4}],
@@ -60,6 +62,9 @@ const FIXTURES = {
   "/api/context/window": {source:"s".repeat(32), app:"Safari", title:"Roadmap – Example"},
 };
 
+FIXTURES["/api/clips/manager"] = {items:FIXTURES["/api/clips"], more:false,
+  capture:{history:true, images:true, media:true, paused:false, listening:true}};
+
 function fixtureScript({fixtures, frozen, firstRun}) {
   const RealDate = Date;
   class FixedDate extends RealDate {
@@ -69,7 +74,7 @@ function fixtureScript({fixtures, frozen, firstRun}) {
   window.Date = FixedDate;
   Math.random = (() => { let seed = 7; return () => (seed = (seed * 16807) % 2147483647) / 2147483647; })();
   if (!firstRun) localStorage.setItem("capy.firstRunDone", "1");
-  localStorage.mrSeen = "workspace-navigation";
+  localStorage.mrSeen = "overlay-privacy-refresh";
   window.visualFixture = {requests:[]};
   window.fetch = async (input, init = {}) => {
     const pathname = new URL(input, location.href).pathname, method = init.method || "GET";
@@ -114,6 +119,9 @@ const STILL = `*, *::before, *::after { animation: none !important; transition: 
             await page.locator("#hubq").waitFor();
             await page.evaluate(t => applyTheme(t), theme);
             if (destination !== "home") await page.evaluate(id => openShellDestination(id), destination);
+            // These pages handle failures internally. A screenshot of their retry screen isn't a pass.
+            if (destination === "clipboard") await page.locator(".cl-row[data-clip]").first().waitFor({state:"attached"});
+            if (destination === "capyplugins") await page.locator("#plugin-search").waitFor();
             await page.addStyleTag({content:STILL});
             await page.evaluate(() => document.activeElement?.blur?.());
             await page.waitForLoadState("networkidle").catch(() => {});

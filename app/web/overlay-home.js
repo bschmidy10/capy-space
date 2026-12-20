@@ -20,15 +20,16 @@ const OVERLAY_TOOLS = [
 ];
 const OVERLAY_TOOL_LIMIT = 5;
 
-function mountOverlayDashboard(home, revision) {
+function mountOverlayDashboard(home, revision, signal) {
   if (!home || !document.body.classList.contains("overlay")) return;
   const mac = window.chrome?.webview?.platform === "macos";
-  const alive = () => home.isConnected && navRevision === revision;
+  const alive = () => home.isConnected && navRevision === revision && !signal.aborted;
+  const dateLabel = () => new Date().toLocaleDateString([], {weekday:"long", month:"long", day:"numeric"});
   const dash = document.createElement("div");
   dash.className = "ov-dash";
   dash.innerHTML = `<section class="ov-row ov-today" aria-labelledby="ov-today-title">
       <div class="ov-row-head"><h2 id="ov-today-title">${TH("Today")}</h2>
-        <span class="ov-today-date">${esc(new Date().toLocaleDateString([], {weekday:"long", month:"long", day:"numeric"}))}</span></div>
+        <span class="ov-today-date">${esc(dateLabel())}</span></div>
       <div class="ov-ask" role="group" aria-label="${TH("Suggested questions")}"></div>
       <div class="ov-today-grid"><p class="ov-empty">${TH("Loading your day…")}</p></div></section>
     <section class="ov-row" aria-labelledby="ov-tools-title">
@@ -43,13 +44,21 @@ function mountOverlayDashboard(home, revision) {
   const anchor = home.querySelector("#homeRecent");
   if (anchor) anchor.after(dash); else home.append(dash);
   const status = dash.querySelector(".ov-status");
-  const say = text => { status.textContent = ""; requestAnimationFrame(() => { status.textContent = text; }); };
+  // A retained overlay can outlive its unlock grant. Only the latest visible, unlocked
+  // dashboard may publish previews, including late JSON, copy responses and announcements.
+  let access = null, version = 0;
+  const current = request => alive() && request === version && access === true && capyOnScreen();
+  const say = text => {
+    const request = version;
+    status.textContent = "";
+    requestAnimationFrame(() => { if (alive() && request === version) status.textContent = text; });
+  };
 
   // ---- Today
   const today = dash.querySelector(".ov-today"), asks = today.querySelector(".ov-ask"), day = today.querySelector(".ov-today-grid");
   let windowShown = null, todayData = null;
   function drawAsks() {
-    const list = overlaySuggestions(windowShown, todayData);
+    const list = hub.temporary ? [] : overlaySuggestions(windowShown, todayData);
     asks.hidden = !list.length;
     asks.innerHTML = list.map(q => `<button type="button" class="ov-chip" data-ov-ask="${esc(q.text)}"${q.window ? " data-ov-window" : ""}>
       ${icon(q.window ? "screen" : q.icon || "spark")}<span>${esc(q.text)}</span></button>`).join("");
@@ -59,7 +68,7 @@ function mountOverlayDashboard(home, revision) {
     windowShown = event.detail;
     drawAsks();
   };
-  window.addEventListener("capy-window-suggestion", onWindow);
+  window.addEventListener("capy-window-suggestion", onWindow, {signal});
   drawAsks();
   asks.addEventListener("click", event => {
     const button = event.target.closest("[data-ov-ask]");
@@ -115,21 +124,23 @@ function mountOverlayDashboard(home, revision) {
     day.innerHTML = parts.length ? parts.join("") :
       `<p class="ov-empty">${TH("Nothing coming up. Meetings, promises and what you worked on show up here.")}</p>`;
   }
-  async function loadToday() {
+  async function loadToday(request) {
+    let data = null;
     try {
       const r = await _fetch("/api/today", {cache:"no-store", headers:{"X-MyRecall":"1"}});  // locked: no unlock sheet
-      if (!alive()) return;
-      todayData = r.status === 423 ? {locked:true} : r.ok ? await r.json() : null;
-    } catch { todayData = null; }
-    if (!alive()) return;
+      if (!current(request)) return;
+      if (r.status === 423) return window.syncCapyChatAccess(false);
+      if (r.ok) data = await r.json();
+    } catch { /* show the unavailable state */ }
+    if (!current(request)) return;
+    todayData = data;
     drawToday();
     drawAsks();
   }
-  loadToday();
   day.addEventListener("click", async event => {
     if (event.target.closest("[data-ov-unlock]")) {
       try { await requireUnlock(); } catch { return; }
-      if (alive()) loadToday();
+      // requireUnlock refreshes status, which reloads both sections on success.
       return;
     }
     if (event.target.closest("[data-ov-meeting]")) { openShellDestination("meetings"); return; }
@@ -177,15 +188,16 @@ function mountOverlayDashboard(home, revision) {
   const bridge = window.chrome?.webview;
   const onHost = e => {
     if (!alive()) { bridge.removeEventListener("message", onHost); return; }
+    // The shell checks access on every show, even when it keeps the same composer.
+    if (e.data?.type === "hide" || e.data?.type === "show") dash.syncAccess(null);
     if (e.data?.type === "tool-states" && typeof e.data.captions === "boolean" && e.data.captions !== captionsOn) {
       captionsOn = e.data.captions;
       drawTiles();
     }
   };
-  if (mac) {
-    bridge.addEventListener("message", onHost);
-    bridge.postMessage("tool-states");
-  }
+  bridge?.addEventListener("message", onHost);
+  signal.addEventListener("abort", () => bridge?.removeEventListener("message", onHost), {once:true});
+  if (mac) bridge.postMessage("tool-states");
 
   async function openToolbox(id) {
     try {
@@ -248,36 +260,60 @@ function mountOverlayDashboard(home, revision) {
         {className:"ov-thumb ov-glyph", innerHTML:icon("create")})), {once:true});
     }
   }
-  (async () => {
+  async function loadClips(request) {
     try {
-      const state = await api("/api/status").catch(() => null);
-      if (!alive()) return;
-      if (state?.lock?.locked) {
-        clips.innerHTML = `<li class="ov-empty">Unlock Capy to see what you copied.</li>`;
-        return;
-      }
-      const r = await fetch("/api/clips/manager?limit=4", {cache:"no-store"});
+      const r = await _fetch("/api/clips/manager?limit=4", {cache:"no-store", headers:{"X-MyRecall":"1"}});
+      if (!current(request)) return;
+      if (r.status === 423) return window.syncCapyChatAccess(false);
       if (!r.ok) throw Error();
       const data = await r.json();
-      if (!alive()) return;
+      if (!current(request)) return;
       clipRows = Array.isArray(data.items) ? data.items : [];
       drawClips();
-    } catch { if (alive()) clips.innerHTML = `<li class="ov-empty">Recent copies couldn’t be loaded.</li>`; }
-  })();
+    } catch { if (current(request)) clips.innerHTML = `<li class="ov-empty">Recent copies couldn’t be loaded.</li>`; }
+  }
+  dash.syncAccess = unlocked => {
+    if (!alive()) return;
+    if (!capyOnScreen()) unlocked = null;
+    if (unlocked === access) return;
+    access = unlocked;
+    const request = ++version;
+    status.textContent = "";
+    todayData = access === false ? {locked:true} : null;
+    clipRows = [];
+    if (access === false) {
+      drawToday();
+      clips.innerHTML = `<li class="ov-empty">${TH("Unlock Capy to see what you copied.")}</li>`;
+    } else {
+      day.innerHTML = `<p class="ov-empty">${TH("Loading your day…")}</p>`;
+      clips.innerHTML = `<li class="ov-empty">${TH("Loading…")}</li>`;
+    }
+    drawAsks();
+    if (access !== true) return;
+    dash.querySelector(".ov-today-date").textContent = dateLabel();
+    loadToday(request);
+    loadClips(request);
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) dash.syncAccess(null);
+    else if (capyOnScreen()) refreshStatus();
+  }, {signal});
+  if (capyOnScreen()) refreshStatus();
   clips.addEventListener("click", async e => {
     const button = e.target.closest("[data-ov-clip]");
     if (!button) return;
+    const request = version;
     const row = clipRows.find(r => String(r.id) === button.dataset.ovClip);
     try {
       const r = await fetch(`/api/clips/${encodeURIComponent(button.dataset.ovClip)}/copy`, {method:"POST",
         headers:{"Content-Type":"application/json", "X-MyRecall":"1"}, body:JSON.stringify({plain:false})});
       const result = await r.json().catch(() => ({}));
       if (!r.ok || result.error || result.ok === false) throw Error();
-      if (!alive()) return;
+      if (!current(request)) return;
       button.classList.add("copied");
       setTimeout(() => button.classList.remove("copied"), 1400);
       say(`${row ? clipLabel(row) : "Item"} copied. Paste it with ${mac ? "⌘V" : "Ctrl+V"}.`);
-    } catch { if (alive()) say("That copy couldn’t be restored."); }
+    } catch { if (current(request)) say("That copy couldn’t be restored."); }
   });
 
   dash.addEventListener("click", e => {

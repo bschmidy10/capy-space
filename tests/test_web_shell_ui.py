@@ -281,12 +281,15 @@ async function checkOverlayConversation(page, shot) {
   // miss its undock event, then reopen at full size. The old panel must not cover the page.
   await page.setViewportSize({width:420,height:860});
   await page.evaluate(() => fixture.receive({type:"appearance", presentation:"side-panel", panel:true, window:false}));
+  assert.equal(await el("#ovclose").getAttribute("title"), "Close side panel");
+  assert.equal(await el("#ovclose").getAttribute("aria-label"), "Close side panel");
   await el("#chatMore").click();
   await el("#chatMoreMenu:popover-open").waitFor();
   await hide();
   await page.setViewportSize({width:1512,height:940});
   await home();
   await el(".ov-dash").waitFor();
+  assert.equal(await el("#ovclose").getAttribute("title"), "Close overlay (Esc)");
   assert.equal(await el(":popover-open, dialog:modal, body.mac-side-panel, body.overlay-hidden").count(), 0);
   assert.equal(await el("#ovdock").getAttribute("aria-pressed"), "false");
   assert.equal(await focus(), "hubq");
@@ -1075,7 +1078,7 @@ async function checkHistoryStatus(page, proof) {
       assert.equal(await page.evaluate(()=>second),true);assert.equal(await el(".lockov").count(),0);
     } else if (scenario === "mac-workspace") {
       await page.getByRole("button",{name:"Open as window",exact:true}).press("Enter");
-      assert.equal(await page.locator("#ovpop").getAttribute("title"),"Switch between overlay and native window");
+      assert.equal(await page.locator("#ovpop").getAttribute("title"),"Open as window");
       assert.deepEqual(await page.evaluate(()=>fixture.host),["toggle-workspace"]);
       await page.evaluate(()=>showTools());
       const catalog = el(".tools-catalog");
@@ -1099,6 +1102,8 @@ async function checkHistoryStatus(page, proof) {
       await page.setViewportSize({width:1100,height:720});
       await page.evaluate(() => fixture.receive({type:"appearance", window:true, accent:{light:"#ffc600", dark:"#ffd60a"}}));
       assert.equal(await page.evaluate(()=>document.body.classList.contains("mac-window")),true);
+      assert.equal(await el("#ovpop").getAttribute("aria-label"), "Return to overlay");
+      assert.match(await el("#q").getAttribute("placeholder"), /⌘K/);
       await page.waitForFunction(()=>/^titlebar-drag:\d+$/.test(fixture.host.at(-1)));
       const sidebarEdge = await el("#appNav").evaluate(nav=>Math.round(nav.getBoundingClientRect().right));
       assert.equal(await page.evaluate(()=>fixture.host.at(-1)),"titlebar-drag:"+sidebarEdge);

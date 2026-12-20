@@ -255,7 +255,7 @@ async function refreshStatus() {
     }
     if (momentCheck === momentStatusVersion) {
       setMomentAccess(s.lock?.locked === false);
-      if (s.lock?.locked != null) window.syncCapyChatAccess?.(s.lock.locked === false);
+      window.syncCapyChatAccess?.(s.lock?.locked === false);
     }
     window.applyWindowsTransparency?.(s.transparency_reduced === true);
     const mode = $("#pref-hub_style");
@@ -323,6 +323,11 @@ async function refreshStatus() {
       window.syncCapyChatAccess?.(false);
     }
     window.hideClipboard?.();
+    const recent = $("#recentbox");
+    if (recent) {
+      recent.dataset.locked = "1";
+      recent.replaceChildren();
+    }
     displayShield(null);
     displayHistoryStatus(null);
   }
@@ -334,7 +339,7 @@ document.querySelectorAll(".modes button").forEach((b) => b.addEventListener("cl
   document.querySelectorAll(".modes button").forEach((x) => x.classList.toggle("on", x === b));
   $("#q").placeholder = mode === "ask" ? "Ask about anything you've seen… e.g. what was the price on that page yesterday?"
     : mode === "files" ? T("Describe the file or picture you want… e.g. old photo of a building, tax PDF from last year")
-    : T("Search your screen history… (Ctrl+K)");
+    : historySearchPlaceholder;
   $("#q").focus();
 }));
 $("#form").addEventListener("submit", (e) => {
@@ -454,9 +459,9 @@ document.addEventListener("keydown", (e) => {
   if (!e.defaultPrevented && !e.isComposing && !e.shiftKey && !e.altKey &&
       (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault();
     if (document.querySelector("dialog[open]")) return;
-    const workspaceSearch = document.querySelector(".clipboard-workspace #clq, #capyFindView #findQuery, .tools-workspace #toolsSearch, #preferences #prefSearch");
-    if (workspaceSearch) {
-      if (!workspaceSearch.disabled) { workspaceSearch.focus(); workspaceSearch.select(); }
+    const field = document.getElementById(workspaceSearch[document.body.dataset.workspace]);
+    if (field?.checkVisibility()) {
+      if (!field.disabled) { field.focus(); field.select(); }
       return;
     }
     if (document.querySelector(".home-hub")) { setNav("timeline"); main.innerHTML = '<p class="empty">Search your history or files.</p>'; }

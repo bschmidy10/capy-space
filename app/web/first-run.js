@@ -31,7 +31,7 @@ function firstRunQuestions(app, title) {
 }
 const FIRST_RUN_GENERAL = () => [T("What can you do?"), T("What did I work on yesterday?"), T("Remember that I prefer short answers")];
 
-function mountFirstRun(home, revision) {
+function mountFirstRun(home, revision, result, retry) {
   if (!home || firstRunDone() || hub.temporary || hub.chat.length || document.getElementById("firstRun")) return;
   const card = document.createElement("section");
   card.id = "firstRun";
@@ -60,19 +60,30 @@ function mountFirstRun(home, revision) {
   if (anchor) anchor.after(card); else home.prepend(card);
   const status = card.querySelector(".first-run-window"), asks = card.querySelector(".first-run-asks");
   const fix = card.querySelector('[data-first-run="fix"]');
-  const alive = () => card.isConnected && navRevision === revision;
+  const alive = () => card.isConnected && navRevision === revision && !hub.temporary;
   const busy = () => hub.chat.some(message => message.pending);
+  const previewed = Date.now();
 
   const offer = (questions, source) => {
     asks.innerHTML = questions.map(q => `<button type="button" class="btn sm" data-first-question>${esc(q)}</button>`).join("");
-    asks.onclick = event => {
+    asks.onclick = async event => {
       const button = event.target.closest("[data-first-question]");
-      if (!button || busy()) return;
+      if (!button || !alive() || busy()) return;
       const question = button.textContent;
+      // A window source expires after 75 seconds. Renew an older preview only for the
+      // same visible window. If it changed, show the new choices without sending.
+      let choice = source;
+      if (source && Date.now() - previewed >= 60000) {
+        let fresh;
+        try { fresh = await api("/api/context/window"); } catch { /* refresh the card below */ }
+        if (!alive() || busy()) return;
+        if (!fresh?.source || fresh.app !== result.app || fresh.title !== result.title) return retry();
+        choice = fresh.source;
+      }
       finishFirstRun();
       try { localStorage.setItem(FOOTNOTE_SEEN, "1"); } catch { /* the footnote shows again */ }
-      if (source) {
-        handle(question, hub.mode, false, null, source);  // picking the question is the choice to use that window
+      if (choice) {
+        handle(question, hub.mode, false, null, choice);  // picking the question is the choice to use that window
       } else {
         handle(question, hub.mode);
       }
@@ -85,10 +96,7 @@ function mountFirstRun(home, revision) {
     if (action) { fix.textContent = action.label; fix.onclick = action.run; }
     offer(FIRST_RUN_GENERAL(), null);
   };
-  async function look() {
-    let result;
-    try { result = await api("/api/context/window"); } catch { result = null; }
-    if (!alive()) return;
+  function showWindow() {
     if (!result) return fallback(T("Window context is unavailable right now."));
     if (result.source) {
       fix.hidden = true;
@@ -99,7 +107,7 @@ function mountFirstRun(home, revision) {
     if (result.permission === "screen" && bridge?.platform === "macos")
       return fallback(result.reason, {label:T("Open Mac privacy settings"), run:() => bridge.postMessage("open-privacy")});
     if (result.locked)
-      return fallback(result.reason, {label:T("Unlock"), run:async () => { try { await requireUnlock(); } catch { return; } look(); }});
+      return fallback(result.reason, {label:T("Unlock"), run:async () => { try { await requireUnlock(); } catch { return; } if (alive()) retry(); }});
     if (/Privacy settings/.test(result.reason || ""))
       return fallback(result.reason, {label:T("Open Settings"), run:() => openShellDestination("prefs")});
     fallback(result.reason);
@@ -109,7 +117,5 @@ function mountFirstRun(home, revision) {
     document.getElementById("hubq")?.focus({preventScroll:true});
   };
   card.querySelector('[data-first-run="tour"]').onclick = () => { finishFirstRun(); startTour(0); };
-  // The composer's own submit handler marks the first question asked; it may run after this one.
-  form?.addEventListener("submit", () => setTimeout(() => { if (firstRunDone()) finishFirstRun(); }));
-  look();
+  showWindow();
 }

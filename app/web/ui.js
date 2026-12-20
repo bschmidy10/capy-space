@@ -376,7 +376,12 @@ function applyDestinationNames() {
 applyDestinationNames();
 const workspaceBack = document.getElementById("workspaceBack");
 const workspaceForward = document.getElementById("workspaceForward");
-const commandOnMac = /Mac/.test(navigator.platform);
+function isNativeMacApp() {
+  return window.chrome?.webview?.platform === "macos";
+}
+const commandOnMac = isNativeMacApp() || /Mac/.test(navigator.platform);
+const historySearchPlaceholder = commandOnMac ? T("Search your screen history… (⌘K)") : T("Search your screen history… (Ctrl+K)");
+document.getElementById("q").placeholder = historySearchPlaceholder;
 for (const [button, command, keys] of [
   [workspaceBack, "back", commandOnMac ? ["Meta+[", "⌘["] : ["Alt+ArrowLeft", "Alt+←"]],
   [workspaceForward, "forward", commandOnMac ? ["Meta+]", "⌘]"] : ["Alt+ArrowRight", "Alt+→"]],
@@ -388,7 +393,8 @@ const workspaceTrail = [];
 let workspaceIndex = -1;
 let workspaceRestore = 0;
 let workspaceFocus = "";
-const workspaceSearch = {files:"findQuery", clipboard:"clq", tools:"toolsSearch", prefs:"prefSearch", meetings:"msearch"};
+const workspaceSearch = {files:"findQuery", clipboard:"clq", tools:"toolsSearch", prefs:"prefSearch",
+  meetings:"msearch", snippets:"snipSearch", capyplugins:"plugin-search"};
 const workspaceMain = document.getElementById("main");
 workspaceMain.addEventListener("focusin", event => { workspaceFocus = event.target.id || ""; });
 
@@ -562,9 +568,6 @@ commandFeedback.setAttribute("role", "status");
 commandFeedback.className = "command-feedback";
 document.getElementById("commandTrigger").insertAdjacentElement("afterend", commandFeedback);
 window.capyRuntimePlatform = window.chrome?.webview?.platform || "";
-function isNativeMacApp() {
-  return window.chrome?.webview?.platform === "macos";
-}
 function supportsCapyTool(button) {
   const platform = window.capyRuntimePlatform || (commandOnMac ? "macos" : "windows");
   if (button.hasAttribute("data-windows-only")) return platform === "windows";
@@ -823,6 +826,15 @@ function applyHostAppearance(m) {
       dock.title = m.panel ? T("Undock the side panel") : T("Dock as a side panel");
     }
   }
+  const pop = document.getElementById("ovpop"), close = document.getElementById("ovclose");
+  if (pop && typeof m.window === "boolean") {
+    pop.title = m.window ? T("Return to overlay") : T("Open as window");
+    pop.setAttribute("aria-label", pop.title);
+  }
+  if (close && typeof m.panel === "boolean") {
+    close.title = m.panel ? T("Close side panel") : T("Close overlay (Esc)");
+    close.setAttribute("aria-label", m.panel ? T("Close side panel") : T("Close overlay"));
+  }
   const hex = /^#[0-9a-f]{6}$/i, root = document.documentElement.style;
   const light = hex.test(m.accent?.light || "") ? m.accent.light : null;
   const dark = hex.test(m.accent?.dark || "") ? m.accent.dark : light;
@@ -861,7 +873,7 @@ if (OVERLAY) {
   const bar = document.querySelector("header .bar");
   bar.insertAdjacentHTML("beforeend", `<span class="ovctl">${hasNativeWindow ? `
     <button type="button" id="ovdock" aria-label="${TH("Side panel")}" aria-pressed="false" title="${TH("Dock as a side panel")}">${icon("sidepanel")}</button>` : ""}
-    <button type="button" id="ovpop" aria-label="${hasNativeWindow ? TH("Open as window") : TH("Open in a window")}" title="${hasNativeWindow ? TH("Switch between overlay and native window") : TH("Open as a normal window (for long jobs beside your apps)")}">${icon("popout")}</button>
+    <button type="button" id="ovpop" aria-label="${hasNativeWindow ? TH("Open as window") : TH("Open in a window")}" title="${hasNativeWindow ? TH("Open as window") : TH("Open as a normal window (for long jobs beside your apps)")}">${icon("popout")}</button>
     <button type="button" id="ovclose" aria-label="${TH("Close overlay")}" title="${TH("Close overlay (Esc)")}">✕</button></span>`);
   document.getElementById("ovclose").addEventListener("click", hideOverlay);
   document.getElementById("ovdock")?.addEventListener("click", () => window.chrome.webview.postMessage("toggle-side-panel"));
@@ -975,6 +987,7 @@ if (OVERLAY) {
     if (handoff !== revision) return;
     prep = null;
     document.body.classList.remove("overlay-hidden");
+    window.dispatchEvent(new Event("capy-overlay-shown"));
     refreshStatus();
     prepareChatModel();
     readWindowAhead();
@@ -1018,5 +1031,6 @@ document.addEventListener("focusin", (e) => { if (e.target?.id === "hubq") prepa
 // Opening the panel with its shortcut usually means a question about the window underneath: the server starts reading
 // that window now (in memory only, for at most 20 seconds), so "Use window" answers don't wait for the screen read.
 function readWindowAhead() {
+  if (typeof hub !== "undefined" && hub.temporary) return;
   if (typeof api === "function") api("/api/context/prefetch", {}).catch(() => {});
 }
