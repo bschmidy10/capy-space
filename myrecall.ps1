@@ -15,7 +15,7 @@
 #>
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('start', 'stop', 'status', 'open', 'pause', 'resume', 'shortcuts-migrate', 'autostart-on', 'autostart-off', 'startmenu-on', 'startmenu-off', 'upscale-menu-on', 'upscale-menu-off', 'file-menu-on', 'file-menu-off', 'link-on', 'link-off')]
+    [ValidateSet('start', 'stop', 'status', 'open', 'pause', 'resume', 'shortcuts-migrate', 'autostart-on', 'autostart-off', 'startmenu-on', 'startmenu-off', 'upscale-menu-off', 'file-menu-on', 'file-menu-off', 'link-on', 'link-off')]
     [string]$Command = 'status'
 )
 $ErrorActionPreference = 'Stop'
@@ -216,21 +216,8 @@ switch ($Command) {
     }
     'startmenu-off' { Set-CapyEntry $ProgramsFolder $Launcher $false }
     'autostart-off' { Set-CapyEntry $StartupFolder $App $false }
-    'upscale-menu-on' {
-        # per-user Explorer right-click entries for image files (no admin rights needed)
-        $base = 'HKCU:\Software\Classes\SystemFileAssociations\image\shell'
-        $up = Join-Path $Root 'app\upscale.py'
-        foreach ($e in @(@{ Key = 'MyRecallUpscale4x'; Label = 'Upscale 4x with AI (NPU)'; Args = '' },
-                         @{ Key = 'MyRecallUpscale2x'; Label = 'Upscale 2x with AI (NPU)'; Args = ' --scale 2' })) {
-            $k = Join-Path $base $e.Key
-            New-Item -Path "$k\command" -Force | Out-Null
-            Set-ItemProperty -Path $k -Name '(default)' -Value $e.Label
-            Set-ItemProperty -Path $k -Name 'Icon' -Value 'imageres.dll,-5205'
-            Set-ItemProperty -Path "$k\command" -Name '(default)' -Value "`"$Pyw`" `"$up`" `"%1`"$($e.Args) --reveal"
-        }
-        "Added 'Upscale 4x/2x with AI (NPU)' to the right-click menu for images (Windows 11: under 'Show more options')."
-    }
     'upscale-menu-off' {
+        # Image upscaling was removed; this still clears the right-click entries older versions added.
         Remove-Item 'HKCU:\Software\Classes\SystemFileAssociations\image\shell\MyRecallUpscale4x','HKCU:\Software\Classes\SystemFileAssociations\image\shell\MyRecallUpscale2x' -Recurse -ErrorAction SilentlyContinue
         "Removed the upscale entries from the right-click menu."
     }

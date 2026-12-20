@@ -162,37 +162,6 @@ class PluginTests(unittest.TestCase):
         self.assertEqual(json.loads(body), {"model": "gpt-4.1-mini", "messages": [{"role": "user", "content": expected}],
                                             "max_completion_tokens": 512, "store": False})
 
-    def test_sports_registry_and_routes_use_only_fixture_subscriptions(self):
-        import scorefeed
-
-        self.enterContext(patch.object(scorefeed, "_DATA", self.ctx["data"] / "sports"))
-        catalog = self.call("status", {})
-        local = {p["id"]: p for p in catalog["local_plugins"]}
-        self.assertEqual(local["sports-scores"]["label"], "Sports Scores")
-        self.assertIn("quote-compare", local)
-        self.assertNotIn("sports-scores", [p["id"] for p in catalog["plugins"]])
-        self.assertEqual(self.call("sports-status", {})["leagues"], [])
-        self.assertEqual(self.call("sports-settings", {"leagues": ["nba"]})["leagues"], ["nba"])
-        self.assertEqual(self.call("sports-games", {}), scorefeed.snapshot())
-        self.assertEqual(self.call("sports-settings", {"leagues": []})["leagues"], [])
-        for action in ("sports-status", "sports-games", "sports-settings"):
-            with self.assertRaises(ValueError):
-                self.call(action, {"url": "https://fixture.invalid"})
-        for bad in ("nba", ["NBA"], ["unknown"], ["nba", "nba"], [None], ["nba"] * 6):
-            with self.assertRaises(ValueError):
-                self.call("sports-settings", {"leagues": bad})
-        with self.assertRaises(ValueError):
-            self.call("preview", {**self.choice, "plugin": "sports-scores"})
-        with self.assertRaises(ValueError):
-            self.call("confirm", {"token": "sports-scores"})
-        self.ctx["unlocked"].return_value = False
-        with self.assertRaises(PermissionError):
-            self.call("sports-settings", {"leagues": ["nhl"]})
-        self.assertEqual(scorefeed.status()["leagues"], [])
-        self.dns.assert_not_called()
-        self.socket.assert_not_called()
-        self.credential.assert_not_called()
-
     def test_route_binding_for_confirmation_and_discard(self):
         for source, other, action, selection in [
                 (self.call, self.shield, "preview", self.choice),

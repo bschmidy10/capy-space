@@ -137,7 +137,6 @@ def recording(cfg: dict, *, paused: bool, capture_available: bool, mac: bool) ->
              "Things you ask Capy to remember" + (", and facts it notices in chats" if cfg.get("capy_learn") else "") + "."),
         _row("window_context", "Window context", cfg.get("screen_aware"),
              "Reads the window you were using when you ask about it. Not saved."),
-        _row("activity_images", "Activity pictures", cfg.get("activity_images"), "Pictures for activity updates."),
     ]
 
 

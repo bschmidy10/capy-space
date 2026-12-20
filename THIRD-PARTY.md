@@ -24,6 +24,5 @@ license. Check each license before redistributing.
 
 ## Optional models (set up manually for now)
 
-Voice output (Kokoro), live-caption speech recognition (Foundry Local), image creation and editing, upscaling and the
-larger reasoning model are optional features. They are not downloaded by the installer yet; their licenses differ
-(for example Stable Diffusion 1.5 uses CreativeML OpenRAIL-M) and must be checked before use.
+Voice output (Kokoro), live-caption speech recognition (Foundry Local) and the larger reasoning model are optional
+features. They are not downloaded by the installer yet; their licenses differ and must be checked before use.

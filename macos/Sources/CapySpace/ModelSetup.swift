@@ -7,11 +7,10 @@ import CapyCore
 @MainActor
 final class ModelSetup {
     enum Target: Sendable {
-        case core, image, light, photo, edit, smart, voice, deep
+        case core, photo, smart, voice, deep
 
         var option: String {
-            switch self { case .core: "--models-only"; case .image: "--image-models-only"
-            case .light: "--light-image-models-only"; case .photo: "--photo-models-only"; case .edit: "--edit-models-only"
+            switch self { case .core: "--models-only"; case .photo: "--photo-models-only"
             case .smart: "--smart-model-only"; case .voice: "--voice-only"; case .deep: "--deep-model-only" }
         }
         var menuTitle: String { self == .core ? "Download AI models…" : "Media setup…" }
@@ -66,19 +65,9 @@ final class ModelSetup {
         #endif
         return canInstall && arm64 && ProcessInfo.processInfo.physicalMemory >= 36 << 30
     }
-    var canInstallImageModels: Bool {
-        canInstall && FileManager.default.isExecutableFile(atPath: installer.deletingLastPathComponent()
-            .appendingPathComponent("bin/diffusion/sd-cli").path)
-    }
-
     private func mediaFiles(_ target: Target) -> [(String, Int64)] {
-        let decoder: (String, Int64) = ("z-image/ae.safetensors", 335_000_000)
         switch target {
         case .core: return []
-        case .image: return [("z-image/z_image_turbo-Q4_0.gguf", 3_650_000_000),
-                             ("z-image/Qwen3-4B-Instruct-2507-Q4_K_M.gguf", 2_500_000_000), decoder]
-        case .light: return [("z-image/z_image_turbo-Q2_K.gguf", 2_590_000_000),
-                             ("z-image/Qwen3-4B-Instruct-2507-Q2_K.gguf", 1_670_000_000), decoder]
         case .photo: return [("embeddinggemma-2-Q8_0.gguf", 338_000_000),
                              ("mmproj-embeddinggemma-2-Q8_0.gguf", 487_000_000)]
         case .smart:
@@ -93,19 +82,7 @@ final class ModelSetup {
         case .deep: return [("inkling2-mini/Inkling-2-Mini-UD-Q4_K_XL.gguf", 17_629_760_736),
                             ("inkling2-mini/mmproj-F16.gguf", 639_348_160),
                             ("inkling2-mini/dspark-Inkling-2-Mini-Q8_0.gguf", 503_889_952)]
-        case .edit: return []
         }
-    }
-
-    private let editingModels = [
-        (folder: "edit/U2Net-Segmentation", name: "u2net_segmentation", bytes: Int64(68_157_973)),
-        (folder: "real_esrgan_general_x4v3", name: "real_esrgan_general_x4v3", bytes: Int64(1_691_453))
-    ]
-
-    private func editInstalled(at index: Int) -> Bool {
-        let model = editingModels[index]
-        let stem = "\(model.folder)/\(model.name)-onnx-w8a8/\(model.name)_onnx/\(model.name)"
-        return modelBytes(stem + ".onnx") > 0 && modelBytes(stem + ".data") > 0
     }
 
     private func modelBytes(_ name: String) -> Int64 {
@@ -116,7 +93,6 @@ final class ModelSetup {
     private func missing(_ target: Target) -> Bool {
         switch target {
         case .core: return modelsMissing
-        case .edit: return editingModels.indices.contains { !editInstalled(at: $0) }
         case .smart:
             let folder = smartIsQwen ? "chat-35b" : "chat-26b"
             let downloading = paths.root.appendingPathComponent("models/\(folder)/downloading")
@@ -127,12 +103,7 @@ final class ModelSetup {
     }
 
     private func remaining(_ target: Target) -> String {
-        let files = target == .edit ? editingModels.indices.compactMap { index -> (String, Int64)? in
-            guard !editInstalled(at: index) else { return nil }
-            let model = editingModels[index]
-            return (".downloads/\(model.name)-onnx-w8a8.zip", model.bytes)
-        } : mediaFiles(target)
-        let bytes = files.reduce(Int64(0)) { result, file in
+        let bytes = mediaFiles(target).reduce(Int64(0)) { result, file in
             modelBytes(file.0) > 0 ? result : result + max(0, file.1 - modelBytes(file.0 + ".part"))
         }
         return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
@@ -149,24 +120,18 @@ final class ModelSetup {
         alert.informativeText = """
         Available disk space: \(size)
 
-        Image creation: \(canInstallImageModels ? installed(.image) : "Renderer unavailable")
-        Image creation (Light): \(canInstallImageModels ? installed(.light) : "Renderer unavailable")
         Photo search: \(installed(.photo))
         Smarter chat (\(smartModelName)): \(canInstallSmartModel ? installed(.smart) : "Needs 32 GB of memory")
         Deep think (Inkling 2 Mini): \(canInstallDeepModel ? installed(.deep) : "Needs 36 GB of memory")
         Natural voice (Kokoro): \(installed(.voice))
-        Background removal: \(editInstalled(at: 0) ? "Installed" : "Setup required")
-        Fast AI upscaling: \(editInstalled(at: 1) ? "Installed" : "Setup required")
         """
         var choices: [() -> Void] = []
         if isRunning {
             alert.addButton(withTitle: "Pause download")
             choices.append { self.cancel() }
         } else {
-            for (target, label) in [(Target.photo, "Download photo search"), (.edit, "Download photo editing"),
-                                    (.voice, "Download natural voice"), (.smart, "Download smarter chat"),
-                                    (.deep, "Download deep think"),
-                                    (.light, "Download Light"), (.image, "Download full image models")] {
+            for (target, label) in [(Target.photo, "Download photo search"), (.voice, "Download natural voice"),
+                                    (.smart, "Download smarter chat"), (.deep, "Download deep think")] {
                 if missing(target), allowed(target) {
                     alert.addButton(withTitle: label)
                     choices.append { self.offer(target) }
@@ -183,10 +148,9 @@ final class ModelSetup {
 
     private func allowed(_ target: Target) -> Bool {
         switch target {
-        case .photo, .edit, .voice: return true
+        case .core, .photo, .voice: return true
         case .smart: return canInstallSmartModel
         case .deep: return canInstallDeepModel
-        default: return canInstallImageModels
         }
     }
 
@@ -202,10 +166,9 @@ final class ModelSetup {
             case .smart: alert.messageText = "Download the smarter chat model, \(smartModelName)?"
             case .deep: alert.messageText = "Download deep think, Inkling 2 Mini?"
             case .voice: alert.messageText = "Download the natural voice for spoken replies?"
-            case .edit: alert.messageText = "Download models for background removal and upscaling?"
-            default: alert.messageText = "Download models for Image Creator?"
+            case .core: break
             }
-            let source = target == .edit ? "Qualcomm AI Hub" : target == .voice ? "GitHub" : "Hugging Face"
+            let source = target == .voice ? "GitHub" : "Hugging Face"
             alert.informativeText = "Capy Space will download about \(remaining(target)) from \(source). Downloads resume where they stop. Capy verifies each complete file before use. Processing stays on this Mac."
             if target == .smart {
                 alert.informativeText += smartIsQwen

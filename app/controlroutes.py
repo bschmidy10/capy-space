@@ -143,28 +143,6 @@ def post(h, c, u, body, env, app):
         import settings_agent
         settings_agent.open_page(str(body.get("uri", "")))
         return h._json({"ok": True})
-    if u.path == "/api/activity/follow":
-        import scorefeed
-        key = body.get("game")
-        follow = body.get("follow")
-        if (app.sys.platform != "darwin" or not isinstance(key, str)
-                or not re.fullmatch(r"[a-z]{2,8}:[0-9]{1,20}", key) or type(follow) is not bool):
-            return h._json({"error": "Choose a supported game to follow."}, 400)
-        with app._PREF_LOCK:
-            games = list(env.cfg.get("activity_games") or [])
-            if follow and key not in games:
-                candidates = scorefeed.snapshot()["games"]
-                if not any(f"{g['league']}:{g['id']}" == key and not g.get("completed")
-                           for g in candidates):
-                    return h._json({"error": "This game is no longer available to follow."}, 409)
-                if len(games) >= 12:
-                    return h._json({"error": "Unfollow a game before adding another."}, 409)
-                games.append(key)
-            if not follow and key in games:
-                games.remove(key)
-            if games != env.cfg.get("activity_games"):
-                app._persist_prefs(env.cfg, {"activity_games": games})
-        return h._json({"games": games, "available": True})
     if u.path == "/api/prefs/all":
         if body.get("web_brave_key") == app.MASK:
             body.pop("web_brave_key")  # unchanged (the page only ever sees it masked)

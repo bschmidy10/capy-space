@@ -1,4 +1,4 @@
-"""Generate Capy Space's app, web, tray and Command Palette artwork with Pillow.
+"""Generate Capy Space's app, web and tray artwork with Pillow.
 
 Run from the project root with venv\\Scripts\\python.exe app\\make_icons.py.
 The raster assets and inline SVG use the same contours on a 128-unit grid.
@@ -11,7 +11,6 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 APP = Path(__file__).resolve().parent
 ASSETS = APP / "assets"
 WEB = APP / "web"
-PALETTE = APP.parent / "cmdpal" / "MyRecallCmdPal" / "Assets"
 S = 1024
 K = S // 128
 ICO_SIZES = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
@@ -279,24 +278,6 @@ def tray(state, compact):
     return down(im, 64)
 
 
-def palette_assets(full, compact):
-    PALETTE.mkdir(exist_ok=True)
-    # Keep the package's existing canvas sizes, including its unqualified
-    # aliases, which use the same bitmap dimensions as the scale-200 files.
-    logos = {"LockScreenLogo": (48, 48), "SplashScreen": (1240, 600),
-             "Square150x150Logo": (300, 300), "Square44x44Logo": (88, 88),
-             "StoreLogo": (100, 100), "Wide310x150Logo": (620, 300)}
-    for name, (w, h) in logos.items():
-        size = h if w == h else round(h*.8)
-        canvas = Image.new("RGBA", (w, h))
-        canvas.alpha_composite(down(full, size), ((w-size)//2, (h-size)//2))
-        for suffix in ("", ".scale-200"):
-            dest = PALETTE / f"{name}{suffix}.png"
-            canvas.save(dest)
-    target = PALETTE / "Square44x44Logo.targetsize-24_altform-unplated.png"
-    down(compact, 24).save(target)
-
-
 def preview(frames, trays):
     sheet = Image.new("RGBA", (828, 651), "#f2efe9")
     d = ImageDraw.Draw(sheet)
@@ -402,7 +383,6 @@ def main():
     trays = {state: tray(state, compact) for state in STATES}
     for state, im in trays.items():
         im.save(ASSETS / f"tray-{state}.png")
-    palette_assets(full, compact)
     preview(frames, trays)
 
 

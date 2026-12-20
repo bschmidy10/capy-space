@@ -44,7 +44,6 @@ from PIL import Image, UnidentifiedImageError  # noqa: F401 - postroutes reads a
 from branding import DISPLAY_NAMES, HUB_TITLES
 import attachments
 import capyutilities  # noqa: F401 - controlroutes reads app.capyutilities
-import editsessions
 import clipprivacy
 import clipstore
 import recentlydeleted
@@ -57,7 +56,6 @@ import foreground
 import meetings
 import promises
 import workspaces
-from editsessions import EditSession, _png, do_upscale  # noqa: F401  (myrecall.EditSession etc.)
 from filesearch import (FILEVEC, QUESTION_WORDS, STOPWORDS, FileVectors, file_context, files_db,  # noqa: F401
                         files_passages, files_search, files_similar)
 from wakeword import WakeWord
@@ -69,7 +67,7 @@ import capyplatform
 import screenshots
 import toolbox
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # sibling modules (upscale.py)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # sibling modules
 
 ROOT = profile_root()
 DATA = ROOT / "data"
@@ -181,9 +179,7 @@ DEFAULT_CONFIG = {
     "briefing_time": "07:30",             # a "your briefing is ready" toast at this time (when you're at the PC); "" = off
     "recap_evening": False,               # an end-of-day "your day in review is ready" notification (recap.py)
     "recap_time": "18:00",                # …at this time, when you're at the computer
-    "activity_images": False,
     "activity_quiet_hours": True,
-    "activity_games": [],
     "nudges": True,                       # toasts: your team's game starting / final score, rain coming at home
     "promises": True,                     # spot "I'll send the deck Friday" and offer it as a reminder (briefing, "what did I promise?")
     "promises_meetings": True,            # …from your own lines and action items in meeting notes
@@ -274,10 +270,10 @@ def load_config() -> dict:
         if not isinstance(saved, dict):
             raise ValueError("Settings must be an object")
         for key in ("exclude_private", "redact_secrets", "screen_aware", "fileindex", "screenshot_search", "clipboard_history",
-                    "wake_word", "activity_images", "activity_quiet_hours", "lock_with_hello"):
+                    "wake_word", "activity_quiet_hours", "lock_with_hello"):
             if key in saved and type(saved[key]) is not bool:
                 raise ValueError(f"Invalid privacy setting: {key}")
-        for key in ("exclude_processes", "exclude_title_keywords", "exclude_sites", "files_roots", "activity_games"):
+        for key in ("exclude_processes", "exclude_title_keywords", "exclude_sites", "files_roots"):
             if key in saved and not (key == "files_roots" and saved[key] is None):
                 value = saved[key]
                 if not isinstance(value, list) or any(not isinstance(entry, str) for entry in value):
@@ -291,7 +287,7 @@ def load_config() -> dict:
     except (OSError, ValueError, RecursionError) as error:
         log.error("config.json unavailable, collection paused: %s", error)
         cfg.update(clipboard_history=False, screen_aware=False, fileindex=False, screenshot_search=False, wake_word=False,
-                   meetings_detect="off", activity_images=False, activity_games=[], config_recovery_required=True)
+                   meetings_detect="off", config_recovery_required=True)
     return cfg
 
 
@@ -1605,7 +1601,7 @@ LOCKED_EXTRA = re.compile(r"^/api/(history/delete_all|delete|clips/clear|clips/\
 SENSITIVE_PREFS = ("lock_with_hello", "lock_minutes", "exclude_processes", "exclude_title_keywords", "exclude_sites", "app_history_rules",
                    "exclude_private", "redact_secrets", "retention_days", "web_brave_key", "screen_aware", "clipboard_history", "clipboard_media", "clipboard_images", "hub_style", "fileindex", "files_roots", "screenshot_search")
 MASK = "••••••••"
-LOCKED_PATHS = re.compile(r"^/(api/(timeline|today|history/(apps|week)|search|frame/\d+(?:/question)?|ask|files|files/passages|files/answer|files/thumb/\d+|files/raw/\d+|screenshots|screenshots/thumb/\d+|screenshots/open|"
+LOCKED_PATHS = re.compile(r"^/(api/(timeline|today|history/(apps|week)|search|frame/\d+(?:/question)?|ask|files|files/passages|files/answer|files/thumb/\d+|screenshots|screenshots/thumb/\d+|screenshots/open|"
                           r"backup/create|backup/restore|files/similar|clips|clips/(manager|clear)|clips/\d+/(action|delete|copy|copy-result|pin|image)|life/sources|life/answer|rewind|agent/start|recipes(?:/(?:save|run|rename|delete))?|recently-deleted(?:/(?:restore|delete|empty))?|sim/status|memory|memory/clear|"
                           r"meetings(/[0-9a-f]{12}(\.md|/ask)?)?)|img/\d+(_t)?)$")
 
@@ -1714,15 +1710,10 @@ def quick_route(q: str, previous=None, allow_web=True) -> str:
                  r"power (mode|saving|saver)|battery saver|performance mode|max(imum)? performance|save (power|battery)|"
                  r"make the battery last)\b", s):
         return "settings"
-    if re.match(r"(draw|paint|imagine|illustrate)\b", s) or re.search(r"\b(create|make|generate)\b.*\b(image|picture|drawing|painting|logo|wallpaper)\b", s):
-        return "create"
     import websearch
     weather = websearch.historical_weather_route(q)
     if weather:
         return "web" if weather == "weather" else "recall"
-    import scoreanswers
-    if not quick_private_route(q) and scoreanswers.matches(q, previous):
-        return "web"
     if (websearch._REFERRED_RECORD.match(q) or (previous and websearch.public_followup(q)) or
             (websearch.SPORTY.search(s) and not websearch.PERSONAL_RE.search(s) and re.search(r"\b(game|score|record|win|won)\b", s))):
         return "web"
@@ -2363,13 +2354,6 @@ def public_answer(cfg, q, previous=None, deep=False, force=False):
     import websearch
     if quick_private_route(q):
         return None
-    # A recognized sports question sends only fixed ESPN league and date parameters.
-    import scoreanswers
-    started = time.monotonic()
-    local = scoreanswers.live_answer(q, previous)
-    if local:
-        return {**local, "kind": "scoreboard", "q": q, "research": False,
-                "ms": round((time.monotonic() - started) * 1000), "work": []}
     req = websearch.resolve_request(q, previous)
     research = bool(websearch.RESEARCH_RE.search(q)) or (deep and force)
     try:
@@ -2524,15 +2508,6 @@ def _learned_rules(kind: str) -> str:
     except Exception:
         return ""
     return "".join(f"- {r}\n" for r in rules[:12])
-
-
-# --------------------------------------------------------------------------- photo editor (editsessions.py)
-
-
-def edit_action(sid: str, action: str, body: bytes, qs: dict) -> dict:
-    """A photo editor action (editsessions.py); a restyle describes the photo with the local vision model."""
-    return editsessions.edit_action(sid, action, body, qs,
-                                    lambda img, prompt, tokens: describe_image(cfg_global(), img, prompt, tokens))
 
 
 # --------------------------------------------------------------------------- hub: helpers, triggers, chat
@@ -2713,7 +2688,7 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "promises": (bool, None, None), "promises_meetings": (bool, None, None), "promises_screen": (bool, None, None),
     "promises_notify": (bool, None, None),
     "screen_aware": (bool, None, None),
-    "activity_images": (bool, None, None), "activity_quiet_hours": (bool, None, None),
+    "activity_quiet_hours": (bool, None, None),
     "backup_folder": (str, None, None), "model_updates": (bool, None, None), "clipboard_history": (bool, None, None),
     "clipboard_media": (bool, None, None), "clipboard_images": (bool, None, None),
     "clipboard_auto_paste": (bool, None, None),
@@ -2855,10 +2830,9 @@ def health(cfg: dict) -> dict:
     procs["power"] = ("plugged in" if pw["ac"] else f"on battery {pw['percent']}%") + (
         " · saving battery" if pw["mode"] != "full" else "" if pw["ac"] else " · battery-aware mode off")
 
-    import imagegen
     storage = {"screen history (encrypted)": frame_storage_bytes(FRAMES), "search index": (DB_PATH.stat().st_size if DB_PATH.exists() else 0)
                + ((DATA / "files.db").stat().st_size if (DATA / "files.db").exists() else 0),
-               "image creations": directory_bytes(imagegen.OUT_DIR), "AI models": directory_bytes(ROOT / "models")}
+               "AI models": directory_bytes(ROOT / "models")}
     errors = []
     try:
         lines = log_tail(DATA / "myrecall.log", 400)
@@ -3505,41 +3479,6 @@ def stream_deep(messages: list, write, system: str | None, limit: int, effort: s
 _CFG: dict = {}
 
 
-def cfg_global() -> dict:
-    return _CFG or load_config()
-
-
-def describe_image(cfg: dict, img: Image.Image, prompt: str, max_tokens: int = 120) -> str:
-    """One-shot question about an image to the local vision model (Gemma 4 + projector on the NPU)."""
-    import base64
-    if ensure_llm(cfg):
-        return ""
-    im = img.convert("RGB")
-    im.thumbnail((768, 768))
-    buf = io.BytesIO()
-    im.save(buf, "JPEG", quality=85)
-    url = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
-    body = json.dumps({"model": cfg["llm_model"], "max_tokens": max_tokens, "temperature": 0.1, "messages": [
-        {"role": "user", "content": [{"type": "text", "text": prompt}, {"type": "image_url", "image_url": {"url": url}}]}]}).encode()
-    req = urllib.request.Request(cfg["llm_url"].rstrip("/") + "/chat/completions", body, {"Content-Type": "application/json"})
-    with shieldlocal.open_model(req, timeout=180) as r:
-        return json.loads(r.read())["choices"][0]["message"]["content"].strip().replace("**", "")
-
-
-def enhance_prompt(cfg, prompt: str) -> str:
-    err = ensure_llm(cfg)
-    if err:
-        raise RuntimeError(err)
-    system = ("You write prompts for an image generator. Expand the user's idea into ONE vivid, concrete prompt of at "
-              "most 60 words: subject, setting, composition, lighting, style, mood. Output only the prompt, no quotes.")
-    body = json.dumps({"model": cfg["llm_model"], "max_tokens": 120, "temperature": 0.7,
-                       "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}).encode()
-    req = urllib.request.Request(cfg["llm_url"].rstrip("/") + "/chat/completions", body, {"Content-Type": "application/json"})
-    with shieldlocal.open_model(req, timeout=120) as r:
-        out = json.loads(r.read())["choices"][0]["message"]["content"].strip().strip('"')
-    return re.sub(r"^(prompt|image prompt)\s*:\s*", "", out, flags=re.I)
-
-
 _thumb_cache: dict[int, bytes] = {}
 
 
@@ -3869,16 +3808,13 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                 if not self._native_shell():
                     return self._json({"error": "Use this command in the macOS app."}, 403)
                 if u.path.endswith("/status"):
-                    import imagegen
                     recorder = meetings.REC
                     with recorder.lock:
                         recording, notes = bool(recorder.current), len(recorder.processing)
-                    jobs, image_job, image_failed = imagegen.menu_activity()
                     with closing(db()) as history:
                         newest = history.execute("SELECT max(ts) FROM frames").fetchone()[0]
                     return self._json({**screen_history_status(cfg, state, newest),
-                                       "recording": recording, "meeting_jobs": notes, "image_jobs": jobs,
-                                       "image_job": image_job, "image_failed": image_failed})
+                                       "recording": recording, "meeting_jobs": notes})
                 try:
                     with historydb.grant(utilities["grant_id"]):
                         path = attachments.preview_file(qs.get("id", [""])[0], DATA, historydb.check)
@@ -4237,11 +4173,6 @@ def main():
         grant = utility_context(cfg, None, stop)["grant_id"]
         threading.Thread(target=WAKE.run, args=(cfg, stop, on_wake, grant), name="wakeword", daemon=True).start()
     import websearch
-    import scorefeed
-    threading.Thread(target=scorefeed.run, args=(stop,), name="sports-plugin", daemon=True).start()
-    if sys.platform == "darwin":
-        import activity
-        threading.Thread(target=activity.watch, args=(cfg, stop, DATA), name="activity", daemon=True).start()
     threading.Thread(target=websearch.keep_fresh, args=(lambda: cfg, stop), name="web-fresh", daemon=True).start()
     try:  # SIM's background rounds are an extra: a missing or broken sim.py must not stop Capy Space from starting
         import sim

@@ -10,9 +10,6 @@ struct CapyStatus {
     let lastSaved: Date?
     let recording: Bool
     let meetingJobs: Int
-    let imageJobs: Int
-    let imageJob: String?
-    let imageFailed: Bool
 
     init?(_ reply: [String: Any]?) {
         guard let reply, let paused = reply["paused"] as? Bool else { return nil }
@@ -27,9 +24,6 @@ struct CapyStatus {
         }
         recording = reply["recording"] as? Bool ?? false
         meetingJobs = reply["meeting_jobs"] as? Int ?? 0
-        imageJobs = reply["image_jobs"] as? Int ?? 0
-        imageJob = reply["image_job"] as? String
-        imageFailed = reply["image_failed"] as? Bool ?? false
     }
 
     var needsRecordingPermission: Bool { captureState == "permission" }
@@ -64,7 +58,7 @@ struct CapyStatus {
 /// The menu-bar hub: what a click on Capy's menu-bar icon opens. From the top: a banner only when something is
 /// wrong (with the button that fixes it), "Reply ready" when an answer is waiting, the one field (Quick Ask or search
 /// the clipboard), a grid of every switched-on tool (Settings › Toolbox plus Click to Do, Live captions, Meeting notes
-/// and Image Creator), the clipboard history, screen history's switch, and Open Capy Space. The build number and
+/// and Screen history), the clipboard history, screen history's switch, and Open Capy Space. The build number and
 /// updates live in the right-click menu (Help).
 ///
 /// It is built to stay out of the way: it opens with the keyboard in the field (type to filter the clipboard, ↓ to
@@ -126,7 +120,6 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     private static var askedForAccessibility = false
 
     var open: ((String) -> Void)?
-    var openImageJob: ((String) -> Void)?
     var showMenu: (() -> Void)?
     var openRecordingSettings: (() -> Void)?
     var changeHistory: ((Bool, @escaping (String?) -> Void) -> Void)?
@@ -422,9 +415,6 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
                 button.setCaption(live ? "Notes · live" : writing > 0 ? "Writing notes…" : nil)
             case .captions:
                 button.isActive = isShowing?(tile) ?? false
-            case .images:
-                button.isActive = (status?.imageJobs ?? 0) > 0
-                button.setCaption(status?.imageFailed == true ? "Job failed" : (status?.imageJobs ?? 0) > 0 ? "Creating…" : nil)
             case .tool("keep-awake"):
                 let caption = MenuBarHub.keepAwakeStatus(keepAwakeState)
                 button.isActive = caption != nil
@@ -442,9 +432,6 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         switch tile.action {
         case .tool("keep-awake"):
             keepAwake.toggle()
-            return
-        case .images:
-            openImages()
             return
         case .tool("snap"):
             if let menu = windowMenu?() {
@@ -754,12 +741,6 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     }
 
     @objc private func openCapy() { handedOff = true; close(); open?("home") }
-    private func openImages() {
-        let job = status?.imageJob
-        handedOff = true
-        close()
-        if let job { openImageJob?(job) } else { open?("create") }
-    }
     @objc private func openMenu() { handedOff = true; close(); showMenu?() }
 }
 

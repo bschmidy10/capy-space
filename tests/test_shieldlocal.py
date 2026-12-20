@@ -239,7 +239,7 @@ class Inference(unittest.TestCase):
         self.assertEqual(self.wires[-1].body(), {"model": self.cfg["llm_model"], "messages": [
             {"role": "assistant", "content": [{"type": "text", "text": "ok"}]}]})
 
-    def test_attached_embeddings_and_private_ocr_prompt_image(self):
+    def test_attached_embeddings_and_private_ocr_prompt(self):
         embed = mr.Embedder(self.cfg)
         embed.start()
         self.reply({"data": [{"index": 1, "embedding": [0, 5]}, {"index": 0, "embedding": [3, 0]}]})
@@ -252,9 +252,6 @@ class Inference(unittest.TestCase):
             db.execute("INSERT INTO frames VALUES (1, 0, 'fixture', 'page', 'synthetic OCR')")
             self.assertEqual(mr.ask(db, self.cfg, embed, "fixture?")["answer"], "fixture reply")
             self.assertIn(b"synthetic OCR", self.wires[-1].sent)
-        self.assertEqual(mr.enhance_prompt(self.cfg, "fixture"), "fixture reply")
-        self.assertEqual(mr.describe_image(self.cfg, mr.Image.new("RGB", (2,2)), "fixture"), "fixture reply")
-        self.assertIn(b"data:image/jpeg;base64,", self.wires[-1].sent)
 
     def test_grounded_decision_and_probe_use_guarded_transport(self):
         ep = mr.decision_endpoint(self.cfg, 0, False)

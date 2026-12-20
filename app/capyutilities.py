@@ -6,7 +6,7 @@ import threading
 
 ROUTE = re.compile(r"/api/utilities/(send|find|shield|plugins)/([a-z][a-z0-9-]{0,40})\Z")
 MODULES = {"send": "capysend", "find": "capyfind", "shield": "capyshield", "plugins": "capyplugins"}
-ASSETS = frozenset({"/capysend.js", "/capyfind.js", "/capyshield.js", "/shieldclient.js", "/aiaccess.js", "/shieldimage.js", "/capyplugins.js", "/scoreboard.js",
+ASSETS = frozenset({"/capysend.js", "/capyfind.js", "/capyshield.js", "/shieldclient.js", "/aiaccess.js", "/shieldimage.js", "/capyplugins.js",
                     "/filefix.js"})
 VIEW_IDS = ("capysend", "capyfind", "capyshield", "capyplugins", "filefix")
 _picker = threading.Lock()

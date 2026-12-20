@@ -83,7 +83,7 @@ final class OverlayController: NSObject {
     private var crashTimes: [Date] = []
     /// A view asked for before the page was ready, and when: it opens once loaded, unless that's over 30 s later (or
     /// a few seconds, once Capy has said it isn't ready: `explained`).
-    private var pending: (view: String, at: Date, imageJob: String?, explained: Bool)?
+    private var pending: (view: String, at: Date, explained: Bool)?
     private var warmShowStarted: DispatchTime?
     private var measuringComposer = false
     private var mainResponseOK = false
@@ -508,12 +508,12 @@ final class OverlayController: NSObject {
         if isSidePanel { fitSidePanel(to: screen) } else { fitOverlay(to: screen) }
     }
 
-    func show(view: String = "home", imageJob: String? = nil) {
+    func show(view: String = "home") {
         closeQuickLook()
         if view != "home" { selection = nil }
         guard isReady, hub.isHubPage(webView.url?.absoluteString) else {
             let explain = !webView.isLoading && lastLoadError != nil
-            pending = (view, Date(), imageJob, explain)
+            pending = (view, Date(), explain)
             if webView.isLoading { return }  // opens when the load in progress finishes
             if explain { explainUnavailable() }
             load()  // try now instead of waiting for the next retry
@@ -521,9 +521,6 @@ final class OverlayController: NSObject {
         }
         currentView = view
         var message = ["type": "show", "view": view, "presentation": presentationName]
-        if view == "create", let imageJob, imageJob.range(of: #"^[0-9a-f]{12}$"#, options: .regularExpression) != nil {
-            message["job"] = imageJob
-        }
         if isShown {  // already up: just switch page
             measuringComposer = false
             if presentation == .overlay { fitPanel() }  // follow the pointer to another display
@@ -820,7 +817,7 @@ extension OverlayController: WKNavigationDelegate {
         isReady = false
         mainResponseOK = false
         if isShown {  // the page is reloading under the user: hide, and come back once it's loaded
-            pending = (resumeView, Date(), nil, false)
+            pending = (resumeView, Date(), false)
             hide(restoreFocus: false)
         }
     }
@@ -840,7 +837,7 @@ extension OverlayController: WKNavigationDelegate {
         if let request = pending {
             pending = nil
             if OverlayToggle.pendingShowIsFresh(age: Date().timeIntervalSince(request.at), explained: request.explained) {
-                show(view: request.view, imageJob: request.imageJob)
+                show(view: request.view)
             }
         }
     }
@@ -867,7 +864,7 @@ extension OverlayController: WKNavigationDelegate {
         isReady = false  // nothing to post to: the page is gone
         onAnswer?(.ended)  // the page that was answering is gone, so its answer-end never comes
         if wasShown { hide(restoreFocus: true) }
-        if wasShown && !repeated { pending = (view, now, nil, false) }
+        if wasShown && !repeated { pending = (view, now, false) }
         if repeated { scheduleRetry() } else { load() }
     }
 }

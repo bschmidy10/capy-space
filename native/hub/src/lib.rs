@@ -139,7 +139,7 @@ const JS: &str="text/javascript; charset=utf-8";
         "/toolsview.js"=>("toolsview.js",JS), "/capyfind.js"=>("capyfind.js",JS),
         "/capyplugins.js"=>("capyplugins.js",JS), "/capysend.js"=>("capysend.js",JS),
         "/capyshield.js"=>("capyshield.js",JS), "/devicechecks.js"=>("devicechecks.js",JS),
-        "/meetings.js"=>("meetings.js",JS), "/scoreboard.js"=>("scoreboard.js",JS),
+        "/meetings.js"=>("meetings.js",JS),
         "/shieldclient.js"=>("shieldclient.js",JS), "/shieldimage.js"=>("shieldimage.js",JS),
         "/liquid.css"=>("liquid.css",CSS), "/clipboard-workspace.css"=>("clipboard-workspace.css",CSS),
         "/tools-workspace.css"=>("tools-workspace.css",CSS), "/settings-workspace.css"=>("settings-workspace.css",CSS),

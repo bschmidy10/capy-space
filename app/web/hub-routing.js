@@ -23,7 +23,6 @@ function route(q, priorWeb) {
   // a question about documents ("…according to the release notes?") beats a setting word like "uninstall"
   if (isQuestion(s) && DOC_NOUNS.test(s) && !/^(where|which)\b.*\b(is|are)\b/.test(s)) return "askfiles";
   if (settingsHere() && /\b(turn (on|off)|switch (on|off)|brightness|volume|mute|unmute|dark mode|light mode|bluetooth|wi-?fi|night (light|shift)|do not disturb|wallpaper|notifications?|settings?|screen (is )?too|too (bright|dim|loud|quiet)|battery|power (mode|saving|saver)|performance mode|max(imum)? performance|save power|uninstall|startup apps|default (app|browser)|text (is )?too small|blur my background|background blur|eye contact|background noise|webcam|camera effects?)\b/.test(s)) return "settings";
-  if (/^(draw|paint|sketch|imagine|illustrate)\b/.test(s) || /\b(create|make|generate|design)\b.*\b(image|picture|photo|drawing|painting|illustration|art|logo|wallpaper|poster|icon)\b/.test(s)) return "create";
   if (SHOT_RE.test(s) && SHOT_LOOKUP.test(s) && !/\b(take|taking|capture|make|how (do|to|can)|turn (on|off)|settings?|shortcut|keyboard)\b/.test(s)) return "shots";
   if (/\b(find|open|where('?s| is| are)|locate|look for|search for|show me)\b.*\b(file|files|document|pdf|doc|docx|photo|photos|picture|pictures|image|images|screenshot|spreadsheet|presentation|slides|folder|download|installer|zip)\b/.test(s)) return "files";
   // Match the server's historical_weather_route before sports and generic Recall.
@@ -67,9 +66,6 @@ async function handle(q, mode, voice = false, image = null, windowSource = null,
   if (shield) return openCapyUtility("capyshield", shield[1] || "", image);
   if (image) return handleVision(q || T("Describe this image."), image);
   if (mode === "auto") {
-    if (/^(?:(?:open|show) (?:the )?(?:private scoreboard|scoreboard|sports scores(?: plugin)?)|(?:set up|enable|configure) sports scores)[.!]?$/i.test(q.trim())) {
-      return showScoreboard();
-    }
     const tool = /^(?:open\s+)?capy\s+(send|find)\b(?:\s*:\s*|\s+)?(.*)$/i.exec(q.trim());
     if (tool && (tool[1].toLowerCase() === "find" || !tool[2])) {
       return openCapyUtility("capy" + tool[1].toLowerCase(), tool[2]);
@@ -80,11 +76,11 @@ async function handle(q, mode, voice = false, image = null, windowSource = null,
   const msg = { role: "assistant", content: "", html: thinking(), via: "", pending: true,
     privateContext: ["files", "shots", "askfiles", "recall", "meetstart", "meetstop", "meetask"].includes(kind),
     // Meeting and setting changes act on the device, so they run to the end; lookups and replies can be stopped.
-    request: ["chat", "askfiles", "files", "shots", "recall", "create"].includes(kind) ? new AbortController() : null,
+    request: ["chat", "askfiles", "files", "shots", "recall"].includes(kind) ? new AbortController() : null,
     generation: kind === "chat" ? {question:q, image:null, deep:!!hub.deep, web:!!hub.web,
       ...(context?.hint ? {windowHint:context.hint} : {})} : null };
   appendChatTurn({role:"user", content:q, question:q}, msg);
-  const label = { chat: "", recall: T("Saved history"), files: T("File search"), shots: "Screenshots", create: capyDestinationName("create"), settings: capyDestinationName("settings"),
+  const label = { chat: "", recall: T("Saved history"), files: T("File search"), shots: "Screenshots", settings: capyDestinationName("settings"),
     meetstart: T("Meeting notes"), meetstop: T("Meeting notes"), meetask: T("Meeting notes"), askfiles: T("Indexed files") }[kind];
   msg.via = label || "";
   await finishAnswer(msg, () => {
@@ -95,7 +91,6 @@ async function handle(q, mode, voice = false, image = null, windowSource = null,
     if (kind === "files") return doFilesInline(q, msg);
     if (kind === "shots") return doShotsInline(q, msg);
     if (kind === "recall") return doLifeInline(q, msg);
-    if (kind === "create") return doCreateInline(q, msg);
   }, q, mode, null, voice || hub.speak);
 }
 
@@ -103,7 +98,7 @@ function workLabel(work) {
   return [work?.model, work?.backend, work?.device, work?.ms != null ? work.ms + " ms" : ""].filter(Boolean).join(" · ");
 }
 
-async function restartChatAnswer(answer, scoresOnly = false) {
+async function restartChatAnswer(answer) {
   const index = hub.chat.indexOf(answer);
   if (index < 0) return;
   const {question, image} = answer.generation;
@@ -112,10 +107,10 @@ async function restartChatAnswer(answer, scoresOnly = false) {
     privateContext:answer.privateContext, generation:answer.generation, pending:true, request:new AbortController()};
   hub.chat[index] = next;
   renderConv();
-  await finishAnswer(next, () => doChat(next, scoresOnly), question, "chat", image, hub.speak);
+  await finishAnswer(next, () => doChat(next), question, "chat", image, hub.speak);
 }
 
-async function doChat(msg, scoresOnly = false) {
+async function doChat(msg) {
   const signal = msg.request?.signal;
   const turn = hub.chat.indexOf(msg);
   const isolated = !!msg.generation?.windowSource;
@@ -136,7 +131,7 @@ async function doChat(msg, scoresOnly = false) {
   const previousReply = hub.chat[hub.chat.indexOf(msg) - 2];
   const previousTurn = previousReply?.role === "assistant" ? previousReply.web?.turn : null;
   const r = await fetch("/api/webchat", { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" }, signal,
-    body: JSON.stringify({ messages: history, deep, web, scores_only:scoresOnly, previous_turn: previousTurn,
+    body: JSON.stringify({ messages: history, deep, web, previous_turn: previousTurn,
       ...(msg.generation?.temporary ? {temporary:true} : {}),
       ...(msg.generation?.windowSource ? {window_source:msg.generation.windowSource} : {}),
       ...(msg.generation?.windowHint ? {window_hint:msg.generation.windowHint} : {}),
@@ -168,7 +163,7 @@ async function doChat(msg, scoresOnly = false) {
       if (ev.web) {  // the live data is here: show the cards right away, the AI's sentence follows
         msg.web = ev.web;
         const w = ev.web, n = (w.sources || []).length;
-        msg.via = w.kind === "scoreboard" ? "Scores from ESPN" : w.research ? T("Web research") : WEB_LABEL[w.kind] || "Web";
+        msg.via = w.research ? T("Web research") : WEB_LABEL[w.kind] || "Web";
         msg.html = w.research ? `<span class="spinner"></span>Writing the report from ${n} sources…` : null;
         paint(); watchLive(msg);
       } else if (ev.model_work || ev.grounding) {
@@ -437,41 +432,6 @@ async function doRecallInline(q, msg) {
   msg.content = r.answer;
   msg.html = mdLite(r.answer).replace(/\[#(\d+)\]/g, (m, id) => `<a data-id="${id}">[#${id}]</a>`) +
     (r.sources?.length ? `<div class="grid" style="margin-top:10px">${r.sources.slice(0, 4).map((f) => card(f)).join("")}</div>` : "");
-  renderConv();
-}
-
-async function doCreateInline(q, msg) {
-  const prompt = q.replace(/^(please\s+)?(draw|paint|sketch|imagine|illustrate|create|make|generate|design)\s+(me\s+)?(an?\s+)?(image|picture|photo|drawing|painting|illustration)?\s*(of\s+)?/i, "") || q;
-  const signal = msg.request?.signal;
-  const job = await api("/api/create", { prompt, count: 1 });
-  if (signal?.aborted) return;
-  msg.imageJob = job.id;  // Stop cancels the job; New chat just stops watching it
-  let state = job;
-  while (state.status === "running" || state.status === "queued") {
-    const queued = state.status === "queued" || state.phase === "queued";
-    const percent = Number.isFinite(state.progress) ? " " + Math.round(state.progress * 100) + "%" : "";
-    msg.html = `<span role="status"><span class="spinner"></span>${queued ? T("Image queued…") : T("Creating image…") + percent}</span>`;
-    renderConv();
-    await new Promise(resolve => setTimeout(resolve, 500));
-    if (signal?.aborted) return;
-    try { state = await api(`/api/create/job/${encodeURIComponent(job.id)}`); }
-    catch {
-      msg.content = T("Couldn’t check the image job. Open Image Creator to check its status.");
-      msg.spoken = msg.content; msg.html = null;
-      return renderConv();
-    }
-  }
-  const cards = (state.images || []).map(im => genCard({...im, prompt})).join("");
-  if (state.status === "done" && cards) {
-    msg.content = `Image: ${prompt}`;
-    msg.spoken = T("Here’s your image.");
-    msg.html = `<div class="grid gen">${cards}</div>`;
-  } else {
-    msg.content = state.status === "cancelled" ? T("Image creation cancelled.")
-      : T("Couldn’t create the image.") + (state.error ? " " + state.error : " You can try again.");
-    msg.spoken = msg.content;
-    msg.html = cards ? `<p>${esc(msg.content)}</p><div class="grid gen">${cards}</div>` : null;
-  }
   renderConv();
 }
 

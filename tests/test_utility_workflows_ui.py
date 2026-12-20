@@ -24,7 +24,7 @@ async function exercise(browser) {
   await page.setContent('<html data-theme="dark"><body><main id="main" tabindex="-1"></main></body></html>');
   await page.addStyleTag({content:cfg.css});
   await page.addStyleTag({path:path.join(cfg.web,'liquid.css')});
-  for (const script of ['i18n','capyfind','capysend','capyplugins','scoreboard','shieldimage','capyshield'])
+  for (const script of ['i18n','capyfind','capysend','capyplugins','shieldimage','capyshield'])
     await page.addScriptTag({path:path.join(cfg.web,script + '.js')});
   await page.clock.install();
   await page.evaluate(() => {
@@ -60,10 +60,8 @@ async function exercise(browser) {
         case 'send/preview':
           return {selection:'fixture-only',peer:structuredClone(f.peer),size:1234};
         case 'plugins/status':
-          return {local_plugins:[{id:'sports-scores',label:'Sports Scores',description:'Read cached scores.'}],
+          return {local_plugins:[],
             plugins:[{id:'plan',label:'Meeting',requests:[{id:'agenda',label:'Agenda',request:'Prepare an agenda.'}]}],providers:[]};
-        case 'plugins/sports-status': return {healthy:true,leagues:['nba'],feeds:{}};
-        case 'plugins/sports-games': return {healthy:true,leagues:['nba'],feeds:{},games:[]};
         case 'shield/status': return {protection:{enabled:true,healthy:true},providers:[{id:'fixture',label:'Fixture',
           credential_env:'FIXTURE_CREDENTIAL',model:'demo',models:[{id:'demo',images:false}]}],library:[{id:'agenda',label:'Agenda',request:'Prepare an agenda.'}]};
         case 'shield/preview': return {provider:'Fixture',model:'demo',endpoint:'https://fixture.invalid/'+f.long,
@@ -216,24 +214,6 @@ async function exercise(browser) {
   await fit('Plugin selection');
   await key('#plugin-back');
   await focused('#plugin-cloud');
-  const sports = '[data-plugin="sports-scores"]';
-  await set('fail','plugins/sports-status');
-  await key(sports);
-  assert.ok(await l('[data-apply]').isDisabled());
-  await set('fail',''); await key('[data-retry]');
-  await focused('fieldset input[value=nfl]');
-  assert.ok(await l('input[value=nba]').isChecked());
-  await key('input[value=nfl]','Space');
-  await set('fail','plugins/sports-settings');
-  await key('[data-apply]');
-  assert.ok(await l('[data-apply]').isDisabled());
-  await focused('[data-retry]');
-  await set('fail',''); await key('[data-retry]');
-  assert.ok(!(await l('input[value=nfl]').isChecked()));
-  assert.ok(await l('input[value=nba]').isChecked());
-  await fit('Sports subscription and cached scores');
-  await key('[data-back]');
-  await focused(sports);
 
   await set('fail','shield/status');
   await page.evaluate(() => showCapyShield());
@@ -264,7 +244,6 @@ async function exercise(browser) {
   await focused('#shield-preview');
   const calls = await page.evaluate(() => f.calls);
   assert.equal(calls.filter(c=>c.op==='shield/discard').length,2);
-  assert.equal(calls.filter(c=>c.op==='plugins/sports-settings').length,1);
   assert.deepEqual(await page.evaluate(()=>f.unexpected),[]);
   assert.deepEqual(network,[]); assert.deepEqual(errors,[]);
   await page.close();

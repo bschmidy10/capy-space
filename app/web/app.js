@@ -552,48 +552,10 @@ async function doFiles(q) {
       <div class="card" data-open="${f.id}">
         <img loading="lazy" src="/api/files/thumb/${f.id}" alt="">
         <div class="meta"><div class="t"><span>${fmtDate(f.mtime)}</span>${badge(f.match)}</div>
-        <div class="title">${esc(f.name)}</div>
-        <div class="t"><span></span><span><button class="btn" data-editfile="${f.id}" data-name="${esc(f.name)}" style="padding:3px 9px;font-size:12px">${TH("Edit")}</button>
-        <button class="btn" data-upscale="${f.id}" style="padding:3px 9px;font-size:12px">${TH("Upscale")}</button></span></div></div></div>`).join("") + `</div>`;
+        <div class="title">${esc(f.name)}</div></div></div>`).join("") + `</div>`;
   }
   const idx = st.state === "indexing" ? ` · indexing ${st.done}/${st.total} (${esc(st.current)})` : st.total ? ` · ${st.total} files indexed` : "";
   main.innerHTML = (html || `<div class="empty">No files match “${esc(q)}”.</div>`) +
     `<div class="empty" style="padding:16px 0">Searching ${esc((st.roots || []).join(", "))}${idx}</div>`;
 }
 
-// ---------------------------------------------------------------- image inputs
-
-function wireImagePicker(drop, input, select) {
-  drop.setAttribute("role", "button");
-  drop.tabIndex = 0;
-  drop.onclick = e => { if (e.target !== input) input.click(); };
-  drop.onkeydown = e => {
-    if (e.target === drop && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); input.click(); }
-  };
-  input.onchange = () => {
-    const file = input.files[0];
-    input.value = "";
-    if (file) select(file, file.name);
-  };
-  drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
-  drop.ondragleave = () => drop.classList.remove("over");
-  drop.ondrop = e => {
-    e.preventDefault(); drop.classList.remove("over");
-    const file = e.dataTransfer.files[0];
-    if (file) select(file, file.name);
-  };
-}
-
-// Compatibility with indexed-image links and older tool launchers.
-function showUpscale() {
-  const options = $("#edupoptions");
-  if (!options) return showEditor(true);
-  setNav("edit");
-  options.open = true;
-  $("#edscale").focus();
-}
-
-function upscaleIndexed(id) {
-  if (!/^\d+$/.test(id)) return showUpscale();
-  return editFromUrl(`/api/files/raw/${id}`, null, true);
-}

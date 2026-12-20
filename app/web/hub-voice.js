@@ -207,15 +207,12 @@ function openTile(id) {
   if (id === "capyshield") return showShieldSettings();
   if (Object.hasOwn(CAPY_UTILITY_VIEWS, id)) return openCapyUtility(id);
   const setMode = (m) => document.querySelector(`.modes button[data-mode="${m}"]`)?.click();
-  if (!["clicktodo", "captions", "camera"].includes(id)) setNav(id === "chat" ? "home" : id);  // pop-ups keep the page
+  if (!["clicktodo", "captions"].includes(id)) setNav(id === "chat" ? "home" : id);  // pop-ups keep the page
   if (id === "chat" || id === "recall" || id === "settings") {
     setNav(id === "chat" ? "home" : id);
     hub.mode = id; hub.navFrom = id === "chat" ? null : id; showHome(); return;
   }
   if (id === "timeline") { setMode("search"); $("#q").value = ""; return timeline(); }
-  if (id === "create") return showCreate();
-  if (id === "edit") return showEditor();
-  if (id === "upscale") return showUpscale();
   if (id === "clicktodo") return api("/api/hub/trigger", { what: "clicktodo" });
   if (id === "captions") {
     if (window.chrome?.webview?.platform === "macos") return window.chrome.webview.postMessage("toggle-captions");
@@ -224,5 +221,4 @@ function openTile(id) {
   if (id === "prefs") return showPrefs();
   if (id === "meetings") return showMeetings();
   if (id === "clipboard") return showClipboard();
-  if (id === "camera") return api("/api/settings/open", { uri: "ms-settings:camera" });
 }

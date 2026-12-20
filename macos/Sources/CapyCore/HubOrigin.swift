@@ -57,11 +57,11 @@ public struct HubOrigin: Equatable, Sendable {
         return URL(string: "\(prefix)?c=\(code)&overlay=1&view=home")
     }
 
-    /// Images the hub opens in a new window (created, edited and upscaled images, thumbnails). They are shown in the
+    /// Images the hub opens in a new window (file thumbnails and screen history frames). They are shown in the
     /// page's own lightbox instead of a second window.
     public func isLightboxImage(_ url: String) -> Bool {
         guard contains(url), let path = URLComponents(string: url)?.path else { return false }
-        let pattern = #"^(?:/api/create/img/[\w.\-]+\.png|/api/edit/[0-9a-f]{16}/(?:image|original)\.png|/api/upscale/[0-9a-f]{16}\.png|/api/files/thumb/[0-9]+|/img/[0-9]+(?:_t)?)$"#
+        let pattern = #"^(?:/api/files/thumb/[0-9]+|/img/[0-9]+(?:_t)?)$"#
         return path.range(of: pattern, options: .regularExpression) != nil
     }
 

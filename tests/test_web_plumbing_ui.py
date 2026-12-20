@@ -266,11 +266,11 @@ const overlay = ["polls", "mic"].includes(scenario);
       });
       assert.deepEqual(drift, []);
       const modes = await page.evaluate(() => [...document.querySelectorAll("#answerOptions [data-answer-mode]")].map(o => o.textContent.trim()));
-      assert.ok(modes.includes("Image Creator"), JSON.stringify(modes));
+      assert.ok(!modes.includes("Image Creator"), JSON.stringify(modes));
       assert.ok(!modes.includes("Create image") && !modes.includes("Settings"), JSON.stringify(modes));
       assert.ok(modes.includes("Mac settings"), JSON.stringify(modes));
       const shortcuts = await page.evaluate(() => [...document.querySelectorAll("[data-home-destination]")].map(b => b.textContent.trim()));
-      assert.deepEqual(shortcuts, ["Files", "Meeting notes", "Image Creator"]);
+      assert.deepEqual(shortcuts, ["Files", "Meeting notes", "Clipboard"]);
     }
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }

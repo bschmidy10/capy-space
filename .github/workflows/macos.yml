@@ -163,20 +163,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./tools/mac-download-hashes.sh
-      - name: Identify the renderer toolchain
-        id: renderer-sdk
-        run: |
-          echo "sdk=$(xcrun --sdk macosx --show-sdk-build-version)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v4
-        id: renderer-cache
-        with:
-          path: ${{ runner.temp }}/capy-image-engine
-          key: capy-renderer-${{ runner.os }}-${{ runner.arch }}-${{ steps.renderer-sdk.outputs.sdk }}-${{ hashFiles('macos/build-image-engine.sh') }}
       - name: Bundle Python, Capy's code and llama.cpp into the app
         working-directory: macos
         env:
           GH_TOKEN: ${{ github.token }}
-          CAPY_IMAGE_ENGINE_CACHE: ${{ runner.temp }}/capy-image-engine
         run: ./bundle-runtime.sh
       - name: Smoke test the bundled app
         timeout-minutes: 20
@@ -184,8 +174,6 @@ jobs:
         run: |
           RES="$PWD/build/Capy Space.app/Contents/Resources"
           "$RES/capy/bin/llama-server" --version
-          "$RES/capy/bin/diffusion/sd-cli" --help > "$RUNNER_TEMP/diffusion-help.txt" 2>&1
-          grep -q -- '--diffusion-model' "$RUNNER_TEMP/diffusion-help.txt"
           # What the app does: code and llama.cpp run from the bundle, data in a separate folder (no /var link).
           root="$(cd "$(mktemp -d)" && pwd -P)"; touch "$root/stamp"
           printf '%064d\n' 1 | MYRECALL_ROOT="$root" CAPY_BIN_DIR="$RES/capy/bin" CAPY_DATA_KEY_ON_STDIN=1 \
@@ -285,11 +273,6 @@ jobs:
           if find "build/Capy Space.app" -newer "$root/stamp" | grep -q .; then
             echo "The app wrote into its own bundle:"; find "build/Capy Space.app" -newer "$root/stamp" | head; exit 1
           fi
-      - uses: actions/cache/save@v4
-        if: github.event_name == 'push' && steps.renderer-cache.outputs.cache-hit != 'true'
-        with:
-          path: ${{ runner.temp }}/capy-image-engine
-          key: ${{ steps.renderer-cache.outputs.cache-primary-key }}
       - name: Notarize and staple the app
         if: env.CAPY_NOTARIZE == '1'
         working-directory: macos
@@ -392,40 +375,6 @@ jobs:
             macos/build/SHA256SUMS
             macos/build/candidate.json
           if-no-files-found: error
-      - name: Render a test image with the bundled engine and pinned models
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[mac-image-smoke]')
-        timeout-minutes: 20
-        working-directory: macos
-        run: |
-          export MYRECALL_ROOT="$(cd "$(mktemp -d)" && pwd -P)"
-          export USERPROFILE="$MYRECALL_ROOT" PYTHONDONTWRITEBYTECODE=1
-          RES="$PWD/build/Capy Space.app/Contents/Resources"
-          export CAPY_BIN_DIR="$RES/capy/bin" PYTHONPATH="$RES/capy/app"
-          /bin/bash "$RES/capy/install-mac.sh" --light-image-models-only --yes
-          "$RES/python/bin/python3" - <<'PY'
-          import time
-          from PIL import Image
-          import imagegen
-
-          job = imagegen.start_job("A red sailboat on blue water under a white cloud, watercolor", engine="light", seed=17, preview=True)
-          deadline = time.monotonic() + 600
-          while True:
-              result = imagegen.public(imagegen.JOBS[job["id"]])
-              if result["status"] not in ("queued", "running"):
-                  break
-              if time.monotonic() >= deadline:
-                  imagegen.cancel(job["id"])
-                  raise TimeoutError("Image creation exceeded ten minutes")
-              time.sleep(1)
-          if result["status"] != "done":
-              raise RuntimeError(result.get("error", result["status"]))
-          rendered, = result["images"]
-          with Image.open(imagegen.OUT_DIR / rendered["name"]) as image:
-              assert image.size == (512, 512)
-              assert any(high > low for low, high in image.convert("RGB").getextrema())
-          print(f"Generated and reopened a 512×512 PNG in {rendered['seconds']} seconds.")
-          PY
-
   windows-workspace-smoke:
     runs-on: windows-latest
     steps:
@@ -436,7 +385,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Test shortcuts, Clipboard and photo editing on Windows
+      - name: Test shortcuts and Clipboard on Windows
         shell: pwsh
         run: |
           npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.58.2
@@ -448,7 +397,6 @@ jobs:
           $env:PYTHONPATH = "tests"
           $smoke = @(
             "test_preferences_ui.PreferencesBrowserTests.test_shortcut_save_feedback_and_later_draft",
-            "test_secondary_tools_ui.SecondaryToolsUI.test_clipboard_transform_and_navigation",
-            "test_secondary_tools_ui.SecondaryToolsUI.test_keyboard_image_tools_and_retry"
+            "test_secondary_tools_ui.SecondaryToolsUI.test_clipboard_transform_and_navigation"
           )
           python -m unittest -v @smoke

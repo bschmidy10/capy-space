@@ -340,9 +340,9 @@ let navRevision = 0;
 // the home shortcuts all read it, so a page has the same name everywhere (DESIGN.md: matching names).
 const workspaceNames = {
   home:T("Ask Capy"), timeline:T("Screen history"), files:T("Files"), clipboard:T("Clipboard"), snippets:T("Snippets"), tools:T("All tools"),
-  capyplugins:T("Plugins"), prefs:T("Settings"), capyshield:T("Capy Shield"), create:T("Image Creator"),
+  capyplugins:T("Plugins"), prefs:T("Settings"), capyshield:T("Capy Shield"),
   meetings:T("Meeting notes"), agent:T("Do it for me"), captions:T("Live captions"), talk:T("Voice conversation"),
-  scoreboard:T("Sports scores"), capysend:T("Capy Send"), filefix:T("Quick file fixes"), camera:T("Camera effects"), edit:T("Image Editor"), upscale:T("Upscale"),
+  capysend:T("Capy Send"), filefix:T("Quick file fixes"),
   recall:T("Ask about history"), settings:T("Device settings"), whatsnew:T("What's new"),
   keepawake:T("Keep awake"), appcleaner:T("Uninstall apps"), timespent:T("Where my time went"),
   projects:T("Projects"), people:T("People"), recap:T("Day in review"),
@@ -715,15 +715,14 @@ document.querySelectorAll(".side [data-icon]").forEach(el => {
 document.querySelectorAll("[data-icon]").forEach((el) => el.insertAdjacentHTML("afterbegin", icon(el.dataset.icon)));
 function openShellDestination(id, state = null) {
   const go = {
-    home: () => goHome(), context: () => openWindowContext(), upscale: () => showUpscale(), edit: () => showEditor(),
+    home: () => goHome(), context: () => openWindowContext(),
     whatsnew: () => showWhatsNew(),
     tools: () => showTools(), timeline: () => state?.selected ? timeline(false, state.selected) : openTile("timeline"), recall: () => openTile("recall"), askfiles: () => openTile("askfiles"),
     files: () => openCapyUtility("files", state?.query || ""), meetings: () => showMeetings(state?.query || ""), clicktodo: () => openTile("clicktodo"),
-    create: () => showCreate(), scoreboard: () => showScoreboard(),
     keepawake: () => showKeepAwake(), appcleaner: () => showAppCleaner(), timespent: () => showTimeSpent(""),
     projects: () => showProjects(), people: () => showPeople(), recap: () => showRecap(""),
     keepawake: () => showKeepAwake(), appcleaner: () => showAppCleaner(), timespent: () => showTimeSpent(""), recentlydeleted: () => showRecentlyDeleted(""),
-    captions: () => openTile("captions"), settings: () => openTile("settings"), camera: () => openTile("camera"),
+    captions: () => openTile("captions"), settings: () => openTile("settings"),
     capyplugins: () => openTile("capyplugins"), capysend: () => openTile("capysend"), capyfind: () => openTile("capyfind"), capyshield: () => openTile("capyshield"),
     talk: () => showTalk(), prefs: () => showPrefs(), clipboard: () => showClipboard(state?.query || "", state?.selected), agent: () => showAgent(),
     snippets: () => showSnippets(state?.query || ""), filefix: () => openTile("filefix"),
@@ -733,10 +732,7 @@ function openShellDestination(id, state = null) {
 function navigateFromButton(e) {
   const b = e.target.closest("[data-nav]");
   if (!b) return;
-  if (b.id) {
-    if (["createBtn","editBtn","upBtn"].includes(b.id)) setNav(b.dataset.nav);
-    return;  // These controls have their own click handlers.
-  }
+  if (b.id) return;  // These controls have their own click handlers.
   return openShellDestination(b.dataset.nav);
 }
 for (const container of [sidebar, picker, document.querySelector(".workspace-nav"), document.getElementById("sessionControls")]) {
@@ -963,10 +959,6 @@ if (OVERLAY) {
     if (navigationAtShow !== navRevision) return;
     if (m.view === "context") {
       openWindowContext();
-      return;
-    }
-    if (hasNativeWindow && m.view === "create" && typeof m.job === "string" && /^[0-9a-f]{12}$/.test(m.job)) {
-      showCreate(m.job);
       return;
     }
     const resumingHome = m.view === "home" && document.querySelector("#hubform") &&

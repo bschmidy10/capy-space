@@ -121,7 +121,6 @@ dependencies = [
  "capy-clipboard",
  "capy-history",
  "capy-model",
- "capy-scorefeed",
  "capy-session",
  "capy-shield",
  "capy-storage",
@@ -174,16 +173,6 @@ dependencies = [
 [[package]]
 name = "capy-runtime"
 version = "0.1.0"
-
-[[package]]
-name = "capy-scorefeed"
-version = "0.1.0"
-dependencies = [
- "capy-db",
- "capy-history",
- "serde_json",
- "windows-sys",
-]
 
 [[package]]
 name = "capy-send"

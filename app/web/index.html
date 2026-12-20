@@ -146,7 +146,7 @@
   .btn { border: 1px solid var(--line); background: var(--panel); padding: 7px 13px; border-radius: 9px; transition: background .12s, border-color .12s; }
   .btn:hover { background: var(--panel2); border-color: var(--line); }
   .btn.danger:hover { border-color: var(--rec); color: var(--rec); }
-  .btn.primary, .btn.go, .create .go, .askbar .go, .card.setting .btn.primary, .edbar .btn.primary {
+  .btn.primary, .btn.go, .askbar .go, .card.setting .btn.primary {
     background: var(--grad); border-color: transparent; color: var(--on-primary); font-weight: 600; box-shadow: var(--workspace-shadow, var(--shadow)); }
   .btn.primary:hover, .btn.go:hover { filter: brightness(1.08); }
   .menu { position: relative; }
@@ -271,25 +271,8 @@
   .cmp .tag { position: absolute; top: 10px; padding: 3px 9px; border-radius: 6px; background: var(--dialog-scrim);
     font-size: 12px; pointer-events: none; }
   .upinfo { margin: 12px 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; color: var(--muted); }
-  /* create */
-  .create textarea { width: 100%; min-height: 84px; resize: vertical; background: var(--panel); color: var(--text);
-    border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font: inherit; font-size: 15px; outline: 0; }
-  .create textarea:focus-visible, .create input:focus-visible { outline: 2px solid var(--workspace-focus, var(--accent)); outline-offset: 2px; }
-  .create input[type=text], .create input[type=number] { background: var(--panel); color: var(--text); border: 1px solid var(--line);
-    border-radius: 8px; padding: 6px 10px; font: inherit; outline: 0; }
-  .create .row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 10px 0; color: var(--muted); }
-  .create .go { background: var(--workspace-primary); color: var(--on-primary); border-color: var(--workspace-primary); padding: 9px 22px; font-weight: 600; }
-  .create .go:disabled { color: var(--inactive-text); background: var(--panel2); border-color: var(--line); }
-  .eng { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
-  .eng button { text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
-  .eng button.on { border-color: var(--accent2); box-shadow: 0 0 0 1px var(--accent2) inset; }
-  .eng button b { display: block; font-size: 14px; } .eng button span { font-size: 12px; color: var(--muted); }
-  .eng button:disabled { opacity: .45; cursor: not-allowed; }
   .prog { height: 6px; background: var(--panel2); border-radius: 99px; overflow: hidden; margin: 10px 0 4px; }
   .prog div { height: 100%; background: var(--accent); transform: scaleX(var(--progress, 0)); transform-origin: left; transition: transform .3s; }
-  .gen .card img { aspect-ratio: 1; object-position: center; }
-  .gen .card .acts { display: flex; gap: 6px; margin-top: 6px; }
-  .gen .card .acts .btn { padding: 3px 9px; font-size: 12px; }
   /* hub */
   .hub { max-width: 1000px; margin: 0 auto; }
   .hub h1 { font-family: var(--display); letter-spacing: -.4px; }
@@ -335,11 +318,6 @@
   .hkrec:focus { border-color: var(--accent2); outline: 0; }
   .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .search-filters { margin: 0 0 14px; } .search-filters summary { cursor: pointer; margin-bottom: 8px; }
-  /* photo editor */
-  .edbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 10px 0; color: var(--muted); }
-  #edwork [hidden], .create [hidden] { display: none !important; }
-  .edbar .btn.on { background: var(--accent2); border-color: var(--accent2); color: var(--effect-light); }
-  .edbar input[type=range] { width: 110px; }
   .stage { position: relative; display: inline-block; max-width: 100%; border-radius: 10px; overflow: hidden;
     border: 1px solid var(--line); line-height: 0;
     background: repeating-conic-gradient(var(--media-grid) 0% 25%, var(--media-backdrop) 0% 50%) 50% / 20px 20px; }
@@ -460,11 +438,11 @@
   header, footer { background:var(--bar-bg); }
   .side, header, footer { border-color:var(--gline); }
   .tile, .ask, .msg.ai, .pref, .doc, .mitem, .card, .mrec, .mnotes section, .mtrans, .manswer, .lockcard, .tourcard,
-  .search, .pill, .btn, .seg, .eng button {
+  .search, .pill, .btn, .seg {
     background: var(--glass); border-color: var(--gline) !important; backdrop-filter: none;
     box-shadow: var(--ghi), var(--gshadow); }
   .btn:hover, .tile:hover, .doc:hover, .mitem:hover { background: var(--glass2); }
-  .btn.go, .btn.primary, .askbar .go, .create .go { background: var(--grad) !important; box-shadow: 0 8px 24px -10px var(--effect-shadow), var(--ghi); }
+  .btn.go, .btn.primary, .askbar .go { background: var(--grad) !important; box-shadow: 0 8px 24px -10px var(--effect-shadow), var(--ghi); }
   .ask { border-radius: 22px; padding: 16px 18px 12px; }
   .ask:focus-within { box-shadow: 0 0 0 2px color-mix(in srgb,var(--accent) 65%,transparent), var(--gshadow) !important; }
   .tile { border-radius: 16px; } .tile:hover { box-shadow: 0 0 0 1px var(--accent), var(--gshadow) !important; }
@@ -822,8 +800,6 @@
     <div class="nav-group" role="group" aria-labelledby="navToolsLabel">
       <button type="button" data-nav="snippets" data-icon="snippets"><span class="lbl">Snippets</span></button>
       <button type="button" data-nav="meetings" data-icon="meetings"><span class="lbl">Meeting notes</span></button>
-      <button type="button" data-nav="filefix" data-icon="filefix"><span class="lbl">Quick file fixes</span></button>
-      <button type="button" data-nav="keepawake" data-icon="awake"><span class="lbl">Keep awake</span></button>
       <button type="button" data-nav="tools" data-icon="tools"><span class="lbl">All tools</span></button>
     </div>
   </nav>
@@ -936,22 +912,17 @@
 <button data-description="Recap one day: what you worked on, meetings, promises and where the time went." data-keywords="end of day recap summary review evening what did i do today" data-nav="recap" data-icon="recap"><span class="lbl">Day in review</span></button>
 <button data-description="Group chats, files, screenshots, clips and meetings, and ask about just that project." data-keywords="project folder group collection workspace client" data-nav="projects" data-icon="projects"><span class="lbl">Projects</span></button>
 <button data-description="Meetings, promises and messages that involve one person." data-keywords="person contact colleague who attendee crm" data-nav="people" data-icon="people"><span class="lbl">People</span></button>
-<button data-description="Restore a snapshot, clip or saved chat you deleted in the last 7 days." data-keywords="trash bin undo deleted restore recover undelete" data-nav="recentlydeleted" data-icon="trash"><span class="lbl">Recently deleted</span></button>
-<button data-description="Find answers in saved history, files, meetings, and clips." data-keywords="ask my life" data-nav="recall" data-icon="recall"><span class="lbl">Ask about history</span></button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="mic"></span>Voice and meetings</summary><div class="nav">
+<button data-description="Restore a snapshot, clip or saved chat you deleted in the last 7 days." data-keywords="trash bin undo deleted restore recover undelete" data-nav="recentlydeleted" data-icon="trash"><span class="lbl">Recently deleted</span></button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="mic"></span>Voice and meetings</summary><div class="nav">
 <button data-description="Record, transcribe and review meetings." data-keywords="record call transcription notes" data-nav="meetings" data-icon="meetings"><span class="lbl">Meeting notes</span></button>
 <button data-description="Toggle captions for live audio." data-keywords="translate audio subtitles" data-nav="captions" data-icon="captions"><span class="lbl">Live captions</span></button>
 <button data-description="Have a voice conversation with Capy." data-keywords="talk to capy speak hands-free" data-nav="talk" data-icon="talk">Voice conversation</button>
-<button data-description="Open your reminders and morning briefing." data-tool-id="morning-briefing" data-prompt="Morning briefing" data-icon="timeline">Morning briefing</button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="create"></span>Photos and images</summary><div class="nav">
-<button data-description="Turn a text prompt into an image." data-keywords="create image generate draw picture art" data-nav="create" id="createBtn" data-icon="create"><span class="lbl">Image Creator</span></button>
-<button data-description="Remove a background, edit a photo or upscale it to a higher resolution." data-keywords="edit photo picture image erase background upscale enlarge resolution" data-nav="edit" id="editBtn" data-icon="edit"><span class="lbl">Image Editor</span></button>
-<button data-description="Open the Windows camera settings." data-nav="camera" data-icon="camera" data-windows-only hidden><span class="lbl">Camera effects</span></button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="clicktodo"></span>Desktop actions</summary><div class="nav">
+<button data-description="Open your reminders and morning briefing." data-tool-id="morning-briefing" data-prompt="Morning briefing" data-icon="timeline">Morning briefing</button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="clicktodo"></span>Desktop actions</summary><div class="nav">
 <button data-description="Review and approve steps for a desktop task." data-keywords="automate control desktop" data-nav="agent" data-icon="agent"><span class="lbl">Do it for me</span></button>
 <button data-description="Choose something on screen to act on." data-nav="clicktodo" data-icon="clicktodo" data-desktop-only hidden><span class="lbl">Click to Do</span></button>
 <button data-description="Find a Windows setting by describing it." data-keywords="change windows settings device" data-nav="settings" data-icon="settings" data-windows-only hidden><span class="lbl">Windows settings</span></button>
 <button data-description="Stop the computer sleeping for a while, or while you download, call or present." data-keywords="amphetamine caffeine caffeinate sleep awake insomnia presenting zoom download" data-nav="keepawake" data-icon="awake"><span class="lbl">Keep awake</span></button>
 <button data-description="Remove an app and the files it left behind, with undo." data-keywords="appcleaner uninstall remove delete leftovers cleanup" data-nav="appcleaner" data-icon="trash" data-mac-only hidden><span class="lbl">Uninstall apps</span></button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="capyplugins"></span>Extensions</summary><div class="nav">
-<button data-description="Browse optional tasks and integrations." data-nav="capyplugins" data-icon="capyplugins">Plugins</button>
-<button data-description="Follow live scores for your leagues." data-nav="scoreboard" data-icon="scoreboard">Sports scores</button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="chat"></span>Help and shortcuts</summary><div class="nav">
+<button data-description="Browse optional tasks and integrations." data-nav="capyplugins" data-icon="capyplugins">Plugins</button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="chat"></span>Help and shortcuts</summary><div class="nav">
 <button data-description="Read recent Capy Space changes." data-nav="whatsnew" id="wnBtn" data-icon="whatsnew"><span class="lbl">What's new</span></button>
 <button data-description="Save a report with recent logs." data-nav="report" id="rpBtn" data-icon="chat"><span class="lbl">Report a problem</span></button>
 <button data-description="Switch between the full window and side panel." id="dockBtn" data-tool-id="compact-panel" data-icon="sidepanel" data-desktop-only hidden>Compact side panel</button>
@@ -1018,7 +989,6 @@
 <script src="/filefix.js"></script>
 <script src="/capyshield.js"></script>
 <script src="/capyplugins.js"></script>
-<script src="/scoreboard.js"></script>
 <script src="/keepawake.js"></script>
 <script src="/appcleaner.js"></script>
 <script src="/toolsview.js"></script>

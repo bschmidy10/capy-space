@@ -7,12 +7,10 @@ import capyplatform
 import capyutilities
 import clipstore
 import datetime
-import editsessions
 import history as historydb
 import json
 import math
 import meetings
-import os
 import power
 import re
 import secrets
@@ -61,8 +59,6 @@ def get(h, c, u, qs, env, app):
         if u.path == "/api/hub/launch-code":
             import launchcodes
             return h._json({"code": launchcodes.mint()})
-        if u.path == "/api/activity/follow":
-            return h._json({"games": env.cfg.get("activity_games") or [], "available": sys.platform == "darwin"})
         if u.path == "/api/context/window":
             if env.cfg.get("config_recovery_required"):
                 return h._json({"reason": "Restore Capy’s privacy settings before using a window."})
@@ -364,69 +360,6 @@ def get(h, c, u, qs, env, app):
                     return h._send(200, meetings.to_markdown(mt, transcript=not notes_only).encode("utf-8"), "text/markdown; charset=utf-8",
                                       {"Content-Disposition": f'attachment; filename="{name}.md"'})
                 return h._json({**mt, "phase": R.processing.get(mt["id"])})
-        if u.path.startswith("/api/create"):
-            import imagegen
-            if u.path == "/api/create/info":
-                return h._json(imagegen.capabilities())
-            if u.path == "/api/create/recent":
-                return h._json(imagegen.recent())
-            if u.path == "/api/create/queue":
-                return h._json(imagegen.active_jobs())
-            m = re.fullmatch(r"/api/create/job/([0-9a-f]{12})", u.path)
-            if m:
-                j = imagegen.JOBS.get(m.group(1))
-                return h._json(imagegen.public(j) if j else {"error": "unknown job"}, 200 if j else 404)
-            m = re.fullmatch(r"/api/create/img/([\w.\-]+\.png)", u.path)
-            if m and (imagegen.OUT_DIR / m.group(1)).is_file():
-                path = imagegen.OUT_DIR / m.group(1)
-                if qs.get("clean") == ["1"]:
-                    return h._send(200, imagegen.clean_png(path), "image/png",
-                                      {"Content-Disposition": 'attachment; filename="capy-image.png"'})
-                return h._send(200, path.read_bytes(), "image/png")
-            return h._send(404, b"not found", "text/plain")
-        m = re.fullmatch(r"/api/edit/([0-9a-f]{16})/state", u.path)
-        if m:
-            session = editsessions.EDITS.get(m.group(1))
-            if not session:
-                return h._json({"error": "Photo session expired."}, 404)
-            with session.lock:
-                edit_state = session.state()
-            return h._json(edit_state)
-        m = re.fullmatch(r"/api/edit/([0-9a-f]{16})/upscale-progress", u.path)
-        if m:
-            session = editsessions.EDITS.get(m.group(1))
-            status = session.upscale_progress if session else None
-            return h._json({"version": status[0], "fraction": status[1]} if status else {})
-        m = re.fullmatch(r"/api/edit/([0-9a-f]{16})/(image|original)\.png", u.path)
-        if m:
-            s = editsessions.EDITS.get(m.group(1))
-            if not s:
-                return h._send(404, b"expired", "text/plain")
-            if m.group(2) == "original":
-                image = s.original
-            else:
-                with s.lock:
-                    if "version" in qs and qs["version"] != [str(s.version)]:
-                        return h._send(409, b"This photo revision has changed.", "text/plain")
-                    image = s.current
-            return h._send(200, app._png(image), "image/png")
-        m = re.fullmatch(r"/api/upscale/([0-9a-f]{16})\.png", u.path)
-        if m:
-            b = editsessions._upscaled.get(m.group(1))
-            return h._send(200, b, "image/png") if b else h._send(404, b"expired", "text/plain")
-        m = re.fullmatch(r"/api/files/raw/(\d+)", u.path)
-        if m:  # original bytes of an indexed image (for the upscaler)
-            fc = app.files_db()
-            try:
-                r = fc.execute("SELECT path FROM files WHERE id=? AND kind='image'", (int(m.group(1)),)).fetchone()
-            finally:
-                fc.close()
-            if r:
-                shieldpolicy.require_local_path(r["path"])
-            if not r or not os.path.exists(r["path"]):
-                return h._send(404, b"", "text/plain")
-            return h._send(200, app.Path(r["path"]).read_bytes(), "application/octet-stream",
-                              {"X-File-Name": urllib.parse.quote(app.Path(r["path"]).name)})
         if u.path == "/api/screenshots":
             import screenshots
             q = qs.get("q", [""])[0].strip()[:300]

@@ -534,8 +534,8 @@ class MiniBar:
             self._button("Unlock with Windows Hello", self._unlock, True)
         if self.kind == "settings" and (self.extra or {}).get("uri"):
             self._button("Open Settings page", lambda: (os.startfile(self.extra["uri"]), self.hide()), True)
-        if self.kind in ("create", "settings", "files", "recall", "meeting", "chat", "vision", "web"):
-            self._button("Open in Capy Space", self._open_hub, self.kind == "create")
+        if self.kind in ("settings", "files", "recall", "meeting", "chat", "vision", "web"):
+            self._button("Open in Capy Space", self._open_hub, False)
         self._button("Copy answer", self._copy)
         data = (self.extra or {}).get("grounding") or {}
         work = (self.extra or {}).get("model_work") or next(iter(reversed(data.get("work") or [])), {})

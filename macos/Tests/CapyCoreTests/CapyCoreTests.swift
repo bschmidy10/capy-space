@@ -50,8 +50,8 @@ final class HubOriginTests: XCTestCase {
 
     func testLightboxImages() {
         let hub = HubOrigin(port: 18200)!
-        XCTAssertTrue(hub.isLightboxImage("http://127.0.0.1:18200/api/create/img/cat_1.png"))
-        XCTAssertTrue(hub.isLightboxImage("http://127.0.0.1:18200/api/edit/0123456789abcdef/original.png"))
+        XCTAssertTrue(hub.isLightboxImage("http://127.0.0.1:18200/api/files/thumb/42"))
+        XCTAssertFalse(hub.isLightboxImage("http://127.0.0.1:18200/api/create/img/cat_1.png"))
         XCTAssertTrue(hub.isLightboxImage("http://127.0.0.1:18200/img/42_t"))
         XCTAssertFalse(hub.isLightboxImage("http://127.0.0.1:18200/api/files/thumb/x"))
         XCTAssertFalse(hub.isLightboxImage("https://example.com/img/42"))

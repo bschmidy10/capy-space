@@ -4,8 +4,8 @@ Self-check: every AI model actually answers, the data can be decrypted, the data
 registered, there is disk space, and a recent backup exists. Results go to data/selfcheck.json and the Health page.
 
 Model check: (1) Foundry Local catalog - is there a newer version of a speech model you have? which models are new
-in the catalog since last time? (2) Hugging Face public search - newer builds of the Gemma 4 E4B family
-and Z-Image. Only model-name search terms leave the PC. Nothing is downloaded; the Health page lists suggestions.
+in the catalog since last time? (2) Hugging Face public search - newer builds of the Gemma 4 E4B family.
+Only model-name search terms leave the PC. Nothing is downloaded; the Health page lists suggestions.
 """
 from __future__ import annotations
 
@@ -56,8 +56,6 @@ class SelfCheck:
             check("Search embeddings", lambda: self._embed(embedder))
             check("Screen text reading (OCR)", lambda: self._ocr(ctx))
             check("Speech model", self._speech)
-            check("Image creation engines", self._imagegen)
-            check("Photo editing", self._edit_models)
             if sys.platform == "win32":
                 check("Keyboard shortcuts", lambda: self._hotkeys(cfg, ctx))
                 check("Background helpers", lambda: self._helpers(cfg, ctx))
@@ -136,19 +134,6 @@ class SelfCheck:
         shieldpolicy.require_unprotected()
         m = FoundryLocalManager.instance.catalog.get_model("nemotron-3.5-asr-streaming-0.6b")
         return ("ok", "Nemotron 3.5 ASR downloaded") if m and m.is_cached else ("fail", "speech model not downloaded")
-
-    @staticmethod
-    def _imagegen():
-        import imagegen
-        info = imagegen.capabilities()
-        if any(info["engines"].values()):
-            return "ok", "Ready to create images"
-        return "warn", info["setup"] or "An image model needs to be installed."
-
-    @staticmethod
-    def _edit_models():
-        import photoedit
-        return ("ok", "Editing tools available") if photoedit.available_actions() else ("warn", "Photo editing needs media setup.")
 
     @staticmethod
     def _hotkeys(cfg, ctx):
@@ -261,10 +246,7 @@ class SelfCheck:
         # 2) Hugging Face public search: newer builds of the models Capy Space uses
         llm_file = next(iter(sorted(Path(os.environ["USERPROFILE"], ".cache", "geniex", "models", "local").rglob("*.gguf"))), None)
         llm_date = llm_file.stat().st_mtime if llm_file else 0
-        zimg = ctx["ROOT"] / "models" / "z-image" / "z_image_turbo-Q4_0.gguf"
-        zdate = zimg.stat().st_mtime if zimg.exists() else 0
-        for q, since, label, must in (("gemma-4-E4B gguf", llm_date, "chat/vision model (Gemma 4 E4B)", ("e4b",)),
-                                      ("Z-Image", zdate, "image creation (Z-Image)", ("z-image", "z_image"))):
+        for q, since, label, must in (("gemma-4-E4B gguf", llm_date, "chat/vision model (Gemma 4 E4B)", ("e4b",)),):
             for m in self._hf(q):
                 mod = m.get("lastModified", "")
                 ts = time.mktime(time.strptime(mod[:19], "%Y-%m-%dT%H:%M:%S")) if mod else 0

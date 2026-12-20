@@ -130,7 +130,7 @@ async function temporaryAndBranches(page) {
   await fromMenu(page, "chatTemporary");
   assert.equal(await get(page, "chatTemporary").getAttribute("aria-pressed"), "true");
   assert.equal(await page.locator("#chatArchiveOpen").count(), 0, "Past chats are in the Chats sidebar, not the ⋯ menu");
-  await page.evaluate(() => handle("remember that this is disposable", "create"));
+  await page.evaluate(() => handle("remember that this is disposable", "chat"));
   assert.equal(await page.evaluate(() => requestProbe.temporary), true);
   assert.equal(await page.evaluate(() => requestProbe.web), false);
   await textIs(page, "#chatAnnouncement", "reply is ready");
@@ -199,19 +199,6 @@ async function conversation(page) {
   assert.equal(await page.evaluate(() => applyCount), 3);
   await checkLayout(page,"#conv,.msg.ai,.card.setting");
 
-  await page.evaluate(() => {
-    showHome();
-    window.showScoreboard = async () => {
-      setNav("capyplugins");
-      main.innerHTML = "<h1>Fixture Sports Scores</h1>";
-    };
-    fetch = async () => new Response(JSON.stringify({web:{kind:"scoreboard",outcome:"source_disabled"}}) + "\n" +
-      JSON.stringify({t:"Choose a league to get scores."}) + "\n");
-  });
-  await ask("NHL scores today");
-  await textIs(page, ".msg.ai", "Choose a league to get scores");
-  await page.getByRole("button", {name:"Choose leagues",exact:true}).press("Enter");
-  await page.getByRole("heading", {name:"Fixture Sports Scores"}).waitFor();
 }
 
 async function chatLifecycle(page) {
@@ -761,69 +748,6 @@ async function tools(page) {
   await checkLayout(page,".capytools");
 }
 
-async function jobs(page) {
-  await page.evaluate(() => showHome());
-  await page.evaluate(() => {
-    hub.mode = "create";
-    window.outcomes = [
-      {status:"cancelled",images:[{name:"fixture-partial"}]},
-      {status:"error",error:"Fixture engine error"}, null,
-      {status:"done",images:[{name:"fixture-finished"}]},
-    ];
-    const old = api;
-    api = async (p,b) => {
-      if (p === "/api/create") return {id:"a",status:"queued"};
-      if (p === "/api/create/job/a") {
-        const result = outcomes.shift(); if (!result) throw Error("fixture disconnect"); return result;
-      }
-      return old(p,b);
-    };
-    genCard = x => "<span>" + esc(x.name) + "</span>";
-  });
-  for (const expected of ["Image creation cancelled", "Fixture engine error", "Couldn’t check", "fixture-finished"]) {
-    await get(page,"hubq").fill("Draw synthetic shapes");
-    await get(page,"hubq").press("Enter");
-    await textIs(page,".msg.ai","Image queued");
-    await textIs(page,".msg.ai",expected);
-    assert.equal(await page.locator("#conv .spinner").count(), 0);
-    assert.equal(await get(page,"hubsend").getAttribute("data-state"), "empty", "The finished job frees Send");
-  }
-  await textIs(page,".msg.ai","fixture-partial");
-  assert.deepEqual(await page.evaluate(() => outcomes), []);
-
-  // Stop cancels an image job from the chat and stops watching it; New chat stops watching without cancelling.
-  await page.evaluate(() => {
-    window.cancelled = []; window.polls = 0;
-    const old = api;
-    api = async (p,b) => {
-      if (p === "/api/create") return {id:"b",status:"queued"};
-      if (p === "/api/create/job/b") { polls++; return {status:"running",progress:.5}; }
-      if (p === "/api/create/cancel") { cancelled.push(b.id); return {}; }
-      return old(p,b);
-    };
-  });
-  const pollsSettle = async () => {
-    const before = await page.evaluate(() => polls);
-    await page.waitForTimeout(1300);
-    assert.equal(await page.evaluate(() => polls), before, "The finished turn no longer polls its image job");
-  };
-  await get(page,"hubq").fill("Draw a stoppable shape");
-  await get(page,"hubq").press("Enter");
-  await textIs(page,".msg.ai","Creating image… 50%");
-  await page.getByRole("button",{name:"Stop reply"}).press("Enter");
-  await textIs(page,".msg.ai","Reply stopped.");
-  assert.equal(await page.locator(".msg.ai").last().locator(".spinner").count(), 0);
-  assert.deepEqual(await page.evaluate(() => cancelled), ["b"]);
-  await pollsSettle();
-  await get(page,"hubq").fill("Draw another shape");
-  await get(page,"hubq").press("Enter");
-  await textIs(page,".msg.ai","Creating image… 50%");
-  await get(page,"chatNew").click();
-  assert.equal(await page.locator(".msg.ai").count(), 0);
-  await pollsSettle();
-  assert.deepEqual(await page.evaluate(() => cancelled), ["b"]);
-}
-
 async function screenshots(page) {
   await page.evaluate(() => showHome());
   await page.evaluate(() => {
@@ -902,7 +826,7 @@ async function screenshots(page) {
       window.$ = s => document.querySelector(s);
       window.main = $("main"); window.navRevision = 0;
       // Shell helpers from ui.js and app.js, which this fixture doesn't load.
-      window.capyDestinationName = id => ({home:"Ask Capy", timeline:"Screen history", files:"Files", create:"Image Creator",
+      window.capyDestinationName = id => ({home:"Ask Capy", timeline:"Screen history", files:"Files",
         meetings:"Meeting notes", talk:"Voice conversation", settings:"Device settings"})[id] || "";
       window.capyOnScreen = () => !document.hidden;
       window.schedulePoll = (task, ms) => { const timer = setInterval(task, ms); return {stop: () => clearInterval(timer), now() {}}; };
@@ -944,7 +868,7 @@ async function screenshots(page) {
     for (const script of ["markdown.js", "hub.js", "hub-voice.js", "hub-conversation.js", "hub-web.js", "hub-routing.js"]) {
       await page.addScriptTag({path:path.join(cfg.web, script)});
     }
-    await ({home,temporaryAndBranches,conversation,chatLifecycle,replies,sourcesAndActions,chatLayout,settings,macSettings,tools,jobs,screenshots})[cfg.case](page);
+    await ({home,temporaryAndBranches,conversation,chatLifecycle,replies,sourcesAndActions,chatLayout,settings,macSettings,tools,screenshots})[cfg.case](page);
     assert.deepEqual(errors, []);
     assert.deepEqual(unexpected, []);
   } finally { await browser.close(); }

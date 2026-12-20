@@ -78,13 +78,8 @@ impl HubOrigin {
         let Some(rel) = self.relative(url) else { return false; };
         let path = rel.split(['?', '#']).next().unwrap_or("");
         let parts: Vec<_> = path.split('/').collect();
-        let hex = |s: &str| s.len() == 16 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
         let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
         match parts.as_slice() {
-            ["api","create","img",name] => name.strip_suffix(".png").is_some_and(|stem| !stem.is_empty()
-                && stem.chars().all(|c| c.is_alphanumeric() || matches!(c,'.'|'-'|'_'))),
-            ["api","edit",id,"image.png" | "original.png"] => hex(id),
-            ["api","upscale",name] => name.strip_suffix(".png").is_some_and(hex),
             ["api","files","thumb",id] => digits(id),
             ["img",name] => digits(name.strip_suffix("_t").unwrap_or(name)),
             _ => false,
@@ -122,10 +117,10 @@ mod tests {
     #[test]
     fn lightbox_is_scoped_to_known_images() {
         let hub = HubOrigin::new(18200).unwrap();
-        for path in ["img/12_t","api/edit/0123456789abcdef/image.png","api/create/img/capy-1.png"] {
+        for path in ["img/12_t","api/files/thumb/7"] {
             assert!(hub.is_lightbox_image(&format!("{}{path}", hub.prefix)));
         }
-        for path in ["api/create/img/../other.png","api/create/img/a%2fb.png","api/status","img/-1","api/files/thumb/1/z"] {
+        for path in ["api/create/img/capy-1.png","api/edit/0123456789abcdef/image.png","api/status","img/-1","api/files/thumb/1/z"] {
             assert!(!hub.is_lightbox_image(&format!("{}{path}", hub.prefix)));
         }
     }

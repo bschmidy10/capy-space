@@ -1,6 +1,6 @@
 # Capy Send, Find and Shield
 
-Press the Copilot key to ask Capy. Open **Tools** to find Capy Find or Capy Send. Open **Plugins** for Sports Scores and quote comparison. Manage protection in **Settings → Capy Shield**.
+Press the Copilot key to ask Capy. Open **Tools** to find Capy Find or Capy Send. Open **Plugins** for quote comparison. Manage protection in **Settings → Capy Shield**.
 
 ## Capy Send
 
@@ -25,7 +25,7 @@ Filename and full-path searches work as you type. For example, `ext:pdf invoice 
 
 Open **Settings → Capy Shield**, or click the small lock in the header. Set **Protect outgoing data**, then press **Apply**. The lock shows the last status verified by Capy. If verification fails, it shows **Shield unverified**.
 
-With protection on, private questions and images stay local. **Plugins** can send fixed public prompts to supported providers after you review the destination and exact request and approve it. Capy can use the public response with your private information locally. General web lookups, nearby file transfers, live translation and meeting transcription pause under protection. To get scores with Shield on, open **Plugins → Sports Scores**, choose leagues and press **Apply**. The scheduler fetches public ESPN feeds for those leagues. Your questions and team lookups read the local cache. The setting governs Capy’s own features. Other apps have their own network access.
+With protection on, private questions and images stay local. **Plugins** can send fixed public prompts to supported providers after you review the destination and exact request and approve it. Capy can use the public response with your private information locally. General web lookups, nearby file transfers, live translation and meeting transcription pause under protection. The setting governs Capy’s own features. Other apps have their own network access.
 
 ### Review a custom question or image
 

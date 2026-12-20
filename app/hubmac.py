@@ -42,7 +42,7 @@ def _send(cmd: str) -> bool:
 
 
 def notify_activity(kind):
-    if kind in ("image-ready", "score-final", "promise-found", "recap-ready"):
+    if kind in ("promise-found", "recap-ready"):
         return _send(kind)
     return False
 

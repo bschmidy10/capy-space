@@ -162,22 +162,7 @@ DRIVER = r"""
     // Exercise the public Plugins entry with Shield on. The reviewed prompt is fixed.
     click("#homeBtn");
     click('#appNav [data-nav="capyplugins"]');
-    await wait(() => el('#plugin-tools button[aria-label="Sports Scores"]'), "local Plugins catalog");
-    click('#plugin-tools button[aria-label="Sports Scores"]');
-    await wait(() => el("#sports-scores fieldset") && !el("#sports-scores fieldset").disabled, "score plugin");
-    const nba = '#sports-scores input[value="nba"]';
-    if (el(nba).checked || !el("#sports-scores [data-apply]").disabled) throw Error("Expected disabled subscriptions");
-    click(nba);
-    if ((await capyToolRequest("plugins","sports-status")).leagues.length) throw Error("Dirty selection persisted before Apply");
-    click("#sports-scores [data-apply]");
-    await wait(() => el("#sports-scores [data-notice]").textContent.includes("saved"), "Apply in test profile");
-    if (!(await capyToolRequest("plugins","sports-status")).leagues.includes("nba")) throw Error("NBA subscription missing");
-    click(nba); click("#sports-scores [data-apply]");
-    await wait(() => el("#sports-scores [data-notice]").textContent.includes("saved"), "Remove test subscription");
-    if ((await capyToolRequest("plugins","sports-status")).leagues.length) throw Error("Test subscription still active");
-    click("#sports-scores [data-back]");
-    await wait(() => el("#plugin-cloud")?.hidden === false, "return to Plugins");
-    reports.push("Sports Scores opens inside Plugins and only Apply changes fixture subscriptions");
+    await wait(() => el("#plugin-cloud")?.hidden === false, "Plugins catalog");
     click("#plugin-cloud");
     select("#plugin-provider", "claude");
     click("#plugin-preview");
@@ -379,8 +364,7 @@ def run(*, headless=False):
             "send/status", "send/pick-file", "find/resume", "find/status", "find/apply", "find/search",
             "shield/status", "shield/client-status", "shield/image-preview", "shield/redact", "shield/preview", "shield/discard",
             "shield/custom-redact", "shield/custom-preview", "shield/confirm", "shield/set-protection",
-            "plugins/status", "plugins/preview", "plugins/discard", "plugins/sports-status", "plugins/sports-games",
-            "plugins/sports-settings")}
+            "plugins/status", "plugins/preview", "plugins/discard")}
         assets = {"/" + asset.name for asset in page.iterdir() if asset.is_file()} | {"/favicon.ico"}
         morning = threading.Event()
         driver = (f"const EXPECT_NATIVE={json.dumps(not headless)}, ROOT_PATH={json.dumps(str(fixture))};\n" + DRIVER)

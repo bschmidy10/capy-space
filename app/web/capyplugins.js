@@ -43,7 +43,6 @@ async function showCapyPlugins() {
       <p id="plugin-protection"></p>
       <dl class="plugin-access-list">
         <div id="plugin-file-access" hidden><dt>Quote files</dt><dd>The two files you choose are compared on this device.<span id="plugin-checklist-access" hidden> The optional provider checklist uses a fixed public prompt.</span></dd></div>
-        <div id="plugin-sports-access" hidden><dt>League subscriptions</dt><dd>Opening Sports Scores reads the local cache. Applying a league subscription enables scheduled requests to ESPN for that league.</dd></div>
         <div id="plugin-provider-access" hidden><dt>Provider requests</dt><dd>You choose a provider and model, inspect the exact request, and confirm each send once. Private follow-up uses your notes on this device.</dd></div>
       </dl>
       <details id="plugin-providers"><summary>Supported providers and models</summary><ul id="plugin-provider-names"></ul></details>
@@ -547,25 +546,17 @@ async function showCapyPlugins() {
   function listLocalTools(tools) {
     const box = el("tools");
     for (const tool of tools) {
-      if (!["sports-scores", "quote-compare"].includes(tool.id)) continue;
-      const quotes = tool.id === "quote-compare";
-      const button = catalogCard(tool.label, tool.description, quotes ? "clipboard" : "timeline");
+      if (tool.id !== "quote-compare") continue;
+      const button = catalogCard(tool.label, tool.description, "clipboard");
       button.dataset.plugin = tool.id;
-      const topics = quotes ? "PDF text OCR citations " + (quoteManifest?.requests[0]?.request || "") :
-        "teams leagues subscriptions ESPN scores";
+      const topics = "PDF text OCR citations " + (quoteManifest?.requests[0]?.request || "");
       button.dataset.search = ["local", tool.label, tool.description, topics].join(" ").toLowerCase();
       const description = button.querySelector(".muted");
       description.id = "plugin-about-" + tool.id;
       button.setAttribute("aria-describedby", description.id);
       button.onclick = () => {
         if (!active() || view !== "landing") return;
-        if (tool.id === "quote-compare") return openQuotes(tool);
-        if (typeof window.showScoreboard !== "function") {
-          status.textContent = "Sports Scores is unavailable in this build.";
-          return;
-        }
-        dispose();
-        window.showScoreboard();
+        return openQuotes(tool);
       };
       box.append(button);
     }
@@ -582,12 +573,11 @@ async function showCapyPlugins() {
       const localTools = catalog.local_plugins || [];
       const localIds = new Set(localTools.map(tool => tool.id));
       quoteManifest = catalog.plugins.find(item => item.id === "quote-compare");
-      plugins = catalog.plugins.filter(item => !localIds.has(item.id) && item.id !== "sports-scores" && item.id !== "quote-compare");
+      plugins = catalog.plugins.filter(item => !localIds.has(item.id) && item.id !== "quote-compare");
       providers = catalog.providers;
       if (headerRevision === policyAtRequest) showProtection(catalog.protection);
       el("file-access").hidden = !localIds.has("quote-compare");
       el("checklist-access").hidden = !providers.length || !quoteManifest?.requests.some(r => r.id === "checklist");
-      el("sports-access").hidden = !localIds.has("sports-scores");
       el("provider-access").hidden = !providers.length || (!plugins.length && !quoteManifest);
       el("providers").hidden = !providers.length;
       el("provider-names").replaceChildren(...providers.map(p => {

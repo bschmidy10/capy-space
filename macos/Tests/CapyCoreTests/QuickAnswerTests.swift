@@ -33,7 +33,6 @@ final class QuickAnswerTests: XCTestCase {
         XCTAssertEqual(QuickAnswer.actions(kind: "settings", settingsURI: "ms-settings:display"), [.openInCapy, .copy])
         XCTAssertEqual(QuickAnswer.actions(kind: "settings", settingsURI: "x-apple.systempreferences:com.apple.Displays-Settings.extension"),
                        [.openSettings, .openInCapy, .copy])
-        XCTAssertTrue(QuickAnswer.isPrimary(.openInCapy, kind: "create"))
         XCTAssertFalse(QuickAnswer.isPrimary(.openInCapy, kind: "chat"))
         XCTAssertTrue(QuickAnswer.isPrimary(.unlock, kind: "locked"))
     }

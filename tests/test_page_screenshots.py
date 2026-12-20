@@ -29,7 +29,7 @@ class PageScreenshots(unittest.TestCase):
                              env=self.runtime.env, capture_output=True, encoding="utf-8", timeout=600)
         self.assertEqual(run.returncode, 0, run.stderr or run.stdout)
         pages = json.loads((out / "manifest.json").read_text())["pages"]
-        self.assertGreaterEqual(len(pages), 25)
+        self.assertGreaterEqual(len(pages), 21)
         self.assertEqual({name: page["errors"] for name, page in pages.items() if page["errors"]}, {})
         for name in pages:
             for theme in ("light", "dark"):

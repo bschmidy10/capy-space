@@ -13,10 +13,7 @@
 #   --clean        rebuild the Python environment from scratch
 #   --yes          answer yes to the download questions
 #   --models-only  only download the models (the app does this; the folder comes from MYRECALL_ROOT)
-#   --image-models-only  download optional Z-Image weights for the bundled Metal renderer
-#   --light-image-models-only  download the smaller Z-Image variant
 #   --photo-models-only  download the optional photo search models
-#   --edit-models-only  download background removal and Fast upscaling
 #   --smart-model-only  download the optional smarter chat model (Apple silicon): Gemma 4 26B A4B with 32 GB or more,
 #                       Qwen4-35B-A3B with 48 GB or more
 #   --voice-only   download the optional natural voice for spoken replies, Kokoro-82M
@@ -71,16 +68,6 @@ PHOTO_URL="$HF/embeddinggemma-2-GGUF/resolve/main/embeddinggemma-2-Q8_0.gguf"
 PHOTO_SHA="2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135"
 PHOTO_PROJ_URL="$HF/embeddinggemma-2-GGUF/resolve/main/mmproj-embeddinggemma-2-Q8_0.gguf"
 PHOTO_PROJ_SHA="0531309472a6bc6f4b146c3736eee7795ec9db1903c25490d3c937490cef6dd8"
-ZIMAGE_URL="https://huggingface.co/leejet/Z-Image-Turbo-GGUF/resolve/43551c7530658ace2def1eb8c15765eab41a60dd/z_image_turbo-Q4_0.gguf"
-ZIMAGE_SHA="2bc57986874c84f7ec6d02d9d7070a53b0029954a0e38a6e1342eb91095572f5"
-ZIMAGE_ENCODER_URL="https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/892322e1c0d25bf63f43c26df479b666d74e7a1b/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
-ZIMAGE_ENCODER_SHA="3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"
-ZIMAGE_VAE_URL="https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/93fae7d/split_files/vae/ae.safetensors"
-ZIMAGE_VAE_SHA="afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38"
-ZIMAGE_LIGHT_URL="https://huggingface.co/leejet/Z-Image-Turbo-GGUF/resolve/c330b76a0dac018fe13e2800855ad66de432c03c/z_image_turbo-Q2_K.gguf"
-ZIMAGE_LIGHT_SHA="a9cf1b0368e24c2f9d542d2951c01f6f7fc85ed8c9ed39b5b37b15375508d58a"
-ZIMAGE_LIGHT_ENCODER_URL="https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/6ea010e28d9e9465c833c628ea6980ab173a1f12/Qwen3-4B-Instruct-2507-Q2_K.gguf"
-ZIMAGE_LIGHT_ENCODER_SHA="f7ed2f57713ad29e1a4ec093be0cdf3d7fd31e137e8fd4fc3edcfd04a5267862"
 # Kokoro-82M (Apache-2.0), the natural voice for spoken replies: the ONNX export and voice pack that kokoro-onnx
 # publishes as GitHub release assets.
 KOKORO_REL="https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
@@ -99,22 +86,15 @@ DEEP_PROJ_SHA="3bff75ffeb2d6e0371ba7bd42e30d26a7d98aea681fa44b03b5a20891cfa2c5f"
 DEEP_DRAFT_URL="$DEEP_HF/dspark-Inkling-2-Mini-Q8_0.gguf"
 DEEP_DRAFT_SHA="3da00cf7c31bbe5662b3c0d373ecf782d74d32ef43990acc158ce60c2add72e0"
 DEEP_MIN_GB=36
-QUALCOMM_MODELS="https://qaihub-public-assets.s3.us-west-2.amazonaws.com/qai-hub-models/models"
-QUALCOMM_VERSION="v0.68.0"
-U2NET_SHA="79cce1339502482f172e061e47e483552cb29a445151a6f1711bc6c76bcff4a0"
-REALESRGAN_FAST_SHA="f7d27addf8c41bf511cf89c4fcbc898becdb22c7cf945a02a01db729fe4251f8"
 
 BIN="$ROOT/bin"
 MODELS="$ROOT/models"
 CHAT_DIR="$HOME/.cache/geniex/models/local/capy-chat-vl"   # same layout as Windows: llmbackend finds it there
-CHECK=0; CLEAN=0; YES=0; MODELS_ONLY=0; IMAGE_MODELS_ONLY=0; LIGHT=0; PHOTO_ONLY=0; EDIT_ONLY=0; SMALL_ONLY=0; SMART_ONLY=0; VOICE_ONLY=0; DEEP_ONLY=0
+CHECK=0; CLEAN=0; YES=0; MODELS_ONLY=0; PHOTO_ONLY=0; SMALL_ONLY=0; SMART_ONLY=0; VOICE_ONLY=0; DEEP_ONLY=0
 for a in "$@"; do
   case "$a" in
     --check) CHECK=1 ;; --clean) CLEAN=1 ;; --yes|-y) YES=1 ;; --models-only) MODELS_ONLY=1 ;;
-    --image-models-only) IMAGE_MODELS_ONLY=1 ;;
-    --light-image-models-only) IMAGE_MODELS_ONLY=1; LIGHT=1 ;;
     --photo-models-only) PHOTO_ONLY=1 ;;
-    --edit-models-only) EDIT_ONLY=1 ;;
     --low-power-model) SMALL_ONLY=1 ;;
     --smart-model-only) SMART_ONLY=1 ;;
     --voice-only) VOICE_ONLY=1 ;;
@@ -124,7 +104,7 @@ for a in "$@"; do
 done
 
 if [ "$(uname -s)" != "Darwin" ]; then echo "This installer is for macOS. On Windows use install.ps1."; exit 1; fi
-if [ "$MODELS_ONLY" = 0 ] && [ "$IMAGE_MODELS_ONLY" = 0 ] && [ "$PHOTO_ONLY" = 0 ] && [ "$EDIT_ONLY" = 0 ] && [ "$SMALL_ONLY" = 0 ] && [ "$SMART_ONLY" = 0 ] && [ "$VOICE_ONLY" = 0 ] && [ "$DEEP_ONLY" = 0 ] && [ "$HERE" != "$ROOT" ]; then
+if [ "$MODELS_ONLY" = 0 ] && [ "$PHOTO_ONLY" = 0 ] && [ "$SMALL_ONLY" = 0 ] && [ "$SMART_ONLY" = 0 ] && [ "$VOICE_ONLY" = 0 ] && [ "$DEEP_ONLY" = 0 ] && [ "$HERE" != "$ROOT" ]; then
   echo "Capy Space lives in: $ROOT"
   echo "This copy is in:     $HERE"
   echo "Clone (or move) the repository there first:  git clone <repo> \"$ROOT\""
@@ -170,72 +150,6 @@ get_file() {  # url dest label sha256
 }
 RAM_GB=$(( $(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1073741824 ))
 status() { printf "%-26s %s\n" "$1" "$2"; }
-
-install_onnx() {
-  local label="$1" stem="$2" folder="$3" digest="$4" extract_bytes="$5"
-  local pack="${stem}-onnx-w8a8" filename="${stem}_onnx/$stem"
-  local target="$folder/$pack" archive="$MODELS/.downloads/$pack.zip"
-  if [ -s "$target/$filename.onnx" ] && [ -s "$target/$filename.data" ]; then
-    status "$label" installed
-    return 0
-  fi
-  if [ "$CHECK" = 1 ]; then status "$label" missing; return 0; fi
-  if [ -e "$target" ]; then
-    echo "An incomplete model folder already exists at $target. Move it before retrying."
-    return 1
-  fi
-  mkdir -p "$folder" "$ROOT/data" "$(dirname "$archive")"
-  PROGRESS="$ROOT/data/setup-progress.tsv"
-  if [ -f "$archive" ] && [ "$(file_sha "$archive")" != "$digest" ]; then
-    echo "REFUSED $label: the local archive does not match its pinned checksum."
-    return 1
-  fi
-  [ -f "$archive" ] || get_file "$QUALCOMM_MODELS/$stem/releases/$QUALCOMM_VERSION/$pack.zip" "$archive" "$label" "$digest"
-  local free stage
-  free="$(df -Pk "$folder" | awk 'NR==2 {printf "%.0f", $4 * 1024}')"
-  if [ "$extract_bytes" -gt "${free:-0}" ]; then echo "Not enough disk space to unpack $label."; return 1; fi
-  stage="$(mktemp -d "$folder/.unpack.XXXXXX")"
-  if ! unzip -q "$archive" "$pack/$filename.onnx" "$pack/$filename.data" -d "$stage" ||
-     ! mv -n "$stage/$pack" "$folder/"; then
-    rm -rf "$stage"
-    return 1
-  fi
-  rm -rf "$stage"
-  if [ ! -s "$target/$filename.onnx" ] || [ ! -s "$target/$filename.data" ]; then return 1; fi
-  rm -f "$archive"
-  status "$label" installed
-}
-
-if [ "$EDIT_ONLY" = 1 ]; then
-  install_onnx "Background removal" u2net_segmentation "$MODELS/edit/U2Net-Segmentation" "$U2NET_SHA" 177000000
-  install_onnx "Fast upscaling" real_esrgan_general_x4v3 "$MODELS/real_esrgan_general_x4v3" "$REALESRGAN_FAST_SHA" 5000000
-  exit 0
-fi
-
-if [ "$IMAGE_MODELS_ONLY" = 1 ]; then
-  [ "$ARCH" = arm64 ] || { echo "This image renderer requires Apple silicon."; exit 1; }
-  model_dir="$MODELS/z-image"
-  weight=z_image_turbo-Q4_0.gguf; encoder=Qwen3-4B-Instruct-2507-Q4_K_M.gguf
-  weight_url="$ZIMAGE_URL"; weight_sha="$ZIMAGE_SHA"; encoder_url="$ZIMAGE_ENCODER_URL"; encoder_sha="$ZIMAGE_ENCODER_SHA"
-  if [ "$LIGHT" = 1 ]; then
-    weight=z_image_turbo-Q2_K.gguf; encoder=Qwen3-4B-Instruct-2507-Q2_K.gguf
-    weight_url="$ZIMAGE_LIGHT_URL"; weight_sha="$ZIMAGE_LIGHT_SHA"
-    encoder_url="$ZIMAGE_LIGHT_ENCODER_URL"; encoder_sha="$ZIMAGE_LIGHT_ENCODER_SHA"
-  fi
-  if [ "$CHECK" = 1 ]; then
-    for name in "$weight" "$encoder" ae.safetensors; do
-      status "$name" "$([ -s "$model_dir/$name" ] && echo installed || echo missing)"
-    done
-    exit 0
-  fi
-  mkdir -p "$model_dir" "$ROOT/data"
-  PROGRESS="$ROOT/data/setup-progress.tsv"
-  [ -s "$model_dir/$weight" ] || get_file "$weight_url" "$model_dir/$weight" "Z-Image Turbo weights" "$weight_sha"
-  [ -s "$model_dir/$encoder" ] || get_file "$encoder_url" "$model_dir/$encoder" "Z-Image text encoder" "$encoder_sha"
-  [ -s "$model_dir/ae.safetensors" ] || get_file "$ZIMAGE_VAE_URL" "$model_dir/ae.safetensors" "Z-Image decoder" "$ZIMAGE_VAE_SHA"
-  echo "Image models ready."
-  exit 0
-fi
 
 if [ "$SMALL_ONLY" = 1 ]; then
   # The smaller chat model (Gemma 4 E2B, about 3.9 GB) that low-power mode answers with. Its own folder, so the

@@ -1,7 +1,7 @@
 "use strict";
 
 const quickAccessKey = "capy.tools.quick-access.v1";
-const defaultQuickAccess = new Map([["files", T("Find files")], ["create", T("Create image")], ["meetings", T("Meetings")]]);
+const defaultQuickAccess = new Map([["files", T("Find files")], ["filefix", T("Quick file fixes")], ["meetings", T("Meetings")]]);
 let unsavedQuickAccess;
 
 function showTools() {
@@ -63,7 +63,7 @@ function showTools() {
       if (!Array.isArray(ids)) return defaults;
       const canonical = ids.map(id => {
         if (id === "capyfind" || id === "askfiles") return "files";
-        return id === "upscale" ? "edit" : id;
+        return id;
       });
       const valid = [...new Set(canonical.filter(id => byId.has(id)))].slice(0,3);
       return valid.length || ids.length === 0 ? valid : defaults;
@@ -212,7 +212,7 @@ function showTools() {
       const result = await opening;
       if (result?.ok === false) throw new Error();
       if (!alive() || current !== attempt) return;
-      if (source.id === "dockBtn" || ["captions","clicktodo","camera"].includes(source.dataset.nav)) {
+      if (source.id === "dockBtn" || ["captions","clicktodo"].includes(source.dataset.nav)) {
         feedback.textContent = title + " shortcut sent.";
       }
     } catch {
@@ -233,6 +233,6 @@ function showTools() {
 }
 
 const toolsLinkParams = new URLSearchParams(location.search);
-if (toolsLinkParams.get("view") === "tools" && !toolsLinkParams.get("q") && !toolsLinkParams.get("upscale")) {
+if (toolsLinkParams.get("view") === "tools" && !toolsLinkParams.get("q")) {
   window.addEventListener("DOMContentLoaded", showTools, {once:true});
 }
