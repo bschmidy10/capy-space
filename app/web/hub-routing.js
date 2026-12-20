@@ -47,6 +47,14 @@ function route(q, priorWeb) {
 // context: what the composer's window chip showed when the question was sent. A window you added (windowSource) goes
 // with the question; one Capy only suggested goes as a hint, which Capy uses for a question about the screen.
 async function handle(q, mode, voice = false, image = null, windowSource = null, context = null) {
+  // Temporary chat takes precedence even if a caller retained an earlier window choice.
+  if (hub.temporary) {
+    const question = q || T("Describe this image.");
+    const msg = {role:"assistant", content:"", html:thinking(), pending:true, privateContext:true,
+      request:new AbortController(), generation:{question, image, temporary:true, web:false, deep:!!hub.deep}};
+    appendChatTurn({role:"user", content:question, image, privateContext:true}, msg);
+    return finishAnswer(msg, () => doChat(msg), question, "chat", image, false);
+  }
   if (windowSource) {
     const msg = {role:"assistant", content:"", html:thinking(), via:T("Current window"), pending:true,
       privateContext:true, windowContext:true, request:new AbortController(),
@@ -54,13 +62,6 @@ async function handle(q, mode, voice = false, image = null, windowSource = null,
     appendChatTurn({role:"user", content:q, question:q, privateContext:true, windowContext:true,
       contextLabel:context?.label || ""}, msg);
     return finishAnswer(msg, () => doChat(msg), q, "chat", null, false);
-  }
-  if (hub.temporary) {
-    const question = q || T("Describe this image.");
-    const msg = {role:"assistant", content:"", html:thinking(), pending:true, privateContext:true,
-      request:new AbortController(), generation:{question, image, temporary:true, web:false, deep:!!hub.deep}};
-    appendChatTurn({role:"user", content:question, image, privateContext:true}, msg);
-    return finishAnswer(msg, () => doChat(msg), question, "chat", image, false);
   }
   const shield = /^(?:open\s+)?capy\s+shield\s*(?::\s*([\s\S]*))?$/i.exec(q.trim());
   if (shield) return openCapyUtility("capyshield", shield[1] || "", image);

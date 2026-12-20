@@ -12,7 +12,8 @@ function openWindowContext() {
   $("#hubq")?.openWindowContext?.();
 }
 
-function mountWindowContext(composer) {
+function mountWindowContext(composer, revision) {
+  const home = composer.closest(".conversation-home");
   const chip = $("#windowContextChip"), label = $("#windowContextLabel"), actions = $("#windowContextActions");
   const review = $("#windowContextReview"), status = $("#windowContextStatus");
   const retry = $("#chooseWindowContext"), confirm = $("#confirmWindowContext"), cancel = $("#clearWindowContext");
@@ -56,15 +57,25 @@ function mountWindowContext(composer) {
     selected = null;
     showSelection();
   }
+  function forget() {
+    ++suggesting;
+    suggested = null;
+    home.querySelector("#firstRun")?.remove();
+    clear();
+  }
   async function suggest() {
     const request = ++suggesting;
-    if (document.hidden || signal.aborted || hub.temporary) return;
+    if (!capyOnScreen() || signal.aborted || hub.temporary) return;
     let result = null;
     try {  // _fetch: a locked Capy suggests nothing rather than asking to unlock
       const r = await _fetch("/api/context/window", {cache:"no-store", headers:{"X-MyRecall":"1"}});
       result = r.ok ? await r.json() : null;
     } catch { /* no suggestion */ }
-    if (request !== suggesting || signal.aborted) return;
+    if (request !== suggesting || signal.aborted || !composer.isConnected || !capyOnScreen() || hub.temporary) return;
+    if (chatUnlocked === false && result?.source) return;
+    // One preview supplies both the chip and the welcome card. Never retain the old single-use source.
+    home.querySelector("#firstRun")?.remove();
+    if (typeof mountFirstRun === "function") mountFirstRun(home, revision, result, suggest);
     suggested = result?.source && result.app ? {app:String(result.app), title:String(result.title || "")} : null;
     showSelection();
   }
@@ -85,7 +96,10 @@ function mountWindowContext(composer) {
     try {
       let result = await api("/api/context/window");
       if (!current()) return;
-      if (result.locked && await requireUnlock() && current()) result = await api("/api/context/window");
+      if (result.locked) {
+        await requireUnlock();
+        if (current()) result = await api("/api/context/window");
+      }
       if (!current()) return;
       candidate = result.source ? result : null;
       status.textContent = candidate ? `${candidate.app} · ${candidate.title}` : result.reason || T("Capy couldn’t identify a window.");
@@ -102,12 +116,12 @@ function mountWindowContext(composer) {
     }
   }
   const handoff = event => {
-    if (event.data?.type === "hide") { clear(); suggested = null; showSelection(); }
-    if (event.data?.type === "show") { dismissed = false; suggest(); }
+    if (event.data?.type === "hide") forget();
   };
+  window.addEventListener("capy-overlay-shown", () => { dismissed = false; suggest(); }, {signal});
   const observer = new MutationObserver(() => {
     if (composer.isConnected) return;
-    clear();
+    closeReview();
     events.abort();
     observer.disconnect();
     bridge?.removeEventListener?.("message", handoff);
@@ -141,14 +155,20 @@ function mountWindowContext(composer) {
     composer.focus({preventScroll:true});
   };
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) clear(); else if (!bridge) { dismissed = false; suggest(); }
+    // WKWebView can deliver "show" before the page becomes visible. Retry the passive
+    // suggestion here, never the explicit Add current window dialog.
+    if (document.hidden) forget();
+    else { dismissed = false; suggest(); }
   }, {signal});
-  const forget = () => { clear(); suggested = null; showSelection(); };
-  window.addEventListener("capy-shield-protection", forget, {signal});
+  window.addEventListener("capy-shield-protection", event => {
+    forget();
+    if (event.detail?.healthy && chatUnlocked !== false) suggest();
+  }, {signal});
+  window.addEventListener("capy-window-context-restored", suggest, {signal});
   window.addEventListener("capy-window-context-revoked", forget, {signal});
   bridge?.addEventListener("message", handoff);
   suggest();
-  return {choose, clear, suggest, refresh: showSelection, active: () => review.open || !!selected,
+  return {signal, choose, clear, forget, suggest, refresh: showSelection, active: () => review.open || !!selected,
     awaitingConfirmation: () => review.open, selected: () => selected?.source || null,
     label: () => (selected || (chip.dataset.state === "suggested" ? suggested : null)),
     hint: () => chip.dataset.state === "suggested" ? {...suggested} : null};

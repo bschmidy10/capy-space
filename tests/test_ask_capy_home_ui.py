@@ -27,6 +27,15 @@ class AskCapyHomeTests(unittest.TestCase):
     def test_window_chip_goes_with_screen_questions_until_removed(self):
         self.exercise("chip")
 
+    def test_temporary_chat_rejects_stale_window_suggestions(self):
+        self.exercise("privacy")
+
+    def test_reopening_refreshes_previews_and_lock_revokes_inflight_reads(self):
+        self.exercise("resume")
+
+    def test_repeated_navigation_cleans_up_and_searches_the_active_page(self):
+        self.exercise("navigation")
+
     def test_past_chats_are_kept_searched_pinned_renamed_and_reopened(self):
         self.exercise("history")
 

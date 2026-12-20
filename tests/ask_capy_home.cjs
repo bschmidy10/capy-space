@@ -25,7 +25,9 @@ function transport({today, windowSource}) {
     const url = new URL(input, location.href), p = url.pathname, method = init.method || "GET";
     const locked = () => Response.json({locked:true}, {status:423});
     if (method !== "GET") {
-      if (p === "/api/llm/prepare") return Response.json({started:true});
+      if (p === "/api/llm/prepare" || p === "/api/context/prefetch") return Response.json({started:true});
+      if (p === "/api/utilities/plugins/status") return Response.json({plugins:[], providers:[], local_plugins:[],
+        protection:{enabled:true, healthy:true}});
       const body = JSON.parse(init.body);
       fixture.writes.push([p, body.action || null]);
       if (p === "/api/webchat") {
@@ -62,14 +64,29 @@ function transport({today, windowSource}) {
       }
       return Response.json(listed(url.searchParams.get("q") || ""));
     }
-    if (p === "/api/today") return fixture.locked ? locked() : Response.json(today(now));
+    if (p === "/api/status" && fixture.offline) throw Error("Status unavailable");
+    if (p === "/api/today" || p === "/api/clips/manager") {
+      if (fixture.locked) return locked();
+      const response = Response.json(p === "/api/today" ? fixture.day || today(now)
+        : {items:fixture.clip ? [{id:1, text:fixture.clip, kind:"text"}] : [], more:false});
+      // Simulate a body that finishes parsing after a lock or a second show.
+      if (fixture.hold) {
+        const parse = response.json.bind(response);
+        response.json = async () => {
+          await new Promise(resolve => fixture.hold.push(resolve));
+          return parse();
+        };
+      }
+      return response;
+    }
     if (p === "/api/context/window") return Response.json(fixture.locked ? {reason:"Unlock Capy to choose a window.", locked:true}
       : fixture.windowSource ? {source:"s".repeat(32), ...fixture.windowSource} : {reason:"Switch to the window you want to use."});
     const replies = {
       "/api/status": {ui_version:1, platform:"macos", lock:{locked:fixture.locked, method:"Touch ID"},
         shield:{healthy:true, enabled:true}, frames:10, power:{}},
       "/api/shield/status": {healthy:true, enabled:true}, "/api/hub/prefs": {briefing_auto:false},
-      "/api/toolbox": {tools:[]}, "/api/clips/manager": {items:[]}, "/api/hub/inbox": [], "/api/rewind": {frames:[]},
+      "/api/toolbox": {tools:[]}, "/api/snippets":{snippets:[], enabled:true},
+      "/api/meetings/status":{}, "/api/meetings/inputs":[], "/api/hub/inbox": [], "/api/rewind": {frames:[]},
       "/api/meetings": [], "/api/create/recent": [], "/api/clips": [], "/api/lock/status": {locked:fixture.locked},
     };
     if (p in replies) return Response.json(replies[p]);
@@ -169,6 +186,109 @@ const cases = {
     // Temporary chat and an attached image never carry a window.
     await page.evaluate(() => { hub.temporary = true; $("#hubq").refreshWindowContext(); });
     assert.equal(await chip.isVisible(), false);
+    assert.deepEqual(errors, []);
+  },
+
+  async privacy(browser) {
+    const {page, errors} = await open(browser, {windowSource:{app:"Safari", title:"Initial page"}});
+    await page.locator("#firstRun [data-first-question]").first().waitFor();
+    // A first-run card left open beyond the source lifetime must never send to a different window.
+    await page.evaluate(() => {
+      const now = Date.now();
+      Date.now = () => now + 80000;
+      fixture.windowSource = {app:"Mail", title:"Another window"};
+    });
+    await page.locator("#firstRun [data-first-question]").first().click();
+    await page.locator("#firstRun").getByText(/Another window/).waitFor();
+    await page.evaluate(() => { fixture.stale = document.querySelector("[data-first-question]"); });
+    await page.locator("#chatMore").click();
+    await page.locator("#chatTemporary").click();
+    assert.equal(await page.locator("#firstRun, [data-ov-window], #windowContextChip:not([hidden])").count(), 0);
+    await page.evaluate(() => fixture.stale.click());
+    assert.equal(await page.evaluate(() => fixture.webchat.length), 0);
+    // Even a stale caller passing a previously valid explicit source cannot turn off Temporary chat.
+    await page.evaluate(() => handle("A private question", "auto", false, null, "s".repeat(32)));
+    const [request] = await page.evaluate(() => fixture.webchat);
+    assert.equal(request.temporary, true);
+    assert.equal(request.web, false);
+    assert.equal(request.window_source, undefined);
+    assert.equal(request.window_hint, undefined);
+    assert.equal(await page.evaluate(() => fixture.writes.some(w => w[1] === "keep")), false);
+    assert.deepEqual(errors, []);
+  },
+
+  async resume(browser) {
+    const {page, errors} = await open(browser, {windowSource:{app:"Safari", title:"Initial page"}});
+    const previews = ".ov-clip, [data-ov-moment], [data-ov-meeting], [data-ov-promises]";
+    await page.locator("#firstRun").getByText(/Initial page/).waitFor();
+    await page.locator(".ov-today").getByText("Design review with Maya").waitFor();
+    await page.locator("#hubq").fill("Unsent draft");
+    await page.evaluate(() => {
+      fixture.receive({type:"hide"});
+      Object.defineProperty(document, "hidden", {configurable:true, value:true});
+      document.dispatchEvent(new Event("visibilitychange"));
+      fixture.windowSource = {app:"Mail", title:"Reopened inbox"};
+      fixture.day = {moments:[{id:5, title:"New moment", app:"Mail", ts:Date.now()/1000}]};
+      fixture.clip = "New copy";
+      fixture.receive({type:"show", view:"home", bg:"native"});
+      delete document.hidden;
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.locator("#windowContextLabel").getByText(/Reopened inbox/).waitFor();
+    await page.locator("#firstRun").getByText(/Reopened inbox/).waitFor();
+    await page.locator(".ov-clips").getByText("New copy").waitFor();
+    await page.locator(".ov-today").getByText("New moment").waitFor();
+    assert.equal(await page.locator("[data-ov-window]").count(), 2);
+    assert.equal(await page.locator("#windowContextReview:modal").count(), 0);
+    assert.equal(await page.locator("#hubq").inputValue(), "Unsent draft");
+    for (const fault of ["locked", "offline"]) {
+      await page.evaluate(async key => { fixture[key] = true; await refreshStatus(); }, fault);
+      assert.equal(await page.locator(previews).count(), 0);
+      assert.equal(await page.locator("#chatHistory [data-chat-open]").count(), 0);
+      assert.equal(await page.locator("#windowContextLabel").textContent(), "");
+      assert.equal(await page.locator(".lockov").count(), 0);
+      await page.evaluate(async key => { fixture[key] = false; await refreshStatus(); }, fault);
+      await page.locator(".ov-clips").getByText("New copy").waitFor();
+      await page.locator(".ov-today").getByText("New moment").waitFor();
+    }
+    await page.evaluate(() => {
+      fixture.hold = [];
+      fixture.receive({type:"hide"});
+      fixture.receive({type:"show", view:"home", bg:"native"});
+    });
+    await page.waitForFunction(() => fixture.hold.length >= 2);
+    await page.evaluate(async () => {
+      fixture.locked = true;
+      await refreshStatus();
+      fixture.hold.forEach(release => release());
+      fixture.hold = null;
+    });
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    assert.equal(await page.locator(previews).count(), 0);
+    assert.doesNotMatch(await page.locator(".ov-dash").textContent(), /New moment|New copy/);
+    assert.deepEqual(errors, []);
+  },
+
+  async navigation(browser) {
+    const {page, errors} = await open(browser, {});
+    const session = await page.context().newCDPSession(page);
+    const count = async () => (await session.send("Runtime.evaluate", {
+      expression:"(getEventListeners(document).pointerdown || []).length", includeCommandLineAPI:true
+    })).result.value;
+    const initial = await count();
+    assert.ok(initial > 0);
+    await page.evaluate(async () => { for (let i = 0; i < 12; ++i) await showHome(null, true); });
+    assert.equal(await count(), initial, "Leaving Home must detach the previous outside-click listener");
+    await session.detach();
+    for (const [view, field] of [["meetings","msearch"], ["snippets","snipSearch"], ["capyplugins","plugin-search"]]) {
+      await page.evaluate(id => openShellDestination(id), view);
+      await page.locator("#" + field).waitFor();
+      await page.locator("#commandTrigger").focus();
+      await page.keyboard.press("Meta+k");
+      assert.equal(await page.evaluate(() => document.activeElement.id), field);
+    }
+    await page.evaluate(() => showWhatsNew());
+    assert.doesNotMatch(await page.locator("#main").textContent(), /Image Creator/);
     assert.deepEqual(errors, []);
   },
 

@@ -301,7 +301,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   q.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); q.form?.requestSubmit(); } });
   if (localItem) return mountLocalComposer(localItem, revision, q, attachmentStatus);
   hub.draft = q.value;
-  const windowContext = mountWindowContext(q);
+  const windowContext = mountWindowContext(q, revision);
   updateDraftSourcePolicy();
   for (const shortcut of main.querySelectorAll("[data-home-destination]")) {
     shortcut.onclick = () => openShellDestination(shortcut.dataset.homeDestination);
@@ -316,9 +316,13 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   q.refreshWindowContext = windowContext.refresh;
   $("#hubscr").hidden = hub.temporary || !!hub.image;
   renderConv();
-  if (typeof mountChatHistory === "function") mountChatHistory(main.querySelector(".conversation-home"), revision);
-  if (typeof mountOverlayDashboard === "function") mountOverlayDashboard(main.querySelector(".conversation-home"), revision);
-  if (typeof mountFirstRun === "function") mountFirstRun(main.querySelector(".conversation-home"), revision);
+  const home = main.querySelector(".conversation-home");
+  window.addEventListener("capy-overlay-shown", () => {
+    if (recent.open) renderRecent();
+    if (typeof refreshChatHistory === "function") refreshChatHistory();
+  }, {signal:windowContext.signal});
+  if (typeof mountChatHistory === "function") mountChatHistory(home, revision, windowContext.signal);
+  if (typeof mountOverlayDashboard === "function") mountOverlayDashboard(home, revision, windowContext.signal);
   q.focus();
   // The ⋯ menu closes once one of its commands runs, so focus moves to what the command opened.
   $("#chatMoreMenu").addEventListener("click", event => {
@@ -337,9 +341,9 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
       return;
     }
     if (hub.temporary) { discardChatFrom(0); setImage(null); hub.draft = q.value = ""; }
-    windowContext.clear();
     hub.temporary = !hub.temporary;
-    windowContext.suggest();
+    windowContext.forget();
+    if (!hub.temporary) windowContext.suggest();
     $("#chatTemporary").setAttribute("aria-pressed", String(hub.temporary));
     $("#hubscr").hidden = hub.temporary || !!hub.image;
     updateDraftSourcePolicy();
@@ -372,7 +376,8 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     }
     if (attaching || (!t && !hub.image)) return;
     if (windowContext.awaitingConfirmation()) return;
-    localStorage.setItem(FOOTNOTE_SEEN, "1");
+    if (!hub.temporary) localStorage.setItem(FOOTNOTE_SEEN, "1");
+    $("#firstRun")?.remove();
     $("#draftSourcePolicy").hidden = true;
     attachmentVersion++;
     attachmentStatus.textContent = "";
@@ -505,7 +510,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   const today = new Date().toDateString();
   if (!skipBriefing && hr >= 4 && hr < 12 && prefs.briefing_auto !== false && localStorage.mrBriefed !== today) {
     setTimeout(() => {
-      if (revision !== navRevision || !q.isConnected || hub.chat.length || q.value.trim() || hub.image || windowContext.active()) return;
+      if (revision !== navRevision || !q.isConnected || hub.temporary || hub.chat.length || q.value.trim() || hub.image || windowContext.active()) return;
       localStorage.mrBriefed = today;
       handle("Good morning", "auto")  // the server recognizes this English phrase;
     }, 300);
@@ -686,7 +691,13 @@ function discardChatFrom(index) {
 let chatUnlocked;
 window.syncCapyChatAccess = (unlocked, force = false) => {
   const revoke = force || (chatUnlocked !== false && !unlocked);
+  const restored = chatUnlocked === false && unlocked;
   chatUnlocked = unlocked;
+  $(".ov-dash")?.syncAccess?.(unlocked);
+  if (restored) {
+    window.dispatchEvent(new Event("capy-window-context-restored"));
+    if (typeof refreshChatHistory === "function") refreshChatHistory();
+  }
   if (!revoke) return;
   window.dispatchEvent(new Event("capy-window-context-revoked"));
   $("#capySourcePassage")?.close();
@@ -695,7 +706,7 @@ window.syncCapyChatAccess = (unlocked, force = false) => {
   hub.branches = [];
   if (hub.image) setImage(null);
   const first = hub.chat.findIndex(message => message.privateContext || message.pending);
-  if (typeof refreshChatHistory === "function") refreshChatHistory();
+  if (typeof hideChatHistory === "function") hideChatHistory();
   if (first < 0) { renderConv(); return; }
   ++_voice.gen;
   _voice.audio?.pause();

@@ -759,15 +759,15 @@ async function showAgent(task = "") {
 }
 
 // ---------------------------------------------------------------- onboarding tour + what's new
-const UPDATE_KEY = "workspace-navigation";
+const UPDATE_KEY = "overlay-privacy-refresh";
 const RECENT_UPDATES = [
-  ["Navigation", [T("Find a page or tool from the Go to menu. Use back and forward to revisit workspaces.")]],
-  [T("Window context"), [T("Review the current window’s name and choose Use window before sending a question.")]],
-  [T("Image Creator on Mac"), [T("Image generation retries on CPU when Metal can’t start.")]],
+  [T("Temporary chat"), [T("Window suggestions disappear when you start a temporary chat.")]],
+  [T("Ask Capy"), [T("Reopening the overlay refreshes Today, recent copies and the current window. Locking Capy clears private previews.")]],
+  [T("Search"), [T("The search shortcut now focuses Meeting notes, Snippets and Plugins. Website suggestions are back in Screen history and Settings.")]],
 ];
 const TOUR = [
   [T("Navigate Capy Space"), T("Use the sidebar or open Go to to find a page or tool."), null],
-  [T("Ask Capy"), T("Type a question or use the microphone to dictate. Select Window to add an open window as a source."), () => showHome()],
+  [T("Ask Capy"), T("Type a question or use the microphone to dictate. Choose Add current window to review a window before including it."), () => showHome()],
   [T("Screen history"), T("Search saved snapshots or use Rewind to revisit a moment."), () => openTile("timeline")],
   [T("Meeting notes"), T("Start a recording to create a transcript, summary, and action items."), () => showMeetings()],
   ["Clipboard", T("Search or pin clips. Select a clip and press Enter to copy it."), () => showClipboard()],
