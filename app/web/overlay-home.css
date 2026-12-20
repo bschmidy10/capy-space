@@ -159,7 +159,7 @@ body.overlay:not(.mac-window, .mac-side-panel) #main .conversation-home:not(.in-
 .ov-disclosure[aria-expanded="false"]::after {transform:rotate(-45deg)}
 .home-editor {color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:18px;width:min(420px,92vw);padding:20px}
 .home-editor h2 {margin:0 0 12px;font-size:1.2rem}
-.home-editor::backdrop {background:rgb(0 0 0 / .32)}
+.home-editor::backdrop {background:var(--dialog-scrim)}
 .layout-scroll {max-height:60dvh;overflow:auto;padding-inline:3px}
 .layout-scroll fieldset {border:0;border-block-start:1px solid var(--line);margin:14px 0;padding:8px 0}
 .layout-scroll legend {font-weight:600;color:var(--muted);padding-inline-end:8px}
