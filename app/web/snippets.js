@@ -118,11 +118,13 @@ async function showSnippets(initialQuery = "") {
   </div>`;
   const view = main.querySelector("#snippetsView");
   const $s = selector => view.querySelector(selector);
-  const alive = () => view.isConnected && navRevision === revision;
+  let revoked = false;
+  const alive = () => !revoked && view.isConnected && navRevision === revision;
   const form = $s("#snipForm"), list = $s("#snipList"), status = $s("#snipStatus");
   const trigger = $s("#snipTrigger"), name = $s("#snipName"), kind = $s("#snipKind"), body = $s("#snipBody");
   const on = $s("#snipOn"), search = $s("#snipSearch"), enabled = $s("#snipEnabled"), preview = $s("#snipPreview");
   search.value = initialQuery;
+  let previewVersion=0;
   let items = [], current = null, previewTimer = 0, usage = {}, logo = "", versions = [];
   const rich = $s("#snipRich"), image = $s("#snipLogo"), history = $s("#snipHistory");
   function updateFormat() {
@@ -219,12 +221,13 @@ async function showSnippets(initialQuery = "") {
   }
 
   function schedulePreview() {
+    const version=++previewVersion;
     clearTimeout(previewTimer);
     previewTimer = setTimeout(async () => {
       if (!body.value.trim()) { preview.textContent = ""; return; }
       try {
         const reply = await snippetApi("/api/snippets/preview", {body:body.value});
-        if (!alive()) return;
+        if (!alive() || version!==previewVersion) return;
         const asks = reply.fields.length ? T("Asks for: {names}", {names: reply.fields.map(f => f.name).join(", ")}) + "\n\n" : "";
         preview.textContent = kind.value === "ai"
           ? T("The local model gets this instruction with the text you copied:") + "\n" + reply.text
@@ -233,7 +236,7 @@ async function showSnippets(initialQuery = "") {
           step.text + (step.action === "finish" ? "" : " [" + step.action + " " + (step.arg ?? "") + "] ")).join("");
         preview.classList.remove("error");
       } catch (error) {
-        if (alive()) preview.textContent = error.message;
+        if (alive() && version===previewVersion) preview.textContent = error.message;
       }
     }, 180);
   }
@@ -284,8 +287,37 @@ async function showSnippets(initialQuery = "") {
   });
   const source=$s("#transferSource"), review=$s("#reviewTransfer"), apply=$s("#applyTransfer");
   const transferNote=$s("#transferNote"), libraryNote=$s("#libraryNote");
-  let pending=null;
+  let pending=null, importRevision=0;
+  function clearPrivateFields() {
+    pending=null;
+    ++importRevision;
+    phrase.value="";
+    $s("#transferCSV").value="";
+    $s("#transferDB").value="";
+    apply.hidden=true;
+    transferNote.textContent="";
+  }
+  function revokeSnippets() {
+    if (revoked || !view.isConnected) return;
+    clearPrivateFields();
+    revoked = true;
+    clearTimeout(previewTimer);
+    items = []; current = null; versions = []; logo = ""; usage = {};
+    const open = document.createElement("button");
+    open.type="button"; open.className="btn"; open.textContent=T("Open Snippets");
+    open.onclick=()=>showSnippets();
+    view.replaceChildren(open);
+  }
+  window.addEventListener("capy-window-context-revoked",revokeSnippets,{once:true});
+  const cleanup = new MutationObserver(()=>{
+    if (view.isConnected) return;
+    clearTimeout(previewTimer);
+    cleanup.disconnect();
+    window.removeEventListener("capy-window-context-revoked",revokeSnippets);
+  });
+  cleanup.observe(main,{childList:true});
   function clearTransfer() {
+    ++importRevision;
     apply.hidden=true;
     pending=null;
     transferNote.textContent="";
@@ -296,6 +328,7 @@ async function showSnippets(initialQuery = "") {
   review.onclick=async()=>{
     clearTransfer();
     review.disabled=true;
+    const check=importRevision;
     try {
       const data={source:source.value};
       if (source.value==="Maccy") {
@@ -306,8 +339,9 @@ async function showSnippets(initialQuery = "") {
         if (!file || file.size>200000) throw Error("Choose a CSV up to 200 KB.");
         data.csv=await file.text();
       }
+      if (!alive() || check!==importRevision) return;
       const result=await snippetApi("/api/snippets/import",data);
-      if (!alive()) return;
+      if (!alive() || check!==importRevision) return;
       pending={...data,confirm:result.review};
       transferNote.textContent=result.count+" eligible · "+result.skipped+" skipped. Duplicates will be skipped.";
       apply.hidden=!result.count;
@@ -361,7 +395,7 @@ async function showSnippets(initialQuery = "") {
   }
   $s("#libraryPanel").ontoggle=()=>{
     if ($s("#libraryPanel").open) library("status");
-    else { phrase.value=""; clearTransfer(); }
+    else { clearPrivateFields(); }
   };
   $s("#libraryConnect").onclick=()=>library("connect");
   $s("#libraryNow").onclick=()=>library("sync");

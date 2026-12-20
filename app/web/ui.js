@@ -1002,8 +1002,15 @@ if (OVERLAY) {
     prep = null;
     document.body.classList.remove("overlay-hidden");
     // Give a retained composer the first keyboard opportunity before repopulating dashboard cards.
-    if (m.view === "home" && document.getElementById("homeBtn")?.getAttribute("aria-current") === "page")
-      document.getElementById("hubq")?.focus({preventScroll:true});
+    let earlyFocus = false;
+    if (m.view === "home" && document.getElementById("homeBtn")?.getAttribute("aria-current") === "page") {
+      const field = document.getElementById("hubq");
+      field?.focus({preventScroll:true});
+      if (hasNativeWindow && field && document.activeElement === field) {
+        earlyFocus = true;
+        window.chrome.webview.postMessage("composer-focused");
+      }
+    }
     window.capyLayout?.compact(m.view === "home");
     window.dispatchEvent(new Event("capy-overlay-shown"));
     refreshStatus();
@@ -1020,8 +1027,11 @@ if (OVERLAY) {
       document.getElementById("homeBtn")?.getAttribute("aria-current") === "page";
     if (!resumingHome) openShellDestination(m.view);
     const input = document.querySelector("#findQuery, #clq, #toolsSearch, #hubq") || document.querySelector("#q");
-    input?.focus();
-    if (hasNativeWindow && input?.id === "hubq" && document.activeElement === input) painted("composer-ready", revision);
+    if (input && document.activeElement !== input) input.focus({preventScroll:true});
+    if (hasNativeWindow && input?.id === "hubq" && document.activeElement === input) {
+      if (!earlyFocus) window.chrome.webview.postMessage("composer-focused");
+      painted("composer-ready", revision);
+    }
   });
   // Capy Space's own pop-up pages (e.g. a created image) open on top of the overlay instead of in a hidden window
   window.mrLightbox = (url) => {

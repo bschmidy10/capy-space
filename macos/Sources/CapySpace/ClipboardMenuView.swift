@@ -184,8 +184,9 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         if entries.isEmpty { state = .loading }
         render()
         reload()
+        let requestOpening = openings
         client.call(ClipboardMenu.stackPath) { [weak self] reply in
-            guard let self, let ids = ClipboardMenu.stackIDs(from: reply) else { return }
+            guard let self, self.openings == requestOpening, let ids = ClipboardMenu.stackIDs(from: reply) else { return }
             self.stack = ids
             self.refreshStack()
         }
@@ -235,6 +236,10 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         var fresh: [ClipboardEntry] = []
         var imagesHidden = true
         if reply?["locked"] as? Bool == true {
+            openings += 1
+            stack = []
+            thumbnailsLoading.removeAll()
+            thumbnails.removeAllObjects()
             state = .locked
         } else if let page = ClipboardMenu.page(from: reply) {
             fresh = ClipboardMenu.hiding(pendingDelete?.id, from: page.entries)
@@ -355,12 +360,13 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         if let image = thumbnails.object(forKey: NSNumber(value: entry.id)) { return image }
         guard !thumbnailsLoading.contains(entry.id) else { return nil }
         thumbnailsLoading.insert(entry.id)
-        let request = generation
+        let request = openings
         Task { [weak self, client] in
             let data = await client.fetchData(ClipboardMenu.imagePath(entry.id))
             let small = await Task.detached(priority: .userInitiated) { data.flatMap(ClipboardMenuView.downscaled) }.value
-            guard let self, request == self.generation else { return }
+            guard let self, request == self.openings else { return }
             self.thumbnailsLoading.remove(entry.id)
+            guard self.entries.contains(where: { $0.id == entry.id }) else { return }
             guard let small else { return }
             let image = NSImage(cgImage: small, size: NSSize(width: small.width, height: small.height))
             self.thumbnails.setObject(image, forKey: NSNumber(value: entry.id))
