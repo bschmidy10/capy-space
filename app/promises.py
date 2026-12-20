@@ -382,7 +382,7 @@ def clear():
 
 
 def _prune(items: list[dict], now: float) -> list[dict]:
-    keep = [i for i in items if i.get("status") in ("new", "added") or now - i.get("closed", i.get("found", now)) <
+    keep = [i for i in items if i.get("status") in ("new", "added", "waiting") or now - i.get("closed", i.get("found", now)) <
             KEEP_CLOSED_DAYS * 86400]
     return keep[-MAX_ITEMS:]
 
@@ -450,6 +450,49 @@ def public(item: dict, now: datetime | None = None) -> dict:
 
 def _sort_key(item: dict):
     return (0 if item.get("due") else 1, item.get("due") or "", -(item.get("found") or 0))
+
+
+def waiting():
+    rows = [i for i in load()["items"] if i.get("status") == "waiting"]
+    return [public(i) for i in sorted(rows, key=_sort_key)]
+
+
+def follow_up(body, check=lambda: None):
+    task = str(body.get("task") or "").strip()
+    owner = str(body.get("owner") or "").strip()
+    due = str(body.get("due") or "").strip()
+    if due:
+        if not re.fullmatch(r"\d{4}-\d\d-\d\d", due):
+            raise ValueError("Choose a valid date.")
+        date.fromisoformat(due)
+    with _lock:
+        v = load()
+        pid = body.get("id")
+        if pid:
+            item = next((i for i in v["items"] if i["id"] == pid and i["status"] == "waiting"), None)
+            if not item:
+                raise ValueError("This follow-up is no longer open.")
+            updated = dict(item)
+            if body.get("done") is True:
+                updated.update(status="done", closed=time.time())
+            elif due:
+                updated.update(due=due)
+            else:
+                raise ValueError("Choose the next follow-up date.")
+            rows = [updated if i is item else i for i in v["items"]]
+        else:
+            if not 1 <= len(owner) <= 80 or not 1 <= len(task) <= 200 or _secret(task) or _secret(owner):
+                raise ValueError("Enter a name and a short task without secrets.")
+            if len(v["items"]) >= MAX_ITEMS and all(i["status"] in ("new", "waiting", "added") for i in v["items"]):
+                raise ValueError("Finish an existing task first.")
+            updated = {"id": secrets.token_hex(6), "task": task, "due": due, "status": "waiting",
+                       "source": {"kind": "waiting", "label": owner}, "found": time.time(), "key": ""}
+            rows = list(v["items"]) + [updated]
+            if len(rows) > MAX_ITEMS:
+                rows.remove(next(i for i in rows if i["status"] not in ("new", "added", "waiting")))
+        check()
+        save({**v, "items": rows})
+        return public(updated)
 
 
 def open_items(limit: int = 50, now: datetime | None = None) -> list[dict]:

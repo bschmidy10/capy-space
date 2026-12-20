@@ -280,6 +280,12 @@ async function showMeeting(id, focusAt = null) {
     if (!confirm("Delete this meeting's notes and transcript permanently?")) return;
     await api(`/api/meetings/${id}/delete`, {}); if (revision === navRevision) showMeetings();
   });
+  main.querySelectorAll("[data-ai]").forEach(cb=>{
+    const a=n.action_items[+cb.dataset.ai], b=document.createElement("button");
+    b.type="button"; b.className="btn sm"; b.textContent=T("Track follow-up");
+    b.onclick=()=>capyWork.follow(a.task,a.owner);
+    cb.closest(".act").after(b);
+  });
   main.querySelectorAll("[data-ai]").forEach((cb) => cb.addEventListener("change", async () => {
     await api(`/api/meetings/${id}/action`, { i: +cb.dataset.ai, done: cb.checked });
     cb.closest(".act").classList.toggle("done", cb.checked);

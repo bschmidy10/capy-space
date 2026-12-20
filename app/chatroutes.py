@@ -14,6 +14,21 @@ import privacy_session
 NOT_HANDLED = object()
 
 
+def writing_guidance(cfg, question):
+    # Only fixed instructions. Writing samples never enter the service or model prompt.
+    style = cfg.get("writing_style")
+    if type(style) is not int or not 1 <= style <= 32 or not re.search(
+            r"\b(write|rewrite|draft|compose|respond|reply|email|rephrase|polish|wordsmith)\b", question, re.I):
+        return ""
+    rules = [(1, "Use short sentences", "Use flowing sentences"),
+             (2, "Use short paragraphs", "Group related ideas into paragraphs"),
+             (4, "Prefer contractions", "Avoid contractions"),
+             (8, "Use a friendly greeting when appropriate", "Get straight to the point"),
+             (16, "Use lists where helpful", "Prefer prose")]
+    return "\nWriting preferences unless the user requests otherwise: " + ". ".join(
+        yes if (style - 1) & flag else no for flag, yes, no in rules) + "."
+
+
 def adaptive_reasoning(cfg, question, available):
     """Only promote complex, ordinary chats. Unknown power or memory stays on the default model."""
     if cfg.get("llm_adaptive") is not True or not re.search(
@@ -298,7 +313,7 @@ def post(h, c, u, body, env, app):
                 if memory:
                     emit({"private_context": True})
                 work = app.stream_chat(env.cfg, msgs, write, deep=deep, ordinary_chat=True,
-                                   system=app.chat_system(memory))
+                                   system=app.chat_system(memory) + writing_guidance(env.cfg, q))
             if work:
                 emit({"model_work": work})
         except (ConnectionError, OSError):

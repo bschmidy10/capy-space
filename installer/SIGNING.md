@@ -1,5 +1,7 @@
 # Code-signing the Windows installer
 
+Set the repository variable `AZURE_SIGNING_PUBLISHER` to the exact simple name on the publisher certificate. Signed releases verify this name, the certificate chain and timestamp before uploading the installer.
+
 Unsigned, `CapySpace-Setup.exe` makes Windows SmartScreen say **"Unknown publisher"**. The
 [Windows installer workflow](../.github/workflows/windows-installer.yml) signs it with
 [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/overview) (formerly Trusted Signing) on

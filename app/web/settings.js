@@ -702,6 +702,8 @@ function renderMorePrefs(p, shortcuts) {
     <div class="prefs" id="scbox"></div>
     </details>
     <details class="pref-sub"><summary>${TH("Local model tuning")}</summary><div class="prefs">
+      <div class="pref"><div class="pref-copy"><b>${TH("Writing style")}</b><span id="styleSummary" class="muted">${esc(window.capyWork?.describe(p.writing_style) || "")}</span></div>
+        <button class="btn sm" type="button" id="editWriting">${TH("Customize writing")}</button></div>
       ${tog("llm_adaptive", T("Automatic deep think"), T("For complex requests, use the installed deep model when plugged in with enough memory. Short replies use your usual model. No downloads."))}
       ${p.smart_model_installed ? tog("llm_smart", T("Use the smarter chat model"), `${esc(p.smart_model_name || T("The smarter model"))} gives better answers than the standard model and uses more memory while loaded. It switches on the next question.`)
         + (p.smart_model_upgrade ? `<p class="muted">${esc(p.smart_model_upgrade)} answers better than Gemma 4 12B and writes faster. Download it from Media setup in the Capy Space menu.</p>` : "")
@@ -751,6 +753,9 @@ function renderMorePrefs(p, shortcuts) {
   }
   devicePanel.addEventListener("toggle", mountDeviceChecks);
   if (document.readyState !== "complete") window.addEventListener("DOMContentLoaded", mountDeviceChecks, {once:true});
+  const writingButton = box.querySelector("#editWriting");
+  if (window.capyWork) writingButton.onclick = () => capyWork.writing(p);
+  else writingButton.closest(".pref").hidden = true;
   const loaders = [
     ["prefs-backup", "bkbox", renderBackup], ["prefs-memory", "membox", renderMemory], ["prefs-browser", "browserbox", renderBrowserExtension],
     ["prefs-power", "pwrbox", renderPower], ["prefs-keepawake", "kabox", () => renderKeepAwake()], ["prefs-health", "prefsHealth", renderPrefsHealth],
@@ -1109,6 +1114,10 @@ async function renderPrefsHealth() {
       ${h.recent_problems.length ? `<details style="margin-top:8px"><summary class="muted">Recent warnings (${h.recent_problems.length})</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(h.recent_problems.join("\n"))}</pre></details>` : ""}
       <div class="chat-detail-actions"><button class="btn" type="button" id="copyCapyDiagnostics">${TH("Copy diagnostics")}</button><span role="status"></span></div>
     </div>`;
+  if (window.capyWork) {
+    el.insertAdjacentHTML("afterbegin",capyWork.resources(h));
+    el.querySelector("[data-refresh-health]").onclick = renderPrefsHealth;
+  }
   const copy = $("#copyCapyDiagnostics");
   copy.onclick = async () => {
     const snapshot = {
@@ -1300,15 +1309,19 @@ async function renderBackup() {
   const busy = j.state === "running";
   const mb = (b) => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : (b / 1e6).toFixed(1) + " MB";
   el.innerHTML = `<div class="pref" style="display:block">
-    <div class="muted" style="margin-bottom:10px">Saves screen history, meeting notes and settings into one file, encrypted with a passphrase you choose (AES-256),
+    <div class="muted" style="margin-bottom:10px">Saves screen history, meeting notes, settings, chats, projects, promises, snippets and recipes in one encrypted file. Capy verifies it after writing.
+      Restore fills missing libraries and chats. Existing libraries stay in place. Project links to files and clips are device-specific and omitted on restore.
+      The workspace limit is 64 MB or 5 MB compressed.
       You can restore it after reinstalling Capy Space or moving to a new device. Keep the passphrase safe: without it the backup can't be opened by anyone, including you.</div>
     <div class="row"><b style="min-width:120px">${TH("Save to")}</b><code style="flex:1;overflow:hidden;text-overflow:ellipsis">${esc(r.folder)}</code><button class="btn" id="bkfolder">${TH("Change…")}</button></div>
     <div class="row" style="margin-top:8px"><b style="min-width:120px">${TH("Passphrase")}</b>
       <input type="password" id="bkpw" class="hkrec" style="width:220px" placeholder="at least 8 characters" autocomplete="new-password">
       <input type="password" id="bkpw2" class="hkrec" style="width:220px" placeholder="type it again" autocomplete="new-password">
       <button class="btn go" id="bkgo" ${busy ? "disabled" : ""}>${TH("Back up now")}</button></div>
+    <div class="row"><button type="button" class="btn sm" id="bkDaily">${r.daily?TH("Stop daily backups"):TH("Enable daily backups")}</button>
+      <span class="muted">${TH("Runs when Capy is open and unlocked. The passphrase is encrypted on this device. Each backup uses more disk space. Older backups stay until you remove them.")}</span></div>
     <div id="bkmsg" class="muted" style="margin-top:8px">${busy ? `<span class="spinner"></span>${esc(j.kind === "restore" ? "Restoring" : T("Backing up"))}: ${esc(j.phase || "")} ${j.total ? `${j.done}/${j.total}` : ""}`
-      : j.state === "done" ? (j.kind === "restore" ? `Restored: ${j.added} added, ${j.skipped} already here.` : `Saved ${esc(j.path?.split(/[\\/]/).pop() || "")} (${mb(j.size || 0)}).`)
+      : j.state === "done" ? (j.kind === "restore" ? `Restored: ${j.added} added, ${j.skipped} already here.` : `Saved and verified ${esc(j.path?.split(/[\\/]/).pop() || "")} (${mb(j.size || 0)}).`)
       : j.state === "error" ? `<span style="color:var(--rec)">${esc(j.error)}</span>` : ""}</div>
     ${r.backups.length ? `<div style="margin-top:12px"><b>${TH("Backups in this folder")}</b>${r.backups.slice(0, 6).map((b) => `<div class="row" style="margin-top:6px">
       <span style="flex:1">${esc(new Date(b.created * 1000).toLocaleString())} · ${b.counts.snapshots ?? 0} snapshots, ${b.counts.meetings ?? 0} meetings · ${mb(b.size)}</span>
@@ -1329,7 +1342,20 @@ async function renderBackup() {
     }, 800);
   };
   const backupFailed = error => { if ($("#bkmsg")) $("#bkmsg").textContent = error.message; };
+  $("#bkDaily").onclick=async()=>{
+    const pw=$("#bkpw").value;
+    if (!r.daily && (pw.length<8 || pw!==$("#bkpw2").value)) {
+      $("#bkmsg").textContent=T("Enter the same passphrase twice, with at least eight characters.");
+      return;
+    }
+    try {
+      await api("/api/backup/schedule",{enabled:!r.daily,passphrase:r.daily?"":pw});
+      $("#bkpw").value=$("#bkpw2").value="";
+      renderBackup();
+    } catch(e) { backupFailed(e); }
+  };
   $("#bkfolder").addEventListener("click", async () => {
+    if (r.daily) { $("#bkmsg").textContent=T("Stop daily backups before changing the destination."); return; }
     try { const x = await api("/api/backup/browse", { mode: "folder" }); if (x.path) renderBackup(); } catch (error) { backupFailed(error); }
   });
   $("#bkgo").addEventListener("click", async () => {

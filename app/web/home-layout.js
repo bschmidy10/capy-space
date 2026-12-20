@@ -104,6 +104,9 @@ window.capyLayout = (() => {
       b.onclick = () => window.capyAssist.open(mode);
       controls.append(b);
     }
+    const follow=document.createElement("button");
+    follow.className="ov-link"; follow.type="button"; follow.textContent=T("Follow-ups");
+    follow.onclick=()=>capyWork.follow(); controls.append(follow);
     dash.prepend(controls);
     const nodes = {today:rows[0],tools:rows[1],clips:rows[2],favorites:fav};
     let version = 0;

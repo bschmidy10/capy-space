@@ -104,6 +104,11 @@
     "hub.js"
    ]
   },
+  "Add follow-up": {
+   "where": [
+    "workspace-tools.js"
+   ]
+  },
   "Add reminder": {
    "where": [
     "hub-conversation.js"
@@ -383,6 +388,11 @@
     "aiaccess.js",
     "app.js",
     "settings.js"
+   ]
+  },
+  "App memory": {
+   "where": [
+    "workspace-tools.js"
    ]
   },
   "App name": {
@@ -1021,6 +1031,11 @@
     "hub.js"
    ]
   },
+  "Chat engine": {
+   "where": [
+    "workspace-tools.js"
+   ]
+  },
   "Chat model": {
    "where": [
     "settings.js"
@@ -1066,6 +1081,11 @@
   "Check against sources": {
    "where": [
     "work-assist.js"
+   ]
+  },
+  "Check back on": {
+   "where": [
+    "workspace-tools.js"
    ]
   },
   "Check Capy Shield": {
@@ -1472,7 +1492,8 @@
   },
   "Close": {
    "where": [
-    "features.js"
+    "features.js",
+    "workspace-tools.js"
    ]
   },
   "Close answer details": {
@@ -1619,6 +1640,11 @@
   "Connection key": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Contractions": {
+   "where": [
+    "workspace-tools.js"
    ]
   },
   "Conversation": {
@@ -1996,6 +2022,11 @@
     "home-layout.js"
    ]
   },
+  "Couldn’t save writing preferences.": {
+   "where": [
+    "workspace-tools.js"
+   ]
+  },
   "Couldn’t save. Try again.": {
    "where": [
     "settings.js"
@@ -2099,6 +2130,11 @@
   "Customize quick access": {
    "where": [
     "toolsview.js"
+   ]
+  },
+  "Customize writing": {
+   "where": [
+    "settings.js"
    ]
   },
   "Date": {
@@ -2346,6 +2382,11 @@
     "hub.js"
    ]
   },
+  "Direct openings": {
+   "where": [
+    "workspace-tools.js"
+   ]
+  },
   "Discard edits": {
    "where": [
     "settings.js"
@@ -2397,7 +2438,8 @@
    "where": [
     "hub-conversation.js",
     "organize.js",
-    "work-assist.js"
+    "work-assist.js",
+    "workspace-tools.js"
    ]
   },
   "Done.": {
@@ -2531,6 +2573,11 @@
     "settings.js"
    ]
   },
+  "Enable daily backups": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Enable JavaScript to use Capy Space.": {
    "where": [
     "index.html"
@@ -2569,6 +2616,16 @@
   "Enter": {
    "where": [
     "features.js"
+   ]
+  },
+  "Enter at least 20 words.": {
+   "where": [
+    "workspace-tools.js"
+   ]
+  },
+  "Enter the same passphrase twice, with at least eight characters.": {
+   "where": [
+    "settings.js"
    ]
   },
   "Enter your text or question first.": {
@@ -2880,6 +2937,12 @@
     "settings.js"
    ]
   },
+  "Follow-ups": {
+   "where": [
+    "home-layout.js",
+    "workspace-tools.js"
+   ]
+  },
   "For": {
    "where": [
     "aiaccess.js"
@@ -2928,6 +2991,11 @@
   "Formatted text": {
    "where": [
     "features.js"
+   ]
+  },
+  "Friendly greetings": {
+   "where": [
+    "workspace-tools.js"
    ]
   },
   "From": {
@@ -2993,6 +3061,11 @@
   "Group saved chats, files, screenshots, clips and meeting notes for one piece of work, then ask questions that Capy answers from only that project.": {
    "where": [
     "organize.js"
+   ]
+  },
+  "Grouped paragraphs": {
+   "where": [
+    "workspace-tools.js"
    ]
   },
   "Harness": {
@@ -3470,6 +3543,11 @@
     "meetings.js"
    ]
   },
+  "Lists": {
+   "where": [
+    "workspace-tools.js"
+   ]
+  },
   "Live captions": {
    "where": [
     "index.html",
@@ -3586,6 +3664,11 @@
   "Lock with Windows Hello": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Longer sentences": {
+   "where": [
+    "workspace-tools.js"
    ]
   },
   "Longest side (pixels)": {
@@ -3740,6 +3823,11 @@
   "Meetings, promises and messages that involve one person.": {
    "where": [
     "index.html"
+   ]
+  },
+  "Memory limit": {
+   "where": [
+    "workspace-tools.js"
    ]
   },
   "Messages that mention them": {
@@ -4025,6 +4113,11 @@
     "work-assist.js"
    ]
   },
+  "No contractions": {
+   "where": [
+    "workspace-tools.js"
+   ]
+  },
   "No lines match.": {
    "where": [
     "meetings.js"
@@ -4113,6 +4206,11 @@
   "No one by that name in your meetings. Press Look up to search your promises and messages for “{name}”.": {
    "where": [
     "organize.js"
+   ]
+  },
+  "No outstanding follow-ups.": {
+   "where": [
+    "workspace-tools.js"
    ]
   },
   "No people yet": {
@@ -4360,7 +4458,8 @@
   },
   "On battery": {
    "where": [
-    "settings.js"
+    "settings.js",
+    "workspace-tools.js"
    ]
   },
   "On battery: file indexing and image descriptions wait for the charger, screen history checks half as often, and the search index catches up in small batches": {
@@ -4698,6 +4797,11 @@
     "meetings.js"
    ]
   },
+  "Paste a few messages you wrote. Capy keeps only the five preferences shown below for writing requests. Your examples stay in this editor.": {
+   "where": [
+    "workspace-tools.js"
+   ]
+  },
   "Paste file paths": {
    "where": [
     "filefix.js"
@@ -4778,6 +4882,11 @@
   "PDF": {
    "where": [
     "filefix.js"
+   ]
+  },
+  "Peak memory": {
+   "where": [
+    "workspace-tools.js"
    ]
   },
   "People": {
@@ -4899,7 +5008,8 @@
   },
   "Plugged in": {
    "where": [
-    "settings.js"
+    "settings.js",
+    "workspace-tools.js"
    ]
   },
   "Plugins": {
@@ -4911,6 +5021,11 @@
   "Port": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Power mode": {
+   "where": [
+    "workspace-tools.js"
    ]
   },
   "Preferences applied.": {
@@ -5171,6 +5286,11 @@
     "overlay-home.js"
    ]
   },
+  "Prose": {
+   "where": [
+    "workspace-tools.js"
+   ]
+  },
   "Protect outgoing data": {
    "where": [
     "app-status.js"
@@ -5419,7 +5539,8 @@
   },
   "Refresh": {
    "where": [
-    "settings.js"
+    "settings.js",
+    "workspace-tools.js"
    ]
   },
   "Regenerate": {
@@ -5654,6 +5775,11 @@
     "home-layout.js"
    ]
   },
+  "Reset style": {
+   "where": [
+    "workspace-tools.js"
+   ]
+  },
   "Reset to defaults": {
    "where": [
     "toolsview.js"
@@ -5662,6 +5788,11 @@
   "Resize": {
    "where": [
     "filefix.js"
+   ]
+  },
+  "Resources": {
+   "where": [
+    "workspace-tools.js"
    ]
   },
   "Restore": {
@@ -5840,6 +5971,11 @@
   "Running the approved step…": {
    "where": [
     "features.js"
+   ]
+  },
+  "Runs when Capy is open and unlocked. The passphrase is encrypted on this device. Each backup uses more disk space. Older backups stay until you remove them.": {
+   "where": [
+    "settings.js"
    ]
   },
   "Save": {
@@ -6502,6 +6638,16 @@
     "app-status.js"
    ]
   },
+  "Short paragraphs": {
+   "where": [
+    "workspace-tools.js"
+   ]
+  },
+  "Short sentences": {
+   "where": [
+    "workspace-tools.js"
+   ]
+  },
   "Shortcut inside Capy · Control + Shift + P": {
    "where": [
     "app-status.js"
@@ -6698,6 +6844,11 @@
     "snippets.js"
    ]
   },
+  "Snooze until tomorrow": {
+   "where": [
+    "workspace-tools.js"
+   ]
+  },
   "Some recent activity couldn’t be loaded.": {
    "where": [
     "hub.js"
@@ -6841,6 +6992,16 @@
     "meetings.js"
    ]
   },
+  "Stop daily backups": {
+   "where": [
+    "settings.js"
+   ]
+  },
+  "Stop daily backups before changing the destination.": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Stop reply": {
    "where": [
     "hub.js"
@@ -6866,6 +7027,16 @@
     "filefix.js"
    ]
   },
+  "Storage changes are sampled when you open Health.": {
+   "where": [
+    "workspace-tools.js"
+   ]
+  },
+  "Storage measured": {
+   "where": [
+    "workspace-tools.js"
+   ]
+  },
   "Style": {
    "where": [
     "filefix.js"
@@ -6884,6 +7055,11 @@
   "Suggest only (I approve)": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Suggest related items": {
+   "where": [
+    "organize.js"
    ]
   },
   "Suggested first questions": {
@@ -7314,6 +7490,12 @@
     "ui.js"
    ]
   },
+  "Track follow-up": {
+   "where": [
+    "hub-conversation.js",
+    "meetings.js"
+   ]
+  },
   "Transcript copied.": {
    "where": [
     "chat-history.js"
@@ -7444,6 +7626,11 @@
   "Type what you're looking for.": {
    "where": [
     "app-status.js"
+   ]
+  },
+  "Unavailable": {
+   "where": [
+    "workspace-tools.js"
    ]
   },
   "Unavailable on this device": {
@@ -7668,6 +7855,11 @@
     "settings.js"
    ]
   },
+  "Use Capy’s default style.": {
+   "where": [
+    "workspace-tools.js"
+   ]
+  },
   "Use Capy’s on-device model from a text-only OpenAI-compatible client. Disable the client’s tools, cloud fallback, and telemetry separately. Other apps control their own network traffic.": {
    "where": [
     "shieldclient.js"
@@ -7711,6 +7903,11 @@
   "Use the smarter chat model": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Use this style": {
+   "where": [
+    "workspace-tools.js"
    ]
   },
   "Use this window for your next message?": {
@@ -7772,6 +7969,11 @@
    "where": [
     "index.html",
     "ui.js"
+   ]
+  },
+  "Waiting for": {
+   "where": [
+    "workspace-tools.js"
    ]
   },
   "Waiting for a capturable window.": {
@@ -7892,6 +8094,11 @@
   "What did I work on yesterday?": {
    "where": [
     "first-run.js"
+   ]
+  },
+  "What do you need?": {
+   "where": [
+    "workspace-tools.js"
    ]
   },
   "What does this code do?": {
@@ -8135,6 +8342,17 @@
     "filefix.js"
    ]
   },
+  "Writing samples": {
+   "where": [
+    "workspace-tools.js"
+   ]
+  },
+  "Writing style": {
+   "where": [
+    "settings.js",
+    "workspace-tools.js"
+   ]
+  },
   "Yesterday": {
    "where": [
     "chat-history.js"
@@ -8215,6 +8433,11 @@
   "{app} wants to search your {what}": {
    "where": [
     "aiaccess.js"
+   ]
+  },
+  "{change} MB since {date}": {
+   "where": [
+    "workspace-tools.js"
    ]
   },
   "{clock} in": {

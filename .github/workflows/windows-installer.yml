@@ -27,9 +27,20 @@ jobs:
       contents: read
       id-token: write
     env:
+      EXPECTED_PUBLISHER: ${{ vars.AZURE_SIGNING_PUBLISHER }}
       SIGN: ${{ startsWith(github.ref, 'refs/tags/v') && vars.AZURE_SIGNING_ACCOUNT != '' }}
     steps:
       - uses: actions/checkout@v4
+      - name: Check setup syntax and prerequisite detection without downloads
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tokens = $null
+          $errors = $null
+          $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path .\install.ps1).Path, [ref]$tokens, [ref]$errors)
+          if ($errors.Count) { throw ($errors -join " " ) }
+          if ('InstallPrerequisites' -notin $ast.ParamBlock.Parameters.Name.VariablePath.UserPath) { throw "Missing prerequisite opt-in." }
+          & .\install.ps1 -Check -InstallPrerequisites
       - name: Stage the files the installer ships
         shell: pwsh
         run: |
@@ -97,6 +108,10 @@ jobs:
           $sig = Get-AuthenticodeSignature build\CapySpace-Setup.exe
           if ($sig.Status -ne 'Valid') { throw "The installer's signature isn't valid: $($sig.Status) $($sig.StatusMessage)" }
           if (-not $sig.TimeStamperCertificate) { throw "The signature has no timestamp, so it would stop working when the certificate expires." }
+          $expected = $env:EXPECTED_PUBLISHER
+          if (-not $expected -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne $expected) {
+            throw "The signing identity does not match the configured publisher."
+          }
           "Signed by: $($sig.SignerCertificate.Subject)"
       - name: Checksum
         shell: pwsh

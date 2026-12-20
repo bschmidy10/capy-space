@@ -864,6 +864,7 @@ async function screenshots(page) {
     }
     if (["settings","macSettings"].includes(cfg.case)) await page.addStyleTag({path:path.join(cfg.web,"settings-workspace.css")});
     await page.addScriptTag({path:path.join(cfg.web,"i18n.js")});
+    await page.addScriptTag({path:path.join(cfg.web,"workspace-tools.js")});
     await page.addScriptTag({path:path.join(cfg.web,"settings.js")});
     for (const script of ["markdown.js", "hub.js", "hub-voice.js", "hub-conversation.js", "hub-web.js", "hub-routing.js"]) {
       await page.addScriptTag({path:path.join(cfg.web, script)});

@@ -290,6 +290,7 @@ function mountChatDetails() {
       clearTimeout(feedback.clearMessage);
       feedback.clearMessage = setTimeout(() => { feedback.textContent = ""; }, 3500);
     };
+    if (action === "follow" && !answer.pending && !hub.temporary) return capyWork.follow(answer.content);
     if (action === "remind" && !answer.pending) {
       if (row.querySelector(".answer-reminder").hidden) openAnswerReminder(answer, row);
       else closeAnswerReminder(row);
@@ -746,6 +747,7 @@ function renderConv(changed = null, newQuestion = null) {
             <button type="button" class="btn sm" popovertarget="answerActions${i}" aria-label="Actions for answer ${Math.ceil(i / 2)}" title="${TH("Answer actions")}">${icon("more")}</button>
             <div class="answer-options answer-action-menu" id="answerActions${i}" popover="auto" role="group" aria-label="${TH("Answer actions")}">
               <button type="button" data-answer-action="sources">${TH("Inspect answer")}</button>
+              <button type="button" data-answer-action="follow" ${hub.temporary ? "hidden" : ""}>${TH("Track follow-up")}</button>
               <button type="button" data-answer-action="branch">${TH("Branch here")}</button>
               <button type="button" data-answer-action="copy-markdown">${TH("Copy as Markdown")}</button>
               <button type="button" data-answer-action="export">${TH("Export Markdown")}</button>

@@ -64,6 +64,49 @@ class BackupRecovery(unittest.TestCase):
         self.assertEqual(json.loads(self.dst["CONFIG_PATH"].read_text()), {"theme":"light","llm_url":"dest"})
         self.assertFalse(list(self.dst["DATA"].glob("restore-*")))
 
+    def test_workspace_round_trip_keeps_existing_libraries(self):
+        import base64
+        import chatarchive
+        import backup_workspace
+        root = self.src["DATA"]
+        target = self.dst["DATA"]
+        chatarchive.save_chat(root, "Launch", [{"role": "user", "content": "Test plan"}], bytes, lambda: None)
+        (root / "projects.dat").write_bytes(base64.b64encode(b'{"projects":[{"id":"123456789abc","name":"Launch","items":[]}]}'))
+        (root / "promises.dat").write_bytes(base64.b64encode(b'{"items":[]}'))
+        (root / "snippets.json").write_bytes(b'{"snippets":[]}')
+        (root / "recipes.bin").write_bytes(b'[]')
+        (target / "recipes.bin").write_bytes(b'["keep this"]')
+        path = self.create()
+        self.assertTrue(backup.JOB["verified"])
+        self.assertNotIn(b"Test plan", path.read_bytes())
+        self.assertEqual(self.merge(path)["state"], "done")
+        self.assertEqual((target / "recipes.bin").read_bytes(), b'["keep this"]')
+        self.assertEqual(json.loads(base64.b64decode((target / "projects.dat").read_bytes()))["projects"][0]["name"], "Launch")
+        self.assertTrue((target / "snippets.json").is_file())
+        self.assertEqual(len(list((target / "saved-chats").glob("*.chat"))), 1)
+        self.assertEqual(self.merge(path)["added"], 0)
+        self.assertNotIn("workspace_v1", self.dst["CONFIG_PATH"].read_text())
+        with self.assertRaises(ValueError):
+            backup_workspace.target(target, "../bad.chat")
+
+    def test_schedule_needs_grant_and_only_repeats_after_a_day(self):
+        import backup_schedule
+        from unittest.mock import Mock
+        grant = Mock(return_value=b"test")
+        ctx = dict(self.src, grant_id=grant)
+        backup_schedule.configure(ctx, True, self.phrase, self.root)
+        grant.return_value = None
+        backup_schedule.tick(ctx, self.root)
+        self.assertFalse(list(self.root.glob("*.mrbak")))
+        grant.return_value = b"test2"
+        backup_schedule.tick(ctx, self.root)
+        self.assertEqual(self.wait()["state"], "done")
+        backup_schedule.tick(ctx, self.root)
+        self.assertEqual(len(list(self.root.glob("*.mrbak"))), 1)
+        self.assertFalse(backup._lock.locked())
+        backup_schedule.configure(ctx, False, "", self.root)
+        self.assertFalse(backup_schedule._path(ctx).exists())
+
     def test_truncation_wrong_password_then_valid_retry(self):
         valid = self.create()
         damaged = self.root / "incomplete.mrbak"
