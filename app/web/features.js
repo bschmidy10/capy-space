@@ -28,7 +28,7 @@ async function doLifeInline(q, msg) {
   // The cited sources become source cards under the answer (sourceCards in hub-conversation.js).
   msg.evidence = src.map((s, i) => ({...s, n: i + 1})).filter(s => used.has(s.n));
   msg.content = text; msg.spoken = text.replace(/\[\d+\]/g, "");
-  msg.html = cite(text.trim());
+  msg.html = cite(text.trim()) + window.capyAssist.evidence(text, src);
   renderConv();
 }
 document.addEventListener("click", (e) => {  // open a cited source: snapshot, file, meeting or clip

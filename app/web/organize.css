@@ -112,3 +112,14 @@ button.org-row-main:hover { background: var(--hover); }
 @media (prefers-reduced-motion: no-preference) {
   .org-answer .org-a, .org-chips { animation: page-enter var(--surface-enter) var(--ease-out); }
 }
+
+.work-assist .assist-context { display:flex; gap:6px; overflow:auto; flex:none; max-height:88px; overflow-wrap:anywhere }
+.work-assist .assist-context button { max-width:180px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; flex:none }
+.work-assist .assist-body { min-height:0; overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere }
+.work-assist h3 { margin:12px 0 5px; font-size:var(--type-body); color:var(--muted) }
+.work-assist .org-results { min-height:0 }
+.work-assist p { margin:4px 0 }
+.answer-check { margin-top:12px; overflow-wrap:anywhere }
+.answer-check summary { cursor:pointer; font-weight:600 }
+.answer-check li { margin-bottom:10px }
+.answer-check mark { background:color-mix(in srgb, var(--accent) 22%, transparent); color:inherit; border-radius:3px }

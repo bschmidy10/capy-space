@@ -329,6 +329,10 @@ async function exercise(page) {
     assert.equal(await dialog.isVisible(), false);
     assert.equal(await page.evaluate(() => document.activeElement.id), "clearScreen");
     assert.deepEqual(await clears(), []);
+    // A delayed close notification must not move focus back to the old button.
+    await get("clearClips").focus();
+    await dialog.evaluate(d => d.dispatchEvent(new Event("close")));
+    assert.equal(await page.evaluate(() => document.activeElement.id), "clearClips");
     await get("clearScreen").press("Enter");
     await go.press("Enter");
     await page.getByText("Deleted 4 snapshots.").waitFor();

@@ -89,7 +89,8 @@
   "Add": {
    "where": [
     "filefix.js",
-    "organize.js"
+    "organize.js",
+    "work-assist.js"
    ]
   },
   "Add app or website": {
@@ -141,7 +142,8 @@
   },
   "Added": {
    "where": [
-    "organize.js"
+    "organize.js",
+    "work-assist.js"
    ]
   },
   "Added to Apple Notes, in the Capy Space folder.": {
@@ -269,6 +271,11 @@
   "Also save each screenshot as a PNG in the folder below.": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Another source gives different numbers.": {
+   "where": [
+    "work-assist.js"
    ]
   },
   "Answer": {
@@ -611,6 +618,11 @@
    ]
   },
   "Automatic applies fixes that pass quality and privacy checks. Suggest only waits for your approval.": {
+   "where": [
+    "settings.js"
+   ]
+  },
+  "Automatic deep think": {
    "where": [
     "settings.js"
    ]
@@ -1051,6 +1063,11 @@
     "hub.js"
    ]
   },
+  "Check against sources": {
+   "where": [
+    "work-assist.js"
+   ]
+  },
   "Check Capy Shield": {
    "where": [
     "index.html"
@@ -1090,6 +1107,11 @@
   "Check the highlighted setting before applying.": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Check the numbers against this passage.": {
+   "where": [
+    "work-assist.js"
    ]
   },
   "Check the screen every": {
@@ -2108,10 +2130,16 @@
   },
   "Decisions": {
    "where": [
-    "meetings.js"
+    "meetings.js",
+    "work-assist.js"
    ]
   },
   "Deep think": {
+   "where": [
+    "hub-routing.js"
+   ]
+  },
+  "Deep think · automatic": {
    "where": [
     "hub-routing.js"
    ]
@@ -2368,7 +2396,8 @@
   "Done": {
    "where": [
     "hub-conversation.js",
-    "organize.js"
+    "organize.js",
+    "work-assist.js"
    ]
   },
   "Done.": {
@@ -2857,6 +2886,11 @@
    ]
   },
   "For a set time": {
+   "where": [
+    "settings.js"
+   ]
+  },
+  "For complex requests, use the installed deep model when plugged in with enough memory. Short replies use your usual model. No downloads.": {
    "where": [
     "settings.js"
    ]
@@ -3693,7 +3727,8 @@
     "meetings.js",
     "organize.js",
     "settings.js",
-    "ui.js"
+    "ui.js",
+    "work-assist.js"
    ]
   },
   "Meetings": {
@@ -3985,6 +4020,11 @@
     "chat-history.js"
    ]
   },
+  "No citation for this statement.": {
+   "where": [
+    "work-assist.js"
+   ]
+  },
   "No lines match.": {
    "where": [
     "meetings.js"
@@ -4013,6 +4053,11 @@
   "No matching clips.": {
    "where": [
     "features.js"
+   ]
+  },
+  "No matching passage found.": {
+   "where": [
+    "work-assist.js"
    ]
   },
   "No matching setting found. Try a setting name such as brightness or volume.": {
@@ -4234,7 +4279,8 @@
   },
   "Nothing found.": {
    "where": [
-    "organize.js"
+    "organize.js",
+    "work-assist.js"
    ]
   },
   "Nothing here. Items you delete show up for 7 days.": {
@@ -4403,7 +4449,8 @@
    "where": [
     "app.js",
     "hub-routing.js",
-    "settings.js"
+    "settings.js",
+    "work-assist.js"
    ]
   },
   "Open as a normal window (for long jobs beside your apps)": {
@@ -4464,7 +4511,8 @@
   },
   "Open promises": {
    "where": [
-    "overlay-home.js"
+    "overlay-home.js",
+    "work-assist.js"
    ]
   },
   "Open public plugin library": {
@@ -4474,7 +4522,8 @@
   },
   "Open questions": {
    "where": [
-    "meetings.js"
+    "meetings.js",
+    "work-assist.js"
    ]
   },
   "Open request inspector": {
@@ -4606,6 +4655,11 @@
   "Outgoing text": {
    "where": [
     "capyshield.js"
+   ]
+  },
+  "Outstanding actions": {
+   "where": [
+    "work-assist.js"
    ]
   },
   "p. {page}": {
@@ -4879,6 +4933,12 @@
     "capyshield.js"
    ]
   },
+  "Prepare for meeting": {
+   "where": [
+    "overlay-home.js",
+    "work-assist.js"
+   ]
+  },
   "Prepare redacted copy": {
    "where": [
     "capyshield.js"
@@ -5006,6 +5066,11 @@
     "keyboard.js"
    ]
   },
+  "Previous meeting": {
+   "where": [
+    "work-assist.js"
+   ]
+  },
   "Previous or next page": {
    "where": [
     "keyboard.js"
@@ -5088,6 +5153,11 @@
     "index.html",
     "organize.js",
     "ui.js"
+   ]
+  },
+  "Promises": {
+   "where": [
+    "work-assist.js"
    ]
   },
   "Promises you made": {
@@ -5650,6 +5720,12 @@
     "app.js"
    ]
   },
+  "Resume work": {
+   "where": [
+    "home-layout.js",
+    "work-assist.js"
+   ]
+  },
   "Retry rewriting notes": {
    "where": [
     "meetings.js"
@@ -6082,6 +6158,11 @@
     "chat-history.js"
    ]
   },
+  "Search chats, files, screens, clips and meetings": {
+   "where": [
+    "work-assist.js"
+   ]
+  },
   "Search clipboard": {
    "where": [
     "features.js"
@@ -6092,6 +6173,12 @@
     "hub.js"
    ]
   },
+  "Search everything": {
+   "where": [
+    "home-layout.js",
+    "work-assist.js"
+   ]
+  },
   "Search files": {
    "where": [
     "index.html"
@@ -6100,6 +6187,11 @@
   "Search local filenames or ask about matching files.": {
    "where": [
     "index.html"
+   ]
+  },
+  "Search local sources": {
+   "where": [
+    "work-assist.js"
    ]
   },
   "Search match": {
@@ -6120,6 +6212,11 @@
   "Search mode": {
    "where": [
     "index.html"
+   ]
+  },
+  "Search on this device. Nothing is sent to the web.": {
+   "where": [
+    "work-assist.js"
    ]
   },
   "Search or pin clips. Select a clip and press Enter to copy it.": {
@@ -6233,7 +6330,8 @@
   },
   "Searching…": {
    "where": [
-    "app.js"
+    "app.js",
+    "work-assist.js"
    ]
   },
   "Seconds between checks": {
@@ -6451,6 +6549,11 @@
   "Show keyboard shortcuts": {
    "where": [
     "keyboard.js"
+   ]
+  },
+  "Show more": {
+   "where": [
+    "work-assist.js"
    ]
   },
   "Show or hide your past chats": {
@@ -6675,7 +6778,8 @@
   },
   "Start a new chat in Ask Capy, then open this saved chat.": {
    "where": [
-    "organize.js"
+    "organize.js",
+    "work-assist.js"
    ]
   },
   "Start a recording to create a transcript, summary, and action items.": {
@@ -6785,6 +6889,11 @@
   "Suggested first questions": {
    "where": [
     "first-run.js"
+   ]
+  },
+  "Suggested items": {
+   "where": [
+    "work-assist.js"
    ]
   },
   "Suggested questions": {
@@ -7068,6 +7177,11 @@
     "settings.js"
    ]
   },
+  "These are word and number matches. Read the excerpts to verify each claim.": {
+   "where": [
+    "work-assist.js"
+   ]
+  },
   "They come after the windows on screen.": {
    "where": [
     "settings.js"
@@ -7330,6 +7444,11 @@
   "Type what you're looking for.": {
    "where": [
     "app-status.js"
+   ]
+  },
+  "Unavailable on this device": {
+   "where": [
+    "work-assist.js"
    ]
   },
   "Undo": {

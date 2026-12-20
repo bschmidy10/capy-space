@@ -209,23 +209,23 @@ const PICKER_TABS = [
   ["clip", T("Clips"), T("Search the clipboard")],
   ["meeting", T("Meetings"), T("Search meeting notes")],
 ];
-async function projectPickerResults(kind, q) {
+async function projectPickerResults(kind, q, request = api) {
   const enc = encodeURIComponent(q);
-  if (kind === "chat") return (await api("/api/chat-archive" + (q ? "?q=" + enc : ""))).map(c =>
+  if (kind === "chat") return (await request("/api/chat-archive" + (q ? "?q=" + enc : ""))).map(c =>
     ({ref: {id: c.id}, label: c.title, sub: orgWhen(c.saved_at), meta: {ts: c.saved_at}}));
   if (kind === "file") {
     if (!q) return null;
-    const r = await api("/api/files?q=" + enc);
+    const r = await request("/api/files?q=" + enc);
     return [...(r.files || []), ...(r.images || [])].slice(0, 40).map(f =>
       ({ref: {id: f.id, path: f.path}, label: f.name, sub: f.path, meta: {ts: f.mtime}}));
   }
-  if (kind === "moment") return (await api(q ? "/api/search?q=" + enc : "/api/timeline?limit=30")).slice(0, 40).map(f =>
+  if (kind === "moment") return (await request(q ? "/api/search?q=" + enc : "/api/timeline?limit=30")).slice(0, 40).map(f =>
     ({ref: {id: f.id, ts: f.ts}, label: f.title || appName(f.app), sub: `${appName(f.app)} · ${fmtFull(f.ts)}`,
       meta: {ts: f.ts, app: f.app || ""}, thumb: snapshotImageUrl(f.id, f.ts, true)}));
-  if (kind === "clip") return (await api("/api/clips" + (q ? "?q=" + enc : ""))).slice(0, 40).map(c =>
+  if (kind === "clip") return (await request("/api/clips" + (q ? "?q=" + enc : ""))).slice(0, 40).map(c =>
     ({ref: {id: c.id}, label: String(c.text || c.title || T("Clip")).replace(/\s+/g, " ").slice(0, 140),
       sub: [appName(c.app), orgWhen(c.ts)].filter(Boolean).join(" · "), meta: {ts: c.ts, app: c.app || ""}}));
-  return (await api("/api/meetings" + (q ? "?q=" + enc : ""))).filter(m => m.status === "done").slice(0, 40).map(m =>
+  return (await request("/api/meetings" + (q ? "?q=" + enc : ""))).filter(m => m.status === "done").slice(0, 40).map(m =>
     ({ref: {id: m.id}, label: m.title, sub: fmtMeet(m.started), meta: {ts: m.started}}));
 }
 
