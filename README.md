@@ -145,7 +145,8 @@ original working name). It asks before every download and shows its source and s
 - **⌥Space** opens Capy over your screen (or brings it forward), **⌃⌥V** the clipboard and **⌃⌥S** a screenshot; or
   use the menu-bar icon. Click to Do, Live captions, Quick Ask and Scrolling screenshot get shortcuts in Settings ›
   Appearance & shortcuts.
-- Turn on **Double-tap ⌘** (ask about the window you're in) or **Hold ⌘ to talk** in the menu's Help › Keyboard shortcuts
+- Turn on **Double-tap ⌘** to open or close Capy Space, or **Hold ⌘ to talk**, in Help › Keyboard shortcuts.
+  To choose a window, click **Add current window** in Ask Capy.
 - **Show Capy Space as › Side panel** in the menu keeps Capy as a narrow column beside your apps
 - **Ask Capy about this** in the Services menu sends selected text or files to Capy, and Finder's Quick Actions
   summarize a file, ask about it or find similar files

@@ -31,7 +31,7 @@ public enum MacPermission: String, CaseIterable, Sendable {
         case .accessibility:
             "Active Overlay’s Ask and Do it, and changing Mac settings for you."
         case .inputMonitoring:
-            "Double-tap ⌘ for window context and hold ⌘ to talk."
+            "Double-tap ⌘ to open or close Capy Space and hold ⌘ to talk."
         case .microphone:
             "Meeting notes, hold ⌘ to talk, and “Hey Capy”."
         case .speechRecognition:

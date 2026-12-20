@@ -291,22 +291,24 @@ async function checkOverlayConversation(page, shot) {
   assert.equal(await el("#ovdock").getAttribute("aria-pressed"), "false");
   assert.equal(await focus(), "hubq");
 
-  // Double-Command can arrive before WKWebView becomes visible. A hide must cancel
-  // deferred work and a subsequent show must open exactly one review.
-  for (const cancelled of [true, false]) {
+  // WKWebView can receive a show before becoming visible. Normal opens, including
+  // double-Command, must never revive a pending window review.
+  for (const views of [["home"], ["context", "hide"], ["context", "home"], ["home"], ["context"]]) {
     await hide();
-    await page.evaluate(cancelled => {
+    await page.evaluate(views => {
       Object.defineProperty(document, "hidden", {configurable:true, value:true});
-      fixture.receive({type:"show", view:"context", bg:"native", presentation:"overlay"});
-      if (cancelled) fixture.receive({type:"hide"});
+      for (const view of views) {
+        fixture.receive(view === "hide" ? {type:"hide"} : {type:"show", view, bg:"native", presentation:"overlay"});
+      }
       delete document.hidden;
       document.dispatchEvent(new Event("visibilitychange"));
-    }, cancelled);
-    assert.equal(await el("#windowContextReview:modal").count(), cancelled ? 0 : 1);
+    }, views);
+    assert.equal(await el("#windowContextReview:modal").count(), views.at(-1) === "context" ? 1 : 0, views.join(" → "));
+    if (views.at(-1) === "home") assert.equal(await focus(), "hubq");
   }
   await el("#confirmWindowContext").waitFor();
   await page.keyboard.press("Escape");
-  assert.equal(await hides(), 1, "Escape exits even when the shortcut opened a review");
+  assert.equal(await hides(), 1, "Escape exits even during an explicit window review");
   await hide();
   await home();
   assert.equal(await el("dialog:modal").count(), 0);
