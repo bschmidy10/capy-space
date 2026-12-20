@@ -376,6 +376,9 @@ function applyDestinationNames() {
 applyDestinationNames();
 const workspaceBack = document.getElementById("workspaceBack");
 const workspaceForward = document.getElementById("workspaceForward");
+function isNativeMacApp() {
+  return window.chrome?.webview?.platform === "macos";
+}
 const commandOnMac = isNativeMacApp() || /Mac/.test(navigator.platform);
 const historySearchPlaceholder = commandOnMac ? T("Search your screen history… (⌘K)") : T("Search your screen history… (Ctrl+K)");
 document.getElementById("q").placeholder = historySearchPlaceholder;
@@ -565,9 +568,6 @@ commandFeedback.setAttribute("role", "status");
 commandFeedback.className = "command-feedback";
 document.getElementById("commandTrigger").insertAdjacentElement("afterend", commandFeedback);
 window.capyRuntimePlatform = window.chrome?.webview?.platform || "";
-function isNativeMacApp() {
-  return window.chrome?.webview?.platform === "macos";
-}
 function supportsCapyTool(button) {
   const platform = window.capyRuntimePlatform || (commandOnMac ? "macos" : "windows");
   if (button.hasAttribute("data-windows-only")) return platform === "windows";
