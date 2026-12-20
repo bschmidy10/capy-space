@@ -1141,7 +1141,8 @@ def vacuum_if_bloated(c: sqlite3.Connection) -> bool:
     """Give space from deleted snapshots back to the disk once at least a quarter of the index is empty pages."""
     free = c.execute("PRAGMA freelist_count").fetchone()[0]
     total = c.execute("PRAGMA page_count").fetchone()[0]
-    page = c.execute("PRAGMA page_size").fetchone()[0]
+    # SQLCipher on macOS returns the page size as text. Convert before multiplying by the free page count.
+    page = int(c.execute("PRAGMA page_size").fetchone()[0])
     if not total or free * page < 64e6 or free < total / 4:
         return False
     c.commit()
