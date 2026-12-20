@@ -234,9 +234,11 @@ body.overlay :is(#main .ask,.content > header,#appNav,.glass-raised) { backdrop-
 }
 
 /* Keyboard access across the shared chrome and its top-layer controls. */
-.skip-main { position:fixed; z-index:100; inset:4px auto auto 4px; transform:translateY(calc(-100% - 8px));
+/* Keep the link in the tab order without painting it above the viewport during a trackpad bounce. */
+.skip-main { position:fixed; z-index:100; inset:4px auto auto 4px;
   padding:8px 12px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--text); }
-.skip-main:focus { transform:none; }
+.skip-main:not(:focus) { clip-path:inset(50%); pointer-events:none; }
+html:has(> body.overlay:not(.mac-window, .mac-side-panel)) { overscroll-behavior-y:none; }
 html { scroll-padding-block-start:5rem; }
 :is(#appNav,#sessionControls,.content > header,dialog) :where(button,summary,select,a):focus-visible,
 .skip-main:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }

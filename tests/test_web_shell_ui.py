@@ -230,7 +230,9 @@ async function checkOverlayConversation(page, shot) {
   const el = selector => page.locator(selector);
   const focus = () => page.evaluate(() => document.activeElement.id);
   const framing = () => el("#hubform").boundingBox();
-  const home = () => page.evaluate(() => fixture.receive({type:"show", view:"home", bg:"native"}));
+  const home = () => page.evaluate(() => fixture.receive({type:"show", view:"home", bg:"native", presentation:"overlay"}));
+  const hides = () => page.evaluate(() => fixture.host.filter(message => message === "hide").length);
+  const hide = () => page.evaluate(() => fixture.receive({type:"hide"}));
   await page.emulateMedia({colorScheme:"light", reducedMotion:"reduce"});
   await page.setViewportSize({width:1512,height:940});
   await home();
@@ -265,6 +267,51 @@ async function checkOverlayConversation(page, shot) {
   const initial = await framing();
   await shot("overlay-composer-light");
 
+  // Keyboard users can still see and use the skip link, but bouncing past the top cannot expose it.
+  const skip = el(".skip-main");
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY), "none");
+  assert.notEqual(await skip.evaluate(link => getComputedStyle(link).clipPath), "none");
+  await skip.focus();
+  assert.equal(await skip.evaluate(link => getComputedStyle(link).clipPath), "none");
+  await skip.press("Enter");
+  assert.equal(await focus(), "main");
+  await el("#hubq").focus();
+
+  // Retain the same document, as the Mac host does. Close a narrow panel with a menu open,
+  // miss its undock event, then reopen at full size. The old panel must not cover the page.
+  await page.setViewportSize({width:420,height:860});
+  await page.evaluate(() => fixture.receive({type:"appearance", presentation:"side-panel", panel:true, window:false}));
+  await el("#chatMore").click();
+  await el("#chatMoreMenu:popover-open").waitFor();
+  await hide();
+  await page.setViewportSize({width:1512,height:940});
+  await home();
+  await el(".ov-dash").waitFor();
+  assert.equal(await el(":popover-open, dialog:modal, body.mac-side-panel, body.overlay-hidden").count(), 0);
+  assert.equal(await el("#ovdock").getAttribute("aria-pressed"), "false");
+  assert.equal(await focus(), "hubq");
+
+  // Double-Command can arrive before WKWebView becomes visible. A hide must cancel
+  // deferred work and a subsequent show must open exactly one review.
+  for (const cancelled of [true, false]) {
+    await hide();
+    await page.evaluate(cancelled => {
+      Object.defineProperty(document, "hidden", {configurable:true, value:true});
+      fixture.receive({type:"show", view:"context", bg:"native", presentation:"overlay"});
+      if (cancelled) fixture.receive({type:"hide"});
+      delete document.hidden;
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, cancelled);
+    assert.equal(await el("#windowContextReview:modal").count(), cancelled ? 0 : 1);
+  }
+  await el("#confirmWindowContext").waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(await hides(), 1, "Escape exits even when the shortcut opened a review");
+  await hide();
+  await home();
+  assert.equal(await el("dialog:modal").count(), 0);
+  assert.equal(await focus(), "hubq");
+
   // The composer names the window behind Capy before anything is added. Only its name was read.
   await el("#windowContextChip.auto").getByText("Goes with questions about this window").waitFor();
   assert.equal(await el("#windowContextLabel").textContent(), "Preview · Release checklist.pdf");
@@ -277,7 +324,8 @@ async function checkOverlayConversation(page, shot) {
   assert.deepEqual(await scanAxe(page), [], "Window confirmation has accessibility violations");
   await page.keyboard.press("Escape");
   assert.equal(await focus(), "hubscr");
-  assert.equal(await el("body.overlay-hidden").count(), 0);
+  assert.equal(await hides(), 2);
+  await hide(); await home();
   await el("#hubscr").press("Enter");
   await el("#confirmWindowContext").waitFor();
   await el("#confirmWindowContext").press("Enter");
@@ -342,7 +390,9 @@ async function checkOverlayConversation(page, shot) {
   assert.deepEqual(await scanAxe(page), [], "Compact answer actions have accessibility violations");
   await page.keyboard.press("Escape");
   await actions.waitFor({state:"hidden"});
-  assert.equal(await el("body.overlay-hidden").count(), 0);
+  assert.equal(await hides(), 4, "Escape exits from details and answer menus too");
+  await hide();
+  assert.equal(await el("body.overlay-hidden").count(), 1);
 }
 
 // Chromium's computed tree includes native focus, modal isolation and live-region state.
