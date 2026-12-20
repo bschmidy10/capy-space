@@ -50,6 +50,35 @@ async function showSnippets(initialQuery = "") {
       <section class="mrec glass-surface" aria-label="${TH("Your snippets")}">
         <div class="row"><input type="search" id="snipSearch" class="hkrec glass-inset" aria-label="${TH("Search snippets")}"
           placeholder="${TH("Search snippets")}" autocomplete="off"><button type="button" class="btn" id="snipNew">${TH("New")}</button></div>
+        <details id="libraryPanel">
+          <summary>Import and sync</summary>
+          <h3>Import a copy</h3>
+          <label class="snip-row">Source<select id="transferSource" class="hkrec"><option>TextExpander</option><option>Maccy</option></select></label>
+          <div id="csvPanel"><label>Snippet CSV <input id="transferCSV" type="file" accept=".csv,text/csv"></label>
+            <p class="muted">Up to 200 KB. Existing triggers are skipped. New entries start disabled. Review macros before enabling.</p></div>
+          <div hidden id="maccyPanel">
+            <label class="snip-row">Path to a closed copy of Storage.sqlite<input id="transferDB" type="text" class="hkrec" placeholder="~/Desktop/Storage.sqlite"></label>
+            <label><input type="checkbox" id="transferImages"> Include saved images if allowed</label>
+            <p class="muted">Imports up to 1,000 text clips and pins. App exclusions and secret filtering apply. Inspect images first.</p>
+          </div>
+          <button class="btn" type="button" id="reviewTransfer">Preview import</button>
+          <button hidden class="btn" type="button" id="applyTransfer">Confirm import</button>
+          <p role="status" id="transferNote"></p>
+          <h3>Encrypted snippet library</h3>
+          <p class="muted">Use a shared local folder on your devices. Share only the selected templates. Give readers read-only access in your folder provider. Anyone with the passphrase and file can read its contents.</p>
+          <label class="snip-row">Local folder<input type="text" id="libraryFolder" class="hkrec" placeholder="Full folder path"></label>
+          <label class="snip-row">This device<select class="hkrec" id="libraryMode"><option value="receive">Receive only</option><option value="publish">Publish selected</option><option value="both">Sync both ways</option></select></label>
+          <div id="librarySelection" style="max-height:12rem;overflow:auto"></div>
+          <label class="snip-row">Library passphrase<input id="libraryPhrase" class="hkrec" type="password" autocomplete="off" placeholder="At least 12 characters"></label>
+          <label><input type="checkbox" id="libraryAuto"> Sync every five minutes while unlocked</label>
+          <p class="muted">Connect saves the passphrase protected on this device. Incoming changes are disabled for review. Disconnect forgets the passphrase and keeps both libraries. Deletions stay local.</p>
+          <div class="snip-tokens">
+            <button class="btn" id="libraryConnect" type="button">Connect and sync</button>
+            <button class="btn" id="libraryNow" type="button" hidden>Sync now</button>
+            <button class="btn" id="libraryOff" type="button" hidden>Disconnect</button>
+          </div>
+          <p role="status" id="libraryNote"></p>
+        </details>
         <ul class="snip-list" id="snipList" aria-label="${TH("Snippets")}"></ul>
       </section>
       <section class="mrec glass-surface" aria-labelledby="snipEditorTitle">
@@ -253,6 +282,90 @@ async function showSnippets(initialQuery = "") {
       say(error.message);
     }
   });
+  const source=$s("#transferSource"), review=$s("#reviewTransfer"), apply=$s("#applyTransfer");
+  const transferNote=$s("#transferNote"), libraryNote=$s("#libraryNote");
+  let pending=null;
+  function clearTransfer() {
+    apply.hidden=true;
+    pending=null;
+    transferNote.textContent="";
+    $s("#csvPanel").hidden=source.value!=="TextExpander";
+    $s("#maccyPanel").hidden=source.value!=="Maccy";
+  }
+  for (const key of ["transferSource","transferCSV","transferDB","transferImages"]) $s("#"+key).oninput=clearTransfer;
+  review.onclick=async()=>{
+    clearTransfer();
+    review.disabled=true;
+    try {
+      const data={source:source.value};
+      if (source.value==="Maccy") {
+        data.path=$s("#transferDB").value;
+        data.images=$s("#transferImages").checked;
+      } else {
+        const file=$s("#transferCSV").files[0];
+        if (!file || file.size>200000) throw Error("Choose a CSV up to 200 KB.");
+        data.csv=await file.text();
+      }
+      const result=await snippetApi("/api/snippets/import",data);
+      if (!alive()) return;
+      pending={...data,confirm:result.review};
+      transferNote.textContent=result.count+" eligible · "+result.skipped+" skipped. Duplicates will be skipped.";
+      apply.hidden=!result.count;
+    } catch(e) { transferNote.textContent=e.message; }
+    finally { review.disabled=false; }
+  };
+  apply.onclick=async()=>{
+    if (!pending) return;
+    const data=pending;
+    clearTransfer();
+    review.disabled=true;
+    try {
+      const result=await snippetApi("/api/snippets/import",data);
+      transferNote.textContent=result.added+" added · "+result.skipped+" skipped.";
+      if (alive()) await load();
+    } catch(e) { transferNote.textContent=e.message; }
+    finally {review.disabled=false;}
+  };
+  const mode=$s("#libraryMode"), selection=$s("#librarySelection"), phrase=$s("#libraryPhrase");
+  mode.onchange=()=>{selection.hidden=mode.value==="receive";};
+  async function library(action) {
+    const buttons=["libraryConnect","libraryNow","libraryOff"].map(k=>$s("#"+k));
+    buttons.forEach(b=>b.disabled=true);
+    try {
+      const data={action};
+      if (action==="connect") Object.assign(data,{folder:$s("#libraryFolder").value,mode:mode.value,phrase:phrase.value,
+        auto:$s("#libraryAuto").checked,selected:[...selection.querySelectorAll("input:checked")].map(b=>b.value)});
+      phrase.value="";
+      if (action!=="status") {
+        await snippetApi("/api/snippets/library",data);
+        if (!alive()) return;
+        await load();
+      }
+      const info=await snippetApi("/api/snippets/library",{action:"status"});
+      if (!alive()) return;
+      const counts=info.counts;
+      libraryNote.textContent=counts ? counts.received+" received · "+counts.published+" published · "+counts.conflicts+" conflicts. Conflicting copies are unchanged." : "Disconnected.";
+      buttons[1].hidden=buttons[2].hidden=!info.connected;
+      mode.value=info.mode||"receive";
+      $s("#libraryFolder").value=info.folder||"";
+      $s("#libraryAuto").checked=!!info.auto;
+      selection.replaceChildren();
+      for(const row of items) {
+        const label=document.createElement("label"), check=document.createElement("input");
+        check.type="checkbox";check.value=row.id;check.checked=info.selected?.includes(row.id)||false;
+        label.style.display="block";label.append(check," "+row.name+" ("+row.trigger+")");selection.append(label);
+      }
+      mode.onchange();
+    } catch(e) {libraryNote.textContent=e.message;}
+    finally {buttons.forEach(b=>b.disabled=false);}
+  }
+  $s("#libraryPanel").ontoggle=()=>{
+    if ($s("#libraryPanel").open) library("status");
+    else { phrase.value=""; clearTransfer(); }
+  };
+  $s("#libraryConnect").onclick=()=>library("connect");
+  $s("#libraryNow").onclick=()=>library("sync");
+  $s("#libraryOff").onclick=()=>library("disconnect");
   $s("#snipNew").addEventListener("click", () => { edit(null); trigger.focus(); });
   enabled.addEventListener("change", async () => {
     try {

@@ -66,6 +66,22 @@ def handle(h, method, u, env, app):
                 return h._json(box.triggers(env.cfg))
             return h._json({"error": "Unknown snippets route."}, 404)
         body = _body(h)
+        if u.path in ("/api/snippets/import", "/api/snippets/library"):
+            import library_transfer
+            import snippet_sync
+            guard = snippet_sync.guard_for(env.utilities["grant_id"])
+            try:
+                if u.path.endswith("/import"):
+                    result = library_transfer.handle(body, env, app, box, guard)
+                else:
+                    ctx = app.backup_ctx(env.cfg, env.utilities["grant_id"])
+                    result = snippet_sync.handle(ctx, box, body)
+                guard()
+                return h._json(result)
+            except PermissionError:
+                return h._json({"error": "Unlock Capy and check Shield or folder permissions."}, 403)
+            except (OSError, RuntimeError, RecursionError):
+                return h._json({"error": "Check the folder, library passphrase and file permissions."}, 400)
         if u.path == "/api/snippets/save":
             return h._json({"snippet": box.save(body.get("snippet")), **box.triggers(env.cfg)})
         if u.path == "/api/snippets/delete":
