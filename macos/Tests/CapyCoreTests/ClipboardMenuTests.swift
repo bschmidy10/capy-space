@@ -28,6 +28,13 @@ final class ClipboardMenuTests: XCTestCase {
         XCTAssertNil(ClipboardMenu.page(from: nil))
     }
 
+    func testPinKeyFollowsClipAndRequiresAPin() {
+        let clip: [String: Any] = ["id": 3, "kind": "text", "pinned": true, "pin_key": "x"]
+        XCTAssertEqual(ClipboardEntry(json: clip)?.pinKey, "x")
+        XCTAssertNil(ClipboardEntry(json: clip.merging(["pinned": false]) { _, v in v })?.pinKey)
+        XCTAssertNil(ClipboardEntry(json: clip.merging(["pin_key": "ab"]) { _, v in v })?.pinKey)
+    }
+
     func testSearchPathEncodesTheQuery() {
         XCTAssertEqual(ClipboardMenu.path(query: ""), "/api/clips/manager?limit=40")
         XCTAssertEqual(ClipboardMenu.path(query: "  "), "/api/clips/manager?limit=40")

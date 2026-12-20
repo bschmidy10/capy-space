@@ -133,6 +133,7 @@ class ClipWatcher:
 
     def __init__(self, on_text, on_item=None, allow_media=None, ignore_next=None, *,
                  allow_text=None, on_image=None, allow_images=None):
+        self.settings: dict = {}
         self.on_text = on_text
         self.ignore_next = ignore_next
         self.allow_text = allow_text
@@ -141,6 +142,11 @@ class ClipWatcher:
         self.allow_images = allow_images
         self.listening = False
         self.skipped = ""
+
+    def interval(self, idle=False):
+        ms = self.settings.get("clipboard_poll_ms")
+        active = min(2000, max(100, ms)) / 1000 if type(ms) is int else POLL_SECONDS
+        return max(active, IDLE_POLL_SECONDS) if idle else active
 
     def run(self, stop: threading.Event):
         try:
@@ -151,7 +157,7 @@ class ClipWatcher:
             return
         self.listening = True
         try:
-            while not stop.wait(IDLE_POLL_SECONDS if _idle_seconds() > IDLE_AFTER else POLL_SECONDS):
+            while not stop.wait(self.interval(_idle_seconds() > IDLE_AFTER)):
                 now = sequence()
                 if now == last:
                     continue
@@ -173,6 +179,10 @@ class ClipWatcher:
             return
         board = _board()
         count = board.changeCount()
+        extra = self.settings.get("clipboard_skip_types", [])
+        if extra and any(str(t) in extra for t in board.types() or []):
+            self.skipped = "excluded clipboard type"
+            return
         text, self.skipped = read_text(board, count)
         if (self.on_item and self.allow_media and self.skipped in ("", "no text", "empty")
                 and _FILE_URL in set(str(t) for t in (board.types() or []))):

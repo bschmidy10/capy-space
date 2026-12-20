@@ -660,6 +660,9 @@ function renderMorePrefs(p, shortcuts) {
       ${tog("screenshot_search", T("Screenshot search"), `Read the words in your screenshots on this device, so asking for “the screenshot with…” finds them. Recognized secrets are left out.${mac ? " macOS asks once to let Capy read the Desktop." : ""}`)}
       ${tog("clipboard_history", T("Clipboard history"), T("Save copied text on this device. Capy skips excluded apps, private windows, and recognized secrets."))}
       ${tog("clipboard_auto_paste", T("Paste when selecting in the Clipboard picker"), T("Paste into the app you opened the picker from. When off, Enter copies and Alt+Enter pastes."))}
+      ${mac ? tog("clipboard_preview", T("Show clipboard previews"), T("Show a longer preview when hovering over a saved item.")) +
+        '<label class="pref">'+TH("Clipboard check interval (ms)")+'<input id="pref-clipboard_poll_ms" type="number" class="hkrec" data-pk="clipboard_poll_ms" min="100" max="2000" value="'+esc(String(p.clipboard_poll_ms ?? 500))+'"></label>'+
+        '<label class="pref">'+TH("Ignore additional pasteboard types, one per line")+'<textarea data-pk="clipboard_skip_types" id="pref-clipboard_skip_types" data-list="1" rows="3" placeholder="com.example.private">'+esc((p.clipboard_skip_types || []).join("\n"))+'</textarea></label>' : ""}
       ${windows || mac ? tog("clipboard_images", T("Save copied images"), T("Save copied images in Clipboard history. Images may contain private details.")) : ""}
       ${windows || mac ? tog("clipboard_media", T("Save formatting and file lists"), T("Keep supported text formatting and the paths of copied files in Clipboard history.")) : ""}
       ${windows || mac ? tog("screenshots", "Screenshots", `Capture an area or window (${mac ? "⌃⌥S" : "Ctrl+Alt+S"}) or a scrolling page (${mac ? "⌃⌥R" : "Ctrl+Alt+R"}), then mark it up, copy its text or pin it on top. Capy's own windows are left out.`) : ""}

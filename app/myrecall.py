@@ -223,6 +223,7 @@ DEFAULT_CONFIG = {
     "files_hotkey": "ctrl+alt+f",
     "clipboard_hotkey": "ctrl+shift+c",
     "clipboard_auto_paste": False,
+    "clipboard_poll_ms": 500, "clipboard_skip_types": [], "clipboard_preview": True,
     "minibar_hotkey": "ctrl+alt+a",       # the floating mini ask bar
     "hub_hotkey": "copilot",              # the Copilot key (Win+Shift+F23), or e.g. "ctrl+alt+space"
     "geniex_exe": str(Path(os.environ["LOCALAPPDATA"]) / "GenieX CLI" / "geniex.exe"),
@@ -1618,7 +1619,7 @@ LOCKED_EXTRA = re.compile(r"^/api/(privacy/(preview|forget|resume)|history/delet
                           r"memory/(add|delete)|sim/(approve|reject|revert|feedback|feedback/remove|run)|meetings/live)$")
 # preferences that weaken privacy: changing them needs Capy Space unlocked (and turning the lock off needs Hello again)
 SENSITIVE_PREFS = ("lock_with_hello", "lock_minutes", "exclude_processes", "exclude_title_keywords", "exclude_sites", "app_history_rules",
-                   "exclude_private", "redact_secrets", "retention_days", "web_brave_key", "screen_aware", "clipboard_history", "clipboard_media", "clipboard_images", "hub_style", "fileindex", "files_roots", "screenshot_search")
+                   "exclude_private", "redact_secrets", "retention_days", "web_brave_key", "screen_aware", "clipboard_history", "clipboard_media", "clipboard_images", "clipboard_skip_types", "hub_style", "fileindex", "files_roots", "screenshot_search")
 MASK = "••••••••"
 LOCKED_PATHS = re.compile(r"^/(api/(timeline|today|history/(apps|sites|week)|search|frame/\d+(?:/question)?|ask|files|files/passages|files/answer|files/thumb/\d+|screenshots|screenshots/thumb/\d+|screenshots/open|"
                           r"backup/create|backup/restore|backup/schedule|files/similar|clips|clips/(manager|clear)|clips/\d+/(action|delete|copy|copy-result|pin|image)|life/sources|life/answer|rewind|agent/start|recipes(?:/(?:save|run|rename|delete))?|recently-deleted(?:/(?:restore|delete|empty))?|sim/status|memory|memory/clear|"
@@ -1905,9 +1906,12 @@ def make_clip_watcher(cfg, state, *, ignore_next=None):
         return fg if origin and privacy_session.permitted(state, epoch) and identity(fg) == origin else None
 
     store = make_clip_handler(cfg, state, current)
-    return clipboard.ClipWatcher(store, on_item=lambda kind, text, payload: store(text, kind, payload),
+    watcher = clipboard.ClipWatcher(store, on_item=lambda kind, text, payload: store(text, kind, payload),
                                  allow_media=lambda: current("rich") is not None,
                                  allow_images=lambda: current("image") is not None, ignore_next=begin_copy)
+    if sys.platform == "darwin":
+        watcher.settings = cfg
+    return watcher
 
 
 def clips_search(c, embedder: Embedder, q: str, limit: int = 40) -> list[dict]:
@@ -2720,6 +2724,7 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "backup_folder": (str, None, None), "model_updates": (bool, None, None), "clipboard_history": (bool, None, None),
     "clipboard_media": (bool, None, None), "clipboard_images": (bool, None, None),
     "clipboard_auto_paste": (bool, None, None),
+    "clipboard_poll_ms": (int, 100, 2000), "clipboard_skip_types": (list, None, None), "clipboard_preview": (bool, None, None),
     "wake_word": (bool, None, None), "voice_name": (str, None, None), "deep_draft": (bool, None, None),
 }
 PREF_CHOICES = {"low_power": ("auto", "on", "off"), "meetings_detect": ("ask", "auto", "off"), "captions_source": ("system", "mic"), "theme": ("auto", "dark", "light"),
