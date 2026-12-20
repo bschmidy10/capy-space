@@ -101,6 +101,7 @@ class Store:
 
     def __init__(self, data: Path):
         self.path = Path(data) / FILE
+        self._usage_path = self.path.with_name("snippet-counts.json")
         self._cache: dict | None = None
         self._mtime: int | None = None
 
@@ -130,10 +131,21 @@ class Store:
         os.replace(tmp, self.path)
         self._cache, self._mtime = state, self.path.stat().st_mtime_ns
 
+    def _usage(self, state):
+        try:
+            counts = json.loads(self._usage_path.read_bytes())
+        except (OSError, ValueError, RecursionError):
+            counts = state.get("usage", {})
+        ids = {s["id"] for s in state["snippets"]}
+        if not isinstance(counts, dict):
+            return {}
+        return {k: v for k, v in counts.items() if k in ids and isinstance(v, list) and len(v) == 2
+                and all(type(n) is int and n >= 0 for n in v)}
+
     def listing(self, cfg: dict | None = None) -> dict:
         state = self.load()
         return {"enabled": state["enabled"], "toolbox_on": toolbox_on(cfg), "version": state["version"],
-                "snippets": state["snippets"], "usage": state.get("usage", {}), "versions": state.get("versions", []), "tool": {k: v for k, v in TOOLBOX_ENTRY.items() if k != "keywords"}}
+                "snippets": state["snippets"], "usage": self._usage(state), "versions": state.get("versions", []), "tool": {k: v for k, v in TOOLBOX_ENTRY.items() if k != "keywords"}}
 
     def triggers(self, cfg: dict | None = None) -> dict:
         """What a watcher needs, and nothing more: the bodies stay here."""
@@ -150,14 +162,21 @@ class Store:
 
     def note_use(self, trigger, characters):
         with _lock:
-            state = json.loads(json.dumps(self.load()))
+            state = self.load()
             item = next((s for s in state["snippets"] if s["trigger"] == trigger), None)
             if not item:
                 return
-            counts = state.setdefault("usage", {}).setdefault(item["id"], [0, 0])
+            usage = self._usage(state)
+            counts = usage.setdefault(item["id"], [0, 0])
             counts[0] += 1
             counts[1] += max(0, characters - len(trigger))
-            self._write(state)
+            # Usage cannot invalidate the trigger list or block a successful expansion.
+            try:
+                import backup
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                backup._write_config(self._usage_path, json.dumps(usage).encode())
+            except OSError:
+                pass
 
     @staticmethod
     def archive(state, item):
@@ -415,13 +434,14 @@ def render(body: str, values: dict | None = None, *, clipboard: str = "", now: d
     values = values or {}
     now = now or dt.datetime.now()
     # A name used twice is asked once, so its first default counts everywhere.
-    defaults = {f["name"]: f["default"] for f in fields(body) if "default" in f}
+    prompts = fields(body)
+    defaults = {f["name"]: f["default"] for f in prompts if "default" in f}
     out: list[str] = []
     cursor_at = None
     conditions = [True]
     steps: list[dict] = []
     start = 0
-    defaults.update({f["name"]: f["options"][0] for f in fields(body) if "options" in f})
+    defaults.update({f["name"]: f["options"][0] for f in prompts if "options" in f})
     for p in parse(body):
         if isinstance(p, tuple) and p[0] == "if":
             key, expected = p[1]

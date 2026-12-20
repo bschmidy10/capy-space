@@ -860,6 +860,11 @@ final class OverlayController: NSObject {
         case "ready", "prepped": reveal(text)
         case "answer-start": onAnswer?(.started)
         case "answer-end": onAnswer?(.ended)
+        case "composer-focused":
+            if isShown, measuringComposer, let start = warmShowStarted {
+                let elapsed = (DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000
+                log("composer_focus_ms=\(elapsed)")
+            }
         case "composer-ready":
             if isShown, panel.isKeyWindow, measuringComposer, let start = warmShowStarted {
                 measuringComposer = false

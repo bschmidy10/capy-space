@@ -824,7 +824,12 @@ final class BlurCache {
         let pixellate = input.clampedToExtent().applyingFilter("CIPixellate", parameters: [kCIInputScaleKey: max(6, 10 * scale)])
         let soft = pixellate.applyingGaussianBlur(sigma: Double(max(2, 3 * scale))).cropped(to: input.extent)
         let result = context.createCGImage(soft, from: input.extent)
-        cache[key] = result
+        if let result {
+            let cost = result.bytesPerRow * result.height
+            let current = cache.values.reduce(0) { $0 + $1.bytesPerRow * $1.height }
+            if cache.count >= 24 || current + cost > 32_000_000 { cache.removeAll() }
+            if cost <= 32_000_000 { cache[key] = result }
+        }
         return result
     }
 }
@@ -1186,8 +1191,9 @@ final class ShotCanvas: NSView, NSTextFieldDelegate {
         case .measure where click:
             let x = Int(point.x), y = Int(point.y)
             guard x >= 0, y >= 0, x < image.width, y < image.height else { break }
-            let row = Array(gray[(y * image.width)..<((y + 1) * image.width)])
-            let column = (0..<image.height).map { gray[$0 * image.width + x] }
+            let data = gray
+            let row = Array(data[(y * image.width)..<((y + 1) * image.width)])
+            let column = (0..<image.height).map { data[$0 * image.width + x] }
             let across = ShotGeometry.span(row, at: x), down = ShotGeometry.span(column, at: y)
             marks.append(ShotMark(kind: .measure, start: CGPoint(x: across.lowerBound, y: y), end: CGPoint(x: across.upperBound + 1, y: y), color: color))
             marks.append(ShotMark(kind: .measure, start: CGPoint(x: x, y: down.lowerBound), end: CGPoint(x: x, y: down.upperBound + 1), color: color))

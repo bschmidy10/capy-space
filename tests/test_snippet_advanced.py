@@ -38,7 +38,9 @@ class AdvancedSnippets(unittest.TestCase):
     def test_formatted_and_usage(self):
         old = self.box.save({"trigger": ";rich", "body": "**Hi** <img src=x>", "formatted": True})
         self.assertIn("<strong>Hi</strong> &lt;img", snippets.expand(self.box, ";rich")["html"])
+        before = self.box.triggers()
         self.box.note_use(";rich", 12)
+        self.assertEqual(self.box.triggers(), before)
         self.box.save(dict(old, body="Edited"))
         state = snippets.Store(self.box.path.parent).listing()
         self.assertEqual(state["versions"][0]["body"], old["body"])

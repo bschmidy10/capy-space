@@ -4655,6 +4655,11 @@
     "first-run.js"
    ]
   },
+  "Open Snippets": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "Open the compact panel from the Capy Space window.": {
    "where": [
     "ui.js"
