@@ -5,7 +5,7 @@ import Foundation
 /// carries, how a measurement reads, the quick ruler that finds the edges around a point, and the conversion from
 /// ScreenCaptureKit's window frames to a screen's own coordinates.
 public enum ShotTool: String, CaseIterable, Sendable {
-    case arrow, rect, highlight, blur, text, step, measure, pick
+    case arrow, rect, highlight, blur, text, step, measure, pick, pen, spot, crop, erase
 
     public var title: String {
         switch self {
@@ -17,6 +17,10 @@ public enum ShotTool: String, CaseIterable, Sendable {
         case .step: "Step"
         case .measure: "Measure"
         case .pick: "Color"
+        case .pen: "Freehand"
+        case .spot: "Spotlight"
+        case .crop: "Crop"
+        case .erase: "Remove object"
         }
     }
 
@@ -31,6 +35,10 @@ public enum ShotTool: String, CaseIterable, Sendable {
         case .step: "n"
         case .measure: "m"
         case .pick: "i"
+        case .pen: "f"
+        case .spot: "o"
+        case .crop: "c"
+        case .erase: "e"
         }
     }
 
@@ -44,18 +52,23 @@ public enum ShotTool: String, CaseIterable, Sendable {
         case .step: "1.circle"
         case .measure: "ruler"
         case .pick: "eyedropper"
+        case .pen: "pencil"
+        case .spot: "circle.lefthalf.filled"
+        case .crop: "crop"
+        case .erase: "eraser"
         }
     }
 }
 
 /// One mark on a shot, in image pixels (origin top left). `color` is "#RRGGBB".
 public struct ShotMark: Equatable, Sendable {
-    public enum Kind: String, Sendable { case arrow, rect, highlight, blur, text, step, measure }
+    public enum Kind: String, Sendable { case arrow, rect, highlight, blur, text, step, measure, pen, spot, mask }
     public var kind: Kind
     public var start: CGPoint
     public var end: CGPoint
     public var color: String
     public var text: String
+    public var path: [CGPoint] = []
     public var number: Int
 
     public init(kind: Kind, start: CGPoint, end: CGPoint? = nil, color: String = "#FF3B30", text: String = "", number: Int = 0) {
@@ -74,6 +87,21 @@ public struct ShotMark: Equatable, Sendable {
 }
 
 public enum ShotGeometry {
+    public static func safeSize(_ size: CGSize) -> Bool {
+        size.width >= 1 && size.height >= 1 && size.width <= 32000 && size.height <= 32000 &&
+            size.width.rounded(.up) * size.height.rounded(.up) <= 60_000_000
+    }
+
+    public static func uploadURL(_ raw: String) -> URL? {
+        guard let parts = URLComponents(string: raw), parts.scheme == "https", parts.user == nil,
+              parts.password == nil, parts.port == nil, parts.fragment == nil,
+              let host = parts.host, host.hasSuffix(".amazonaws.com"),
+              host.split(separator: ".").contains("s3"), parts.path.count > 1,
+              parts.queryItems?.contains(where: { $0.name == "X-Amz-Signature" && $0.value?.isEmpty == false }) == true
+        else { return nil }
+        return parts.url
+    }
+
     public static let colors = ["#FF3B30", "#FF9F0A", "#FFD60A", "#34C759", "#0A84FF", "#BF5AF2", "#1C1C1E", "#FFFFFF"]
 
     /// "240 × 18 px" for a box, "312 px" along a straight line, in points when `scale` is the display's backing
