@@ -198,8 +198,12 @@ function mountChatHistory(home, revision, signal) {
     if (hub.chat.some(m => m.pending)) { status.textContent = BUSY_NOTE(); return; }
     if (hub.branches.length && !confirm(T("Open this chat and close the current branches?"))) return;
     try {
-      const chat = await api("/api/chat-archive?id=" + encodeURIComponent(id));
-      if (!alive() || hub.chat.some(m => m.pending)) return;
+      const grant = new AbortController();
+      const revoke = () => grant.abort();
+      window.addEventListener("capy-window-context-revoked", revoke, {once:true});
+      const chat = await api("/api/chat-archive?id=" + encodeURIComponent(id))
+        .finally(()=>window.removeEventListener("capy-window-context-revoked", revoke));
+      if (grant.signal.aborted || !alive() || hub.chat.some(m => m.pending)) return;
       if (hub.temporary) $("#chatTemporary")?.click();
       hub.branches.forEach(branch => branch.forEach(stopLive));
       hub.branches = [];

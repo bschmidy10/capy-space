@@ -96,6 +96,14 @@ window.capyLayout = (() => {
     controls.className = "home-layout-actions";
     controls.innerHTML = '<button type="button" class="ov-link">'+TH("Customize Home")+'</button>';
     controls.querySelector("button").onclick = editor;
+    for (const [mode, label] of [["resume", T("Resume work")], ["search", T("Search everything")]]) {
+      const b = document.createElement("button");
+      b.className = "ov-link";
+      b.type = "button";
+      b.textContent = label;
+      b.onclick = () => window.capyAssist.open(mode);
+      controls.append(b);
+    }
     dash.prepend(controls);
     const nodes = {today:rows[0],tools:rows[1],clips:rows[2],favorites:fav};
     let version = 0;

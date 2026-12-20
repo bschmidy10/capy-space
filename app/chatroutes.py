@@ -14,6 +14,27 @@ import privacy_session
 NOT_HANDLED = object()
 
 
+def adaptive_reasoning(cfg, question, available):
+    """Only promote complex, ordinary chats. Unknown power or memory stays on the default model."""
+    if cfg.get("llm_adaptive") is not True or not re.search(
+            r"\b(trade-?offs?|compare|step.by.step|root cause|debug|diagnose|evaluate|reason through|"
+            r"analyze|analyse|investigate|pros and cons|multi.step|design a plan)\b", question, re.I):
+        return False
+    import memguard
+    import power
+    try:
+        if not available() or power.mode(cfg) != "full" or not power.status().get("ac") or not memguard.GUARD:
+            return False
+        info = memguard.GUARD.status()
+        current, children = info["footprint_mb"], info["engines_mb"]
+        if current is None or current >= info["soft_mb"] or None in children.values():
+            return False
+        # Leave at least 6 GiB for the OS and other apps beyond the ~19 GB deep model.
+        return memguard.total_memory() // memguard.MB - current - sum(children.values()) >= 25 * 1024
+    except (OSError, ValueError, TypeError, KeyError):
+        return False
+
+
 def post(h, c, u, body, env, app):
     if u.path == "/api/quick":  # mini bar / right-click: one question -> one streamed plain-text answer
         q = str(body.get("q", "")).strip()[:1000]
@@ -270,6 +291,9 @@ def post(h, c, u, body, env, app):
                                    system=websearch.system_prompt(q, info, deep=research),
                                    limit=4000, deep=deep, max_tokens=1400 if research else 260)
             else:
+                if not deep and env.cfg.get("llm_adaptive") and adaptive_reasoning(env.cfg, q, app.review_model_available):
+                    deep = True
+                    emit({"auto_deep": True})
                 memory = app.memory_block(env.cfg, q)
                 if memory:
                     emit({"private_context": True})

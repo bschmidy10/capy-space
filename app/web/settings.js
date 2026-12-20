@@ -702,6 +702,7 @@ function renderMorePrefs(p, shortcuts) {
     <div class="prefs" id="scbox"></div>
     </details>
     <details class="pref-sub"><summary>${TH("Local model tuning")}</summary><div class="prefs">
+      ${tog("llm_adaptive", T("Automatic deep think"), T("For complex requests, use the installed deep model when plugged in with enough memory. Short replies use your usual model. No downloads."))}
       ${p.smart_model_installed ? tog("llm_smart", T("Use the smarter chat model"), `${esc(p.smart_model_name || T("The smarter model"))} gives better answers than the standard model and uses more memory while loaded. It switches on the next question.`)
         + (p.smart_model_upgrade ? `<p class="muted">${esc(p.smart_model_upgrade)} answers better than Gemma 4 12B and writes faster. Download it from Media setup in the Capy Space menu.</p>` : "")
         : p.smart_model_supported ? `<p class="muted">This Mac has enough memory for a smarter chat model, ${esc(p.smart_model_name || "")}. Download it from Media setup in the Capy Space menu.</p>` : ""}

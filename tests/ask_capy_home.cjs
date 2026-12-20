@@ -64,6 +64,17 @@ function transport({today, windowSource}) {
       }
       return Response.json(listed(url.searchParams.get("q") || ""));
     }
+    if (fixture.assist) {
+      const sources = {
+        "/api/files": {files:[{id:4, name:"Maya.pdf", path:"Documents/Maya.pdf", mtime:now}]},
+        "/api/search": [{id:42, title:"Maya design", ts:now-120, app:"Test"}],
+        "/api/meetings": [{id:"prior", title:"Design review with Maya", status:"done", started:now-1000}],
+        "/api/meetings/prior": {notes:{decisions:["Reuse the deck"], open_questions:["Which slide?"]}},
+        "/api/promises": {promises:[{task:"Send Maya the deck"}]},
+        "/api/clips": [{id:3, text:"Copied from Maya", ts:now-55, app:"Test"}],
+      };
+      if (p in sources) return fixture.locked ? locked() : Response.json(sources[p]);
+    }
     if (p === "/api/status" && fixture.offline) throw Error("Status unavailable");
     if (p === "/api/today" || p === "/api/clips/manager") {
       if (fixture.locked) return locked();
@@ -131,10 +142,28 @@ const scanAxe = async (page, label) => {
 };
 
 const cases = {
+  async assist(browser) {
+    const {page, errors} = await open(browser);
+    await page.evaluate(() => { fixture.assist = true; });
+    await page.locator("[data-ov-prep]").click();
+    const dialog = page.locator(".work-assist");
+    await dialog.getByText("Reuse the deck").waitFor();
+    await dialog.getByText("Maya.pdf", {exact:true}).waitFor();
+    await dialog.getByText("Send Maya the deck", {exact:true}).waitFor();
+    await dialog.getByText("Copied from Maya").waitFor();
+    await page.evaluate(() => { fixture.locked=true; syncCapyChatAccess(false,true); });
+    assert.equal(await dialog.count(), 0);
+    const html = await page.evaluate(() => capyAssist.evidence("The budget was 42 dollars [1]. No related sources here.",
+      [{text:"<b>The budget was 42 dollars</b>"}, {text:"The budget was 34 dollars"}]));
+    assert.ok(html.includes("<mark>budget") && html.includes("different numbers") && html.includes("No citation"));
+    assert.ok(!html.includes("<b>The"));
+    assert.deepEqual(errors, []);
+    await page.context().close();
+  },
   async layout(browser) {
     const {page, errors} = await open(browser);
     await page.locator(".ov-favorites").getByText("Q4 launch checklist").waitFor();
-    await page.locator(".home-layout-actions button").click();
+    await page.locator(".home-layout-actions button:first-child").click();
     const dialog = page.locator(".home-editor");
     await dialog.locator('[data-list="hidden"][value="clips"]').uncheck();
     await dialog.locator('[data-list="hiddenNav"][value="people"]').uncheck();

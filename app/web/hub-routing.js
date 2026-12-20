@@ -160,6 +160,7 @@ async function doChat(msg) {
       const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
       if (!line.trim()) continue;
       let ev; try { ev = JSON.parse(line); } catch { throw new Error(T("Capy returned an incomplete reply. Try again.")); }
+      if (ev.auto_deep) { msg.via = T("Deep think · automatic"); paint(); }
       if (ev.private_context || ev.screen || ev.briefing || ev.memory || ev.promises) msg.privateContext = true;
       if (ev.web) {  // the live data is here: show the cards right away, the AI's sentence follows
         msg.web = ev.web;

@@ -105,7 +105,7 @@ function mountOverlayDashboard(home, revision, signal) {
       const m = d.meeting;
       const end = m.now ? T("Until {time}", {time: fmtTime(m.end)}) : until(m.start);
       const who = m.people ? Tn(m.people, "{count} other person", "{count} other people") : "";
-      parts.push(block(TH("Next meeting"), "", `<button type="button" class="ov-today-item" data-ov-meeting>
+      parts.push(block(TH("Next meeting"), `<button type="button" class="ov-link" data-ov-prep>${TH("Prepare for meeting")}</button>`, `<button type="button" class="ov-today-item" data-ov-meeting>
         ${icon("meetings")}<span class="ov-today-text"><span class="ov-today-main">${esc(m.title)}</span>
         <span class="ov-today-meta">${esc([end, who].filter(Boolean).join(" · "))}</span></span></button>`));
     }
@@ -142,6 +142,10 @@ function mountOverlayDashboard(home, revision, signal) {
     if (event.target.closest("[data-ov-unlock]")) {
       try { await requireUnlock(); } catch { return; }
       // requireUnlock refreshes status, which reloads both sections on success.
+      return;
+    }
+    if (event.target.closest("[data-ov-prep]") && todayData?.meeting) {
+      window.capyAssist.open("prep", todayData.meeting.title);
       return;
     }
     if (event.target.closest("[data-ov-meeting]")) { openShellDestination("meetings"); return; }

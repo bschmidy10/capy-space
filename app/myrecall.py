@@ -204,6 +204,7 @@ DEFAULT_CONFIG = {
     "power_save": True,                   # battery-aware: on battery, pause indexing and check the screen less often
     "power_pause_history_on_saver": True, # energy saver on (or battery low): pause screen history, like Windows Recall
     "power_low_percent": 20,              # battery % treated like energy saver
+    "llm_adaptive": False,
     "low_power": "auto",                  # low-power mode: "auto" (energy saver / Low Power Mode / low battery), "on", "off"
     "captions_language": None,            # None = auto-detect, or e.g. "es"
     "captions_translate_to": "English",   # or "Off", "Spanish", ...
@@ -2692,6 +2693,7 @@ def watchdog(cfg: dict, embedder, stop: threading.Event):
 PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "interval_seconds": (int, 1, 60), "idle_pause_seconds": (int, 30, 7200), "input_free_recheck_seconds": (int, 0, 600), "llm_unload_on_battery_minutes": (int, 0, 240), "llm_unload_idle_minutes": (int, 0, 1440), "retention_days": (int, 1, 3650),
     "history_max_gb": (int, 0, 10000), "history_compact_days": (int, 0, 3650),
+    "llm_adaptive": (bool, None, None),
     "llm_context_tokens": (int, 4096, 32768), "llm_threads": (int, 0, 128), "llm_smart": (bool, None, None),
     "exclude_processes": (list, None, None), "exclude_title_keywords": (list, None, None), "app_history_rules": (list, None, None),
     "screenshots": (bool, None, None), "screenshot_save": (bool, None, None), "screenshot_history": (bool, None, None),
