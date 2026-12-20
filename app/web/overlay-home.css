@@ -148,3 +148,29 @@ body.overlay:not(.mac-window, .mac-side-panel) #main .conversation-home:not(.in-
 .ov-today-meta { color: var(--muted); font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ov-today-grid > .ov-empty { grid-column: 1 / -1; }
 .ov-today-grid > .ov-empty .ov-link { margin-inline-start: 6px; }
+
+.home-layout-actions,.layout-actions,.favorite-links,.layout-choice {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.home-layout-actions,.layout-actions {justify-content:flex-end}
+.home-layout-actions > .ov-link {background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:6px 10px}
+.ov-row[hidden],#appNav button[hidden],.ov-no-hints .ov-ask,
+.ov-collapsed > :not(.ov-row-head,h2),.ov-collapsed .ov-row-head > :not(h2) {display:none!important}
+.ov-disclosure {font:inherit;color:inherit;letter-spacing:inherit;background:transparent;padding:2px 0;border:none;cursor:pointer}
+.ov-disclosure::after {content:"";display:inline-block;margin-inline-start:8px;vertical-align:3px;width:5px;height:5px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.ov-disclosure[aria-expanded="false"]::after {transform:rotate(-45deg)}
+.home-editor {color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:18px;width:min(420px,92vw);padding:20px}
+.home-editor h2 {margin:0 0 12px;font-size:1.2rem}
+.home-editor::backdrop {background:var(--dialog-scrim)}
+.layout-scroll {max-height:60dvh;overflow:auto;padding-inline:3px}
+.layout-scroll fieldset {border:0;border-block-start:1px solid var(--line);margin:14px 0;padding:8px 0}
+.layout-scroll legend {font-weight:600;color:var(--muted);padding-inline-end:8px}
+.layout-choice {min-height:34px;margin-block:3px}
+.layout-choice label,.layout-scroll > label {display:flex;align-items:center;gap:8px;flex:1}
+.layout-choice input,.layout-scroll > label input {accent-color:var(--accent)}
+.layout-actions {padding-top:12px}
+.layout-actions button:first-child {margin-inline-end:auto}
+.favorite-links {margin-top:8px}
+.favorite-links button {max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.capy-compact :is(#appNav,.content > header,.chat-thread,.ov-dash,#homeRecent,#chatHistory,#firstRun,.home-start) {display:none!important}
+body.capy-compact :is(.shell,.content,#main,#main .conversation-home) {display:block!important;width:100%!important;max-width:none!important;margin:0!important;padding:0!important}
+body.capy-compact #main .chat-composer {padding:14px;margin:0 auto;width:100%;max-width:none}
+body.capy-compact .chat-composer form {margin:0}

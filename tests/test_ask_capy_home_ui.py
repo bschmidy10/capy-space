@@ -21,6 +21,9 @@ class AskCapyHomeTests(unittest.TestCase):
                              env=self.runtime.env, capture_output=True, encoding="utf-8", timeout=60)
         self.assertEqual(run.returncode, 0, run.stderr)
 
+    def test_home_layout_pins_and_privacy(self):
+        self.exercise("layout")
+
     def test_today_strip_lists_the_day_and_asks_about_the_window(self):
         self.exercise("today")
 

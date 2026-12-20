@@ -178,7 +178,9 @@ function mountChatHistory(home, revision, signal) {
     }
     chatHistory.loaded = true;
     draw();
+    window.dispatchEvent(new Event("capy-pins-changed"));
   }
+  aside.openSaved = openChat;
   aside.reload = load;
   aside.redraw = draw;
   let typing = 0;

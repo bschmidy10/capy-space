@@ -108,6 +108,16 @@ final class OverlayController: NSObject {
     var workspace: Bool { presentation == .window }
     var isSidePanel: Bool { presentation == .sidePanel }
     private var workspaceFrame: NSRect?
+    private var compactBox = false
+    private var panelDisplayKey: String?
+    private func displayKey(_ screen: NSScreen) -> String {
+        let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+        guard let id, let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue() else { return screen.localizedName }
+        return CFUUIDCreateString(nil, uuid) as String
+    }
+    private var arrangementKey: String {
+        "PanelDisplay." + NSScreen.screens.map { displayKey($0) }.sorted().joined(separator: ".")
+    }
     private static let sidePanelWidthPreference = "SidePanelWidth"
     private static let sidePanelRadius: CGFloat = 18
     private var sidePanelWidth: CGFloat? = {
@@ -366,6 +376,10 @@ final class OverlayController: NSObject {
     private func setPresentation(_ next: WindowMode, bringForward: Bool = true) {
         if next != presentation {
             if workspace { workspaceFrame = panel.frame }
+            compactBox = false
+            if next == .sidePanel, let screen = panel.screen ?? currentScreen() {
+                UserDefaults.standard.set(displayKey(screen), forKey: arrangementKey)
+            }
             layout.select(next)
             applyPresentation()
             fitPanel()
@@ -455,16 +469,28 @@ final class OverlayController: NSObject {
     private func saveSidePanelWidth() {
         guard isSidePanel else { return }
         sidePanelWidth = panel.frame.width
-        UserDefaults.standard.set(Double(panel.frame.width), forKey: Self.sidePanelWidthPreference)
+        if let key = panelDisplayKey {
+            UserDefaults.standard.set(Double(panel.frame.width), forKey: Self.sidePanelWidthPreference + "." + key)
+            UserDefaults.standard.set(key, forKey: arrangementKey)
+        }
     }
 
     private func resetSidePanelWidth() {
         sidePanelWidth = nil
-        UserDefaults.standard.removeObject(forKey: Self.sidePanelWidthPreference)
+        if let key = panelDisplayKey {
+            UserDefaults.standard.removeObject(forKey: Self.sidePanelWidthPreference + "." + key)
+        }
         if let screen = panel.screen ?? currentScreen() { fitSidePanel(to: screen) }
     }
 
     private func fitSidePanel(to screen: NSScreen) {
+        let key = displayKey(screen)
+        if panelDisplayKey != key {
+            let saved = UserDefaults.standard.double(forKey: Self.sidePanelWidthPreference + "." + key)
+            let legacy = UserDefaults.standard.double(forKey: Self.sidePanelWidthPreference)
+            sidePanelWidth = saved > 0 ? CGFloat(saved) : (legacy > 0 ? CGFloat(legacy) : nil)
+            panelDisplayKey = key
+        }
         let frame = SidePanelLayout.frame(visible: screen.visibleFrame, preferredWidth: sidePanelWidth)
         guard !frame.isEmpty, frame != panel.frame else { return }
         panel.setFrame(frame, display: panel.isVisible)
@@ -499,14 +525,20 @@ final class OverlayController: NSObject {
 
     private func fitOverlay(to screen: NSScreen) {
         // The panel sits above regular windows, so leave the system's menu bar and Dock outside its hit area.
-        let frame = OverlayLayout.usableFrame(screenFrame: screen.frame, visibleFrame: screen.visibleFrame,
+        var frame = OverlayLayout.usableFrame(screenFrame: screen.frame, visibleFrame: screen.visibleFrame,
                                              safeArea: screen.safeAreaInsets)
+        if compactBox {
+            let scale = CGFloat(zoomPercent) / 100
+            let width = min(frame.width, 720 * scale), height = min(frame.height, 234 * scale)
+            frame = NSRect(x: frame.midX - width / 2, y: frame.minY + (frame.height - height) * 0.63,
+                           width: width, height: height).integral
+        }
         guard !frame.isEmpty, frame != panel.frame else { return }
         panel.setFrame(frame, display: panel.isVisible)
     }
 
     @objc private func displayParametersChanged() {
-        guard isShown, !workspace, let screen = panel.screen ?? currentScreen() else { return }
+        guard isShown, !workspace, let screen = isSidePanel ? currentScreen() : (panel.screen ?? currentScreen()) else { return }
         if isSidePanel { fitSidePanel(to: screen) } else { fitOverlay(to: screen) }
     }
 
@@ -559,6 +591,7 @@ final class OverlayController: NSObject {
         closeQuickLook()
         guard isShown else { return }
         isShown = false
+        compactBox = false
         healthTask?.cancel()
         healthTask = nil
         probeNumber += 1
@@ -760,6 +793,8 @@ final class OverlayController: NSObject {
     private func currentScreen() -> NSScreen? {
         let mouse = NSEvent.mouseLocation
         let screens = NSScreen.screens
+        if isSidePanel, let saved = UserDefaults.standard.string(forKey: arrangementKey),
+           let preferred = screens.first(where: { displayKey($0) == saved }) { return preferred }
         return screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main ?? screens.first
     }
 
@@ -802,6 +837,9 @@ final class OverlayController: NSObject {
             return
         }
         switch text {
+        case "compact-start", "compact-end":
+            compactBox = isShown && presentation == .overlay && text == "compact-start"
+            if isShown && presentation == .overlay, let screen = panel.screen ?? currentScreen() { fitOverlay(to: screen) }
         case "hide": closeHub()
         case "media-setup": onMediaSetup?()
         case "open-privacy": onPrivacySetup?()

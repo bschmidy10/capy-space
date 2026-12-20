@@ -43,6 +43,7 @@ function mountOverlayDashboard(home, revision, signal) {
     <p class="ov-status sr-only" role="status" aria-live="polite"></p>`;
   const anchor = home.querySelector("#homeRecent");
   if (anchor) anchor.after(dash); else home.append(dash);
+  window.capyLayout?.decorate(dash, signal);
   const status = dash.querySelector(".ov-status");
   // A retained overlay can outlive its unlock grant. Only the latest visible, unlocked
   // dashboard may publish previews, including late JSON, copy responses and announcements.
@@ -277,6 +278,7 @@ function mountOverlayDashboard(home, revision, signal) {
     if (!capyOnScreen()) unlocked = null;
     if (unlocked === access) return;
     access = unlocked;
+    dash.loadFavorites?.(access === true);
     const request = ++version;
     status.textContent = "";
     todayData = access === false ? {locked:true} : null;
