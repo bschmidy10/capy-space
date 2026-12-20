@@ -33,7 +33,9 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   clips (text, files and copied images, pins first). Type to search, ↑↓ to choose, **Return** to copy, **⌥Return**
   to copy and paste into the app you were in (needs Accessibility), **⇧** for plain text, **⌘1–⌘9** to paste one of
   the first nine, **⌥P** to pin, **⌥S** to add a clip to the paste stack and **⌥⌫** (with the search empty) to
-  delete the clip you arrowed to, with **Undo**. **⌃⌥⇧V** pastes the stack's clips one by one into the app in front. Right-click a clip for the same commands. It reads the same history as
+  delete the clip you arrowed to, with **Undo**. **⌥⇧letter** pastes a visible pin by its assigned letter (up to 26).
+  Clipboard settings let you swap Return and Option-Return, hide hover previews, add excluded pasteboard types,
+  and set the active polling interval from 100 to 2,000 ms. **⌃⌥⇧V** pastes the stack's clips one by one into the app in front. Right-click a clip for the same commands. It reads the same history as
   the Clipboard page, so locking Capy Space hides it and copied images and screenshots show as thumbnails, like Maccy ("Save copied images" is on by default for new installs; turn it on in Clipboard settings on an older one).
 - **Runs the server**: starts `venv/bin/python app/myrecall.py` from the install folder, restarts it if it crashes,
   and stops it (SIGTERM, so meeting notes are saved) when you quit. The packaged app always uses its sealed runtime

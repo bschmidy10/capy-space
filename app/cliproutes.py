@@ -34,6 +34,8 @@ def handle(h, method, u, qs, env, app):
                 if u.path == "/api/clips/manager":
                     result = clipstore.page(c, *clipstore.manager_args(qs))
                     result["capture"] = app.clip_capture_status(env.cfg, env.state)
+                    result["picker"] = {"auto": env.cfg.get("clipboard_auto_paste") is True,
+                                        "preview": env.cfg.get("clipboard_preview") is not False}
                 elif u.path == "/api/clips":
                     q = qs.get("q", [""])[0].strip()[:300]
                     result = app.clips_search(c, env.embedder, q, limit=30 if q else 60)

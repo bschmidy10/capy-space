@@ -24,6 +24,8 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
     private let message = NSTextField(wrappingLabelWithString: "")
     private let messageButton = NSButton(title: "", target: nil, action: nil)
     private let hint = NSTextField(labelWithString: ClipboardMenuView.defaultHint)
+    private var automaticPaste = false
+    private var previewEnabled = true
     private static let defaultHint = "↩ Copy    ⌘1 Paste    ⇧ Plain    ⌥P Pin    ⌥S Stack"
     private let imagesButton = NSButton(title: "Copied images aren’t saved. Turn on in Clipboard settings…", target: nil, action: nil)
     private let undoButton = NSButton(title: "Undo", target: nil, action: nil)
@@ -224,6 +226,11 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
     private func apply(_ reply: [String: Any]?, quiet: Bool = false) {
         let selectedID = selectedEntry?.id
         let previous = table.selectedRow >= 0 ? table.selectedRow : nil
+        let prefs = reply?["picker"] as? [String: Bool]
+        automaticPaste = prefs?["auto"] ?? false
+        refreshHint()
+        let previewChanged = previewEnabled != (prefs?["preview"] ?? true)
+        previewEnabled = prefs?["preview"] ?? true
         let before = (entries, state)
         var fresh: [ClipboardEntry] = []
         var imagesHidden = true
@@ -238,7 +245,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
             state = .unavailable
         }
         imagesButton.isHidden = imagesHidden
-        if quiet, before.0 == fresh, before.1 == state {
+        if quiet, !previewChanged, before.0 == fresh, before.1 == state {
             render()
             return
         }
@@ -317,7 +324,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         if onAsk != nil, !query.trimmingCharacters(in: .whitespaces).isEmpty, arrowedID == nil {
             hint.stringValue = entries.isEmpty ? "↩ Quick Ask" : "↩ Quick Ask    ↓ Choose a clip    ⌘1 Paste"
         } else {
-            hint.stringValue = Self.defaultHint
+            hint.stringValue = automaticPaste ? "↩ Paste    ⌥↩ Copy    ⇧ Plain    ⌥P Pin    ⌥S Stack" : Self.defaultHint
         }
     }
 
@@ -336,7 +343,9 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         let cell = tableView.makeView(withIdentifier: ClipboardRowView.identifier, owner: self) as? ClipboardRowView
             ?? ClipboardRowView()
         let entry = entries[row]
-        cell.show(entry, shortcut: ClipboardMenu.shortcutLabel(row: row), thumbnail: thumbnail(for: entry),
+        cell.toolTip = previewEnabled && entry.kind != .image ? String(entry.text.prefix(1024)) : nil
+        let label = entry.pinKey.map { "⌥⇧" + $0.uppercased() } ?? ClipboardMenu.shortcutLabel(row: row)
+        cell.show(entry, shortcut: label, thumbnail: thumbnail(for: entry),
                   stacked: stack.firstIndex(of: entry.id).map { $0 + 1 })
         return cell
     }
@@ -398,7 +407,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         let row = table.clickedRow
         guard entries.indices.contains(row) else { return }
         let flags = NSApp.currentEvent?.modifierFlags ?? []
-        pick(row: row, ClipboardMenu.pick(option: flags.contains(.option), shift: flags.contains(.shift)))
+        pick(row: row, ClipboardMenu.pick(option: flags.contains(.option) != automaticPaste, shift: flags.contains(.shift)))
     }
 
     // MARK: Keys
@@ -430,7 +439,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
             switch ClipboardMenu.returnAction(query: query, arrowed: arrowedRow, count: entries.count, asks: onAsk != nil) {
             case .pick(let row):
-                pick(row: row, ClipboardMenu.pick(option: flags.contains(.option), shift: flags.contains(.shift)))
+                pick(row: row, ClipboardMenu.pick(option: flags.contains(.option) != automaticPaste, shift: flags.contains(.shift)))
             case .ask(let text):
                 onAsk?(text)
             case .nothing:
@@ -458,6 +467,11 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
     /// Key presses the popover routes here before the search field sees them: ⌘1–⌘9 and ⌥P.
     func handleKeyEquivalent(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags == [.option, .shift], let key = event.charactersIgnoringModifiers?.lowercased(),
+           let row = entries.firstIndex(where: { $0.pinKey == key }) {
+            pick(row: row, .init(paste: true, plain: false))
+            return true
+        }
         if flags.contains(.command), !flags.contains(.control),
            let row = ClipboardMenu.shortcutRow(for: event.charactersIgnoringModifiers, count: entries.count) {
             pick(row: row, ClipboardMenu.numberPick(shift: flags.contains(.shift)))

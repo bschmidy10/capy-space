@@ -125,7 +125,7 @@ function showClipboard(q = "", focus = null) {
     const size = /^Image (?:· )?([1-9]\d{0,4}) × ([1-9]\d{0,4})(?: \(from [1-9]\d{0,4} × [1-9]\d{0,4}\))?$/.exec(row.text);
     return size ? `Image · ${size[1]} × ${size[2]}` : "Image";
   }
-  const pinHint = row => row.pinned && /^[a-z]$/i.test(row.pin_key || "") ? " · Picker Alt+Shift+" + row.pin_key.toUpperCase() : "";
+  const pinHint = row => row.pinned && /^[a-z]$/i.test(row.pin_key || "") ? (typeof hasNativeWindow !== "undefined" && hasNativeWindow ? " · ⌥⇧" : " · Picker Alt+Shift+") + row.pin_key.toUpperCase() : "";
   function allowClear(allow) {
     clear.disabled = !allow;
     find("[data-clear-all]").disabled = !allow;

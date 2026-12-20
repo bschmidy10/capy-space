@@ -263,6 +263,24 @@ class FakeBoard:
 
 
 class MacClipboard(unittest.TestCase):
+    def test_custom_privacy_and_poll_rate(self):
+        saved = []
+        watcher = clipboard_mac.ClipWatcher(saved.append)
+        watcher.settings = {"clipboard_skip_types": ["com.example.private"], "clipboard_poll_ms": 1}
+        self.assertEqual(watcher.interval(), .1)
+        self.assertEqual(watcher.interval(True), 1)
+        self.board.copy("sample", "com.example.private")
+        watcher._update()
+        self.assertEqual(saved, [])
+        watcher.settings.clear()
+        self.board.copy("protected", "org.nspasteboard.ConcealedType")
+        watcher._update()
+        self.assertEqual(saved, [])
+        self.board.copy("ordinary")
+        watcher._update()
+        self.assertEqual(saved, ["ordinary"])
+
+
     def setUp(self):
         self.board = FakeBoard()
         patcher = patch.object(clipboard_mac, "_board", lambda: self.board)

@@ -1449,6 +1449,11 @@
     "ui.js"
    ]
   },
+  "Clipboard check interval (ms)": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Clipboard clip": {
    "where": [
     "hub.js"
@@ -3181,6 +3186,11 @@
   "How small": {
    "where": [
     "filefix.js"
+   ]
+  },
+  "Ignore additional pasteboard types, one per line": {
+   "where": [
+    "settings.js"
    ]
   },
   "Ignore next copy": {
@@ -6679,7 +6689,17 @@
     "settings.js"
    ]
   },
+  "Show a longer preview when hovering over a saved item.": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Show all…": {
+   "where": [
+    "settings.js"
+   ]
+  },
+  "Show clipboard previews": {
    "where": [
     "settings.js"
    ]
