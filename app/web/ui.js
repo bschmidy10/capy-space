@@ -880,9 +880,12 @@ if (OVERLAY) {
     // A normal window and the docked side panel stay put; only the full-screen overlay closes on Esc.
     if (hasNativeWindow && (hostPresentation ? hostPresentation !== "overlay"
       : document.body.classList.contains("mac-window") || document.body.classList.contains("mac-side-panel"))) return;
+    // The double-Command shortcut opens a modal window review. Escape must leave the Mac
+    // overlay in one press even then. Let open controls run their normal cancel handlers too.
     const busy = document.querySelector(":popover-open, .tour, .viewer.open, dialog[open]:not(#chatDetails), #chatDetails:modal") ||
       (typeof viewing !== "undefined" && viewing);
-    if (!busy) { e.preventDefault(); hideOverlay(); }
+    if (!busy) e.preventDefault();
+    if (hasNativeWindow || !busy) hideOverlay();
   }, true);
   // The host sends a tiny pre-blurred copy of the screen ("prep" on Copilot key down, or with "show"). It is decoded
   // ahead of time; once it's painted the page says "ready" and the host uncloaks the window - no animation to wait for.
@@ -923,6 +926,15 @@ if (OVERLAY) {
     tint(Number.isFinite(lum) ? Math.max(0, Math.min(lum, 1)) : .2);
     document.body.classList.add("overlay-backdrop");
   };
+  // WKWebView can receive "show" before its panel is ordered in. The window chooser
+  // intentionally refuses to run while hidden. Resume just the latest request on visibility.
+  let pendingContext = null;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden || !pendingContext) return;
+    const {revision, navigation} = pendingContext;
+    pendingContext = null;
+    if (revision === handoff && navigation === navRevision) openWindowContext();
+  });
   window.chrome.webview.addEventListener("message", async (e) => {
     const m = e.data || {};
     if (hasNativeWindow && m.type === "appearance") {
@@ -934,11 +946,23 @@ if (OVERLAY) {
       return;
     }
     if (!["prep", "show", "hide"].includes(m.type)) return;
-    if (hasNativeWindow && typeof m.presentation === "string") hostPresentation = m.presentation;
+    pendingContext = null;
+    if (hasNativeWindow && typeof m.presentation === "string") {
+      // A show is authoritative even if an appearance event was missed while ordered out.
+      applyHostAppearance({presentation:m.presentation, panel:m.presentation === "side-panel",
+        window:m.presentation === "window"});
+    }
     const revision = ++handoff;
     if (m.type === "hide") {
       clearWorkspaceState();
       document.body.classList.add("overlay-hidden");
+      if (hasNativeWindow) {
+        // These controls live in the retained page. Don't resume behind an old menu or its scrim.
+        hideDrawer();
+        if (picker.open) picker.close();
+        document.querySelector("#chatDetails:modal")?.close();
+        for (const menu of document.querySelectorAll(":popover-open")) menu.hidePopover();
+      }
       prep = null; clearBackdrop(); return;
     }
     if (m.type === "prep") { prep = setBg(m.bg, m.lum); await prep; painted("prepped", revision); return; }
@@ -958,7 +982,8 @@ if (OVERLAY) {
     painted("ready", revision);
     if (navigationAtShow !== navRevision) return;
     if (m.view === "context") {
-      openWindowContext();
+      if (hasNativeWindow && document.hidden) pendingContext = {revision, navigation:navigationAtShow};
+      else openWindowContext();
       return;
     }
     const resumingHome = m.view === "home" && document.querySelector("#hubform") &&

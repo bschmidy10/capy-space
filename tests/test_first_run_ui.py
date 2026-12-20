@@ -41,6 +41,9 @@ const WINDOW = {
       if (scenario === "returning" && !sessionStorage.reloaded) localStorage.setItem("capy.composerFootnoteSeen", "1");
       window.fetch = async (input, init={}) => {
         const pathname = new URL(input, location.href).pathname;
+        // The 4 AM–noon automatic briefing can submit "Good morning" before the first click.
+        // This fixture exercises the user's first question at any time of day.
+        if (pathname === "/api/hub/prefs") return Response.json({briefing_auto:false});
         if (pathname === "/api/context/window") { fixture.windowReads++; return Response.json(WINDOW); }
         if (pathname === "/api/webchat") {
           fixture.asks.push(JSON.parse(init.body));
@@ -65,7 +68,9 @@ const WINDOW = {
       assert.equal(await el('[data-first-run="fix"]').isVisible(), false);
       await el("#firstRun [data-first-question]").first().click();
       await el("#conv .msg.ai").getByText("A fixture reply.").waitFor();
-      const [ask] = await page.evaluate(() => fixture.asks);
+      const asks = await page.evaluate(() => fixture.asks);
+      assert.equal(asks.length, 1, "Only the selected question was sent");
+      const [ask] = asks;
       assert.equal(ask.window_source, "s".repeat(32), "The picked question is asked about that window");
       assert.match(JSON.stringify(ask.messages), /Summarize this page/);
       assert.equal(await el("#firstRun").count(), 0);

@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import WebKit
 import CapyCore
 
@@ -6,6 +7,8 @@ import CapyCore
 final class OverlayPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+    var onCancel: (() -> Void)?
+    override func cancelOperation(_ sender: Any?) { onCancel?() }
 }
 
 /// The strip under a window's transparent title bar, above the web view: the page can't act as a title bar, so this
@@ -95,10 +98,9 @@ final class OverlayController: NSObject {
     private var lastLoadError: String?
     /// How the hub is presented: over the whole screen (the default), as a normal window, or as the compact side
     /// panel docked to the right edge (hubwin.toggle_dock on Windows).
-    enum Presentation { case overlay, window, sidePanel }
-    private(set) var presentation = Presentation.overlay
-    /// Where undocking the side panel goes back to.
-    private var undockedPresentation = Presentation.overlay
+    private var layout = OverlayPresentation()
+    var presentation: WindowMode { layout.mode }
+    private var escapeShortcut: GlobalHotKey?
     var workspace: Bool { presentation == .window }
     var isSidePanel: Bool { presentation == .sidePanel }
     private var workspaceFrame: NSRect?
@@ -186,6 +188,10 @@ final class OverlayController: NSObject {
         webView.uiDelegate = self
         webView.pageZoom = Double(zoomPercent) / 100
         panel.delegate = self
+        panel.onCancel = { [weak self] in
+            guard let self, self.presentation == .overlay else { return }
+            self.hide(restoreFocus: true)
+        }
         sideHandle.onDrag = { [weak self] delta in self?.resizeSidePanel(by: delta) }
         sideHandle.onEnd = { [weak self] in self?.saveSidePanelWidth() }
         sideHandle.onReset = { [weak self] in self?.resetSidePanelWidth() }
@@ -212,13 +218,15 @@ final class OverlayController: NSObject {
         webView.frame = glass.bounds
         webView.autoresizingMask = [.width, .height]
         if #available(macOS 12.0, *) { webView.underPageBackgroundColor = .clear }
-        glass.addSubview(webView)
         titlebarDrag.isHidden = true
         titlebarDrag.autoresizingMask = [.minYMargin]
-        glass.addSubview(titlebarDrag)
         root.frame = glass.frame
         glass.frame = root.bounds
         root.addSubview(glass)
+        // Keep one live WKWebView attached to the same window through every mode change.
+        // Moving it through NSGlassEffectView.contentView can suspend the page and lose focus.
+        root.addSubview(webView)
+        root.addSubview(titlebarDrag)
         sideHandle.isHidden = true
         sideHandle.autoresizingMask = [.height, .maxXMargin]
         sideHandle.frame = NSRect(x: 0, y: 0, width: SidePanelResizeHandle.width, height: root.bounds.height)
@@ -230,6 +238,8 @@ final class OverlayController: NSObject {
 
         NotificationCenter.default.addObserver(self, selector: #selector(appDidResignActive),
                                                name: NSApplication.didResignActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(syncEscapeShortcut),
+                                               name: NSApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(displayParametersChanged),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(systemColorsChanged),
@@ -351,23 +361,29 @@ final class OverlayController: NSObject {
 
     /// Dock the hub as the compact side panel, or put it back the way it was (the overlay or the window).
     func toggleSidePanel() {
-        setPresentation(isSidePanel ? undockedPresentation : .sidePanel)
+        setPresentation(layout.dockToggle)
     }
 
-    private func setPresentation(_ next: Presentation) {
+    private func setPresentation(_ next: WindowMode, bringForward: Bool = true) {
         if next != presentation {
             if workspace { workspaceFrame = panel.frame }
-            if next == .sidePanel { undockedPresentation = presentation }
-            presentation = next
+            layout.select(next)
             applyPresentation()
             fitPanel()
         }
+        guard bringForward else { return }
         if isShown { focus() } else { show() }
+    }
+
+    private func closeHub() {
+        hide(restoreFocus: true)
+        setPresentation(layout.afterClose, bringForward: false)
     }
 
     private func applyPresentation() {
         let window = presentation == .window, docked = presentation == .sidePanel
-        panel.styleMask = window ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView] : [.borderless]
+        let style: NSWindow.StyleMask = window ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView] : [.borderless]
+        if panel.styleMask != style { panel.styleMask = style }
         // As a window: a transparent title bar over a full-height sidebar material, like Finder or Notes. As the
         // overlay: the HUD glass. Docked: one rounded sheet of glass that goes flat while another app is in front,
         // so a panel left open beside your work doesn't keep re-blurring what scrolls behind it. The page draws its
@@ -397,29 +413,16 @@ final class OverlayController: NSObject {
         if #available(macOS 26.0, *), docked, !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
             let view = (liquidGlass as? NSGlassEffectView) ?? NSGlassEffectView()
             view.cornerRadius = Self.sidePanelRadius
-            if view.contentView !== webView {
-                webView.removeFromSuperview()
-                view.contentView = webView
-            }
             liquid = view
         }
         #endif
         if let liquid {
             liquid.frame = root.bounds
             liquid.autoresizingMask = [.width, .height]
-            if liquid.superview !== root { root.addSubview(liquid, positioned: .below, relativeTo: sideHandle) }
+            if liquid.superview !== root { root.addSubview(liquid, positioned: .below, relativeTo: webView) }
             glass.isHidden = true
         } else {
-            #if compiler(>=6.2)
-            if #available(macOS 26.0, *), let old = liquidGlass as? NSGlassEffectView { old.contentView = nil }
-            #endif
             liquidGlass?.removeFromSuperview()
-            if webView.superview !== glass {
-                webView.removeFromSuperview()
-                webView.frame = glass.bounds
-                webView.autoresizingMask = [.width, .height]
-                glass.addSubview(webView, positioned: .below, relativeTo: titlebarDrag)
-            }
             glass.isHidden = false
         }
         liquidGlass = liquid
@@ -557,6 +560,7 @@ final class OverlayController: NSObject {
         closeQuickLook()
         guard isShown else { return }
         isShown = false
+        escapeShortcut = nil
         awaitingReveal = false
         showGeneration += 1
         currentView = nil
@@ -598,6 +602,23 @@ final class OverlayController: NSObject {
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(webView)
+        syncEscapeShortcut()
+    }
+
+    /// Only while macOS refused activation. Once active, the WebView handles Escape,
+    /// including input-method composition, and sheets keep their own cancel behavior.
+    @objc private func syncEscapeShortcut() {
+        guard layout.needsEscapeShortcut(visible: isOnScreen && !awaitingReveal, active: NSApp.isActive) else {
+            escapeShortcut = nil
+            return
+        }
+        guard escapeShortcut == nil else { return }
+        escapeShortcut = GlobalHotKey(keyCode: UInt32(kVK_Escape), modifiers: 0) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.escapeShortcut != nil else { return }
+                self.hide(restoreFocus: false)
+            }
+        }
     }
 
     func showSelection(_ receipt: [String: String]) {
@@ -674,7 +695,7 @@ final class OverlayController: NSObject {
 
     /// The page reports the sidebar's right edge in CSS pixels, or "full" when the layout has no sidebar.
     private func setTitlebarDrag(_ value: String) {
-        let bounds = glass.bounds
+        let bounds = root.bounds
         let width: CGFloat
         if value == "full" {
             width = bounds.width
@@ -728,7 +749,7 @@ final class OverlayController: NSObject {
               hub.isHubPage(webView.url?.absoluteString),
               let text = message.body as? String else { return }
         switch text {
-        case "hide": hide(restoreFocus: true)
+        case "hide": closeHub()
         case "media-setup": onMediaSetup?()
         case "open-privacy": onPrivacySetup?()
         case "check-for-updates": onCheckForUpdates?()
@@ -871,7 +892,7 @@ extension OverlayController: WKNavigationDelegate {
 
 extension OverlayController: NSWindowDelegate, WKDownloadDelegate {
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        hide(restoreFocus: true)
+        closeHub()
         return false
     }
 

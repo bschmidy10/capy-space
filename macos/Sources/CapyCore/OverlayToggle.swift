@@ -1,5 +1,28 @@
 import Foundation
 
+/// Docking is temporary. An explicit close returns to the previous mode for the next launch
+/// of the hub. Merely hiding and showing the hub with its shortcut leaves the dock in place.
+public struct OverlayPresentation {
+    public private(set) var mode = WindowMode.overlay
+    private var undocked = WindowMode.overlay
+
+    public init() {}
+
+    public var dockToggle: WindowMode { mode == .sidePanel ? undocked : .sidePanel }
+    public var afterClose: WindowMode { mode == .sidePanel ? undocked : mode }
+
+    public mutating func select(_ next: WindowMode) {
+        if next == .sidePanel && mode != .sidePanel { undocked = mode }
+        mode = next
+    }
+
+    /// A visible overlay may cover the desktop without macOS giving it keyboard focus.
+    /// Release the temporary shortcut as soon as the app can handle its own keys.
+    public func needsEscapeShortcut(visible: Bool, active: Bool) -> Bool {
+        mode == .overlay && visible && !active
+    }
+}
+
 /// What the Capy shortcut, and every other "toggle" entry point (double-tap ⌘, Toolbox shortcuts, hub tiles, the
 /// control socket's `toggle <view>`), does with the hub. One rule, "bring Capy to me": it hides Capy only when Capy
 /// is on screen and has the keyboard. A window or side panel left behind another app comes forward instead of

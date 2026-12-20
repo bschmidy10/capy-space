@@ -3,6 +3,32 @@ import XCTest
 @testable import CapyCore
 
 final class OverlayToggleTests: XCTestCase {
+    func testClosingSidePanelRestoresItsSourceMode() {
+        for source in [WindowMode.overlay, .window] {
+            var layout = OverlayPresentation()
+            layout.select(source)
+            XCTAssertEqual(layout.afterClose, source)
+            for _ in 0..<3 {
+                layout.select(layout.dockToggle)
+                XCTAssertEqual(layout.mode, .sidePanel)
+                layout.select(.sidePanel)
+                XCTAssertEqual(layout.dockToggle, source)
+                layout.select(layout.afterClose)
+                XCTAssertEqual(layout.mode, source)
+            }
+        }
+    }
+
+    func testEscapeFallbackOnlyForVisibleInactiveFullScreenOverlay() {
+        var layout = OverlayPresentation()
+        for mode in WindowMode.allCases {
+            layout.select(mode)
+            XCTAssertFalse(layout.needsEscapeShortcut(visible: false, active: false))
+            XCTAssertFalse(layout.needsEscapeShortcut(visible: true, active: true))
+            XCTAssertEqual(layout.needsEscapeShortcut(visible: true, active: false), mode == .overlay)
+        }
+    }
+
     func testHiddenHubOpensOnTheRequestedPage() {
         XCTAssertEqual(OverlayToggle.decide(requested: nil, shown: false, onScreen: false, focused: false, currentView: nil),
                        .show("home"))
