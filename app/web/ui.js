@@ -463,6 +463,7 @@ window.addEventListener("keydown", event => {
   }
 });
 function setNav(id) {
+  if (id !== "home") window.capyLayout?.compact(false);
   if (id === "capyfind" || id === "askfiles") id = "files";
   if (workspaceTrail[workspaceIndex]?.id !== id) {
     captureWorkspace();
@@ -820,6 +821,7 @@ function applyHostAppearance(m) {
   }
   if (typeof m.panel === "boolean") {
     document.body.classList.toggle("mac-side-panel", m.panel);
+    if (m.panel || m.window) window.capyLayout?.compact(false);
     const dock = document.getElementById("ovdock");
     if (dock) {
       dock.setAttribute("aria-pressed", String(m.panel));
@@ -976,6 +978,7 @@ if (OVERLAY) {
     }
     const revision = ++handoff;
     if (m.type === "hide") {
+      window.capyLayout?.compact(false);
       clearWorkspaceState();
       document.body.classList.add("overlay-hidden");
       if (hasNativeWindow) {
@@ -998,6 +1001,10 @@ if (OVERLAY) {
     if (handoff !== revision) return;
     prep = null;
     document.body.classList.remove("overlay-hidden");
+    // Give a retained composer the first keyboard opportunity before repopulating dashboard cards.
+    if (m.view === "home" && document.getElementById("homeBtn")?.getAttribute("aria-current") === "page")
+      document.getElementById("hubq")?.focus({preventScroll:true});
+    window.capyLayout?.compact(m.view === "home");
     window.dispatchEvent(new Event("capy-overlay-shown"));
     refreshStatus();
     prepareChatModel();

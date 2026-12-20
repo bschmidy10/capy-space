@@ -131,6 +131,24 @@ const scanAxe = async (page, label) => {
 };
 
 const cases = {
+  async layout(browser) {
+    const {page, errors} = await open(browser);
+    await page.locator(".ov-favorites").getByText("Q4 launch checklist").waitFor();
+    await page.locator(".home-layout-actions button").click();
+    const dialog = page.locator(".home-editor");
+    await dialog.locator('[data-list="hidden"][value="clips"]').uncheck();
+    await dialog.locator('[data-list="hiddenNav"][value="people"]').uncheck();
+    await dialog.locator('[data-list="favorites"][value="recap"]').check();
+    await dialog.locator('[data-choice="tools"][data-step="-1"]').click();
+    await dialog.locator("[data-save]").click();
+    assert.equal(await page.locator(".ov-dash .ov-row").first().getAttribute("aria-labelledby"),"ov-tools-title");
+    assert.equal(await page.locator("#appNav [data-nav=people]").isHidden(),true);
+    await page.locator(".ov-favorites").getByText("Day in review").waitFor();
+    assert.equal(await page.locator(".ov-clips").isHidden(),true);
+    await page.evaluate(() => { fixture.locked=true; window.syncCapyChatAccess(false,true); });
+    assert.equal(await page.locator(".ov-favorites").getByText("Q4 launch checklist").count(),0);
+    assert.deepEqual(errors,[]);
+  },
   async today(browser) {
     const {page, errors} = await open(browser, {windowSource:{app:"Safari", title:"Pricing – Acme Cloud"}});
     const strip = page.locator(".ov-today");

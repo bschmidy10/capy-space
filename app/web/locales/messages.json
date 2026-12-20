@@ -778,6 +778,7 @@
   "Cancel": {
    "where": [
     "features.js",
+    "home-layout.js",
     "hub-conversation.js",
     "hub.js",
     "settings.js",
@@ -1968,6 +1969,11 @@
     "features.js"
    ]
   },
+  "Couldn’t save these choices.": {
+   "where": [
+    "home-layout.js"
+   ]
+  },
   "Couldn’t save. Try again.": {
    "where": [
     "settings.js"
@@ -2061,6 +2067,11 @@
   "Custom": {
    "where": [
     "hub-routing.js"
+   ]
+  },
+  "Customize Home": {
+   "where": [
+    "home-layout.js"
    ]
   },
   "Customize quick access": {
@@ -2619,6 +2630,11 @@
   "Extra large": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Favorites": {
+   "where": [
+    "home-layout.js"
    ]
   },
   "Features & power": {
@@ -4782,6 +4798,11 @@
     "features.js"
    ]
   },
+  "Pin to Home": {
+   "where": [
+    "home-layout.js"
+   ]
+  },
   "Pin, rename or delete": {
    "where": [
     "chat-history.js"
@@ -4795,6 +4816,11 @@
   "Pinned answers": {
    "where": [
     "hub-conversation.js"
+   ]
+  },
+  "Pinned chats and projects appear in Favorites when unlocked.": {
+   "where": [
+    "home-layout.js"
    ]
   },
   "Placeholders": {
@@ -5553,6 +5579,11 @@
     "aiaccess.js"
    ]
   },
+  "Reset": {
+   "where": [
+    "home-layout.js"
+   ]
+  },
   "Reset to defaults": {
    "where": [
     "toolsview.js"
@@ -5738,6 +5769,7 @@
   "Save": {
    "where": [
     "features.js",
+    "home-layout.js",
     "snippets.js",
     "toolsview.js"
    ]
@@ -7454,6 +7486,11 @@
   "Unpin answer": {
    "where": [
     "hub-conversation.js"
+   ]
+  },
+  "Unpin from Home": {
+   "where": [
+    "home-layout.js"
    ]
   },
   "Unpinned clips": {

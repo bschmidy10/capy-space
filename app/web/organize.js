@@ -130,6 +130,7 @@ async function renderProject(pid) {
   $("#projectTitle").textContent = p.name;
   document.getElementById("workspaceTitle").textContent = p.name;
   main.querySelector(".org-actions").hidden = false;
+  window.capyLayout?.pinProject(main.querySelector(".org-actions"),pid);
   $("#projectAsk").hidden = !p.items.length;
   $("#projectMeta").textContent = p.items.length
     ? Tn(p.items.length, "{count} item", "{count} items") + " · " + T("Updated {date}", {date: orgWhen(p.updated)}) : "";

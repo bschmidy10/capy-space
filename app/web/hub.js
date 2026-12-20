@@ -357,6 +357,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     }
     if (hub.temporary) { discardChatFrom(0); setImage(null); hub.draft = q.value = ""; }
     hub.temporary = !hub.temporary;
+    $(".ov-dash")?.loadFavorites?.(chatUnlocked === true);
     windowContext.forget();
     if (!hub.temporary) windowContext.suggest();
     $("#chatTemporary").setAttribute("aria-pressed", String(hub.temporary));
