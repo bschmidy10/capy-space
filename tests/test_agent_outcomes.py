@@ -457,6 +457,56 @@ class AgentOutcomes(unittest.TestCase):
         self.assertEqual(self.waits[-1]["pending"]["tool"], "web_search")
         self.assertEqual(self.dispatches, ["read_file"])
 
+    @patch("agent.AgentRun._init_desktop", new=lambda self: None)
+    def test_direct_lookups_do_not_invent_completion_or_consult_memory(self):
+        memory = Mock(side_effect=AssertionError("memory"))
+        for task, tool, args in (("Which windows are open?", "list_windows", {}),
+                                 ("Find files named Annual Report.pdf", "search_files", {"q": 'name:"Annual Report.pdf"'}),
+                                 ("Search my screen history for June budget", "search_history", {"q": "June budget"})):
+            dispatch = Mock(return_value="- Example")
+            run = self.episode(task, [], dispatch=dispatch, memory=memory)
+            dispatch.assert_called_once_with(run, tool, args)
+            self.assertEqual((run.state, run.model_calls, run.summary, run.receipts), ("answered", 0, "- Example", []))
+        self.assertEqual(self.episode("Calculate 28 * 4", []).summary, "28 * 4 = 112")
+        self.assertEqual(self.episode("List open windows", [], locked=lambda: True).state, "refused")
+        for task in ("Find files named report and email them", "Search my files for PDF then move it", "List open windows and close Mail"):
+            self.assertIsNone(agent._lookup(task))
+        memory.assert_not_called()
+
+    def test_pinned_task_and_correction_survive_many_tool_results(self):
+        calls = [call("ask_user", question="Which folder?")]
+        calls.extend(call("search_files", q=str(i)) for i in range(9))
+        histories = []
+        def think(system, history):
+            histories.append(history)
+            return calls.pop(0) if calls else DONE
+        task = "Locate the proposal. Leave the originals alone."
+        self.episode(task, [], think=think, dispatch=lambda run, tool, args: "data" * 950 + args["q"],
+                     decide=lambda run, p: run.decide(True, "Use Archive B", decision_id=p["id"]))
+        self.assertEqual(len(histories), 11)
+        last = histories[-1]
+        self.assertLessEqual(len(last), 11)
+        self.assertIn(task, last[0]["content"])
+        self.assertIn("Use Archive B", last[0]["content"])
+        self.assertIn('"q": "8"', last[-2]["content"])
+        self.assertTrue(last[-1]["content"].endswith("</data>"))
+        self.assertLessEqual(sum(len(m["content"]) for m in last), 11500)
+
+    def test_repeated_lookups_and_invalid_steps_stop_early(self):
+        run = self.episode("Look around", [call("list_windows")] * 8, dispatch=lambda *_: "Same")
+        self.assertEqual((run.state, run.model_calls), ("verification_failed", 3))
+        run = self.episode("Look around", ["malformed"] * 10)
+        self.assertEqual((run.state, run.model_calls), ("budget_exhausted", 3))
+
+    @patch("agent.AgentRun._init_desktop", new=lambda self: None)
+    def test_public_step_label_and_private_window_title(self):
+        run = self.episode("Look around", [json.dumps({"tool": "list_windows", "thought": "Wrong label"}),
+                                           call("web_search", q="example")], dispatch=lambda *_: "Private title",
+                           decide=lambda run, p: run.decide(False, decision_id=p["id"]))
+        self.assertEqual(run.steps[0]["thought"], "List open windows")
+        self.assertEqual(self.waits[-1]["pending"]["tool"], "web_search")
+        self.assertEqual(self.dispatches, ["list_windows"])
+
     def test_informational_and_refusal(self):
         self.assertEqual(self.episode("Explain gravity", [call("done", summary="Masses attract.")]).state, "answered")
         self.assertEqual(self.episode("Type my password", [DONE]).state, "refused")

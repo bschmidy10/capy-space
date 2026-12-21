@@ -13,12 +13,14 @@ import re
 import threading
 import time
 
+import capyguide
 import foreground
 
 log = logging.getLogger("convo")
 TAG = re.compile(r"\s*<[a-z]{2,3}(?:-[A-Za-z0-9]{2,4})?>\s*")
 RATE = 16000
-VOICE_STYLE = ("Reply in one to three short spoken sentences. Start with the answer. "
+VOICE_STYLE = ("You are Capy, the local assistant in Capy Space. Be calm and candid. Never claim unverified actions. "
+               "Reply in one to three short spoken sentences. Start with the answer. "
                "Leave out lists, Markdown, citations, and emojis. Ask a short follow-up if you need more information.")
 END_WORDS = re.compile(r"^(stop|stop talking|goodbye|bye|that's all|that is all|end (the )?conversation|thanks,? that's it)\W*$", re.I)
 YES = re.compile(r"^(yes|yeah|yep|sure|ok(ay)?|do it|go ahead|please do)\b", re.I)
@@ -169,7 +171,7 @@ class Conversation:
     @foreground.request()
     def _respond(self, text: str, observed=None):
         c = self.ctx
-        cfg = c["cfg"]  # noqa: F841 - a context without settings fails here, before any reply starts
+        cfg = c["cfg"]
         previous, self.previous_turn = getattr(self, "previous_turn", None), None
         if not observed and END_WORDS.match(text.strip()):
             self._say("Okay, talk soon.")
@@ -207,7 +209,7 @@ class Conversation:
                 self._say("Capy Space is locked. Say unlock first, then ask me again.")
                 return
             run = c["agent_start"](m.group(1))
-            self._say("On it. I'll tell you each step before I do it.")
+            self._say("I'll ask before making changes.")
             threading.Thread(target=self._narrate_agent, args=(run,), daemon=True, name="convo-agent").start()
             return
         if self.pending:
@@ -226,6 +228,10 @@ class Conversation:
             if NO.match(text):
                 self._say("Okay, I'll leave it.")
                 return
+        direct = capyguide.local_answer(text, cfg)
+        if direct:
+            self._say(direct.replace("\n\n", " ").replace(" ≈ ", " is about "))
+            return
         if re.search(r"\bunlock\b", text, re.I):
             r = c["unlock"]()
             self._say("Unlocked." if r.get("unlocked") else "I couldn't unlock it.")
@@ -272,14 +278,14 @@ class Conversation:
                 if direct:
                     self._say(direct.split("(Tip")[0].strip().replace("–", " to "))
                 else:
-                    self._speak_stream(websearch.system_prompt(text, info, voice=True) + "\n\n" + VOICE_STYLE,
+                    self._speak_stream(websearch.system_prompt(text, info, voice=True) + capyguide.style(cfg) + "\n\n" + VOICE_STYLE,
                                        [{"role": "user", "content": text}], deep)
                 if self.turns and self.turns[-1]["who"] == "ai":
                     self.turns[-1]["grounding"] = {k: info.get(k) for k in ("outcome", "work", "ms")}
                 return
         if kind in ("files", "recall", "meeting"):
             if c["locked"]():
-                self._say("Your history and files are locked. Say unlock, or use Windows Hello in Capy Space.")
+                self._say(f"Your history and files are locked. Say unlock, or use {capyguide.unlock_name()} in Capy Space.")
                 return
             if kind == "files" and c.get("file_answer"):
                 result = c["file_answer"](text, deep)
@@ -293,9 +299,9 @@ class Conversation:
                 return
             system = c["life_prompt"](text, src) + "\n\n" + VOICE_STYLE if src else VOICE_STYLE
         else:
-            system = VOICE_STYLE
-        if c.get("memory_block"):
-            system += c["memory_block"](text)
+            system = VOICE_STYLE + capyguide.guidance(text, not fresh, cfg)
+            if c.get("memory_block"):
+                system += c["memory_block"](text)
         history = [{"role": "user" if t["who"] == "you" else "assistant", "content": t["text"]}
                    for t in self.turns[-9:-1] if t["who"] in ("you", "ai")]
         if c["locked"]():

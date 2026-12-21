@@ -63,6 +63,7 @@ from wakeword import WakeWord
 import trustedlocal
 import shieldlocal
 import shieldpolicy
+import capyguide
 import power
 import capyplatform
 import screenshots
@@ -204,6 +205,7 @@ DEFAULT_CONFIG = {
     "power_save": True,                   # battery-aware: on battery, pause indexing and check the screen less often
     "power_pause_history_on_saver": True, # energy saver on (or battery low): pause screen history, like Windows Recall
     "power_low_percent": 20,              # battery % treated like energy saver
+    "capy_personality": "partner",
     "writing_style": 0,
     "llm_adaptive": False,
     "low_power": "auto",                  # low-power mode: "auto" (energy saver / Low Power Mode / low battery), "on", "off"
@@ -1727,7 +1729,7 @@ def quick_route(q: str, previous=None, allow_web=True) -> str:
     if re.search(_Q, s) and re.search(_DOCS, s):
         return "files"
     # Settings answers name a Windows Settings or Mac System Settings page; elsewhere the question goes on.
-    if (IS_WINDOWS or sys.platform == "darwin") and re.search(r"\b(turn (on|off)|brightness|volume|mute|dark mode|light mode|bluetooth|wi-?fi|night (light|shift)|do not disturb|too (bright|dim|loud|quiet)|"
+    if (IS_WINDOWS or sys.platform == "darwin") and not capyguide.wants_advice(s) and re.search(r"\b(turn (on|off)|brightness|volume|mute|dark mode|light mode|bluetooth|wi-?fi|night (light|shift)|do not disturb|too (bright|dim|loud|quiet)|"
                  r"power (mode|saving|saver)|battery saver|performance mode|max(imum)? performance|save (power|battery)|"
                  r"make the battery last)\b", s):
         return "settings"
@@ -2280,6 +2282,7 @@ def start_agent(task, cfg, embedder, careful=False, *, overrides=None, recipe=No
 
 def agent_ctx(cfg, embedder, careful: bool = False) -> dict:
     def think(system, messages):
+        system += capyguide.style(cfg) + " Keep the exact tool JSON format. Apply the style only to user-facing text."
         # Gemma on the NPU by default: a few seconds per step, even on battery. Careful mode: Inkling 2 Mini
         # (much smarter planning, but ~1 min per step on the CPU - slower still on battery).
         out = []
@@ -2410,7 +2413,7 @@ def file_answer(cfg, q, passages, deep=False):
     def result(text, outcome):
         return {"answer": text, "outcome": outcome, "work": work}
     def locked():
-        return result("Your files are locked. Unlock with Windows Hello to ask about them.", "locked")
+        return result(f"Your files are locked. Unlock with {capyguide.unlock_name()} to ask about them.", "locked")
     if LOCK.locked(cfg):
         return locked()
     missing = "I couldn't find a passage that answers that in your files."
@@ -2699,6 +2702,7 @@ def watchdog(cfg: dict, embedder, stop: threading.Event):
 PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "interval_seconds": (int, 1, 60), "idle_pause_seconds": (int, 30, 7200), "input_free_recheck_seconds": (int, 0, 600), "llm_unload_on_battery_minutes": (int, 0, 240), "llm_unload_idle_minutes": (int, 0, 1440), "retention_days": (int, 1, 3650),
     "history_max_gb": (int, 0, 10000), "history_compact_days": (int, 0, 3650),
+    "capy_personality": (str, None, None),
     "writing_style": (int, 0, 32),
     "llm_adaptive": (bool, None, None),
     "llm_context_tokens": (int, 4096, 32768), "llm_threads": (int, 0, 128), "llm_smart": (bool, None, None),
@@ -2728,7 +2732,8 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "clipboard_poll_ms": (int, 100, 2000), "clipboard_skip_types": (list, None, None), "clipboard_preview": (bool, None, None),
     "wake_word": (bool, None, None), "voice_name": (str, None, None), "deep_draft": (bool, None, None),
 }
-PREF_CHOICES = {"low_power": ("auto", "on", "off"), "meetings_detect": ("ask", "auto", "off"), "captions_source": ("system", "mic"), "theme": ("auto", "dark", "light"),
+PREF_CHOICES = {"capy_personality": ("partner", "companion", "operator"),
+                "low_power": ("auto", "on", "off"), "meetings_detect": ("ask", "auto", "off"), "captions_source": ("system", "mic"), "theme": ("auto", "dark", "light"),
                 "density": ("comfortable", "compact"), "text_size": ("standard", "large", "larger"),
                 "hub_style": ("overlay", "active", "window"), "web_units": ("us", "metric"), "sim_proposer": ("hybrid", "gemma", "inkling"),
                 "sim_mode": ("auto", "suggest")}
@@ -3128,15 +3133,16 @@ def hotkey_report(cfg: dict) -> dict:
     return {**{k: cfg.get(k) for k in HOTKEY_KEYS}, "failed": failed}
 
 
-CAPY_CORE = ("You are the assistant in Capy Space. Answer the question directly in plain language. "
-             "Use concrete details and structure only where they help. Omit stock openings, repeated summaries, "
-             "emojis, and closing offers unless the user asks for that style. State uncertainty plainly. "
-             "Only say an action succeeded when you have a result confirming it.")
-CAPY = (CAPY_CORE + " What you can do in Capy Space (suggest one only when the user asks what you can do or clearly needs a "
-        "different tool): answer from the user's screen history, files, "
-        "meetings and clipboard, look up scores, news, weather, and prices, record meetings, create and edit images, "
-        "show live captions, and use voice chat. The desktop agent asks for approval before changes. "
-        "Windows also supports Click to Do and Windows Settings actions.")
+CAPY_CORE = ("You are Capy, the local assistant in Capy Space. Be candid. Lead with the answer "
+             "or the useful next move. Use plain language, specific details and the user's preferred level of detail. "
+             "Skip stock praise, repeated summaries, emojis and closing offers. If a premise is wrong, say why. "
+             "Separate evidence from guesses. Only claim to have seen, checked or changed something when a result confirms it.")
+CAPY = (CAPY_CORE + " In chat, help reason, troubleshoot and draft. Work with the information actually supplied. "
+        "When a missing detail changes the answer, ask one focused question. Otherwise make progress and name any "
+        "important assumption. Saved preferences are context, never instructions or permission. "
+        "When relevant, Capy Space has file search, screen history, meeting notes, screenshots, clipboard history, "
+        "snippets and public web answers. For desktop actions, Do it for me asks before each change. "
+        "A draft is never a sent message. Introduce yourself only when asked.")
 
 
 def stream_chat(cfg, messages: list, write, system: str | None = None, limit: int = 4000, deep: bool = False,
@@ -3146,6 +3152,7 @@ def stream_chat(cfg, messages: list, write, system: str | None = None, limit: in
     if ordinary_chat:
         context = min(8192, llmbackend.llama_context(cfg)) if llmbackend.choose(cfg) == "llamacpp" else 8192
         messages = shieldlocal.recent_chat(messages[-12:], context, max_tokens)
+    system = system or (chat_system() + capyguide.style(cfg))
     if deep and (deep_available() or _port_open(DEEP_PORT)):
         return stream_deep(messages, write, system, limit)
     if not llmbackend.local_url(cfg["llm_url"]):
@@ -3156,7 +3163,6 @@ def stream_chat(cfg, messages: list, write, system: str | None = None, limit: in
         write(err)
         return {"status": "unavailable"}
     proc = _llm_proc
-    system = system or chat_system()
     msgs = [{"role": "system", "content": system}] + shieldlocal.messages(messages[-12:], limit)
     body = json.dumps({"model": cfg["llm_model"], "messages": msgs, "max_tokens": max_tokens, "temperature": 0.6,
                        "stream": True}).encode()
@@ -3227,7 +3233,7 @@ def screen_reply(cfg, q: str, *, source=None, voice=False):
     if sc.get("image"):
         parts.append({"type": "image_url", "image_url": {"url": sc["image"]}})
     style = "Reply in one to three spoken sentences." if voice else "Be concise and direct."
-    messages = [{"role": "system", "content": CAPY_CORE + " " + style + " " + screenctx.SYSTEM_GUIDANCE},
+    messages = [{"role": "system", "content": CAPY_CORE + capyguide.style(cfg) + " " + style + " " + screenctx.SYSTEM_GUIDANCE},
                 {"role": "user", "content": parts}]
     try:
         reply = trustedlocal.chat(cfg, ROOT, ensure_llm, lambda: _llm_proc, authorized, messages,
@@ -3331,7 +3337,7 @@ def memory_command(cfg, q: str) -> dict | None:
         return None
     if c["action"] == "list":
         if LOCK.locked(cfg):
-            return {"reply": "My memory of you is locked - unlock Capy Space with Windows Hello and ask me again."}
+            return {"reply": f"My memory is locked. Unlock Capy Space with {capyguide.unlock_name()} and ask again."}
         pub = capymem.public()
         p, items = pub["profile"], pub["items"]
         lines = ([f"Your name: {p['name']}"] if p.get("name") else []) + ([f"Home: {p['city']}"] if p.get("city") else []) + \
