@@ -113,7 +113,7 @@ function showClipboard(q = "", focus = null) {
   const visible = () => mounted() && !document.hidden && !covered;
   const current = () => rows.find(r => r.id === selected) || offPage;
   const asRow = r => ({id:r.id, ts:r.ts, text:typeof r.text === "string" ? r.text : "",
-    kind:r.kind, app:r.app, pinned:!!r.pinned, pin_key:r.pin_key});
+    kind:r.kind, app:r.app, imageText:r.image_text || "", pinned:!!r.pinned, pin_key:r.pin_key});
   const post = (body, signal) => ({method:"POST", headers:{"Content-Type":"application/json", "X-MyRecall":"1"},
     body:JSON.stringify(body), signal});
   const path = (row, action) => `/api/clips/${row.id}/${action}`;
@@ -125,7 +125,7 @@ function showClipboard(q = "", focus = null) {
     const size = /^Image (?:· )?([1-9]\d{0,4}) × ([1-9]\d{0,4})(?: \(from [1-9]\d{0,4} × [1-9]\d{0,4}\))?$/.exec(row.text);
     return size ? `Image · ${size[1]} × ${size[2]}` : "Image";
   }
-  const pinHint = row => row.pinned && /^[a-z]$/i.test(row.pin_key || "") ? (window.chrome?.webview?.platform === "macos" ? " · ⌥⇧" : " · Picker Alt+Shift+") + row.pin_key.toUpperCase() : "";
+  const pinHint = row => row.pinned && row.pin_key?.length === 1 ? (window.chrome?.webview?.platform === "macos" ? " · ⌥⇧" : " · Picker Alt+Shift+") + row.pin_key.toUpperCase() : "";
   function allowClear(allow) {
     clear.disabled = !allow;
     find("[data-clear-all]").disabled = !allow;
@@ -226,7 +226,7 @@ function showClipboard(q = "", focus = null) {
   function renderPreview() {
     const row = current();
     const kindLabel = row ? label(row) + pinHint(row) + (offPage ? " · Outside this page" : "") : "";
-    if (row && shown && row.id === shown.id && row.text === shown.text && row.kind === shown.kind) {
+    if (row && shown && row.id === shown.id && row.text === shown.text && row.kind === shown.kind && row.imageText === shown.imageText && row.pinned === shown.pinned && row.pin_key === shown.pin_key) {
       if (row.ts !== shown.ts) setText(preview.querySelector(".cl-meta time"), when(row.ts));
       if (row.app !== shown.app) setText(preview.querySelector(".cl-meta strong"), row.app || T("Unknown app"));
       shown = row;
@@ -241,14 +241,28 @@ function showClipboard(q = "", focus = null) {
     find("[data-kind]").textContent = kindLabel;
     preview.innerHTML = `<div class="cl-meta"><strong>${esc(row.app || T("Unknown app"))}</strong><time>${esc(when(row.ts))}</time></div>
       ${image(row) ? '<div data-image>Loading image…</div>' : '<pre class="cliptext" tabindex="0" aria-label="Clip content"></pre>'}
-      <div class="cl-buttons"><button class="btn go" data-primary>${({text:T("Copy text"), rich:T("Copy with formatting"), files:T("Copy files"), image:T("Copy image")})[row.kind] || T("Copy clip")}</button>
+      ${row.imageText ? `<details class="cl-actions"><summary>Text in image</summary><pre class="cliptext" data-ocr-preview></pre></details>` : ""}
+      <div class="cl-buttons">${row.imageText ? '<button class="btn" data-ocr>Copy image text</button>' : ""}<button class="btn go" data-primary>${({text:T("Copy text"), rich:T("Copy with formatting"), files:T("Copy files"), image:T("Copy image")})[row.kind] || T("Copy clip")}</button>
         ${row.kind !== "text" ? `<button class="btn" data-plain>${({rich:T("Copy as plain text"), files:T("Copy full paths as text"), image:T("Copy description as text")})[row.kind] || T("Copy as plain text")}</button>` : ""}
         <button class="btn" data-use-capy>${TH("Use in Capy")}</button>
         <button class="btn" aria-keyshortcuts="Alt+P" title="${TH("Pin or unpin (Alt+P)")}" data-pin>${row.pinned ? "Unpin" : "Pin"}</button><button class="btn" aria-keyshortcuts="Alt+Delete" title="${TH("Delete this clip (Alt+Delete)")}" data-del>${TH("Delete")}</button></div>
+      ${row.pinned ? `<details class="cl-actions cl-pin-tools"><summary>Manage pin</summary><div class="cl-pin-body">
+        <div class="cl-buttons"><button class="btn sm" data-move="-1">Move up</button><button class="btn sm" data-move="1">Move down</button></div>
+        <div class="cl-buttons"><label>Shortcut <select data-key><option value="">None</option></select></label>
+        <button class="btn sm" data-save-key>Set shortcut</button></div>
+        ${row.kind === "text" ? '<label>Pin text<textarea data-edit-pin rows="5" maxlength="20000" spellcheck="false"></textarea></label><button class="btn sm" data-save-pin>Save text</button>' : ""}
+      </div></details>` : ""}
       ${row.kind === "text" && row.text ? `<details class="cl-actions"><summary>${TH("AI actions")}</summary><div class="cl-action-body">
         ${CLIP_ACTS.map(([a,l]) => `<button class="btn sm" data-act="${a}">${l}</button>`).join("")}
         <label>${TH("Translate to")} <select id="cllang">${["English","Spanish","French","German","Italian","Portuguese","Japanese","Chinese","Korean"].map(l => `<option>${l}</option>`).join("")}</select></label>
         </div></details><div class="clipout" aria-label="${TH("Action result")}"></div>` : ""}`;
+    if (row.imageText) find("[data-ocr-preview]").textContent = row.imageText;
+    if (row.pinned) {
+      const picker = find("[data-key]");
+      for (const ch of "abcdefghijklmnopqrstuvwxyz[];',./-=\\") picker.add(new Option(ch.toUpperCase(), ch));
+      picker.value = row.pin_key || "";
+      if (row.kind === "text") find("[data-edit-pin]").value = row.text;
+    }
     if (image(row)) loadImage(row, detail.signal);
     else find(".cliptext").textContent = row.text;
   }
@@ -295,7 +309,13 @@ function showClipboard(q = "", focus = null) {
         li.querySelector(".cl-mark").innerHTML = icon(image(row) ? "create" : "clipboard");
         li.dataset.clipKind = row.kind;
       }
-      const sample = row.text.replace(/\s+/g, " ").trim().slice(0, 120);
+      li.draggable = row.pinned;
+      li.title = row.pinned ? "Drag to reorder pinned clips" : "";
+      const swatch = li.querySelector(".cl-mark");
+      const hex = /^#(?:[\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(row.text.trim());
+      swatch.style.backgroundColor = hex ? row.text.trim() : "";
+      swatch.classList.toggle("cl-swatch", hex);
+      const sample = (row.imageText || row.text).replace(/\s+/g, " ").trim().slice(0, 120);
       setText(li.querySelector("strong"), sample || label(row));
       setText(li.querySelector("small"), (row.pinned ? "Pinned · " : "") + (row.app || T("Unknown app")) + " · " + when(row.ts));
       li.querySelector("[data-select]").setAttribute("aria-pressed", String(row.id === selected));
@@ -399,11 +419,16 @@ function showClipboard(q = "", focus = null) {
     try {
       const response = await _fetch(row ? path(row, action) : "/api/clips/" + action, post(body, request.signal));
       if (!visible() || request.signal.aborted) return;
+      if (response.status === 409 && action === "manage-pin") {
+        const conflict = await response.json();
+        if (visible() && !request.signal.aborted) notice.textContent = conflict.error;
+        return;
+      }
       checkResponse(response);
       const result = await response.json();
       if (!visible() || request.signal.aborted) return;
       if (result.error || result.ok === false) throw Error();
-      if (["pin", "delete", "clear"].includes(action)) await load();
+      if (["pin", "delete", "clear", "manage-pin"].includes(action)) await load();
       if (visible() && !request.signal.aborted) notice.textContent = success;
     } catch { if (visible() && !request.signal.aborted) notice.textContent = T("Couldn’t complete that action. Try again."); }
     finally { if (write === request) write = null; }
@@ -489,6 +514,15 @@ function showClipboard(q = "", focus = null) {
     const li = button.closest("[data-clip]");
     const row = li ? rows.find(r => r.id === +li.dataset.clip) : current();
     if (!row) return;
+    if ("ocr" in d) return change(row, "copy-ocr", {}, "Image text copied.");
+    if ("saveKey" in d) return change(row, "manage-pin", {key:find("[data-key]").value}, "Shortcut updated.");
+    if ("savePin" in d) return change(row, "manage-pin", {previous:row.text, text:find("[data-edit-pin]").value}, "Pin updated.");
+    if ("move" in d) {
+      const target = rows[rows.indexOf(row) + Number(d.move)];
+      if (target?.pinned) return change(row, "manage-pin", {target:target.id}, "Pin moved.");
+      notice.textContent = "No more pins in that direction on this page.";
+      return;
+    }
     if ("useCapy" in d) return window.useInCapy({kind:"clip", id:row.id, label:attachmentLabel(row)});
     if ("select" in d) select(row);
     if ("copy" in d || "primary" in d || "plain" in d) copy(row, "plain" in d);
@@ -496,6 +530,25 @@ function showClipboard(q = "", focus = null) {
     if ("del" in d) change(row, "delete", {}, T("Clip moved to Recently deleted."));
     if (CLIP_ACTS.some(([key]) => key === d.act)) runAction(row, d.act);
   });
+  let draggingPin = null;
+  const pinAt = e => rows.find(r => r.pinned && r.id === Number(e.target.closest("li[data-clip]")?.dataset.clip));
+  list.addEventListener("dragstart", e => {
+    draggingPin = pinAt(e)?.id;
+    if (!draggingPin || locked) return e.preventDefault();
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("application/x-capy-pin", String(draggingPin));
+  });
+  list.addEventListener("dragover", e => {
+    if (draggingPin && pinAt(e)) e.preventDefault();
+  });
+  list.addEventListener("drop", e => {
+    const source = rows.find(r => r.pinned && r.id === draggingPin), target = pinAt(e);
+    draggingPin = null;
+    if (!source || !target || source === target) return;
+    e.preventDefault();
+    change(source, "manage-pin", {target:target.id}, "Pin moved.");
+  });
+  list.addEventListener("dragend", () => { draggingPin = null; });
   find("[data-typed] input").oninput = e => { find("[data-erase]").disabled = e.target.value !== "DELETE"; };
   confirm.addEventListener("cancel", () => { requestAnimationFrame(() => { if (visible() && !locked) find(".cl-manage summary").focus(); }); });
   query.oninput = () => { offset = 0; linked = null; clearedFilter = false; startPage(180); };
@@ -514,7 +567,11 @@ function showClipboard(q = "", focus = null) {
     const index = rows.findIndex(r => r.id === selected);
     const onRow = e.target.matches("[data-select]");
     const atList = e.target === query || onRow;
-    if (e.ctrlKey && e.key.toLowerCase() === "f") { e.preventDefault(); query.focus(); query.select(); }
+    if (e.ctrlKey && e.code === "Space" && current()) {
+      e.preventDefault();
+      if (preview.contains(e.target)) query.focus();
+      else (find("[data-ocr]") || find("[data-primary]"))?.focus();
+    } else if (e.ctrlKey && e.key.toLowerCase() === "f") { e.preventDefault(); query.focus(); query.select(); }
     else if (e.ctrlKey && !e.shiftKey && /^[1-9]$/.test(e.key)) {
       e.preventDefault(); if (!e.repeat) copy(rows[+e.key-1]);
     } else if (atList && !e.ctrlKey && ["ArrowDown","ArrowUp"].includes(e.key) && rows.length) {

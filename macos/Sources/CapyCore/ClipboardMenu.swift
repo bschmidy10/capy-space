@@ -11,15 +11,19 @@ public struct ClipboardEntry: Equatable, Sendable {
     public let kind: Kind
     public let pinned: Bool
     public let pinKey: String?
+    public let imageText: String
+    public static let shortcutKeys = "abcdefghijklmnopqrstuvwxyz[];',./-=\\"
 
-    public init(id: Int64, date: Date, app: String = "", text: String, kind: Kind = .text, pinned: Bool = false, pinKey: String? = nil) {
+
+    public init(id: Int64, date: Date, app: String = "", text: String, kind: Kind = .text, pinned: Bool = false, pinKey: String? = nil, imageText: String = "") {
         self.id = id
         self.date = date
         self.app = app
         self.text = text
         self.kind = kind
         self.pinned = pinned
-        self.pinKey = pinned && pinKey?.range(of: "^[a-z]$", options: .regularExpression) != nil ? pinKey : nil
+        self.pinKey = pinKey.flatMap { pinned && $0.count == 1 && Self.shortcutKeys.contains($0) ? $0 : nil }
+        self.imageText = kind == .image ? imageText : ""
     }
 
     /// nil for anything that isn't a well-formed clip, so one bad row never hides the rest.
@@ -29,7 +33,8 @@ public struct ClipboardEntry: Equatable, Sendable {
         let seconds = ClipboardMenu.double(json["ts"]) ?? 0
         self.init(id: id, date: Date(timeIntervalSince1970: seconds.isFinite ? seconds : 0),
                   app: json["app"] as? String ?? "", text: json["text"] as? String ?? "", kind: kind,
-                  pinned: json["pinned"] as? Bool ?? false, pinKey: json["pin_key"] as? String)
+                  pinned: json["pinned"] as? Bool ?? false, pinKey: json["pin_key"] as? String,
+                  imageText: json["image_text"] as? String ?? "")
     }
 
     /// The row's one line: the first non-blank line of text, whitespace collapsed, shortened with an ellipsis.

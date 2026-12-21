@@ -29,6 +29,8 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
     private static let defaultHint = "↩ Copy    ⌘1 Paste    ⇧ Plain    ⌥P Pin    ⌥S Stack"
     private let imagesButton = NSButton(title: "Copied images aren’t saved. Turn on in Clipboard settings…", target: nil, action: nil)
     private let undoButton = NSButton(title: "Undo", target: nil, action: nil)
+    private var expanded = false
+    private let excerpt = NSTextField(wrappingLabelWithString: "")
     private var scrollHeight: NSLayoutConstraint!
 
     private var entries: [ClipboardEntry] = []
@@ -139,7 +141,13 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         undoButton.isHidden = true
         undoButton.setAccessibilityLabel("Undo delete")
 
-        let stack = NSStackView(views: [searchField, scroll, message, undoButton, messageButton, hint, imagesButton])
+        excerpt.maximumNumberOfLines = 5
+        excerpt.lineBreakMode = .byTruncatingTail
+        excerpt.font = .systemFont(ofSize: 12)
+        excerpt.isSelectable = true
+        excerpt.preferredMaxLayoutWidth = 314
+        excerpt.isHidden = true
+        let stack = NSStackView(views: [searchField, scroll, excerpt, message, undoButton, messageButton, hint, imagesButton])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = CapyDesign.Space.sm
@@ -153,6 +161,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
             searchField.widthAnchor.constraint(equalTo: stack.widthAnchor),
             scroll.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            excerpt.widthAnchor.constraint(equalTo: stack.widthAnchor),
             message.widthAnchor.constraint(equalTo: stack.widthAnchor),
             scrollHeight,
         ])
@@ -194,6 +203,9 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
 
     /// The popover closed: forget the clips so nothing private lingers in memory.
     func clear() {
+        expanded = false
+        excerpt.stringValue = ""
+        excerpt.isHidden = true
         commitDelete()
         openings += 1
         generation += 1
@@ -236,6 +248,9 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         var fresh: [ClipboardEntry] = []
         var imagesHidden = true
         if reply?["locked"] as? Bool == true {
+            expanded = false
+            excerpt.stringValue = ""
+            excerpt.isHidden = true
             openings += 1
             stack = []
             thumbnailsLoading.removeAll()
@@ -268,9 +283,18 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         render()
     }
 
+    private func updateExcerpt() {
+        excerpt.isHidden = !expanded || selectedEntry == nil
+        guard !excerpt.isHidden, let entry = selectedEntry else { excerpt.stringValue = ""; return }
+        excerpt.stringValue = String((entry.imageText.isEmpty ? entry.text : entry.imageText).prefix(1024))
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) { updateExcerpt() }
+
     private func render() {
+        updateExcerpt()
         let rows = entries.indices.reduce(CGFloat(0)) { $0 + rowHeight($1) + table.intercellSpacing.height }
-        scrollHeight.constant = min(max(rows, 0) + (entries.isEmpty ? 0 : 6), maxListHeight)
+        scrollHeight.constant = min(max(rows, 0) + (entries.isEmpty ? 0 : 6), max(64, maxListHeight - (excerpt.isHidden ? 0 : 84)))
         scroll.isHidden = entries.isEmpty
         hint.isHidden = entries.isEmpty && !(onAsk != nil && !query.isEmpty)
         refreshHint()
@@ -473,7 +497,12 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
     /// Key presses the popover routes here before the search field sees them: ⌘1–⌘9 and ⌥P.
     func handleKeyEquivalent(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if flags == [.option, .shift], let key = event.charactersIgnoringModifiers?.lowercased(),
+        if flags == .control, event.keyCode == 49, selectedEntry != nil {
+            expanded.toggle()
+            render()
+            return true
+        }
+        if flags == [.option, .shift], let key = event.characters(byApplyingModifiers: [])?.lowercased(),
            let row = entries.firstIndex(where: { $0.pinKey == key }) {
             pick(row: row, .init(paste: true, plain: false))
             return true
@@ -618,6 +647,8 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
             menu.addItem(item)
         }
         add("Copy", #selector(menuCopy(_:)))
+        if !entry.imageText.isEmpty { add("Copy Image Text", #selector(copyImageText(_:))) }
+        add(expanded ? "Hide Preview" : "Show Preview  ⌃Space", #selector(menuPreview(_:)))
         add("Paste", #selector(menuPaste(_:)))
         if entry.kind != .image && entry.kind != .files { add("Paste as Plain Text", #selector(menuPastePlain(_:))) }
         menu.addItem(.separator())
@@ -626,6 +657,25 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         add("Delete", #selector(menuDelete(_:)))
         menu.addItem(.separator())
         add("Open Clipboard in Capy Space", #selector(menuOpen(_:)))
+    }
+
+    @objc private func menuPreview(_ item: NSMenuItem) {
+        guard entries.indices.contains(item.tag) else { return }
+        select(item.tag)
+        expanded.toggle()
+        render()
+    }
+
+    @objc private func copyImageText(_ item: NSMenuItem) {
+        guard !busy, entries.indices.contains(item.tag), !entries[item.tag].imageText.isEmpty else { return }
+        busy = true
+        client.call("/api/clips/\(entries[item.tag].id)/copy-ocr", body: [:], includeErrors: true) { [weak self] reply in
+            guard let self else { return }
+            self.busy = false
+            if reply?["locked"] as? Bool == true { self.apply(reply) }
+            else if reply?["ok"] as? Bool == true { self.onPicked?(.init(paste: false, plain: true)) }
+            else { self.show(note: "Couldn’t copy image text.") }
+        }
     }
 
     @objc private func menuCopy(_ item: NSMenuItem) { pick(row: item.tag, .init(paste: false, plain: false)) }
@@ -713,7 +763,8 @@ private final class ClipboardRowView: NSTableCellView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     func show(_ entry: ClipboardEntry, shortcut label: String?, thumbnail: NSImage?, stacked: Int? = nil) {
-        title.stringValue = entry.title.isEmpty ? " " : entry.title
+        title.stringValue = entry.imageText.isEmpty ? (entry.title.isEmpty ? " " : entry.title)
+            : String(entry.imageText.prefix(90)).replacingOccurrences(of: "\n", with: " ")
         var parts: [String] = []
         if let stacked { parts.append("Paste stack \(stacked)") }
         if entry.pinned { parts.append("Pinned") }

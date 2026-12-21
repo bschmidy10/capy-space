@@ -1,4 +1,4 @@
-"""Local clipboard storage. Manager search uses SQLite only; media payloads are never search inputs."""
+"""Local clipboard storage. Manager search uses local text only, including eligible image transcripts."""
 import hashlib
 import json
 import string
@@ -16,7 +16,7 @@ MAX_TEXT = 20_000
 MAX_UNPINNED = 1000
 MAX_UNPINNED_BYTES = 64 * 1024 * 1024
 PNG = b"\x89PNG\r\n\x1a\n"
-FIELDS = "id, ts, app, text, pinned, kind, pin_key"
+FIELDS = "id, ts, app, text, pinned, kind, pin_key, image_text"
 ORDER = " ORDER BY pinned DESC, pin_order, ts DESC, id DESC"
 COST = """length(cast(text AS blob)) + length(cast(lookup AS blob)) +
     length(cast(coalesce(title,'') AS blob)) + length(cast(coalesce(app,'') AS blob)) +
@@ -26,7 +26,7 @@ TABLE = f"""CREATE TABLE clips(
     emb BLOB, pinned INTEGER NOT NULL DEFAULT 0 CHECK(pinned IN (0,1)),
     pin_key TEXT, pin_order INTEGER, kind TEXT NOT NULL CHECK(kind IN ('text','rich','files','image')),
     digest BLOB NOT NULL UNIQUE, lookup TEXT NOT NULL, legacy INTEGER NOT NULL DEFAULT 0,
-    cost INTEGER GENERATED ALWAYS AS ({COST}) STORED)"""
+    image_text TEXT, cost INTEGER GENERATED ALWAYS AS ({COST}) STORED)"""
 
 
 def _fold(text):
@@ -65,6 +65,8 @@ def initialize(c):
         c.execute("BEGIN IMMEDIATE")
         old = {r[1] for r in c.execute("PRAGMA table_xinfo(clips)")}
         if "digest" in old:
+            if "image_text" not in old:
+                c.execute("ALTER TABLE clips ADD COLUMN image_text TEXT")
             if "pin_key" not in old:
                 c.execute("ALTER TABLE clips ADD COLUMN pin_key TEXT")
                 c.execute("ALTER TABLE clips ADD COLUMN pin_order INTEGER")
@@ -217,6 +219,10 @@ def record(c, kind, text, payload, ts, app, title, protect):
     lookup = _lookup(app, text)
     with clipprivacy.writer(c) as checkpoint:
         c.execute("BEGIN IMMEDIATE")
+        if kind == "image":
+            existing = c.execute("SELECT image_text FROM clips WHERE digest=?", (digest,)).fetchone()
+            if existing and existing[0]:
+                lookup += "\n" + _fold(existing[0])
         if api is not None:
             cid, cleanup = api.record(c, kind, text, payload, ts, app, title, digest, lookup, protect,
                                       (MAX_UNPINNED, MAX_UNPINNED_BYTES))
@@ -314,7 +320,10 @@ def set_pin(c, cid, pinned):
 def page(c, query="", limit=50, offset=0, cid=None):
     """Stable pins first; recent exact substrings precede ordered-character matches in the history."""
     def public(row):
-        return {**dict(row), "pinned": bool(row["pinned"])}
+        result = {**dict(row), "pinned": bool(row["pinned"])}
+        if row["kind"] != "image" or not row["image_text"]:
+            del result["image_text"]
+        return result
 
     select = "SELECT " + FIELDS + " FROM clips"
     if cid is not None:
@@ -375,3 +384,47 @@ def entry(c, cid, unprotect):
     if kind == "files":
         text = "\n".join(file_paths(payload))
     return kind, text, payload
+
+
+PIN_KEYS = string.ascii_lowercase + "[];',./-=\\"
+
+
+class PinConflict(ValueError):
+    pass
+
+
+def manage_pin(c, cid, body):
+    """Mutate one pin under the caller's writer lock. Never swap key bindings on reorder."""
+    row = c.execute("SELECT app,kind,text FROM clips WHERE id=? AND pinned=1", (cid,)).fetchone()
+    if not row:
+        raise KeyError(cid)
+    if set(body) == {"key"}:
+        key = body["key"]
+        if not isinstance(key, str) or (key and (len(key) != 1 or key not in PIN_KEYS)):
+            raise ValueError
+        if key and c.execute("SELECT 1 FROM clips WHERE pin_key=? AND id<>?", (key, cid)).fetchone():
+            raise PinConflict("That shortcut is assigned to another pin.")
+        c.execute("UPDATE clips SET pin_key=? WHERE id=?", (key or None, cid))
+    elif set(body) == {"text", "previous"}:
+        import redact
+        text = body["text"]
+        if row[1] != "text" or not isinstance(text, str) or not text.strip() or "\0" in text or len(text.encode("utf-16-le")) > MAX_TEXT * 2:
+            raise ValueError
+        if body["previous"] != row[2]:
+            raise PinConflict("This pin changed. Reload before editing.")
+        if redact.unsafe_copy(text):
+            raise PinConflict("Capy cannot save sensitive text in a pin.")
+        digest = _digest("text", text)
+        if c.execute("SELECT 1 FROM clips WHERE digest=? AND id<>?", (digest, cid)).fetchone():
+            raise PinConflict("An identical clip already exists.")
+        c.execute("UPDATE clips SET text=?,digest=?,lookup=?,emb=NULL WHERE id=?",
+                  (text, digest, _lookup(row[0], text), cid))
+    elif set(body) == {"target"} and type(body["target"]) is int:
+        ids = [r[0] for r in c.execute("SELECT id FROM clips WHERE pinned=1 ORDER BY pin_order,id")]
+        if body["target"] not in ids:
+            raise PinConflict("The destination pin is no longer available.")
+        start, end = ids.index(cid), ids.index(body["target"])
+        ids.insert(end, ids.pop(start))
+        c.executemany("UPDATE clips SET pin_order=? WHERE id=?", enumerate(ids, 1))
+    else:
+        raise ValueError

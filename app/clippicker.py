@@ -80,7 +80,7 @@ def listing(reply, limit):
         app = " ".join(str(item.get("app") or "")[:40].split())
         title = text or ("Image" if item["kind"] == "image" else "Clipboard item")
         key = item.get("pin_key") or ""
-        key = key.lower() if isinstance(key, str) and re.fullmatch("[A-Za-z]", key) else ""
+        key = key.lower() if isinstance(key, str) and len(key) == 1 and key.lower() in "abcdefghijklmnopqrstuvwxyz[];',./-=\\" else ""
         prefix = (f"★ {key.upper()}  " if key else "★  ") if item["pinned"] else ""
         rows.append(Row(item["id"], prefix + title + ("  ·  " + app if app else ""), item["pinned"], key))
     return rows, reply["more"]
@@ -399,7 +399,8 @@ class Picker:
             self.act("plain", event.keycode - 0x31)
             return
         key = event.keysym.lower()
-        if not re.fullmatch("[a-z]", key) or "action" in self.tasks:
+        key = {186:";",187:"=",188:",",189:"-",190:".",191:"/",219:"[",220:"\\",221:"]",222:"'"}.get(event.keycode, key)
+        if len(key) != 1 or key not in "abcdefghijklmnopqrstuvwxyz[];',./-=\\" or "action" in self.tasks:
             return
         for i, row in enumerate(self.rows):
             if row.pinned and row.key == key:
