@@ -239,6 +239,28 @@ async function checkOverlayConversation(page, shot) {
   await el("#hubq").waitFor();
   await page.addScriptTag({path: axePath()});
   assert.equal(await focus(), "hubq");
+  // A retained WebView can focus Home before the panel owns the keyboard. Simulate the native response.
+  const keyboardShow = ticket => page.evaluate(keyboardTicket => {
+    fixture.receive({type:"show", view:"home", bg:"native", presentation:"overlay", keyboardTicket});
+    document.getElementById("hubq").blur();
+  }, ticket);
+  const keyboardReady = ticket => page.evaluate(ticket => fixture.receive({type:"keyboard-ready", ticket}), ticket);
+  await keyboardShow("one");
+  await keyboardShow("two");
+  await keyboardReady("one");
+  assert.notEqual(await focus(), "hubq");
+  await keyboardReady("two");
+  assert.equal(await focus(), "hubq");
+  await keyboardShow("three");
+  await el("#commandTrigger").focus();
+  await keyboardReady("three");
+  assert.equal(await focus(), "commandTrigger");
+  await keyboardShow("four");
+  await hide();
+  await keyboardReady("four");
+  assert.notEqual(await focus(), "hubq");
+  await home();
+  assert.equal(await focus(), "hubq");
   // Ask Capy uses the same toolbar as every other overlay page: history arrows and the page's name.
   assert.equal(await el("#workspaceTitle").isVisible(), true);
   assert.equal(await el("#workspaceTitle").textContent(), "Ask Capy");

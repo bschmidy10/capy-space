@@ -29,6 +29,18 @@ final class OverlayToggleTests: XCTestCase {
         }
     }
 
+    func testOverlayWaitsForNativeKeyboardOwnership() {
+        for flags in 0..<16 {
+            for timeout in [false, true] {
+                let decision = OverlayKeyboard.decide(active: flags & 1 != 0, frontmost: flags & 2 != 0,
+                    key: flags & 4 != 0, responder: flags & 8 != 0, switchedApps: false, timedOut: timeout)
+                XCTAssertEqual(decision, flags == 15 ? .reveal : timeout ? .cancel : .wait)
+            }
+        }
+        XCTAssertEqual(OverlayKeyboard.decide(active: true, frontmost: true, key: true, responder: true,
+                                               switchedApps: true, timedOut: false), .cancel)
+    }
+
     func testHiddenHubOpensOnTheRequestedPage() {
         XCTAssertEqual(OverlayToggle.decide(requested: nil, shown: false, onScreen: false, focused: false, currentView: nil),
                        .show("home"))

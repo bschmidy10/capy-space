@@ -60,3 +60,16 @@ public enum OverlayToggle: Equatable, Sendable {
         age >= 0 && age < (explained ? 5 : 30)
     }
 }
+
+/// Ordering a window above other apps doesn't route their keyboard input to it.
+/// Only the full overlay covers the previous editor. Docked panels can stay visible while another app is active.
+public enum OverlayKeyboard: Equatable, Sendable {
+    case reveal, wait, cancel
+
+    public static func decide(active: Bool, frontmost: Bool, key: Bool, responder: Bool,
+                              switchedApps: Bool, timedOut: Bool) -> Self {
+        if switchedApps { return .cancel }
+        if active && frontmost && key && responder { return .reveal }
+        return timedOut ? .cancel : .wait
+    }
+}

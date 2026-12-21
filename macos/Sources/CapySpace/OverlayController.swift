@@ -95,6 +95,7 @@ final class OverlayController: NSObject {
     private var loadGeneration = 0
     private var retryTimer: Timer?
     private var revealTimer: Timer?
+    private var keyTask: Task<Void, Never>?
     private var healthTask: Task<Void, Never>?
     private var probeNumber = 0
     private var recoveryDraft: String?
@@ -155,15 +156,11 @@ final class OverlayController: NSObject {
     var onVisibilityChange: (() -> Void)?
     /// On screen and in front: the overlay, the side panel (it floats over other apps), or the window while Capy is
     /// the active app.
-    var isOnScreen: Bool { isShown && panel.isVisible && (!workspace || NSApp.isActive) }
+    var isOnScreen: Bool { isShown && !awaitingReveal && panel.isVisible && (!workspace || NSApp.isActive) }
     /// On screen and taking the keyboard: the only time the Capy shortcut hides it.
     var isFocused: Bool { isOnScreen && NSApp.isActive && panel.isKeyWindow }
-    /// What a toggle treats as "Capy has you": focused, or the full-screen overlay up at all. It covers every other
-    /// window, so seeing it means it's in front, even when macOS didn't let the show take the keyboard (activation
-    /// is cooperative, and a show from the double-tap ⌘ event tap or the wake word can be refused). Counting only
-    /// the keyboard there made the first shortcut press merely "focus" an overlay you were looking at, and it took
-    /// a second press to close it.
-    var isInFront: Bool { isFocused || (presentation == .overlay && isOnScreen && !awaitingReveal) }
+    /// The same shortcut can cancel a pending open, including during the keyboard handoff.
+    var isInFront: Bool { isFocused || (presentation == .overlay && isShown) }
     /// The full-screen overlay sits just below the Dock and the menu bar, so when either is set to hide itself, it
     /// still slides in over Capy (the system's visible frame leaves them out when they stay put).
     private static let overlayLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) - 1)
@@ -211,6 +208,8 @@ final class OverlayController: NSObject {
         sideHandle.onReset = { [weak self] in self?.resetSidePanelWidth() }
 
         panel.title = "Capy Space"
+        panel.becomesKeyOnlyIfNeeded = false
+        panel.initialFirstResponder = webView
         panel.isFloatingPanel = true
         panel.level = Self.overlayLevel
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
@@ -273,12 +272,12 @@ final class OverlayController: NSObject {
         sendAppearance()
     }
 
-    /// A show that macOS didn't let take the keyboard (the wake word, a reply arriving later) never made Capy the
-    /// active app, so `appDidResignActive` can't fire. Treat another app coming forward as clicking away.
+    /// Don't reactivate Capy over an app the user deliberately switched to mid-handoff.
     @objc private func otherAppActivated(_ note: Notification) {
         let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-        guard presentation == .overlay, isShown, !awaitingReveal, !NSApp.isActive,
-              app?.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        guard presentation == .overlay, isShown, !NSApp.isActive, let app,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        if awaitingReveal, app.processIdentifier == previousApp?.processIdentifier { return }
         hide(restoreFocus: false)
     }
 
@@ -345,6 +344,7 @@ final class OverlayController: NSObject {
     /// Both the main shortcut and double-tap ⌘ use nil. Open Ask Capy when hidden, or
     /// focus or dismiss the current page without requesting the window chooser.
     func toggle(view: String? = nil) {
+        if awaitingReveal, view == nil || view == currentView { hide(restoreFocus: true); return }
         let decision = OverlayToggle.decide(requested: view, shown: isShown, onScreen: isOnScreen,
                                             focused: isInFront, currentView: currentView)
         if view == nil {
@@ -571,6 +571,13 @@ final class OverlayController: NSObject {
         awaitingReveal = true
         showGeneration += 1
         let generation = showGeneration
+        // Request activation inside the original shortcut, before the asynchronous trip through WebKit.
+        // Keep the old page invisible until both the show message and the keyboard handoff have completed.
+        if presentation == .overlay {
+            if view == "home" { message["keyboardTicket"] = String(generation) }
+            panel.alphaValue = 0
+            focus()
+        }
         // The page tints the native blur and switches to a solid background with Reduce Transparency.
         message["bg"] = "native"
         post(message) { [weak self] in
@@ -579,7 +586,10 @@ final class OverlayController: NSObject {
         }
         revealTimer?.invalidate()
         revealTimer = Timer.scheduledTimer(withTimeInterval: 0.16, repeats: false) { [weak self] _ in
-            Task { @MainActor in self?.reveal("timeout") }
+            Task { @MainActor in
+                guard let self, self.showGeneration == generation else { return }
+                self.reveal("timeout")
+            }
         }
         onVisibilityChange?()
     }
@@ -592,6 +602,8 @@ final class OverlayController: NSObject {
         guard isShown else { return }
         isShown = false
         compactBox = false
+        keyTask?.cancel()
+        keyTask = nil
         healthTask?.cancel()
         healthTask = nil
         probeNumber += 1
@@ -603,6 +615,7 @@ final class OverlayController: NSObject {
         revealTimer?.invalidate()
         if workspace { workspaceFrame = panel.frame }
         panel.orderOut(nil)
+        panel.alphaValue = 1
         post(["type": "hide"])
         onVisibilityChange?()
         if restoreFocus, NSApp.isActive {  // never leave the keyboard with an invisible window
@@ -618,10 +631,63 @@ final class OverlayController: NSObject {
 
     private func reveal(_ why: String) {
         revealTimer?.invalidate()
-        guard awaitingReveal, isShown, isReady else { return }
+        guard awaitingReveal, isShown, isReady, keyTask == nil else { return }
+        if presentation == .overlay {
+            let generation = showGeneration
+            keyTask = Task { @MainActor [weak self] in
+                // Activation and the key-window change can land on different run-loop passes.
+                let delays: [UInt64] = [0, 16, 40, 80, 160, 240]
+                for (index, delay) in delays.enumerated() {
+                    if delay > 0 {
+                        do { try await Task.sleep(nanoseconds: delay * 1_000_000) } catch { return }
+                    }
+                    guard let self, !Task.isCancelled, self.showGeneration == generation,
+                          self.isShown, self.awaitingReveal else { return }
+                    guard self.isReady else { self.hide(restoreFocus: true); return }
+                    if self.presentation != .overlay {
+                        self.focus()
+                        self.finishReveal(why)
+                        return
+                    }
+                    let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+                    let ours = front == ProcessInfo.processInfo.processIdentifier
+                    let changed = front != nil && !ours && front != self.previousApp?.processIdentifier
+                    let blocked = self.panel.attachedSheet != nil || NSApp.modalWindow != nil
+                    let decision = OverlayKeyboard.decide(active: NSApp.isActive, frontmost: ours,
+                        key: self.ownsKeyWindow, responder: self.webHasKeyboard,
+                        switchedApps: changed, timedOut: index == delays.count - 1)
+                    switch decision {
+                    case .reveal:
+                        self.finishReveal(why)
+                        return
+                    case .cancel:
+                        self.log("overlay keyboard handoff cancelled switched=\(changed) active=\(NSApp.isActive) key=\(self.ownsKeyWindow)")
+                        self.hide(restoreFocus: !changed && !blocked)
+                        return
+                    case .wait:
+                        // Don't dismiss a system sheet or keep fighting another app for activation.
+                        if !blocked && (index == 1 || index == 3 || (self.ownsKeyWindow && !self.webHasKeyboard)) {
+                            self.focus()
+                        }
+                    }
+                }
+            }
+        } else {
+            focus()
+            finishReveal(why)
+        }
+    }
+
+    private func finishReveal(_ why: String) {
+        keyTask = nil
         awaitingReveal = false
-        panel.orderFrontRegardless()
-        focus()
+        panel.alphaValue = 1
+        syncEscapeShortcut()
+        if presentation == .overlay {
+            log("overlay keyboard active=\(NSApp.isActive) key=\(ownsKeyWindow) web=\(webHasKeyboard)")
+            if currentView == "home" { post(["type": "keyboard-ready", "ticket": String(showGeneration)]) }
+        }
+        onVisibilityChange?()
         monitorContent()
         deliverSelection()
         if let start = warmShowStarted {
@@ -673,22 +739,25 @@ final class OverlayController: NSObject {
         }
     }
 
-    /// Brings the panel forward with the keyboard. macOS 14 activation is cooperative: a show from a key press gets
-    /// it at once; a show from elsewhere (the wake word, a reply that arrives later) may not, and then the panel is
-    /// still the key window as soon as Capy is activated (a click on it), and `otherAppActivated` hides it if
-    /// another app comes forward instead.
+    private var ownsKeyWindow: Bool { panel.isKeyWindow && NSApp.keyWindow === panel }
+
+    private var webHasKeyboard: Bool {
+        guard let view = panel.firstResponder as? NSView else { return false }
+        return view === webView || view.isDescendant(of: webView)
+    }
+
     private func focus() {
         if panel.isMiniaturized { panel.deminiaturize(nil) }
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
-        panel.makeFirstResponder(webView)
+        if !webHasKeyboard { panel.makeFirstResponder(webView) }
         syncEscapeShortcut()
     }
 
     /// Only while macOS refused activation. Once active, the WebView handles Escape,
     /// including input-method composition, and sheets keep their own cancel behavior.
     @objc private func syncEscapeShortcut() {
-        guard layout.needsEscapeShortcut(visible: isOnScreen && !awaitingReveal, active: NSApp.isActive) else {
+        guard layout.needsEscapeShortcut(visible: isShown && panel.isVisible, active: NSApp.isActive) else {
             escapeShortcut = nil
             return
         }
@@ -822,7 +891,7 @@ final class OverlayController: NSObject {
     // Clicking into another app hides the overlay, like Spotlight. Its own sheets and panels (file pickers, alerts)
     // keep the app active, so they don't count. The window and the docked side panel stay where they are.
     @objc private func appDidResignActive() {
-        if presentation == .overlay && isShown && !awaitingReveal { hide(restoreFocus: false) }
+        if presentation == .overlay && isShown { hide(restoreFocus: false) }
     }
 
     fileprivate func received(_ message: WKScriptMessage) {
@@ -861,12 +930,12 @@ final class OverlayController: NSObject {
         case "answer-start": onAnswer?(.started)
         case "answer-end": onAnswer?(.ended)
         case "composer-focused":
-            if isShown, measuringComposer, let start = warmShowStarted {
+            if isOnScreen, NSApp.isActive, ownsKeyWindow, webHasKeyboard, measuringComposer, let start = warmShowStarted {
                 let elapsed = (DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000
                 log("composer_focus_ms=\(elapsed)")
             }
         case "composer-ready":
-            if isShown, panel.isKeyWindow, measuringComposer, let start = warmShowStarted {
+            if isOnScreen, NSApp.isActive, ownsKeyWindow, webHasKeyboard, measuringComposer, let start = warmShowStarted {
                 measuringComposer = false
                 warmShowStarted = nil
                 let elapsed = (DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000
