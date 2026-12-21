@@ -599,6 +599,19 @@ body.overlay.mac-side-panel :is(#appNav, .content > header) {
 .home-hub .askbar .row { flex-wrap: nowrap; align-items: center; gap: 2px; margin-inline-start: auto; }
 .home-hub .askbar .composer-context { min-width: 38px; padding: 0; justify-content: center; }
 .home-hub .askbar .composer-context[hidden] { display: none; }
+.home-hub .askbar #hubPublicWeb { position: relative; border-radius: 50%; }
+.home-hub .askbar #hubPublicWeb .ico { color: var(--muted); }
+.home-hub .askbar #hubPublicWeb[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.home-hub .askbar #hubPublicWeb[aria-pressed="true"] .ico { color: var(--capy-accent-ink); }
+#hubPublicWeb[aria-pressed="true"]::after {
+  content: ""; position: absolute; right: 6px; top: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--capy-accent-ink);
+}
+#webConsent { max-width: min(26rem, 90vw); }
+#webConsent .row { justify-content: flex-end; }
+@media (max-width: 420px) {
+  #compactMode [data-mode-label] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .home-hub .askbar .row .btn.ib { min-width: 32px; width: 32px; }
+}
 
 /* Send becomes Stop while Capy answers. With nothing to send it stays focusable but reads as unavailable. */
 #main .home-hub .askbar .btn.go { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }

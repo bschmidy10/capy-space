@@ -101,7 +101,7 @@ function displayShield(policy) {
   $("#shieldPolicyHelp").textContent = confirmedShield === null
     ? T("Protection could not be verified. Check that Capy is running.")
     : confirmedShield
-      ? T("Cloud plugins send only the prompts you review and approve. General web lookups, nearby transfers, live translation and meeting transcription are paused.")
+      ? T("The globe in Ask Capy controls public web searches separately. Cloud plugins send only prompts you approve. Nearby transfers, live translation and meeting transcription are paused.")
       : T("Web lookups and nearby transfers are available. To send a custom question or image to a cloud model, review the exact request and approve it.");
 }
 
@@ -279,7 +279,10 @@ async function refreshStatus() {
     if (mode && s.hub_style && mode.value === mode.dataset.applied) {
       mode.value = mode.dataset.applied = s.hub_style;
     }
-    if (check === shieldCheckVersion) displayShield(s.shield);
+    if (check === shieldCheckVersion) {
+      displayShield(s.shield);
+      if (s.web_prefs) window.dispatchEvent(new CustomEvent("capy-web-preferences", {detail:s.web_prefs}));
+    }
     // Capy Space was updated while this window stayed open: reload it, unless a conversation is in progress
     window._uiv = window._uiv || s.ui_version;
     if (s.ui_version !== window._uiv && !(typeof hub !== "undefined" && hub.chat.length) && !document.querySelector("#localItemChip, #edstage, #cstatus .spinner, #shield-custom, #capy-plugins, #shieldSettings") && !$("#hubq")?.value) location.reload();

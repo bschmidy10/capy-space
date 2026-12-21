@@ -589,6 +589,7 @@ function renderMorePrefs(p, shortcuts) {
     <details class="pref-sub" id="prefs-web"><summary>${TH("Web answers")}</summary>
     <div class="prefs">
       ${tog("web_auto", T("Go online for live questions"), T("When Shield permits, Capy sends your question or lookup terms to a web service."))}
+      ${tog("shield_web", T("Allow public searches with Shield on"), T("Capy may send public questions or terms to approved search and data providers. Leave private details out. Attachments and temporary chats stay local. The globe beside Add current window controls this permission."))}
       <div class="pref"><div class="pref-copy"><label for="pref-web_home_city"><b>${TH("Home city")}</b></label><span class="muted" style="flex:1">${TH("For weather when you don't name a place")}</span></div>
         <input id="pref-web_home_city" data-pk="web_home_city" class="hkrec" style="width:220px" placeholder="e.g. Chicago, IL" value="${esc(p.web_home_city || "")}"></div>
       <div class="pref"><div class="pref-copy"><label for="pref-web_units"><b>${TH("Units")}</b></label><span class="muted" style="flex:1">${TH("Weather temperature and wind")}</span></div>

@@ -20,6 +20,9 @@ function route(q, priorWeb) {
   // Questions about Capy's access must never open a private source just to explain it.
   if (/^(?:(?:hey[, ]+)?capy[, ]+)?(?:what can you do with (?:my )?(?:files|documents|pdfs)|can you (?:see|read|look at) my screen(?: right now)?|are you (?:watching|looking at) my screen)[.?! ]*$/i.test(s.trim())) return "chat";
   if (BRIEF_RE.test(s) || PROMISE_RE.test(s)) return "chat";  // the morning briefing and promises (built by the server)
+  if (!/\b(?:my|mine|our|i|we|clipboard|screen|inbox|meetings?|attached|selected|private)\b/.test(s) &&
+      (/^(?:(?:hey[, ]+)?capy[, ]+)?(?:(?:can|could|would|will) you )?(?:please )?(?:search (?:the )?(?:web|internet|online)|web search|look (?:it |this |that )?up|check (?:the )?(?:web|internet)|google|browse (?:the )?(?:web|internet)|find (?:on the web|online))\b/.test(s.trim()) ||
+       /\b(?:stock|shares?|trading at|exchange rate|headlines?|service status|outages?|(?:latest|current|newest|new) (?:version|release|release notes|prices?|specs?))\b/.test(s))) return "chat";
   const meet = meetingRoute(s);
   if (meet) return meet;
   // a question about documents ("…according to the release notes?") beats a setting word like "uninstall"
@@ -168,7 +171,14 @@ async function doChat(msg) {
       if (ev.web) {  // the live data is here: show the cards right away, the AI's sentence follows
         msg.web = ev.web;
         const w = ev.web, n = (w.sources || []).length;
-        msg.via = w.research ? T("Web research") : WEB_LABEL[w.kind] || "Web";
+        msg.via = w.outcome === "source_disabled" ? T("Web off") :
+          w.outcome === "privacy_refusal" ? T("Kept local") :
+          w.outcome === "absent_evidence" ? T("Unverified") :
+          w.research ? T("Web research") : WEB_LABEL[w.kind] || "Web";
+        if (n && w.freshness && Number.isFinite(Date.parse(w.freshness))) {
+          const time = new Date(w.freshness).toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
+          msg.via += " · " + T("Checked {time}", {time});
+        }
         msg.html = w.research ? `<span class="spinner"></span>Writing the report from ${n} sources…` : null;
         paint(); watchLive(msg);
       } else if (ev.model_work || ev.grounding) {

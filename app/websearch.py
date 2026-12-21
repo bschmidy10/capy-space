@@ -17,7 +17,6 @@ websearch.<name> for everything (see moduleparts).
 """
 from __future__ import annotations
 
-import concurrent.futures as cf
 import hashlib
 import json
 import logging
@@ -30,6 +29,7 @@ from osenv import profile_root
 from urllib.parse import urlparse
 
 import moduleparts
+import publicweb
 import requests
 import shieldpolicy
 
@@ -39,7 +39,7 @@ DB_PATH = ROOT / "data" / "web.db"
 BROWSER = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; ARM64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36",
            "Accept-Language": "en-US,en;q=0.9"}
 BOT = {"User-Agent": "MyRecallAssistant/1.0 (personal desktop assistant; low volume)"}
-POOL = cf.ThreadPoolExecutor(16, thread_name_prefix="web")
+POOL = publicweb.SearchPool(16, thread_name_prefix="web")
 class _SearchSession(requests.Session):
     def send(self, request, **kwargs):
         with shieldpolicy.unprotected_operation():
@@ -161,6 +161,8 @@ def _budget(key: str, default: float) -> float:
 
 def fetch(url: str, params: dict | None = None, ttl: float = 0, as_json: bool = True, headers: dict | None = None,
           timeout: float = 4.0, disk: bool = False):
+    if publicweb.active():
+        return publicweb.fetch(url, params, as_json, timeout)
     shieldpolicy.require_unprotected()
     k = Store.key(url, params)
     if ttl:

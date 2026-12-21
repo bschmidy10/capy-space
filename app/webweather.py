@@ -38,8 +38,8 @@ _US_REGIONS = dict(zip(
 
 def geocode(name: str) -> dict | None:
     # Older region-qualified cache entries could silently point to a different state.
-    k = web.Store.key("geo.region" if "," in name else "geo", name.lower().strip())
-    hit = web.STORE.get(k, 90 * 86400, disk=True)
+    k = web.Store.key("geo.timezone", name.lower().strip())
+    hit = None if web.publicweb.active() else web.STORE.get(k, 90 * 86400, disk=True)
     if hit:
         return hit
     parts = [p.strip() for p in name.split(",")]
@@ -58,8 +58,9 @@ def geocode(name: str) -> dict | None:
         return None
     r = res[0]
     place = {"name": r["name"], "region": r.get("admin1") or "", "country": r.get("country_code") or "", "lat": r["latitude"],
-             "lon": r["longitude"]}
-    web.STORE.put(k, place, disk=True)
+             "lon": r["longitude"], "timezone": r.get("timezone")}
+    if not web.publicweb.active():
+        web.STORE.put(k, place, disk=True)
     return place
 
 
@@ -91,6 +92,8 @@ def weather(q: str, home: str = "", units: str = "us") -> dict | None:
         return {"need": "The weather feed doesn't provide historical observations for that question.",
                 "reason": "absent_evidence"}
     name = web.weather_place(q) or home
+    if not name and web.publicweb.active():
+        return {"need": "Which city should I check? Shield keeps your saved location private."}
     if not name:
         return {"cards": [], "text": "", "need": "Which city? (Tip: set your home city in Preferences → Web answers.)"}
     place = web.geocode(name)

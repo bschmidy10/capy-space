@@ -244,7 +244,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
             <div class="answer-modes" role="group" aria-labelledby="answerModeHeading">${modes.map(([v, label]) =>
               `<button type="button" data-answer-mode="${v}" aria-pressed="${hub.mode === v}">${icon(MODE_ICON[v] || "chat")}${esc(label || capyDestinationName(v))}</button>`).join("")}</div>
             <hr>
-            <button type="button" id="hubweb" class="${hub.web ? "on" : ""}" aria-pressed="${!!hub.web}" title="${TH("Request web sources when Shield permits")}">${icon("globe")} Use web sources</button>
+            <button type="button" id="hubweb" class="${hub.web ? "on" : ""}" aria-pressed="${!!hub.web}" title="${TH("Request web sources when Shield permits")}">${icon("search")} ${TH("Request sources for every answer")}</button>
             <button type="button" id="hubdeep" aria-pressed="${!!hub.deep}" ${window.capyReviewModelAvailable === false ? "hidden" : ""}>${icon("brain")} Deep think</button>
             <button type="button" id="hubspk" aria-pressed="${!!hub.speak}">${icon("speaker")} Read aloud</button>
             <button type="button" id="hubtalk">${icon("talk")} ${esc(capyDestinationName("talk"))}</button>
@@ -252,6 +252,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
           </div>
         </div>`}
         <div class="row">${localItem ? "" : `
+        <button class="btn ib composer-context" type="button" id="hubPublicWeb" disabled aria-label="${TH("Public web search")}" aria-pressed="false" aria-describedby="webModeHint">${icon("globe")}</button>
         <button class="btn ib composer-context" type="button" id="hubscr" aria-haspopup="dialog" aria-controls="windowContextReview" title="${TH("Add current window")}">${icon("screen")}<span class="sr-only">${TH("Add current window")}</span></button>
         <button class="btn ib" type="button" id="hubatt" aria-label="${TH("Attach an image")}" title="${TH("Attach an image (or paste one into the box)")}">${icon("attach")}</button>
         <input type="file" id="hubfile" accept="image/*" hidden>
@@ -263,7 +264,16 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     ${localItem || document.body.classList.contains("overlay") ? "" : `<nav class="home-shortcuts" aria-label="${TH("Quick access")}">
       ${["files", "meetings", "clipboard"].map(id => `<button type="button" data-home-destination="${id}">${icon(id)}${esc(capyDestinationName(id))}</button>`).join("")}
     </nav>`}</div>
-    ${localItem ? "" : `<dialog id="windowContextReview" aria-labelledby="windowContextTitle">
+    ${localItem ? "" : `<span id="webModeHint" class="sr-only"></span>
+      <dialog id="webConsent" aria-labelledby="webConsentTitle" aria-describedby="webConsentDetails">
+        <h2 id="webConsentTitle">${TH("Allow public web searches?")}</h2>
+        <p id="webConsentDetails">${TH("Shield stays on. For live questions and searches, Capy can send your question or search terms to approved search and data providers. Leave private details out of your question. Attached windows, images and temporary chats stay local.")}</p>
+        <div class="row">
+          <button type="button" class="btn" id="webCancel" autofocus>${TH("Cancel")}</button>
+          <button type="button" class="btn go" id="webAllow">${TH("Allow searches")}</button>
+        </div>
+      </dialog>
+      <dialog id="windowContextReview" aria-labelledby="windowContextTitle">
         <h2 id="windowContextTitle">${TH("Add current window")}</h2>
         <p id="windowContextStatus" role="status">${TH("Choose which window to include in your next question.")}</p>
         <p id="windowContextConsent" class="muted" hidden>${TH("Use this window for your next message?")}</p>
@@ -507,6 +517,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     $(".chat-title").textContent = homeTitle(value);
     q.placeholder = PLACEHOLDER[value] || DEFAULT_PLACEHOLDER;
     $("#answerOptions").hidePopover();
+    updateDraftSourcePolicy();
     syncSendButton();
     if (focusComposer) q.focus();
   };
@@ -515,6 +526,36 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     if (choice) selectMode(choice.dataset.answerMode);
   });
   $("#hubmic").addEventListener("click", micToggle);
+  const globe = $("#hubPublicWeb"), consent = $("#webConsent");
+  const saveWeb = async (shield, enable) => {
+    const key = shield === "on" ? "shield_web" : "web_auto";
+    globe.setAttribute("aria-busy", "true");
+    updateDraftSourcePolicy();
+    try {
+      if (enable && shield === "on" && !window.capyUnlocked) {
+        try { await requireUnlock(); } catch { return; }
+      }
+      if (!q.isConnected || $("#shieldIndicator")?.dataset.state !== shield) return;
+      const result = await api("/api/prefs/all", {[key]: enable});
+      if (result[key] !== enable) throw new Error(T("Could not change web access."));
+      if (hub.prefs) hub.prefs[key] = enable;
+      if (!enable) hub.web = false;
+    } catch (error) {
+      if (q.isConnected) reportError(error, attachmentStatus);
+    } finally {
+      globe.removeAttribute("aria-busy");
+      updateDraftSourcePolicy();
+      if (q.isConnected) q.focus();
+    }
+  };
+  globe.addEventListener("click", () => {
+    const shield = $("#shieldIndicator")?.dataset.state;
+    const enable = globe.getAttribute("aria-pressed") !== "true";
+    if (enable && shield === "on") showShellDialog(consent);
+    else saveWeb(shield, enable);
+  });
+  $("#webCancel").onclick = () => { consent.close(); q.focus(); };
+  $("#webAllow").onclick = () => { consent.close(); saveWeb("on", true); };
   $("#hubdeep").addEventListener("click", () => { hub.deep = !hub.deep; $("#hubdeep").setAttribute("aria-pressed", String(hub.deep)); });
   $("#hubweb").addEventListener("click", () => { hub.web = !hub.web; $("#hubweb").classList.toggle("on", hub.web); $("#hubweb").setAttribute("aria-pressed", String(hub.web)); updateDraftSourcePolicy(); $("#answerOptions").hidePopover(); q.focus(); });
   $("#hubtalk").addEventListener("click", () => showTalk());
@@ -595,19 +636,48 @@ function updateDraftSourcePolicy() {
   const status = $("#draftSourcePolicy");
   if (!status || $("#localItemChip")) return;
   const shield = $("#shieldIndicator")?.dataset.state || "unknown";
+  const globe = $("#hubPublicWeb"), force = $("#hubweb");
+  const local = hub.temporary || !!hub.image || $("#windowContextChip")?.dataset.state === "selected" ||
+    !["auto", "chat"].includes(hub.mode);
+  const ready = !!hub.prefs && (shield === "on" || shield === "off");
+  const allowed = ready && (shield === "on" ? hub.prefs.shield_web === true : hub.prefs.web_auto !== false);
+  if (globe) {
+    globe.disabled = !ready || local || globe.hasAttribute("aria-busy");
+    globe.setAttribute("aria-pressed", String(allowed && !local));
+    globe.title = local ? T("Web search unavailable for local answers") :
+      !ready ? T("Checking web access…") :
+      shield === "off" ? (allowed ? T("Automatic web answers on") : T("Automatic web answers off")) :
+      !allowed ? T("Public web search off · Turn on with Shield") :
+      hub.prefs.web_auto === false ? T("Public web search on · Ask explicitly to search") :
+      T("Public web search on · Turn off");
+    $("#webModeHint").textContent = globe.title;
+    force.disabled = globe.disabled || (shield === "on" && !allowed);
+    if (ready && !allowed && shield === "on") hub.web = false;
+    force.setAttribute("aria-pressed", String(!!hub.web));
+    force.classList.toggle("on", !!hub.web);
+  }
   let label = "On-device model";
   if (hub.temporary) label += ". Temporary chat";
   else if ($("#windowContextChip")?.dataset.state === "selected") label += ". Selected window included";
   else if ($("#windowContextChip")?.dataset.state === "suggested") label += ". Questions about the screen use the window shown";
   else if (shield === "unknown") label += ". Web access unverified";
-  else if (shield === "on") label += ". Shield restricts web lookups";
+  else if (local) label += ". Local sources only";
+  else if (shield === "on" && !allowed) label += ". Shield restricts web lookups";
+  else if (shield === "on") label += ". Shield on · Public search allowed";
   else if (hub.web) label += ". Web sources requested";
-  else label += ". Public lookups may use the web";
+  else label += allowed ? ". Public lookups may use the web" : ". Automatic web answers off";
   status.textContent = label;
   const menu = $("#answerSourcePolicy");
   if (menu) menu.textContent = label;
 }
 window.addEventListener("capy-shield-protection", updateDraftSourcePolicy);
+window.addEventListener("capy-web-preferences", event => {
+  if (!hub.prefs || $("#hubPublicWeb")?.hasAttribute("aria-busy")) return;
+  const {shield_web, web_auto} = event.detail;
+  if (shield_web === hub.prefs.shield_web && web_auto === hub.prefs.web_auto) return;
+  Object.assign(hub.prefs, {shield_web, web_auto});
+  updateDraftSourcePolicy();
+});
 
 // One button sends and stops. While a reply is on its way it reads Stop and ends that reply; with nothing to send it
 // stays focusable but reads as unavailable.

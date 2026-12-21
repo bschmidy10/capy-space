@@ -104,7 +104,10 @@ def about(question, cfg, *, temporary=False):
             return "Web search is off in temporary chat. I can work with text you paste here."
         import shieldpolicy
         if shieldpolicy.enabled():
-            return "Capy Shield is on, so I can't search the web. I can still work with text you paste here."
+            if cfg.get("shield_web") is True:
+                return ("Shield is on and public search is enabled. Try “Search the web for the latest macOS release”. "
+                        "I haven't tested your connection with this answer.")
+            return "Capy Shield is on. Turn on the globe beside Add current window to allow public searches."
         if not cfg.get("web_auto", True):
             return "Automatic web answers are off. I haven't checked a live source."
         return ("I can look up public information and show sources. I haven't tested your connection "

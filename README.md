@@ -13,7 +13,7 @@ with a Snapdragon X Elite. Reports from other machines are welcome.
 - **Screen history** ("what was that article about…?"): searchable snapshots of what you've seen (images encrypted), with
   apps, websites and private windows you choose excluded, and secrets (passwords, card numbers) blanked out
 - **Chat with Capy**: a local model on the GPU (Metal on a Mac), the NPU (Snapdragon) or the CPU, with web lookups
-  only for live questions (scores, news, weather), sending just the question
+  for live questions and explicit searches when you allow them
 - **Files**: find documents and photos by meaning ("the lease PDF", "beach sunset photo") and ask what's inside them
 - **Screenshots**: find a screenshot by the words in it ("the screenshot with the tracking number"). Capy reads new
   screenshots on the device and leaves recognized secrets out of what it stores. On by default on Windows; on a Mac,
@@ -178,8 +178,18 @@ answer. Nothing is uploaded anywhere else, and there is no telemetry. **Settings
 dashboard** shows what's being recorded, what's excluded, how much disk each part uses, and every web request Capy
 Shield allowed since Capy started.
 
-**Capy Shield is on after a fresh install.** Shield blocks general web answers and microphone or system-audio recording.
-Screen history and local features keep working.
+**Capy Shield is on after a fresh install.** Public web searches are off by default while Shield is on.
+Use the globe immediately left of **Add current window** in Ask Capy to allow them or turn them off.
+The same permission appears in **Settings → Web answers**. To search only when asked, turn off
+**Go online for live questions** and start a question with “Search the web for”. Try “Is GitHub down?”,
+“What time is it in Tokyo?” or “What's the weather in Chicago?”.
+
+With this permission, Capy may send the question or lookup terms to Bing, DuckDuckGo, Wikipedia, Google News,
+Open-Meteo, ESPN, Yahoo Finance, CoinGecko, Frankfurter or GitHub and Cloudflare status pages. Keep personal
+information out of search questions. Capy does not include your conversation, saved city, window contents or
+attachments in these requests. Temporary chat stays local. Search uses result excerpts and structured data.
+It does not follow arbitrary result links, send browser cookies or enable network access for desktop tools.
+Shield continues to block general web requests and microphone or system-audio recording.
 
 ### Let other AI apps search your memory
 

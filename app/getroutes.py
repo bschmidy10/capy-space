@@ -161,6 +161,7 @@ def get(h, c, u, qs, env, app):
                                "transparency_reduced": not transparency_enabled, "hub_style": env.cfg.get("hub_style", "overlay"),
                                "selfcheck": app.selfcheck_summary(), "nudges": list(__import__("briefing").NUDGES),
                                "lock": app.LOCK.status(env.cfg), "shield": shieldpolicy.status(),
+                               "web_prefs": {"web_auto": env.cfg.get("web_auto", True), "shield_web": env.cfg.get("shield_web") is True},
                                "pending_embeddings": pending, "disk_mb": round(size / 1e6, 1),
                                "review_model_available": app.review_model_available(),
                                "last_capture": env.state.last_capture, "skip_reason": env.state.last_skip_reason,
@@ -326,9 +327,11 @@ def get(h, c, u, qs, env, app):
                             "Cache-Control": "no-store"})
         if u.path == "/api/hub/prefs" and sys.platform == "darwin":
             return h._json({**app.mac_hotkey_report(env.cfg), **app.window_options(env.cfg),
+                            "web_auto": env.cfg.get("web_auto", True), "shield_web": env.cfg.get("shield_web") is True,
                             "briefing_auto": env.cfg.get("briefing_auto", True)})
         if u.path == "/api/hub/prefs":
             return h._json({**app.hotkey_report(env.cfg), **app.window_options(env.cfg),
+                            "web_auto": env.cfg.get("web_auto", True), "shield_web": env.cfg.get("shield_web") is True,
                             "briefing_auto": env.cfg.get("briefing_auto", True),
                                "helpers": {n: bool(p.poll() is None) for n, p in app.HELPERS.items()}})
         if u.path == "/api/export/targets":  # where the hub's Export menus can send things in one step

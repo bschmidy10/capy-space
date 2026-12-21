@@ -21,6 +21,9 @@ class AskCapyHomeTests(unittest.TestCase):
                              env=self.runtime.env, capture_output=True, encoding="utf-8", timeout=60)
         self.assertEqual(run.returncode, 0, run.stderr)
 
+    def test_public_search_globe_placement_permission_and_focus(self):
+        self.exercise("globe")
+
     def test_search_meeting_prep_and_evidence(self):
         self.exercise("assist")
 

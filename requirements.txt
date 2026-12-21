@@ -40,6 +40,7 @@ sympy==1.14.0
 truststore==0.10.5
 typing-inspection==0.4.5
 typing_extensions==4.16.0
+tzdata==2026.6; sys_platform == "win32"
 urllib3==2.8.0
 winrt-runtime==4.2.1; sys_platform == "win32"
 winrt-Windows.Devices.Radios==4!10.0.28000.2957; sys_platform == "win32"

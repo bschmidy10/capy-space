@@ -64,6 +64,7 @@ import trustedlocal
 import shieldlocal
 import shieldpolicy
 import capyguide
+import publicweb
 import power
 import capyplatform
 import screenshots
@@ -164,6 +165,7 @@ DEFAULT_CONFIG = {
     "hub_style": "overlay",               # full-screen glass, active cursor companion, or classic window
     "density": "comfortable",             # "comfortable" or "compact" rows, toolbars and margins
     "text_size": "standard",              # answer text: "standard", "large" or "larger"
+    "shield_web": False,                 # Separate public-only search permission while Shield is on.
     "web_auto": True,                     # go online by itself for live questions (scores, news, weather, markets...)
     "web_home_city": "",                  # weather when no city is named
     "web_units": "us",                    # "us" (°F, mph) or "metric"
@@ -276,7 +278,7 @@ def load_config() -> dict:
         if not isinstance(saved, dict):
             raise ValueError("Settings must be an object")
         for key in ("exclude_private", "redact_secrets", "screen_aware", "fileindex", "screenshot_search", "clipboard_history",
-                    "wake_word", "activity_quiet_hours", "lock_with_hello"):
+                    "wake_word", "activity_quiet_hours", "lock_with_hello", "shield_web"):
             if key in saved and type(saved[key]) is not bool:
                 raise ValueError(f"Invalid privacy setting: {key}")
         for key in ("exclude_processes", "exclude_title_keywords", "exclude_sites", "files_roots"):
@@ -1711,6 +1713,8 @@ _DOCS = (r"\b(files?|documents?|docs?|pdfs?|notes|lease|contract|polic(y|ies)|ma
 
 
 def quick_private_route(q):
+    if publicweb.preferred_route(q):
+        return None
     if re.search(_Q, q, re.I) and re.search(_DOCS, q, re.I):
         return "files"
     if re.search(r"\b(my (?:screen|history|clipboard|meetings?|inbox|emails?|messages?)|what did i|when did i|i saw)\b", q, re.I):
@@ -1724,6 +1728,8 @@ def quick_private_route(q):
 def quick_route(q: str, previous=None, allow_web=True) -> str:
     """Same idea as the hub's Auto mode (hub.js route()), for the mini bar."""
     s = q.lower().strip()
+    if publicweb.preferred_route(q):
+        return "web"
     if re.search(r"\b(meeting|meetings|call|standup|sync)\b", s) and re.search(r"\b(what|who|when|decide\w*|agree\w*|action items?|summar\w*|said|recap)\b", s):
         return "meeting"
     if re.search(_Q, s) and re.search(_DOCS, s):
@@ -1744,6 +1750,8 @@ def quick_route(q: str, previous=None, allow_web=True) -> str:
         return "recall"
     try:
         import websearch
+        if shieldpolicy.enabled():
+            return "web" if websearch.live_public_kind(q) or publicweb.public_kind(q, websearch) else "chat"
         if allow_web and websearch.classify(q):  # scores, weather, news, markets, anything live: answered from the web
             return "web"
     except Exception:
@@ -2717,7 +2725,7 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "lock_with_hello": (bool, None, None), "lock_minutes": (int, 0, 240),
     "meetings_detect_browsers": (bool, None, None), "meetings_speakers": (bool, None, None), "meetings_calendar": (bool, None, None), "dnd": (bool, None, None), "theme": (str, None, None), "hub_style": (str, None, None),
     "density": (str, None, None), "text_size": (str, None, None),
-    "web_auto": (bool, None, None), "web_home_city": (str, None, None), "web_units": (str, None, None),
+    "shield_web": (bool, None, None), "web_auto": (bool, None, None), "web_home_city": (str, None, None), "web_units": (str, None, None),
     "web_teams": (list, None, None), "web_topics": (list, None, None), "web_brave_key": (str, None, None),
     "sim_auto": (bool, None, None), "sim_proposer": (str, None, None), "sim_mode": (str, None, None),
     "capy_memory": (bool, None, None), "capy_learn": (bool, None, None),
@@ -2797,6 +2805,8 @@ def _apply_prefs(cfg, body):
         if k not in body:
             continue
         v = body[k]
+        if k == "shield_web" and type(v) is not bool:
+            continue
         if k == "lock_minutes" and (not re.fullmatch(r"[0-9]{1,3}", str(v)) or int(v) > 240):
             continue  # Only an explicit zero selects a session-length grant.
         if typ is int:
