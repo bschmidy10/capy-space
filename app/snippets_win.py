@@ -389,7 +389,14 @@ def ask_fields(name: str, asks: list[dict]) -> dict | None:  # pragma: no cover 
     canvas.grid(row=0, column=0)
     frame = ttk.Frame(canvas, padding=14)
     canvas.create_window(0, 0, window=frame, anchor="nw")
-    widgets, readers, result = {}, {}, {"values": None}
+    from collections.abc import Callable
+    from functools import partial
+
+    def read_date(parts):
+        return snippets.valid_date("-".join(w.get() for w in parts))
+
+    readers: dict[str, Callable[[], str]] = {}
+    widgets, result = {}, {"values": None}
     toggles = []
     for row, ask in enumerate(asks[:12]):
         ttk.Label(frame, text=ask["name"]).grid(row=row, column=0, sticky="w", padx=(0, 10), pady=3)
@@ -400,7 +407,7 @@ def ask_fields(name: str, asks: list[dict]) -> dict | None:  # pragma: no cover 
             text = tk.Text(frame, width=36, height=4, wrap="word")
             text.insert("1.0", value)
             widget = text
-            readers[key] = lambda w=text: w.get("1.0", "end-1c")
+            readers[key] = partial(text.get, "1.0", "end-1c")
         elif ask.get("kind") == "optional":
             flag = tk.StringVar(root, value=value)
             toggles.append(flag)
@@ -414,7 +421,7 @@ def ask_fields(name: str, asks: list[dict]) -> dict | None:  # pragma: no cover 
                 spin.set(v)
                 spin.pack(side="left", padx=2)
                 parts.append(spin)
-            readers[key] = lambda p=parts: snippets.valid_date("-".join(w.get() for w in p))
+            readers[key] = partial(read_date, parts)
         elif "options" in ask:
             widget = ttk.Combobox(frame, values=ask["options"], state="readonly", width=34)
             widget.current(0)
