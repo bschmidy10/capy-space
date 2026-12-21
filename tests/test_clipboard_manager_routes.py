@@ -249,7 +249,14 @@ class ClipboardManagerTests(unittest.TestCase):
             self.state.ignore_clipboard_notification.return_value = True
             self.assertTrue(watcher.ignore_next())
             watcher.on_text("Ignored")
-        self.assertEqual([r["text"] for r in self.request("GET","clips/manager")[1]["items"]],["Allowed fixture"])
+        # Wait for the real worker to close its SQLite handle before Windows removes the fixture.
+        import clipocr
+        with patch.object(mr, "ocr", return_value="") as reader:
+            items = self.request("GET", "clips/manager")[1]["items"]
+            self.assertTrue(clipocr._worker.acquire(timeout=10))
+            clipocr._worker.release()
+            reader.assert_called_once()
+        self.assertEqual([r["text"] for r in items], ["Allowed fixture"])
 
     def test_image_capture_without_files_or_formatting_and_private_status(self):
         self.cfg.update(clipboard_media=False, clipboard_images=True)

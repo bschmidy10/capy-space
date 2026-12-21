@@ -252,7 +252,7 @@ function showClipboard(q = "", focus = null) {
         <button class="btn sm" data-save-key>Set shortcut</button></div>
         ${row.kind === "text" ? '<label>Pin text<textarea data-edit-pin rows="5" maxlength="20000" spellcheck="false"></textarea></label><button class="btn sm" data-save-pin>Save text</button>' : ""}
       </div></details>` : ""}
-      ${row.kind === "text" && row.text ? `<details class="cl-actions"><summary>${TH("AI actions")}</summary><div class="cl-action-body">
+      ${row.kind === "text" && row.text ? `<details class="cl-actions cl-ai-tools"><summary>${TH("AI actions")}</summary><div class="cl-action-body">
         ${CLIP_ACTS.map(([a,l]) => `<button class="btn sm" data-act="${a}">${l}</button>`).join("")}
         <label>${TH("Translate to")} <select id="cllang">${["English","Spanish","French","German","Italian","Portuguese","Japanese","Chinese","Korean"].map(l => `<option>${l}</option>`).join("")}</select></label>
         </div></details><div class="clipout" aria-label="${TH("Action result")}"></div>` : ""}`;
