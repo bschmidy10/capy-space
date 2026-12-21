@@ -331,9 +331,17 @@ class Watcher:  # pragma: no cover - needs a Windows desktop
     def _expand(self, trigger, fg):
         if not self._safe(fg):
             return
-        reply = self.hub("/api/snippets/expand", {"trigger": trigger}, timeout=5)
+        import capyplatform
+        target = capyplatform.current().capture.foreground_window() or {}
+        if target.get("hwnd") != fg:
+            return
+        app = target.get("app") or ""
+        request = {"trigger": trigger, "applications": [app, Path(app).stem]}
+        reply = self.hub("/api/snippets/expand", request, timeout=5)
         erased = False
         if reply.get("status") == "fields":
+            if not self._safe(fg):
+                return
             self._send(key_events(erase_count(trigger), "", 0))
             erased = True
             values = ask_fields(reply.get("name") or trigger, reply.get("fields") or [])
@@ -343,7 +351,7 @@ class Watcher:  # pragma: no cover - needs a Windows desktop
                 if self._safe(fg):
                     self._send(key_events(0, trigger, 0))  # cancelled: put the trigger back
                 return
-            reply = self.hub("/api/snippets/expand", {"trigger": trigger, "values": values}, timeout=120)
+            reply = self.hub("/api/snippets/expand", dict(request, values=values), timeout=120)
         elif reply.get("status") == "error":
             self.user32.MessageBeep(0x30)
             return
