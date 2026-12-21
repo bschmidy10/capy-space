@@ -91,11 +91,13 @@ public struct SnippetField: Equatable {
     public let name: String
     public let defaultValue: String
     public let options: [String]?
+    public let kind: String
 
-    public init(name: String, defaultValue: String = "", options: [String]? = nil) {
+    public init(name: String, defaultValue: String = "", options: [String]? = nil, kind: String = "field") {
         self.name = name
         self.defaultValue = defaultValue
         self.options = options
+        self.kind = kind
     }
 
     public static func parse(_ reply: [String: Any]) -> [SnippetField] {
@@ -105,7 +107,8 @@ public struct SnippetField: Equatable {
             if let options = item["options"] as? [String], options.count >= 2 {
                 return SnippetField(name: name, options: options)
             }
-            return SnippetField(name: name, defaultValue: item["default"] as? String ?? "")
+            return SnippetField(name: name, defaultValue: item["default"] as? String ?? "",
+                                kind: item["kind"] as? String ?? "field")
         }
     }
 }

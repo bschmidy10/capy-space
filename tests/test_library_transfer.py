@@ -51,6 +51,56 @@ class Exchange(unittest.TestCase):
         self.assertEqual(moves.add_clips(db, rows, lambda: None, bytes), 0)
         self.assertTrue(clipstore.page(db)["items"][0]["pinned"])
 
+    def test_explicit_team_totals_and_groups(self):
+        from unittest.mock import patch
+        policy = self.enterContext(patch.object(sync.shieldpolicy, "_state", return_value=(False, "fixture")))
+        publisher, reader = self.root / "a", self.root / "b"
+        publisher.mkdir()
+        reader.mkdir()
+        a, b = [dict(DATA=home, encrypt=bytes, decrypt=bytes, grant_id=lambda: b"ok") for home in (publisher, reader)]
+        left, right = snippets.Store(publisher), snippets.Store(reader)
+        options = dict(action="connect", folder=str(self.folder), phrase="shared test passphrase",
+                       selected=[], groups=["Service"], mode="publish")
+        group = {"name":"Service", "prefix":"/"}
+        left.save(dict(trigger="job", body="Private template text", group=group))
+        left.save(dict(trigger="private", body="Never share this"))
+        self.assertEqual(sync.handle(a, left, options)["published"], 1)
+        left.save(dict(trigger="quote", body="{optional:Tax}Tax{end}", group=group))
+        self.assertEqual(sync.handle(a, left, {"action":"sync"})["published"], 1)
+        self.assertEqual(sync.handle(b, right, dict(options, mode="receive"))["received"], 2)
+        self.assertFalse(any(s["enabled"] for s in right.load()["snippets"] if s["trigger"] in ("job","quote")))
+        self.assertNotIn("private", [s["trigger"] for s in right.load()["snippets"]])
+        left.note_use("job", 23)
+        left.note_use("private", 500)
+        path = self.folder/"Capy-Usage.capy"
+        self.assertFalse(path.exists())
+        self.assertEqual(sync.handle(a, left, {"action":"totals"})["devices"], 0)
+        self.assertFalse(path.exists())
+        report = sync.handle(a, left, {"action":"share-totals"})
+        self.assertEqual(report, dict(devices=1, shared=True, expansions=1, characters=20))
+        self.assertNotIn(b"Service", path.read_bytes())
+        self.assertNotIn(b"Private template text", path.read_bytes())
+        self.assertEqual(sync.handle(a, left, {"action":"share-totals"}), report)
+        self.assertEqual(sync.handle(b, right, {"action":"totals"}), dict(report, shared=False))
+        with self.assertRaises(ValueError):
+            sync.handle(b, right, {"action":"share-totals"})
+        before = path.read_bytes()
+        with self.assertRaises(PermissionError):
+            sync.handle(dict(a, grant_id=lambda:None), left, {"action":"remove-totals"})
+        self.assertEqual(path.read_bytes(), before)
+        policy.return_value = (True, "locked")
+        with self.assertRaises(PermissionError):
+            sync.handle(a, left, {"action":"share-totals"})
+        self.assertEqual(path.read_bytes(), before)
+        policy.return_value = (False, "fixture")
+        self.assertEqual(sync.handle(a, left, {"action":"remove-totals"})["devices"], 0)
+        with self.assertRaises(ValueError):
+            sync.handle(a, left, dict(options, groups=["unknown"]))
+        path.write_bytes(b"invalid")
+        with self.assertRaises(ValueError):
+            sync.handle(a, left, {"action":"share-totals"})
+        self.assertEqual(path.read_bytes(), b"invalid")
+
     def test_two_profiles_and_conflicts(self):
         def setup(name):
             home = self.root / name

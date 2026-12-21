@@ -14,6 +14,24 @@ class AdvancedSnippets(unittest.TestCase):
         self.addCleanup(root.cleanup)
         self.box = snippets.Store(Path(root.name))
 
+    def test_optional_multiline_and_date(self):
+        body = "{pickdate:Due}{optional:Details}\n{multiline:Notes=Check order}\n{end}"
+        self.box.save(dict(trigger=";task", body=body))
+        now = datetime.datetime(2026, 12, 20)
+        asks = snippets.expand(self.box, ";task", now=now)["fields"]
+        self.assertEqual([a["kind"] for a in asks], ["pickdate", "optional", "multiline"])
+        self.assertEqual(snippets.expand(self.box, ";task", {}, now=now)["text"], "2026-12-20")
+        values = dict(Details="yes", Due="2028-02-29", Notes="Line 1\nLine 2")
+        self.assertEqual(snippets.expand(self.box, ";task", values)["text"], "2028-02-29\nLine 1\nLine 2\n")
+        self.assertEqual(snippets.render("{optional:Extra=yes}x{end}")["text"], "x")
+        self.assertFalse(snippets.needs_clipboard({"body":body, "kind":"ai"}))
+        with self.assertRaises(snippets.SnippetError):
+            snippets.render(body, {"Due":"2026-02-29"})
+        for invalid in ("{optional:Extra}", "{pickdate:Due=Friday}", "{field:A}{optional:A}x{end}",
+                        "".join("{field:x%d}" % i for i in range(13))):
+            with self.assertRaises(snippets.SnippetError):
+                snippets.fields(invalid)
+
     def test_group_shortcuts_and_scope(self):
         rule = dict(name="Sales", prefix="/", mode="only", apps=["Mail", "com.edit.app"], delimiters=" ,")
         self.box.save(dict(trigger="hi", group=rule, body="Welcome", formatted=True))

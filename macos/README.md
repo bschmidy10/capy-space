@@ -214,6 +214,14 @@ Cropping, resizing, masking and combining images flatten previous marks. Undo ca
 
 Under Snippets, open Group and expansion rules. Choose a name, then set a shared prefix, app list, punctuation or Space. Without a delimiter the shortcut expands immediately. App names match exactly ignoring case. You can also enter Mac bundle identifiers and Windows executable names. If the target cannot be identified, restricted groups stay inactive. Includes use the original trigger and respect the included group's app restrictions. Saving changes to a group's rules updates its members. Avoid shortcuts that begin with another complete shortcut. The Mac picker uses `;;` unless a shortcut starts that way.
 
+### Forms and team libraries
+
+Use `{multiline:Description}`, `{pickdate:Due}`, or `{optional:Signature}Best regards{end}` to request a longer answer, insert a local calendar date as YYYY-MM-DD, or include text when a checkbox is selected. Use `{optional:Signature=yes}` for a checked default. Forms allow 12 distinct prompts.
+
+Use a separate shared folder and passphrase for each team. Readers receive copies, publishers send selected templates and contributors sync both ways. The folder provider enforces write access. Set readers to read-only there. Selecting a group also selects future members. Incoming templates and updates stay disabled for review. Removing a selection stops publishing it, leaving existing shared copies in place.
+
+Local statistics count prepared expansions, including cancellations after preparation. Sharing totals is a separate manual action available to writers. Each snapshot replaces this device's entry in the encrypted Capy-Usage.capy file. It includes a random device ID and two lifetime counts for templates that still match the connected library. Remove your totals before disconnecting to clear that entry. Folder providers may retain previous file versions.
+
 ## Build
 
 The app needs Xcode 15 or later or a compatible Command Line Tools installation to build. Running `swift test`

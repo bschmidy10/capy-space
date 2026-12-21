@@ -300,26 +300,71 @@ final class SnippetExpander {
         stack.alignment = .leading
         stack.spacing = 6
         var readers: [(String, () -> String)] = []
+        var firstControl: NSView?
+        let iso = DateFormatter()
+        iso.locale = Locale(identifier: "en_US_POSIX")
+        iso.calendar = Calendar(identifier: .gregorian)
+        iso.dateFormat = "yyyy-MM-dd"
         for field in fields {
+            if field.kind == "optional" {
+                let toggle = NSButton(checkboxWithTitle: field.name, target: nil, action: nil)
+                toggle.state = field.defaultValue == "yes" ? .on : .off
+                stack.addArrangedSubview(toggle)
+                readers.append((field.name, { toggle.state == .on ? "yes" : "no" }))
+                firstControl = firstControl ?? toggle
+                continue
+            }
             let label = NSTextField(labelWithString: field.name)
             stack.addArrangedSubview(label)
-            if let options = field.options {
+            if field.kind == "multiline" {
+                let scroll = NSTextView.scrollableTextView()
+                guard let editor = scroll.documentView as? NSTextView else { return nil }
+                editor.isRichText = false
+                editor.isAutomaticQuoteSubstitutionEnabled = false
+                editor.string = field.defaultValue
+                editor.setAccessibilityLabel(field.name)
+                scroll.borderType = .bezelBorder
+                scroll.widthAnchor.constraint(equalToConstant: 312).isActive = true
+                scroll.heightAnchor.constraint(equalToConstant: 82).isActive = true
+                stack.addArrangedSubview(scroll)
+                readers.append((field.name, { editor.string }))
+                firstControl = firstControl ?? editor
+            } else if field.kind == "pickdate" {
+                let date = NSDatePicker()
+                date.datePickerStyle = .textFieldAndStepper
+                date.datePickerElements = .yearMonthDay
+                date.dateValue = iso.date(from: field.defaultValue) ?? Date()
+                date.setAccessibilityLabel(field.name)
+                stack.addArrangedSubview(date)
+                readers.append((field.name, { iso.string(from: date.dateValue) }))
+                firstControl = firstControl ?? date
+            } else if let options = field.options {
                 let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 280, height: 26), pullsDown: false)
                 popup.addItems(withTitles: options)
+                firstControl = firstControl ?? popup
                 stack.addArrangedSubview(popup)
                 readers.append((field.name, { popup.titleOfSelectedItem ?? options[0] }))
             } else {
                 let input = NSTextField(string: field.defaultValue)
+                firstControl = firstControl ?? input
                 input.frame = NSRect(x: 0, y: 0, width: 280, height: 24)
                 input.widthAnchor.constraint(equalToConstant: 280).isActive = true
                 stack.addArrangedSubview(input)
                 readers.append((field.name, { input.stringValue }))
             }
         }
-        stack.frame = NSRect(x: 0, y: 0, width: 280, height: max(30, fields.count * 52))
-        alert.accessoryView = stack
+        stack.frame = NSRect(x: 0, y: 0, width: 316, height: max(36, stack.fittingSize.height))
+        if stack.frame.height > 340 {
+            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 338, height: 340))
+            scroll.hasVerticalScroller = true
+            scroll.documentView = stack
+            stack.scrollToVisible(NSRect(x: 0, y: stack.isFlipped ? 0 : stack.bounds.maxY - 1, width: 1, height: 1))
+            alert.accessoryView = scroll
+        } else {
+            alert.accessoryView = stack
+        }
         NSApp.activate(ignoringOtherApps: true)
-        alert.window.initialFirstResponder = stack.arrangedSubviews.dropFirst().first
+        alert.window.initialFirstResponder = firstControl
         guard alert.runModal() == .alertFirstButtonReturn else { return nil }
         return Dictionary(readers.map { ($0.0, $0.1()) }, uniquingKeysWith: { first, _ in first })
     }
