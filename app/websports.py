@@ -22,7 +22,7 @@ __all__ = ["ESPN", "LEAGUES", "LEAGUE_WORDS", "SCORES_WORDS", "SOCCER", "SPORTY"
            "_player_in", "_player_line", "_result_line", "_safe_search", "_sides", "_sports_answer", "_teams_lock",
            "_vs", "_when_phrase", "dated_score_evidence", "find_teams", "game_box", "game_facts", "game_line",
            "kind_words", "live_games", "player_search", "render", "scoreboard", "sports", "sports_answer",
-           "sports_facts", "sports_intent", "team_games", "team_index", "team_info", "templated", "verified_score",
+           "sports_facts", "sports_intent", "scheduled_game", "team_games", "team_index", "team_info", "templated", "verified_score",
            "weather_intent"]
 
 
@@ -603,6 +603,46 @@ def verified_score(game, team):
         return False
 
 
+def scheduled_game(q, team, games):
+    """Only answer from a scheduled fixture for the resolved team, in the device time zone."""
+    home_only = bool(re.search(r"\bhome game\b", q, re.I))
+    game = games.get("next")
+    if home_only and game and str((game.get("home") or {}).get("id")) != str(team["id"]):
+        game = games.get("next_home")
+    missing = {"need": "I couldn't verify the next scheduled game for " + team["name"] + " on ESPN.",
+               "reason": "absent_evidence", "team": team}
+    if (not game or game.get("state") != "pre" or game.get("conflict") or not game.get("date")
+            or game.get("league") != team["league"] or re.search(r"cancel|postpon|suspend", game.get("detail") or "", re.I)):
+        return missing
+    try:
+        start = web._local(game["date"])
+    except (TypeError, ValueError):
+        return missing
+    now = datetime.now().astimezone()
+    home, away = game.get("home") or {}, game.get("away") or {}
+    if (start < now or not home.get("id") or not away.get("id") or home["id"] == away["id"]
+            or str(team["id"]) not in (str(home["id"]), str(away["id"]))):
+        return missing
+    host = str(team["id"]) == str(home["id"])
+    if home_only and not host:
+        return missing
+    other = away if host else home
+    opponent = other.get("full") or other.get("name")
+    if not opponent:
+        return missing
+    requested = re.search(r"\b(today|tonight|tomorrow)\b", q, re.I)
+    day = now.date() + timedelta(days=int(bool(requested and requested[1].lower() == "tomorrow")))
+    if requested and day != start.date():
+        return dict(missing, need=f"I couldn't confirm a game {requested[1].lower()} for {team['name']}.")
+    date = f"{start:%A, %b} {start.day}"
+    clock = " (time TBD)" if re.search(r"\btbd\b", game.get("detail") or "", re.I) else " at " + start.strftime("%I:%M %p %Z").lstrip("0")
+    answer = f"{team['name']} {'vs.' if host else 'at'} {opponent} on {date}{clock}."
+    if game.get("tv"):
+        answer += f" Watch on {game['tv']}."
+    return {"answer": answer, "text": answer, "intent": "next", "team": team,
+            "cards": [{"type": "scores", "title": team["name"], "games": [game]}]}
+
+
 def sports(q: str) -> dict | None:
     s = q.lower()
     hint = next((lg for p, lg in LEAGUE_WORDS if re.search(p, s)), None)
@@ -630,6 +670,9 @@ def sports(q: str) -> dict | None:
             return dict(current, text=current["answer"], facts={"team": picked[0]["name"], "record": current.get("record")})
         results = list(zip(picked, web.POOL.map(web.team_games, picked)))
         t, g = results[0]
+        if len(picked) == 1 and intent.get("name") == "next" and not re.search(r"\b(?:score|result|won|win|lose)\b", s) and re.search(
+                r"\b(?:next|tonight|tomorrow|today|what time|when (?:do|does))\b", q, re.I):
+            return web.scheduled_game(q, t, g)
         focus = None
         if len(picked) == 2:  # a matchup: the game between these two teams
             other = str(picked[1]["id"])

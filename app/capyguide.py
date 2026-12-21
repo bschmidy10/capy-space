@@ -32,7 +32,81 @@ def unlock_name():
 
 
 def local_answer(question, cfg, *, temporary=False):
-    return about(question, cfg, temporary=temporary) or calculation(question)
+    answer = about(question, cfg, temporary=temporary) or everyday(question) or calculation(question)
+    if answer or not isinstance(question, str):
+        return answer
+    import dining
+    lookup = dining.request(question)
+    if lookup and temporary:
+        return "Temporary chat can’t look up restaurant listings. Use a regular chat to search, or share options to compare here."
+    return dining.clarify() if lookup and not lookup["city"] else ""
+
+
+def everyday(question, now=None):
+    """Exact local answers for the clock, calendar and tips. Never interpret user code."""
+    from datetime import date, datetime, timedelta
+    from decimal import Decimal, ROUND_HALF_UP
+    if not isinstance(question, str) or len(question) > 150:
+        return ""
+    q = " ".join(question.casefold().replace("’", "'").split()).strip(" .!?")
+    q = re.sub(r"^(?:hey[, ]+)?(?:capy[, ]+)?(?:please )?(?:(?:can|could) you (?:tell me )?|tell me )?", "", q)
+    now = now or datetime.now().astimezone()
+    today = now.date()
+
+    def label(d):
+        return f"{d:%A, %B} {d.day}, {d.year}"
+
+    if re.fullmatch(r"(?:(?:what(?:'s| is) (?:the )?|what )?(?:local |current )?time(?: is it)?(?: right now| now| here)?|what time is it right now)", q):
+        return f"It’s {now:%I:%M %p %Z} on {label(today)}.".replace("It’s 0", "It’s ")
+    if re.fullmatch(r"(?:what(?:'s| is) (?:the )?)?(?:today's (?:date|day)|(?:current )?date(?: today)?|"
+                    r"day (?:of the week )?is it(?: today)?)|what (?:day|date)(?: of the week)? is (?:it|today)(?: today)?|"
+                    r"what(?:'s| is) today|what(?:'s| is) the day today", q):
+        return f"Today is {label(today)}."
+    relative = re.fullmatch(r"what (?:date|day)(?: of the week)? (?:is|was|will it be) (tomorrow|yesterday|(?:in )?\d{1,4} days?(?: from (?:now|today)| ago)?)", q)
+    if relative:
+        delta = relative[1]
+        days = 1 if delta == "tomorrow" else -1 if delta == "yesterday" else int(re.search(r"\d+", delta)[0]) * (-1 if "ago" in delta else 1)
+        return label(today + timedelta(days=days)) + "."
+    countdown = re.fullmatch(r"(?:how many days (?:left )?(?:until|till|to)|days (?:until|till|to)|how long (?:until|till)) (.+)", q)
+    if countdown:
+        names = {"christmas": (12, 25), "christmas day": (12, 25), "christmas eve": (12, 24),
+                 "new year's day": (1, 1), "new year": (1, 1), "new year's eve": (12, 31),
+                 "halloween": (10, 31), "valentine's day": (2, 14), "independence day": (7, 4)}
+        text = countdown[1]
+        pair = names.get(text)
+        year = None
+        if not pair:
+            clean = re.sub(r"(?<=\d)(?:st|nd|rd|th)\b|,", "", text)
+            for pattern in ("%B %d %Y", "%b %d %Y", "%Y-%m-%d", "%B %d", "%b %d"):
+                try:
+                    when = datetime.strptime(clean, pattern) if "%Y" in pattern else datetime.strptime(clean + " 2000", pattern + " %Y")
+                    pair = when.month, when.day
+                    year = when.year if "%Y" in pattern else None
+                    break
+                except ValueError:
+                    continue
+        if pair:
+            for y in [year] if year else range(today.year, today.year + 9):
+                try:
+                    target = date(y, *pair)
+                except ValueError:
+                    continue
+                if target < today and not year:
+                    continue
+                n = (target - today).days
+                if n == 0:
+                    return f"That’s today, {label(today)}."
+                unit = "day" if abs(n) == 1 else "days"
+                if n < 0:
+                    return f"{label(target)} was {-n} {unit} ago."
+                return f"{n} {unit} until {label(target)}."
+    tip = re.fullmatch(r"(?:(?:what(?:'s| is)|how much is|calculate) )?(?:a )?(\d{1,3}(?:\.\d{1,2})?)%\s*tip (?:on|for) "
+                       r"(?:a )?\$?(\d{1,7}(?:\.\d{1,2})?)(?: bill)?(?: and (?:the )?total)?", q)
+    if tip:
+        bill = Decimal(tip[2])
+        amount = (bill * Decimal(tip[1]) / 100).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
+        return f"A {tip[1]}% tip is ${amount:,.2f}, bringing the total to ${bill + amount:,.2f}."
+    return ""
 
 
 def calculation(question):
@@ -154,4 +228,5 @@ def guidance(question, followup, cfg=None):
     elif _CHOICE.search(question):
         rules.append("Make a recommendation first. Challenge a risky premise directly. "
                      "Give the decisive reason and what would change your recommendation.")
+    rules.append("Give simple answers in plain sentences. Skip labels like Evidence, Assumption and Next Useful Step unless requested.")
     return style(cfg or {}) + "\n" + " ".join(rules)
