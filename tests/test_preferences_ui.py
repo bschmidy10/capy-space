@@ -148,6 +148,17 @@ async function exercise(page) {
   await get("prefShield").waitFor();
   if (cfg.case === "mac") {
     assert.equal(await get("prefAppVersion").innerText(), "Version 0.1.5 · Build 100065");
+    await select("answers");
+    const personality = get("pref-capy_personality");
+    assert.equal(await personality.inputValue(), "partner");
+    assert.match(await get("capyPersonalityHint").innerText(), /Calm and direct/);
+    await personality.selectOption("companion");
+    assert.match(await get("capyPersonalityHint").innerText(), /dry humor/);
+    await personality.selectOption("operator");
+    assert.match(await get("capyPersonalityHint").innerText(), /Brief/);
+    await get("prefDiscard").click();
+    assert.equal(await personality.inputValue(), "partner");
+    await select("privacy");
     await get("prefUpdates").press("Enter");
     await select("appearance");
     await page.getByRole("button", {name:"Check shortcuts…"}).press("Enter");

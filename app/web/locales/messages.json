@@ -762,6 +762,11 @@
     "settings.js"
    ]
   },
+  "Brief and to the point. Leads with the result and flags anything blocking progress.": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Brief me the first time I open Capy each morning": {
    "where": [
     "settings.js"
@@ -793,6 +798,11 @@
    ]
   },
   "Cached pages and places used by web answers.": {
+   "where": [
+    "settings.js"
+   ]
+  },
+  "Calm and direct. Recommends a next step and challenges weak assumptions.": {
    "where": [
     "settings.js"
    ]
@@ -991,6 +1001,11 @@
    ]
   },
   "Capy’s memory": {
+   "where": [
+    "settings.js"
+   ]
+  },
+  "Capy’s personality": {
    "where": [
     "settings.js"
    ]
@@ -1610,6 +1625,11 @@
   "Compact side panel": {
    "where": [
     "index.html"
+   ]
+  },
+  "Companion": {
+   "where": [
+    "settings.js"
    ]
   },
   "Confirm and send once": {
@@ -2996,6 +3016,11 @@
   "Formatted text": {
    "where": [
     "features.js"
+   ]
+  },
+  "Friendly and conversational, with a little dry humor when it fits.": {
+   "where": [
+    "settings.js"
    ]
   },
   "Friendly greetings": {
@@ -4731,6 +4756,11 @@
     "hub-voice.js"
    ]
   },
+  "Operator": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Optional key for general web searches.": {
    "where": [
     "settings.js"
@@ -4795,6 +4825,11 @@
    "where": [
     "index.html",
     "keyboard.js"
+   ]
+  },
+  "Partner": {
+   "where": [
+    "settings.js"
    ]
   },
   "Passphrase": {

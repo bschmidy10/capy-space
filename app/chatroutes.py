@@ -9,6 +9,7 @@ import json
 import re
 import time
 
+import capyguide
 import privacy_session
 
 NOT_HANDLED = object()
@@ -58,7 +59,8 @@ def post(h, c, u, body, env, app):
         prev = body.get("previous_turn")
         deep = bool(body.get("deep")) or bool(app.DEEP_WORDS.search(q))
         events = body.get("events") is True
-        kind = "file" if fpath else "vision" if image else app.quick_route(q, prev, env.cfg.get("web_auto", True))
+        help_text = "" if fpath or image else capyguide.local_answer(q, env.cfg)
+        kind = "file" if fpath else "vision" if image else "chat" if help_text else app.quick_route(q, prev, env.cfg.get("web_auto", True))
         if kind in ("file", "files", "recall", "meeting") and app.LOCK.locked(env.cfg):
             return h._json({"locked": True, "kind": kind}, 423)
         recall_grant = env.utilities["grant_id"]() if kind == "recall" else None
@@ -94,7 +96,9 @@ def post(h, c, u, body, env, app):
                 emit({"model_work": work})
 
         try:
-            if kind == "file":
+            if help_text:
+                write(help_text)
+            elif kind == "file":
                 text, img = app.file_context(fpath)
                 name = Path(fpath).name
                 sysmsg = (f"You help with the user's file '{name}'. Answer from its contents only; quote figures, "
@@ -132,8 +136,7 @@ def post(h, c, u, body, env, app):
                     write(f"From \u201c{mt.get('title') or 'your meeting'}\u201d:\n")
                     app.stream_chat(env.cfg, [{"role": "user", "content": q}], write, system=system, limit=30000)
             elif kind == "settings":
-                write(f"That's the \u201c{extra.get('title') or 'matching'}\u201d setting. Open it in Capy Space to change it, "
-                      "or I can open the Windows Settings page.")
+                write(f"Open the “{extra.get('title') or 'matching'}” setting in Capy Space to review it.")
             elif kind == "web":
                 import websearch
                 info = app.public_answer(env.cfg, q, prev, deep)
@@ -144,7 +147,7 @@ def post(h, c, u, body, env, app):
                     if info.get("need") or info.get("answer"):
                         write(info.get("need") or info["answer"])
                     else:
-                        answer(env.cfg, [{"role": "user", "content": q}], write, system=websearch.system_prompt(q, info))
+                        answer(env.cfg, [{"role": "user", "content": q}], write, system=websearch.system_prompt(q, info) + capyguide.style(env.cfg))
                         if info.get("sources"):
                             write("\n\nSources: " + " · ".join(s["site"] for s in info["sources"][:5]))
             else:
@@ -163,7 +166,8 @@ def post(h, c, u, body, env, app):
                           else promises.reply_text(promises.open_items()))
                 else:
                     answer(env.cfg, [{"role": "user", "content": q}], write,
-                                system=app.chat_system(app.memory_block(env.cfg, q)))
+                                system=app.chat_system(app.memory_block(env.cfg, q)) + capyguide.guidance(q, False, env.cfg)
+                                + writing_guidance(env.cfg, q))
         except Exception as e:
             write(f"\n[error: {e}]")
         return
@@ -238,8 +242,16 @@ def post(h, c, u, body, env, app):
         info = None
         mc = None
         try:
+            if not has_image and (temporary or body.get("window_source") is None):
+                help_text = capyguide.local_answer(q, env.cfg, temporary=temporary)
+                if help_text:
+                    mc = {"help": True}
+                    write(help_text)
+                    return
             if temporary:
-                work = app.stream_chat(env.cfg, msgs, write, deep=deep, ordinary_chat=True)
+                work = app.stream_chat(env.cfg, msgs, write, deep=deep, ordinary_chat=True,
+                                       system=app.chat_system() + capyguide.guidance(q, len(msgs) > 1, env.cfg)
+                                       + "\nTemporary chat uses only the current conversation. No saved memory or web lookups.")
                 if work:
                     emit({"model_work": work})
                 return
@@ -303,7 +315,7 @@ def post(h, c, u, body, env, app):
                     write(info["answer"])
                     return
                 work = app.stream_chat(env.cfg, [{"role": "user", "content": q}], write,
-                                   system=websearch.system_prompt(q, info, deep=research),
+                                   system=websearch.system_prompt(q, info, deep=research) + capyguide.style(env.cfg),
                                    limit=4000, deep=deep, max_tokens=1400 if research else 260)
             else:
                 if not deep and env.cfg.get("llm_adaptive") and adaptive_reasoning(env.cfg, q, app.review_model_available):
@@ -313,7 +325,8 @@ def post(h, c, u, body, env, app):
                 if memory:
                     emit({"private_context": True})
                 work = app.stream_chat(env.cfg, msgs, write, deep=deep, ordinary_chat=True,
-                                   system=app.chat_system(memory) + writing_guidance(env.cfg, q))
+                                   system=app.chat_system(memory) + capyguide.guidance(q, len(msgs) > 1, env.cfg)
+                                   + writing_guidance(env.cfg, q))
             if work:
                 emit({"model_work": work})
         except (ConnectionError, OSError):

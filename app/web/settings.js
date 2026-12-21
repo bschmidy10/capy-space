@@ -578,6 +578,14 @@ function renderMorePrefs(p, shortcuts) {
     </div></section>
     <section class="pref-group" id="prefs-answers" data-icon="brain" aria-labelledby="prefs-answers-title" hidden><h2 id="prefs-answers-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("brain")}</span>${TH("Answers & memory")}</h2>
     <div class="pref-body">
+    <div class="prefs">
+      <div class="pref"><div class="pref-copy"><label for="pref-capy_personality"><b>${TH("Capy’s personality")}</b></label>
+        <span id="capyPersonalityHint" class="muted" aria-live="polite"></span></div>
+        <select id="pref-capy_personality" data-pk="capy_personality" aria-describedby="capyPersonalityHint" class="hkrec" style="width:200px">
+          ${[["partner", TH("Partner")], ["companion", TH("Companion")], ["operator", TH("Operator")]].map(([v, label]) =>
+            `<option value="${v}" ${p.capy_personality === v ? "selected" : ""}>${label}</option>`).join("")}
+        </select></div>
+    </div>
     <details class="pref-sub" id="prefs-web"><summary>${TH("Web answers")}</summary>
     <div class="prefs">
       ${tog("web_auto", T("Go online for live questions"), T("When Shield permits, Capy sends your question or lookup terms to a web service."))}
@@ -844,6 +852,13 @@ function renderMorePrefs(p, shortcuts) {
     JSON.stringify(v) !== JSON.stringify(applied[k])));
   for (const el of inputs) if (el.type === "number") el.required = true;
   function updateActions(feedback = "", state = "") {
+    const hint = box.querySelector("#capyPersonalityHint");
+    const description = {
+      partner: T("Calm and direct. Recommends a next step and challenges weak assumptions."),
+      companion: T("Friendly and conversational, with a little dry humor when it fits."),
+      operator: T("Brief and to the point. Leads with the result and flags anything blocking progress.")
+    }[box.querySelector("#pref-capy_personality").value];
+    if (hint.textContent !== description) hint.textContent = description;
     const edited = changes();
     const total = Object.keys(edited).length;
     actions.hidden = !saving && !total && !feedback;
@@ -856,6 +871,7 @@ function renderMorePrefs(p, shortcuts) {
       el.closest(".pref")?.classList.toggle("pref-edited", Object.hasOwn(edited, el.dataset.pk || "lock_minutes"));
     }
   }
+  updateActions();
   function markEdited(event) {
     if (event.target.matches("[data-pk], #helloDuration, #helloMinutes")) updateActions();
   }
