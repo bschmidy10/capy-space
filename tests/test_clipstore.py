@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import json
+import os
 from pathlib import Path
 import sqlite3
 import sys
@@ -31,6 +32,65 @@ class ClipStoreTests(unittest.TestCase):
         with self.c:
             self.c.execute("BEGIN IMMEDIATE")
             return store.set_pin(self.c, cid, value)
+
+    def test_pin_editor_reorders_without_changing_shortcuts_and_rejects_stale_writes(self):
+        store.initialize(self.c)
+        first, second = self.record("One", 1), self.record("Two", 2)
+        self.pin(first)
+        self.pin(second)
+        with self.c:
+            store.manage_pin(self.c, first, {"key": "/"})
+            store.manage_pin(self.c, second, {"target": first})
+            store.manage_pin(self.c, first, {"previous": "One", "text": "Updated note"})
+        self.assertEqual([(r["id"], r["pin_key"]) for r in store.page(self.c)["items"]], [(second, "b"), (first, "/")])
+        self.assertEqual(store.page(self.c, "updated")["items"][0]["id"], first)
+        self.assertFalse(self.c.execute("SELECT 1 FROM clips_fts WHERE clips_fts MATCH 'One'").fetchone())
+        self.assertEqual(self.record("Updated note", 5), first)
+        for body in ({"key": "b"}, {"key": "ab"}, {"previous": "One", "text": "Edit"},
+                     {"previous": "Updated note", "text": "Two"}, {"previous": "Updated note", "text": "921062"}):
+            with self.assertRaises(ValueError), self.c:
+                store.manage_pin(self.c, first, body)
+        self.c.execute("INSERT INTO clips_fts(clips_fts,rank) VALUES('integrity-check',1)")
+
+    @unittest.skipUnless(sys.platform == "darwin" and os.getenv("GITHUB_ACTIONS"), "requires a Mac Vision session")
+    def test_apple_vision_clipboard_text(self):
+        from PIL import Image, ImageDraw, ImageFont
+        from platform_macos import VisionOcr
+        import io
+        import clipocr
+        image = Image.new("RGB", (1024, 256), "white")
+        font = ImageFont.truetype("/System/Library/Fonts/Helvetica.ttc", 64)
+        ImageDraw.Draw(image).text((16, 64), "Capy lighthouse test", font=font, fill="black")
+        data = io.BytesIO()
+        image.save(data, "PNG")
+        result = clipocr.recognize(data.getvalue(), lambda im: " ".join(r["text"] for r in VisionOcr().lines(im)))
+        self.assertIn("lighthouse", result.lower())
+
+    def test_local_image_index_is_grant_scoped_and_never_converts_the_clip(self):
+        import io
+        import clipocr
+        from types import SimpleNamespace
+        from PIL import Image
+        store.initialize(self.c)
+        data = io.BytesIO()
+        Image.new("RGB", (10, 10), "white").save(data, "PNG")
+        cid = self.record("Image", 1, kind="image", payload=data.getvalue())
+        app = SimpleNamespace(db=self.connect, decrypt=bytes, ocr=lambda _: "Project lighthouse")
+        grant = [True]
+        def revoke(_):
+            grant[0] = False
+            return "Revoked recognition"
+        with patch.object(app, "ocr", revoke):
+            clipocr.fill(app, lambda: grant[0])
+        self.assertFalse(store.page(self.c, "Revoked")["items"])
+        clipocr.fill(app, lambda: True)
+        self.assertEqual(self.record("Image", 2, kind="image", payload=data.getvalue()), cid)
+        self.assertEqual(store.page(self.c, "LIGHTHOUSE")["items"][0]["image_text"], "Project lighthouse")
+        self.assertEqual(store.entry(self.c, cid, bytes), ("image", "Image", data.getvalue()))
+        self.assertFalse(self.c.execute("SELECT * FROM clips_fts WHERE clips_fts MATCH 'lighthouse'").fetchall())
+        self.assertEqual(clipocr.recognize(data.getvalue(), lambda _: "Verification code 321450"), "")
+        store.clear(self.c)
+        self.assertFalse(store.page(self.c, "lighthouse")["items"])
 
     def test_legacy_migration_aliases_vectors_rewind_and_highwater(self):
         self.c.executescript("""CREATE TABLE clips(id INTEGER PRIMARY KEY,ts REAL,app TEXT,title TEXT,text TEXT,emb BLOB);

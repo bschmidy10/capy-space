@@ -1623,7 +1623,7 @@ SENSITIVE_PREFS = ("lock_with_hello", "lock_minutes", "exclude_processes", "excl
                    "exclude_private", "redact_secrets", "retention_days", "web_brave_key", "screen_aware", "clipboard_history", "clipboard_media", "clipboard_images", "clipboard_skip_types", "hub_style", "fileindex", "files_roots", "screenshot_search")
 MASK = "••••••••"
 LOCKED_PATHS = re.compile(r"^/(api/(timeline|today|history/(apps|sites|week)|search|frame/\d+(?:/question)?|ask|files|files/passages|files/answer|files/thumb/\d+|screenshots|screenshots/thumb/\d+|screenshots/open|"
-                          r"backup/create|backup/restore|backup/schedule|files/similar|clips|clips/(manager|clear)|clips/\d+/(action|delete|copy|copy-result|pin|image)|life/sources|life/answer|rewind|agent/start|recipes(?:/(?:save|run|rename|delete))?|recently-deleted(?:/(?:restore|delete|empty))?|sim/status|memory|memory/clear|"
+                          r"backup/create|backup/restore|backup/schedule|files/similar|clips|clips/(manager|clear)|clips/\d+/(action|delete|copy|copy-result|manage-pin|copy-ocr|pin|image)|life/sources|life/answer|rewind|agent/start|recipes(?:/(?:save|run|rename|delete))?|recently-deleted(?:/(?:restore|delete|empty))?|sim/status|memory|memory/clear|"
                           r"meetings(/[0-9a-f]{12}(\.md|/ask)?)?)|img/\d+(_t)?)$")
 
 

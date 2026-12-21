@@ -4,6 +4,7 @@ Moved out of myrecall.make_handler. `h` is the request handler, `env` holds the 
 utilities…) and `app` reads myrecall's module globals when used, so tests that patch myrecall still reach this code.
 """
 import capydb
+import clipocr
 import clipprivacy
 import clipstack
 import clipstore
@@ -34,6 +35,9 @@ def handle(h, method, u, qs, env, app):
                 if u.path == "/api/clips/manager":
                     result = clipstore.page(c, *clipstore.manager_args(qs))
                     result["capture"] = app.clip_capture_status(env.cfg, env.state)
+                    if result["capture"]["images"] and not result["capture"]["paused"] and c.execute(
+                            "SELECT 1 FROM clips WHERE kind='image' AND image_text IS NULL LIMIT 1").fetchone():
+                        clipocr.start(app, env, current)
                     result["picker"] = {"auto": env.cfg.get("clipboard_auto_paste") is True,
                                         "preview": env.cfg.get("clipboard_preview") is not False}
                 elif u.path == "/api/clips":
@@ -54,13 +58,13 @@ def handle(h, method, u, qs, env, app):
                     return h._send(200, png, "image/png", {"Cross-Origin-Resource-Policy": "same-origin"})
             return h._json(result) if current() else h._json(locked, 423)
 
-        match = re.fullmatch(r"/api/clips/([0-9]+)/(copy|copy-result|pin|delete|action)", u.path)
+        match = re.fullmatch(r"/api/clips/([0-9]+)/(copy|copy-result|copy-ocr|manage-pin|pin|delete|action)", u.path)
         if not match and u.path not in ("/api/clips/clear", "/api/clips/skip-next"):
             return h._json({"error": "Unknown clipboard route."}, 404)
         cid = clipstore.number(match[1], 1, 2**63-1) if match else None
         op = match[2] if match else u.path.rsplit("/", 1)[1]
         length = int(h.headers.get("Content-Length") or 0)
-        max_body = 128 * 1024 if op == "copy-result" else 4096
+        max_body = 256 * 1024 if op in ("copy-result", "manage-pin") else 4096
         if h.headers.get("Transfer-Encoding") or not 0 <= length <= max_body:
             return h._deny_post(413, b"Invalid clipboard request size", "text/plain")
         if op == "action":
@@ -68,7 +72,7 @@ def handle(h, method, u, qs, env, app):
             with app.closing(app.db()) as c:
                 return h._post_route(c, u)
         raw = h.rfile.read(length)
-        if op in ("pin", "delete", "clear"):
+        if op in ("pin", "delete", "clear", "manage-pin", "copy-ocr"):
             if u.query:
                 raise ValueError
             body = clipstore.command_body(raw)
@@ -95,9 +99,9 @@ def handle(h, method, u, qs, env, app):
             if (set(body) != {"text"} or not isinstance(text, str) or not text.strip() or "\0" in text
                     or len(text) > clipstore.MAX_TEXT or len(text.encode("utf-16-le")) > 2 * clipstore.MAX_TEXT):
                 raise ValueError
-        if op == "delete" and body:
+        if op in ("delete", "copy-ocr") and body:
             raise ValueError
-        may_remove = op in ("delete", "clear") or (op == "pin" and not body["pinned"])
+        may_remove = op in ("delete", "clear", "manage-pin") or (op == "pin" and not body["pinned"])
         with app.closing(app.db()) as c, clipprivacy.writer(c, truncate=may_remove, compact=False):
             # Serialize against capture, retention, and removal; recheck after any writer wait.
             c.execute("BEGIN IMMEDIATE")
@@ -112,11 +116,19 @@ def handle(h, method, u, qs, env, app):
                 if not recentlydeleted.trash_clip(c, cid, app.encrypt, app.decrypt):
                     raise KeyError(cid)
                 result = {"ok": True}
+            elif op == "manage-pin":
+                clipstore.manage_pin(c, cid, body)
+                result = {"ok": True}
             elif op == "pin":
                 key = clipstore.set_pin(c, cid, body["pinned"])
                 result = {"ok": True, "pinned": body["pinned"], "pin_key": key}
             else:
-                if op == "copy-result":
+                if op == "copy-ocr":
+                    row = c.execute("SELECT image_text FROM clips WHERE id=? AND kind='image'", (cid,)).fetchone()
+                    if not row or not row[0]:
+                        return h._json({"error": "No recognized text available for this image."}, 404)
+                    item = ("text", row[0], None)
+                elif op == "copy-result":
                     row = c.execute("SELECT kind FROM clips WHERE id=?", (cid,)).fetchone()
                     if row is None:
                         raise KeyError(cid)
@@ -147,6 +159,8 @@ def handle(h, method, u, qs, env, app):
                 return h._json(locked, 423)
             c.commit()
         return h._json(result) if current() else h._json(locked, 423)
+    except clipstore.PinConflict as exc:
+        return h._json({"error": str(exc)}, 409)
     except KeyError:
         return h._json({"error": "Clipboard item not found."}, 404)
     except (ValueError, UnicodeError, RecursionError):

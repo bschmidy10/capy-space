@@ -115,7 +115,7 @@ MANAGE = r"""
 
 PRIVACY = r"""
     await openClips();await row(1).click();
-    await get('.cl-actions summary').press('Enter');await get('[data-act=summarize]').press('Enter');
+    await get('.cl-ai-tools summary').press('Enter');await get('[data-act=summarize]').press('Enter');
     await get('.clipout .go').waitFor();assert.equal((await get('.clipout pre').textContent()).trim(),html);
     assert.equal(await get('.clipout img').count(),0);await get('.clipout .go').click();
     await status.getByText('Transformed text copied to the clipboard.').waitFor();
@@ -146,7 +146,7 @@ PRIVACY = r"""
 RESULT_COPY = r"""
     await openClips();
     async function transform(){
-      await get('.cl-actions summary').click();
+      await get('.cl-ai-tools summary').click();
       await get('[data-act=summarize]').click();
       await get('.clipout .go').waitFor();
     }
@@ -194,7 +194,7 @@ CAPTURE = r"""
 
 LIVE_SELECTION = r"""
     await page.clock.install();await openClips();
-    await row(30).click();await get('.cl-actions summary').click();
+    await row(30).click();await get('.cl-ai-tools summary').click();
     await get('#cllang').selectOption('French');await get('#cllang').focus();
     await page.evaluate(()=>{
       const text=document.querySelector('.cliptext');

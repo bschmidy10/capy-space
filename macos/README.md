@@ -191,6 +191,13 @@ Two ways to install:
 - **A clone** in that folder: `install-mac.sh` puts `venv/` and `app/` there and builds this app, which then runs the
   clone's code.
 
+## Clipboard images and pins
+
+With image history enabled, opening the unlocked clipboard indexes eligible saved images locally. Search the
+recognized words, expand **Text in image**, or choose **Copy Image Text** from the picker menu. The original
+image stays available. Use Control-Space for a preview, or drag pinned items in Clipboard to reorder them.
+**Manage pin** also offers movement buttons, symbol shortcuts and editing for plain-text pins.
+
 ## Build
 
 The app needs Xcode 15 or later or a compatible Command Line Tools installation to build. Running `swift test`

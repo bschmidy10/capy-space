@@ -94,3 +94,12 @@
   .cl-row:has([aria-pressed="true"]),.cl-search:focus-within { border:2px solid Highlight; }
   .clipboard-workspace :focus-visible { outline-color:Highlight; }
 }
+
+.cl-pin-body { display:grid; gap:12px; padding:12px 0 4px; }
+.cl-pin-body textarea,.cl-pin-body select { background:var(--cl-inset); border:1px solid var(--cl-line);
+  color:var(--text); padding:8px; border-radius:8px; }
+.cl-pin-body textarea { display:block; width:100%; resize:vertical; margin-top:6px; font:inherit; box-sizing:border-box; }
+.cl-row[draggable=true] .cl-mark { cursor:grab; }
+.cl-mark.cl-swatch { border:1px solid var(--cl-line); border-radius:6px; }
+.cl-swatch svg { visibility:hidden; }
+.cl-preview [data-ocr-preview] { margin-top:8px; }

@@ -31,6 +31,9 @@ final class ClipboardMenuTests: XCTestCase {
     func testPinKeyFollowsClipAndRequiresAPin() {
         let clip: [String: Any] = ["id": 3, "kind": "text", "pinned": true, "pin_key": "x"]
         XCTAssertEqual(ClipboardEntry(json: clip)?.pinKey, "x")
+        let photo = clip.merging(["kind": "image", "image_text": "Demo note", "pin_key": "/"]) { _, value in value }
+        XCTAssertEqual(ClipboardEntry(json: photo)?.pinKey, "/")
+        XCTAssertEqual(ClipboardEntry(json: photo)?.imageText, "Demo note")
         XCTAssertNil(ClipboardEntry(json: clip.merging(["pinned": false]) { _, v in v })?.pinKey)
         XCTAssertNil(ClipboardEntry(json: clip.merging(["pin_key": "ab"]) { _, v in v })?.pinKey)
     }
