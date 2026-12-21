@@ -942,6 +942,28 @@ if (OVERLAY) {
   // WKWebView can receive "show" before its panel is ordered in. The window chooser
   // intentionally refuses to run while hidden. Resume just the latest request on visibility.
   let pendingContext = null;
+  // WKWebView can keep an active DOM field while the OS is still typing into another app.
+  // Finish the current Home request only after AppKit confirms keyboard ownership.
+  let pendingKeyboard = null;
+  const finishKeyboard = () => {
+    const request = pendingKeyboard;
+    if (!request?.ready || document.hidden || !document.hasFocus()) return;
+    pendingKeyboard = null;
+    if (request.revision !== handoff || request.navigation !== navRevision ||
+        document.body.classList.contains("overlay-hidden") || hostPresentation !== "overlay" ||
+        document.getElementById("homeBtn")?.getAttribute("aria-current") !== "page" ||
+        document.querySelector("dialog[open], :popover-open, .lockov")) return;
+    const field = document.getElementById("hubq");
+    // Don't take focus back from a control the user chose while the window was opening.
+    if (!field || (document.activeElement !== document.body && document.activeElement !== field)) return;
+    field.focus({preventScroll:true});
+    if (document.activeElement === field) {
+      window.chrome.webview.postMessage("composer-focused");
+      painted("composer-ready", request.revision);
+    }
+  };
+  window.addEventListener("focus", finishKeyboard);
+  document.addEventListener("visibilitychange", finishKeyboard);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden || !pendingContext) return;
     const {revision, navigation} = pendingContext;
@@ -950,6 +972,13 @@ if (OVERLAY) {
   });
   window.chrome.webview.addEventListener("message", async (e) => {
     const m = e.data || {};
+    if (hasNativeWindow && m.type === "keyboard-ready") {
+      if (pendingKeyboard && m.ticket === pendingKeyboard.ticket) {
+        pendingKeyboard.ready = true;
+        finishKeyboard();
+      }
+      return;
+    }
     if (hasNativeWindow && m.type === "recover-draft") {
       const revision = handoff;
       const status = await api("/api/status").catch(() => null);
@@ -971,6 +1000,7 @@ if (OVERLAY) {
     }
     if (!["prep", "show", "hide"].includes(m.type)) return;
     pendingContext = null;
+    pendingKeyboard = null;
     if (hasNativeWindow && typeof m.presentation === "string") {
       // A show is authoritative even if an appearance event was missed while ordered out.
       applyHostAppearance({presentation:m.presentation, panel:m.presentation === "side-panel",
@@ -1001,12 +1031,13 @@ if (OVERLAY) {
     if (handoff !== revision) return;
     prep = null;
     document.body.classList.remove("overlay-hidden");
+    const nativeHandoff = hasNativeWindow && m.view === "home" && typeof m.keyboardTicket === "string";
     // Give a retained composer the first keyboard opportunity before repopulating dashboard cards.
     let earlyFocus = false;
     if (m.view === "home" && document.getElementById("homeBtn")?.getAttribute("aria-current") === "page") {
       const field = document.getElementById("hubq");
       field?.focus({preventScroll:true});
-      if (hasNativeWindow && field && document.activeElement === field) {
+      if (hasNativeWindow && !nativeHandoff && field && document.activeElement === field) {
         earlyFocus = true;
         window.chrome.webview.postMessage("composer-focused");
       }
@@ -1028,7 +1059,9 @@ if (OVERLAY) {
     if (!resumingHome) openShellDestination(m.view);
     const input = document.querySelector("#findQuery, #clq, #toolsSearch, #hubq") || document.querySelector("#q");
     if (input && document.activeElement !== input) input.focus({preventScroll:true});
-    if (hasNativeWindow && input?.id === "hubq" && document.activeElement === input) {
+    if (nativeHandoff) {
+      pendingKeyboard = {ticket:m.keyboardTicket, revision, navigation:navRevision, ready:false};
+    } else if (hasNativeWindow && input?.id === "hubq" && document.activeElement === input) {
       if (!earlyFocus) window.chrome.webview.postMessage("composer-focused");
       painted("composer-ready", revision);
     }
