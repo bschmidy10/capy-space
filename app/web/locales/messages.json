@@ -253,6 +253,21 @@
     "aiaccess.js"
    ]
   },
+  "Allow public searches with Shield on": {
+   "where": [
+    "settings.js"
+   ]
+  },
+  "Allow public web searches?": {
+   "where": [
+    "hub.js"
+   ]
+  },
+  "Allow searches": {
+   "where": [
+    "hub.js"
+   ]
+  },
   "Allow window context": {
    "where": [
     "settings.js"
@@ -642,6 +657,16 @@
     "settings.js"
    ]
   },
+  "Automatic web answers off": {
+   "where": [
+    "hub.js"
+   ]
+  },
+  "Automatic web answers on": {
+   "where": [
+    "hub.js"
+   ]
+  },
   "Back to Ask Capy": {
    "where": [
     "hub.js"
@@ -913,6 +938,11 @@
     "settings.js"
    ]
   },
+  "Capy may send public questions or terms to approved search and data providers. Leave private details out. Attachments and temporary chats stay local. The globe beside Add current window controls this permission.": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Capy returned an empty reply. Try again.": {
    "where": [
     "hub-routing.js"
@@ -1154,6 +1184,11 @@
     "settings.js"
    ]
   },
+  "Checked {time}": {
+   "where": [
+    "hub-routing.js"
+   ]
+  },
   "Checking access…": {
    "where": [
     "hub.js"
@@ -1202,6 +1237,11 @@
   "Checking the window you were using…": {
    "where": [
     "first-run.js"
+   ]
+  },
+  "Checking web access…": {
+   "where": [
+    "hub.js"
    ]
   },
   "Checking with rules and on-device review…": {
@@ -1576,11 +1616,6 @@
     "hub-routing.js"
    ]
   },
-  "Cloud plugins send only the prompts you review and approve. General web lookups, nearby transfers, live translation and meeting transcription are paused.": {
-   "where": [
-    "app-status.js"
-   ]
-  },
   "Code copied.": {
    "where": [
     "hub-conversation.js"
@@ -1804,6 +1839,11 @@
   "Copy with formatting": {
    "where": [
     "features.js"
+   ]
+  },
+  "Could not change web access.": {
+   "where": [
+    "hub.js"
    ]
   },
   "Could not verify the change. Check Capy’s connection and try again.": {
@@ -3430,6 +3470,11 @@
   "Keeping fixes": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Kept local": {
+   "where": [
+    "hub-routing.js"
    ]
   },
   "Key active until revoked or Capy restarts. Capy must be unlocked.": {
@@ -5406,6 +5451,26 @@
     "capyshield.js"
    ]
   },
+  "Public web search": {
+   "where": [
+    "hub.js"
+   ]
+  },
+  "Public web search off · Turn on with Shield": {
+   "where": [
+    "hub.js"
+   ]
+  },
+  "Public web search on · Ask explicitly to search": {
+   "where": [
+    "hub.js"
+   ]
+  },
+  "Public web search on · Turn off": {
+   "where": [
+    "hub.js"
+   ]
+  },
   "Put back {n} names.": {
    "where": [
     "filefix.js"
@@ -5808,6 +5873,11 @@
   "Request from {app}": {
    "where": [
     "aiaccess.js"
+   ]
+  },
+  "Request sources for every answer": {
+   "where": [
+    "hub.js"
    ]
   },
   "Request web sources when Shield permits": {
@@ -6683,6 +6753,11 @@
     "capyshield.js"
    ]
   },
+  "Shield stays on. For live questions and searches, Capy can send your question or search terms to approved search and data providers. Leave private details out of your question. Attached windows, images and temporary chats stay local.": {
+   "where": [
+    "hub.js"
+   ]
+  },
   "Shield unverified": {
    "where": [
     "app-status.js"
@@ -7342,6 +7417,11 @@
     "settings.js"
    ]
   },
+  "The globe in Ask Capy controls public web searches separately. Cloud plugins send only prompts you approve. Nearby transfers, live translation and meeting transcription are paused.": {
+   "where": [
+    "app-status.js"
+   ]
+  },
   "The list of requests was cleared.": {
    "where": [
     "aiaccess.js"
@@ -7900,6 +7980,11 @@
     "meetings.js"
    ]
   },
+  "Unverified": {
+   "where": [
+    "hub-routing.js"
+   ]
+  },
   "Updated {date}": {
    "where": [
     "organize.js"
@@ -8086,6 +8171,11 @@
     "app-status.js"
    ]
   },
+  "Web off": {
+   "where": [
+    "hub-routing.js"
+   ]
+  },
   "Web page": {
    "where": [
     "hub.js"
@@ -8099,6 +8189,11 @@
   "Web research": {
    "where": [
     "hub-routing.js"
+   ]
+  },
+  "Web search unavailable for local answers": {
+   "where": [
+    "hub.js"
    ]
   },
   "Web source": {

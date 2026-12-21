@@ -30,6 +30,11 @@ function transport({today, windowSource}) {
         protection:{enabled:true, healthy:true}});
       const body = JSON.parse(init.body);
       fixture.writes.push([p, body.action || null]);
+      if (p === "/api/prefs/all") {
+        if (fixture.locked && body.shield_web) return locked();
+        (fixture.webChanges ??= []).push(body);
+        return Response.json(body);
+      }
       if (p === "/api/webchat") {
         fixture.webchat.push(body);
         const hint = body.window_hint;
@@ -142,6 +147,30 @@ const scanAxe = async (page, label) => {
 };
 
 const cases = {
+  async globe(browser) {
+    const {page, errors} = await open(browser);
+    const globe = page.locator("#hubPublicWeb"), q = page.locator("#hubq");
+    await q.fill("Unsent draft");
+    await page.waitForFunction(() => document.querySelector("#hubPublicWeb")?.disabled === false);
+    assert.equal(await globe.getAttribute("aria-pressed"), "false");
+    const [g, screen] = await Promise.all([globe.boundingBox(), page.locator("#hubscr").boundingBox()]);
+    assert.ok(g.x + g.width <= screen.x && Math.abs(g.y - screen.y) < 4);
+    await globe.click();
+    await page.locator("#webCancel").click();
+    assert.equal(await page.evaluate(() => fixture.webChanges), undefined);
+    await globe.click();
+    await page.locator("#webAllow").click();
+    await page.locator('#hubPublicWeb[aria-pressed="true"]').waitFor();
+    assert.equal(await q.inputValue(), "Unsent draft");
+    assert.equal(await page.evaluate(() => document.activeElement.id), "hubq");
+    assert.equal(await page.locator("#shieldIndicator").getAttribute("data-state"), "on");
+    await globe.click();
+    await page.locator('#hubPublicWeb[aria-pressed="false"]').waitFor();
+    assert.deepEqual(await page.evaluate(() => fixture.webChanges), [{shield_web:true},{shield_web:false}]);
+    assert.equal(await q.inputValue(), "Unsent draft");
+    assert.deepEqual(errors, []);
+    await page.context().close();
+  },
   async assist(browser) {
     const {page, errors} = await open(browser);
     await page.evaluate(() => { fixture.assist = true; });

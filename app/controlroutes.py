@@ -147,6 +147,8 @@ def post(h, c, u, body, env, app):
         if body.get("web_brave_key") == app.MASK:
             body.pop("web_brave_key")  # unchanged (the page only ever sees it masked)
         touching = [k for k in app.SENSITIVE_PREFS if k in body and body[k] != env.cfg.get(k)]
+        if body.get("shield_web") is True and env.cfg.get("shield_web") is not True:
+            touching.append("shield_web")
         if touching and app.LOCK.locked(env.cfg):
             return h._json({"locked": True, "error": "Unlock Capy Space to change privacy settings"}, 423)
         if env.cfg.get("lock_with_hello", True) and body.get("lock_with_hello") is False and app.LOCK.required(env.cfg):
