@@ -143,7 +143,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
 
         excerpt.maximumNumberOfLines = 5
         excerpt.lineBreakMode = .byTruncatingTail
-        excerpt.font = .systemFont(ofSize: 12)
+        excerpt.font = .systemFont(ofSize: CapyDesign.TextSize.footnote)
         excerpt.isSelectable = true
         excerpt.preferredMaxLayoutWidth = 314
         excerpt.isHidden = true
