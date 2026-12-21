@@ -96,6 +96,86 @@ class SnippetError(ValueError):
 # --------------------------------------------------------------------------- storage
 
 
+def check_group(raw, trigger):
+    if not isinstance(raw, dict):
+        raise SnippetError("Choose a snippet group.")
+    name, prefix, mode = raw.get("name"), raw.get("prefix", ""), raw.get("mode", "all")
+    apps, delimiters = raw.get("apps", []), raw.get("delimiters", "")
+    if not isinstance(name, str) or not name.strip() or len(name) > 48 or not name.isprintable():
+        raise SnippetError("Group names must be 1 to 48 characters.")
+    if (not isinstance(prefix, str) or len(prefix) > 8 or not prefix.isprintable() or re.search(r"[\s{}]", prefix)
+            or unicodedata.normalize("NFC", prefix) != prefix):
+        raise SnippetError("Use up to 8 prefix characters without spaces or braces.")
+    if (not isinstance(delimiters, str) or len(delimiters) > 20
+            or any(c not in " .,;:!?/-_()[]'\"" for c in delimiters)):
+        raise SnippetError("Use spaces or punctuation as delimiters.")
+    if len(prefix + trigger) + bool(delimiters) > MAX_TRIGGER:
+        raise SnippetError("Shorten the group prefix or trigger to fit 32 characters including the delimiter.")
+    if (mode not in ("all", "only", "except") or not isinstance(apps, list) or len(apps) > 64
+            or any(not isinstance(a, str) or len(a) > 140 or not a.isprintable() or not a.strip() for a in apps)
+            or (mode != "all" and not apps)):
+        raise SnippetError("Add at least one app name for an app-specific group.")
+    return {"name": name.strip(), "prefix": prefix, "mode": mode, "apps": list(dict.fromkeys(a.strip() for a in apps)),
+            "delimiters": "".join(dict.fromkeys(delimiters)), "keep": raw.get("keep", True) is not False,
+            "enabled": raw.get("enabled", True) is not False}
+
+
+def permitted(item, apps):
+    rule = item.get("group", {})
+    if not rule.get("enabled", True):
+        return False
+    if rule.get("mode", "all") == "all":
+        return True
+    names = {a.casefold() for a in apps if isinstance(a, str) and a}
+    if not names:
+        return False
+    matched = any(a.casefold() in names for a in rule["apps"])
+    return matched if rule["mode"] == "only" else not matched
+
+
+def typed_keys(item):
+    group = item.get("group", {})
+    stem = group.get("prefix", "") + item["trigger"]
+    return [stem + char for char in group.get("delimiters", "")] or [stem]
+
+
+def trigger_map(items):
+    live = {}
+    for s in items:
+        if s["enabled"] and s.get("group", {}).get("enabled", True):
+            for key in typed_keys(s):
+                if key in live:
+                    raise SnippetError("Two snippets would use the same shortcut. Change a group prefix or trigger.")
+                live[key] = s
+    return live
+
+
+def expansion_target(store, typed, cfg, apps, picker=False):
+    if not isinstance(typed, str) or not isinstance(apps, list) or len(apps) > 4:
+        return None, ""
+    state = store.load()
+    if not state["enabled"] or not toolbox_on(cfg):
+        return None, ""
+    item = store.find(typed, cfg) if picker else trigger_map(state["snippets"]).get(typed)
+    if not item or not permitted(item, apps):
+        return None, ""
+    rule = item.get("group", {})
+    suffix = typed[-1:] if not picker and rule.get("delimiters") and rule["keep"] else ""
+    return item["trigger"], suffix
+
+
+def retain_delimiter(result, suffix):
+    if not suffix or result.get("status") != "ok":
+        return
+    result["text"] += suffix
+    if result.get("cursor_back"):
+        result["cursor_back"] += 1
+    if result.get("steps"):
+        result["steps"][-1]["text"] += suffix
+    if result.get("html"):
+        result["html"] += html.escape(suffix)
+
+
 class Store:
     """The snippet list in DATA/snippets.json. `version` changes on every save so watchers know to refresh."""
 
@@ -124,6 +204,7 @@ class Store:
             return state
 
     def _write(self, state: dict):
+        trigger_map(state["snippets"])
         state["version"] = uuid.uuid4().hex[:12]
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
@@ -151,7 +232,7 @@ class Store:
         """What a watcher needs, and nothing more: the bodies stay here."""
         state = self.load()
         on = state["enabled"] and toolbox_on(cfg)
-        live = sorted({s["trigger"] for s in state["snippets"] if s["enabled"]}) if on else []
+        live = sorted(trigger_map(state["snippets"])) if on else []
         return {"enabled": on, "version": state["version"], "triggers": live}
 
     def find(self, trigger: str, cfg: dict | None = None) -> dict | None:
@@ -205,6 +286,14 @@ class Store:
                     raise SnippetError(f"You can keep up to {MAX_SNIPPETS} snippets.")
                 clean["id"] = uuid.uuid4().hex[:12]
                 items.append(clean)
+            if "group" in clean:
+                group = clean["group"]
+                for i, other in enumerate(items):
+                    if (other["id"] != clean["id"] and other.get("group", {}).get("name", "").casefold() == group["name"].casefold()
+                            and other["group"] != group):
+                        self.archive(state, other)
+                        items[i] = check(dict(other, group=group))
+            trigger_map(items)
             self._write(state)
             return clean
 
@@ -311,6 +400,8 @@ def check(snippet) -> dict:
             except ValueError:
                 raise SnippetError("Use a PNG no larger than 600 pixels per side.")
             out["logo"] = logo
+    if snippet.get("group") is not None:
+        out["group"] = check_group(snippet["group"], trigger)
     if snippet.get("id"):
         out["id"] = str(snippet["id"])[:40]
     return out
@@ -380,7 +471,7 @@ def _literal(text: str) -> str:
     return text
 
 
-def resolve(store, body, cfg, chain=(), budget=None):
+def resolve(store, body, cfg, chain=(), budget=None, apps=None):
     if budget is None:
         budget = [64]
 
@@ -388,11 +479,11 @@ def resolve(store, body, cfg, chain=(), budget=None):
         trigger = match[1]
         budget[0] -= 1
         s = store.find(trigger, cfg)
-        if not s or s["kind"] != "text":
+        if not s or s["kind"] != "text" or (apps is not None and not permitted(s, apps)):
             raise SnippetError("Choose an enabled text snippet to include.")
         if trigger in chain or len(chain) >= 8 or budget[0] < 0:
             raise SnippetError("Circular or excessive snippet nesting.")
-        return resolve(store, s["body"], cfg, (*chain, trigger), budget)
+        return resolve(store, s["body"], cfg, (*chain, trigger), budget, apps)
 
     result = re.sub(r"(?<!\{)\{include:([^\s{}]{2,32})\}", insert, body)
     if len(result) > MAX_BODY:
@@ -621,7 +712,7 @@ def clean_ai_reply(reply: str) -> str:
 
 
 def expand(store: Store, trigger: str, values: dict | None = None, *, clipboard=None, ai=None,
-           now: dt.datetime | None = None, cfg: dict | None = None) -> dict:
+           now: dt.datetime | None = None, cfg: dict | None = None, apps=()) -> dict:
     """Render a matched trigger. Returns one of:
         {"status": "fields", "fields": [...], "name"}     ask these, then call again with values
         {"status": "ok", "text", "cursor_back"}           type this
@@ -629,9 +720,9 @@ def expand(store: Store, trigger: str, values: dict | None = None, *, clipboard=
     `clipboard` is a callable returning the clipboard's text (read only when the snippet uses it); `ai(messages)`
     returns the local model's reply."""
     snippet = store.find(trigger, cfg) if isinstance(trigger, str) else None
-    if snippet is None:
+    if snippet is None or not permitted(snippet, apps):
         return {"status": "none"}
-    snippet = dict(snippet, body=resolve(store, snippet["body"], cfg, (trigger,)))
+    snippet = dict(snippet, body=resolve(store, snippet["body"], cfg, (trigger,), apps=apps))
     asks = fields(snippet["body"])
     if asks and values is None:
         return {"status": "fields", "fields": asks, "name": snippet["name"], "trigger": trigger}

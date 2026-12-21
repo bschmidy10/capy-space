@@ -210,6 +210,10 @@ menu toggles snapping, rotates the canvas with its marks, adjusts overlay opacit
 filename. With the color tool, click a color and Shift-click another to compare the contrast ratio.
 Cropping, resizing, masking and combining images flatten previous marks. Undo can restore the previous canvas.
 
+### Snippet groups
+
+Under Snippets, open Group and expansion rules. Choose a name, then set a shared prefix, app list, punctuation or Space. Without a delimiter the shortcut expands immediately. App names match exactly ignoring case. You can also enter Mac bundle identifiers and Windows executable names. If the target cannot be identified, restricted groups stay inactive. Includes use the original trigger and respect the included group's app restrictions. Saving changes to a group's rules updates its members. Avoid shortcuts that begin with another complete shortcut. The Mac picker uses `;;` unless a shortcut starts that way.
+
 ## Build
 
 The app needs Xcode 15 or later or a compatible Command Line Tools installation to build. Running `swift test`

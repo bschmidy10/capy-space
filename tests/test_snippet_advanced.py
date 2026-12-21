@@ -14,6 +14,43 @@ class AdvancedSnippets(unittest.TestCase):
         self.addCleanup(root.cleanup)
         self.box = snippets.Store(Path(root.name))
 
+    def test_group_shortcuts_and_scope(self):
+        rule = dict(name="Sales", prefix="/", mode="only", apps=["Mail", "com.edit.app"], delimiters=" ,")
+        self.box.save(dict(trigger="hi", group=rule, body="Welcome", formatted=True))
+        keys = self.box.triggers()["triggers"]
+        self.assertIn("/hi ", keys)
+        matcher = snippets.TriggerMatcher(keys)
+        self.assertEqual([matcher.feed(c) for c in "/hi,"], [None, None, None, "/hi,"])
+        self.assertEqual(snippets.expansion_target(self.box, "/hi,", {}, ["com.edit.app"]), ("hi", ","))
+        for apps in ([], ["BadMail"], ["Other"]):
+            self.assertEqual(snippets.expansion_target(self.box, "/hi ", {}, apps), (None, ""))
+            self.assertEqual(snippets.expansion_target(self.box, "hi", {}, apps, True), (None, ""))
+        result = snippets.expand(self.box, "hi", apps=["MAIL"])
+        snippets.retain_delimiter(result, ",")
+        self.assertEqual(result["text"], "Welcome,")
+        self.assertTrue(result["html"].endswith(","))
+        self.box.save(dict(trigger=";wrapper", body="{include:hi}"))
+        with self.assertRaises(snippets.SnippetError):
+            snippets.expand(self.box, ";wrapper", apps=["Elsewhere"])
+
+    def test_group_updates_are_atomic(self):
+        rule = dict(name="Office", prefix="/", mode="except", apps=["Notes"], delimiters=" ", keep=False)
+        first = self.box.save(dict(trigger="hello", group=rule, body="Hi"))
+        self.box.save(dict(trigger="bye", group=rule, body="Goodbye"))
+        self.assertEqual(snippets.expansion_target(self.box, "/bye ", {}, ["MAIL"]), ("bye", ""))
+        self.assertEqual(snippets.expansion_target(self.box, "/bye ", {}, ["notes"]), (None, ""))
+        self.assertEqual(snippets.expansion_target(self.box, "/bye ", {}, []), (None, ""))
+        self.box.save(dict(first, group=dict(rule, prefix="@", delimiters="")))
+        self.assertIn("@bye", self.box.triggers()["triggers"])
+        with self.assertRaises(snippets.SnippetError):
+            self.box.save(dict(trigger="@bye", body="Another"))
+        with self.assertRaises(snippets.SnippetError):
+            self.box.save(dict(first, group=dict(rule, apps=[])))
+        self.assertIn("@bye", self.box.triggers()["triggers"])
+        self.box.save(dict(first, group=dict(rule, enabled=False)))
+        self.assertNotIn("/bye ", self.box.triggers()["triggers"])
+        self.assertEqual(snippets.expansion_target(self.box, "bye", {}, ["Mail"], True), (None, ""))
+
     def test_nesting_conditions_and_date(self):
         self.box.save({"trigger": ";team", "body": "{choice:Plan=Plus|Basic}{if:Plan=Plus} Support{end}"})
         self.box.save({"trigger": ";quote", "body": "{include:;team} {date+1b:YYYY-MM-DD}"})

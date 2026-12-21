@@ -79,6 +79,7 @@ async function showSnippets(initialQuery = "") {
           </div>
           <p role="status" id="libraryNote"></p>
         </details>
+        <select id="snipScope" aria-label="Filter by group" class="hkrec glass-inset"></select>
         <ul class="snip-list" id="snipList" aria-label="${TH("Snippets")}"></ul>
       </section>
       <section class="mrec glass-surface" aria-labelledby="snipEditorTitle">
@@ -87,6 +88,24 @@ async function showSnippets(initialQuery = "") {
           <label class="snip-row">${TH("Trigger")}<input type="text" id="snipTrigger" class="hkrec glass-inset" maxlength="32"
             placeholder=";sig" autocomplete="off" spellcheck="false" required></label>
           <label class="snip-row">${TH("Name")}<input type="text" id="snipName" class="hkrec glass-inset" maxlength="80"></label>
+          <details id="snipRules">
+            <summary>Group and expansion rules</summary>
+            <label class="snip-row">Group<input id="groupName" class="hkrec glass-inset" list="groupOptions" maxlength="48" placeholder="Choose a group or enter a new name"></label>
+            <datalist id="groupOptions"></datalist>
+            <div id="groupRules" hidden>
+              <p class="muted">Saving these rules updates every snippet in this group. Clear the group name to remove just this snippet.</p>
+              <label class="snip-row">Prefix<input id="groupPrefix" class="hkrec glass-inset" maxlength="8" placeholder="Optional, e.g. /"></label>
+              <label class="snip-row">Where to expand<select id="groupMode" class="hkrec glass-inset">
+                <option value="all">All apps</option><option value="only">Only in these apps</option><option value="except">Except in these apps</option>
+              </select></label>
+              <label class="snip-row" id="groupAppRow">App names, bundle IDs or executables, separated by commas<input id="groupApps" class="hkrec glass-inset" placeholder="Mail, Notes, OUTLOOK.EXE"></label>
+              <label class="snip-row">Wait for punctuation<input id="groupStops" class="hkrec glass-inset" maxlength="19" placeholder="Optional, e.g. .,!"></label>
+              <div><label><input type="checkbox" id="groupSpace"> Wait for Space or the punctuation above</label></div>
+              <div><label><input type="checkbox" id="groupKeep"> Keep the space or punctuation</label></div>
+              <div><label><input type="checkbox" id="groupEnabled"> Enable group</label></div>
+              <p id="groupExample" class="muted"></p>
+            </div>
+          </details>
           <label class="snip-row">${TH("Type")}<select id="snipKind" class="hkrec glass-inset">
             <option value="text">${TH("Text")}</option>
             <option value="ai">${TH("AI: rewrite the text I copied")}</option></select></label>
@@ -171,17 +190,59 @@ async function showSnippets(initialQuery = "") {
 
   function say(text) { status.textContent = text || ""; }
 
+  const scope = $s("#snipScope"), groupName = $s("#groupName"), prefix = $s("#groupPrefix");
+  const expandMode = $s("#groupMode"), apps = $s("#groupApps"), stops = $s("#groupStops");
+  const space = $s("#groupSpace"), keep = $s("#groupKeep"), active = $s("#groupEnabled");
+  function readGroup() {
+    if (!groupName.value.trim()) return undefined;
+    return {name:groupName.value.trim(), prefix:prefix.value, mode:expandMode.value,
+      apps:apps.value.split(",").map(s=>s.trim()).filter(Boolean),
+      delimiters:(space.checked ? " " : "") + stops.value.replaceAll(" ", ""),
+      keep:keep.checked, enabled:active.checked};
+  }
+  function showRules() {
+    const rule = readGroup();
+    $s("#groupRules").hidden = !rule;
+    $s("#groupAppRow").style.display = expandMode.value === "all" ? "none" : "";
+    keep.disabled = !rule?.delimiters;
+    $s("#groupExample").textContent = !rule ? "" : !rule.enabled ? "Expansion paused for this group." :
+      "Type " + rule.prefix + (trigger.value.trim() || "trigger") +
+      (rule.delimiters ? " then " + [...rule.delimiters].map(c=>c===" "?"Space":c).join(" or ") : "");
+  }
+  function groupFor(text) {
+    return items.find(s => s.group?.name.toLowerCase() === text.trim().toLowerCase())?.group;
+  }
+  function applyGroup(rule) {
+    prefix.value = rule?.prefix || "";
+    expandMode.value = rule?.mode || "all";
+    apps.value = (rule?.apps || []).join(", ");
+    stops.value = (rule?.delimiters || "").replaceAll(" ", "");
+    space.checked = !!rule?.delimiters?.includes(" ");
+    keep.checked = rule?.keep !== false;
+    active.checked = rule?.enabled !== false;
+    showRules();
+  }
+  groupName.oninput = () => {
+    const rule = groupFor(groupName.value);
+    if (rule || !groupName.value.trim()) applyGroup(rule);
+    else showRules();
+  };
+  $s("#snipRules").addEventListener("input", showRules);
+  trigger.addEventListener("input", showRules);
+  scope.onchange = () => renderList();
   function renderList() {
     const q = search.value.trim().toLowerCase();
-    const shown = items.filter(s => !q || `${s.trigger} ${s.name} ${s.body}`.toLowerCase().includes(q));
+    const shown = items.filter(s => (!scope.value || s.group?.name === scope.value) &&
+      (!q || `${s.group?.name||""} ${s.group?.prefix||""}${s.trigger} ${s.name} ${s.body}`.toLowerCase().includes(q)));
     list.replaceChildren(...shown.map(s => {
       const li = document.createElement("li"), button = document.createElement("button");
       button.type = "button";
       button.setAttribute("aria-current", String(current?.id === s.id));
-      button.className = s.enabled ? "" : "off";
+      button.className = s.enabled && s.group?.enabled !== false ? "" : "off";
       const label = document.createElement("span"), code = document.createElement("code");
       label.textContent = s.name;
-      code.textContent = s.trigger;
+      code.textContent = (s.group?.prefix || "") + s.trigger + (s.group?.delimiters ? "…" : "");
+      if (s.group) button.title = s.group.name;
       button.append(label, code);
       button.addEventListener("click", () => edit(s));
       li.append(button);
@@ -199,6 +260,10 @@ async function showSnippets(initialQuery = "") {
     current = snippet;
     trigger.value = snippet?.trigger || "";
     name.value = snippet?.name || "";
+    const rule = snippet ? snippet.group : groupFor(scope.value);
+    groupName.value = rule?.name || "";
+    applyGroup(rule);
+    $s("#snipRules").open = !!rule;
     kind.value = snippet?.kind || "text";
     body.value = snippet?.body || "";
     history.selectedIndex = 0;
@@ -246,6 +311,11 @@ async function showSnippets(initialQuery = "") {
       const reply = await snippetApi("/api/snippets");
       if (!alive()) return;
       items = reply.snippets;
+      const groups = [...new Set(items.map(s=>s.group?.name).filter(Boolean))].sort();
+      const selected = scope.value;
+      scope.replaceChildren(new Option("All groups", ""), ...groups.map(n=>new Option(n,n)));
+      scope.value = groups.includes(selected) ? selected : "";
+      $s("#groupOptions").replaceChildren(...groups.map(n=>new Option(n,n)));
       usage = reply.usage || {};
       versions = reply.versions || [];
       history.replaceChildren(new Option("Select a version…"));
@@ -264,12 +334,13 @@ async function showSnippets(initialQuery = "") {
     try {
       const snippet = {trigger:trigger.value.trim(), name:name.value.trim(), kind:kind.value, body:body.value, enabled:on.checked};
       if (rich.checked && !rich.disabled) { snippet.formatted=true; if (logo) snippet.logo=logo; }
+      snippet.group = readGroup();
       if (current?.id) snippet.id = current.id;
       const reply = await snippetApi("/api/snippets/save", {snippet});
       if (!alive()) return;
       current = reply.snippet;
       await load();
-      say(T("Saved. Type {trigger} in any app.", {trigger: reply.snippet.trigger}));
+      say(reply.snippet.group ? "Saved in " + reply.snippet.group.name + "." : T("Saved. Type {trigger} in any app.", {trigger: reply.snippet.trigger}));
     } catch (error) {
       if (alive()) say(error.message);
     }

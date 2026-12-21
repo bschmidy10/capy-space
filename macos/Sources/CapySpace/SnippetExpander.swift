@@ -19,6 +19,7 @@ final class SnippetExpander {
 
     private let client: HubClient
     private var matcher = SnippetMatcher()
+    private var usePicker = false
     private var version: String?
     private var port: CFMachPort?
     private var source: CFRunLoopSource?
@@ -62,7 +63,8 @@ final class SnippetExpander {
             let version = reply["version"] as? String
             if version != self.version || triggers.isEmpty != self.matcher.isEmpty {
                 self.version = version
-                self.matcher.setTriggers(triggers.isEmpty || triggers.contains(";;") ? triggers : triggers + [";;"])
+                self.usePicker = !triggers.isEmpty && !triggers.contains(where: { $0.hasPrefix(";;") })
+                self.matcher.setTriggers(self.usePicker ? triggers + [";;"] : triggers)
             }
             // The tap exists only while there is something to expand and macOS allows it.
             if self.matcher.isEmpty || !GlobalCommandTap.isPermitted {
@@ -189,9 +191,19 @@ final class SnippetExpander {
         guard safe(target) else { return }
         let typed = trigger
         var trigger = typed
-        if typed == ";;", let data = await client.fetchJSON("/api/snippets") as? [String: Any],
-           let rows = data["snippets"] as? [[String: Any]], !rows.contains(where: { $0["trigger"] as? String == typed }) {
-            let choices = rows.filter { $0["enabled"] as? Bool == true }
+        var picker = false
+        let apps = [target?.localizedName, target?.bundleIdentifier, target?.executableURL?.lastPathComponent].compactMap { $0 }
+        if usePicker, typed == ";;", let data = await client.fetchJSON("/api/snippets") as? [String: Any],
+           let rows = data["snippets"] as? [[String: Any]] {
+            let choices = rows.filter { row in
+                guard row["enabled"] as? Bool == true else { return false }
+                guard let rule = row["group"] as? [String: Any] else { return true }
+                guard rule["enabled"] as? Bool != false else { return false }
+                let mode = rule["mode"] as? String ?? "all"
+                let names = rule["apps"] as? [String] ?? []
+                let hit = names.contains { name in apps.contains { $0.caseInsensitiveCompare(name) == .orderedSame } }
+                return mode == "all" || (!apps.isEmpty && (mode == "only" ? hit : !hit))
+            }
             guard !choices.isEmpty, safe(target) else { return }
             let combo = NSComboBox(frame: NSRect(x: 0, y: 0, width: 345, height: 26))
             let labels = choices.map { ($0["name"] as? String ?? "") + "  ·  " + ($0["trigger"] as? String ?? "") }
@@ -212,8 +224,10 @@ final class SnippetExpander {
                   let index = labels.firstIndex(where: { $0.localizedCaseInsensitiveContains(q) }),
                   let choice = choices[index]["trigger"] as? String else { return }
             trigger = choice
+            picker = true
         }
-        guard safe(target), var reply = await post(["trigger": trigger]), safe(target) else { return }
+        var request: [String: Any] = ["trigger": trigger, "picker": picker, "applications": apps]
+        guard safe(target), var reply = await post(request), safe(target) else { return }
         var erased = false
         if reply["status"] as? String == "fields" {
             Self.press(Self.deletes(typed.count))
@@ -224,7 +238,11 @@ final class SnippetExpander {
                 if safe(target) { type(typed) }  // cancelled: put the trigger back
                 return
             }
-            guard let filled = await post(["trigger": trigger, "values": values]) else { return }
+            request["values"] = values
+            guard let filled = await post(request) else {
+                if safe(target) { type(typed) }
+                return
+            }
             reply = filled
         }
         guard reply["status"] as? String == "ok", let text = reply["text"] as? String else {

@@ -104,12 +104,17 @@ def handle(h, method, u, env, app):
             values = body.get("values")
             if values is not None and not isinstance(values, dict):
                 raise ValueError("Fill-ins must be name and value pairs.")
-            result = snippets.expand(box, body.get("trigger"), values, clipboard=clipboard_text,
-                                     ai=local_ai(env.cfg), cfg=env.cfg)
+            apps = body.get("applications", [])
+            trigger, suffix = snippets.expansion_target(box, body.get("trigger"), env.cfg, apps, body.get("picker") is True)
+            if not trigger:
+                return h._json({"status": "none"})
+            result = snippets.expand(box, trigger, values, clipboard=clipboard_text,
+                                     ai=local_ai(env.cfg), cfg=env.cfg, apps=apps)
+            snippets.retain_delimiter(result, suffix)
             if result.get("status") == "ok":
                 if "steps" in result and body.get("supports_actions") is not True:
                     return h._json({"status": "error", "error": "Actions require a compatible Mac."})
-                box.note_use(body["trigger"], len(result["text"]))
+                box.note_use(trigger, len(result["text"]))
             return h._json(result)
         return h._json({"error": "Unknown snippets route."}, 404)
     except snippets.SnippetError as exc:
