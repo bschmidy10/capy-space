@@ -1040,6 +1040,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 item.submenu = snapper.makeMenu()
             }
             menu.addItem(item)
+            if tile.id == "screenshot", let screenshots {
+                let history = NSMenuItem(title: "Recent Screenshots", action: nil, keyEquivalent: "")
+                history.submenu = screenshots.historyMenu()
+                menu.addItem(history)
+            }
         }
         menu.addItem(.separator())
         add(menu, "Customize tools…", #selector(openToolSettings))

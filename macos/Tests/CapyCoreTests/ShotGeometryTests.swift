@@ -55,6 +55,21 @@ final class ShotGeometryTests: XCTestCase {
                        CGRect(x: 10, y: 40, width: 40, height: 20))
     }
 
+    func testEditableMarksAndExport() {
+        let size = CGSize(width: 120, height: 80)
+        var a = ShotMark(kind: .curve, start: CGPoint(x: 10, y: 20), end: CGPoint(x: 90, y: 60))
+        a.path = [.zero, a.end]
+        let rotated = a.rotated(in: size, clockwise: true)
+        XCTAssertEqual(rotated.start, CGPoint(x: 60, y: 10))
+        XCTAssertEqual(rotated.rotated(in: CGSize(width: 80, height: 120), clockwise: false), a)
+        XCTAssertTrue(a.contains(a.end, scale: 1))
+        XCTAssertFalse(a.contains(CGPoint(x: 99, y: 10), scale: 1))
+        XCTAssertEqual(ShotGeometry.snapped(CGPoint(x: 53, y: 31), to: [a], tolerance: 5), CGPoint(x: 50, y: 31))
+        XCTAssertEqual(ShotGeometry.contrast("#000000", "#FFFFFF"), 21, accuracy: 0.001)
+        XCTAssertEqual(ShotGeometry.contrast("#ABCDEF", "#ABCDEF"), 1, accuracy: 0.001)
+        XCTAssertEqual(ShotGeometry.exportName(template: "Test/{width}x{height}.PNG", width: 12, height: 4), "Test-12x4.png")
+    }
+
     func testShortcutsAndCommands() {
         XCTAssertEqual(HotkeySpec.screenshotFromConfig(data: nil)?.description, "⌃⌥S")
         XCTAssertNil(HotkeySpec.scrollshotFromConfig(data: nil))  // opt-in

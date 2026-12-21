@@ -198,6 +198,18 @@ recognized words, expand **Text in image**, or choose **Copy Image Text** from t
 image stays available. Use Control-Space for a preview, or drag pinned items in Clipboard to reorder them.
 **Manage pin** also offers movement buttons, symbol shortcuts and editing for plain-text pins.
 
+## Screenshot editing
+
+From the menu bar, open **Tools → Recent Screenshots** to reopen an editable capture, start a five-second
+capture, or edit the clipboard image. Recent captures use the screenshot history setting and the Clipboard
+unlock. Up to eight editable images (160 MB total) stay in memory for this session. Clear this list to
+discard the editable copies. Saved PNGs and Clipboard history have their own deletion controls.
+
+Press **V** for curved arrows or **L** for a 2× magnifier. Option-drag an annotation to move it. The Image
+menu toggles snapping, rotates the canvas with its marks, adjusts overlay opacity and customizes the Save As
+filename. With the color tool, click a color and Shift-click another to compare the contrast ratio.
+Cropping, resizing, masking and combining images flatten previous marks. Undo can restore the previous canvas.
+
 ## Build
 
 The app needs Xcode 15 or later or a compatible Command Line Tools installation to build. Running `swift test`

@@ -83,12 +83,12 @@ enum ShotStudio {
         }
     }
 
-    static func combine(_ a: CGImage, _ b: CGImage, action: Int) -> CGImage? {
+    static func combine(_ a: CGImage, _ b: CGImage, action: Int, opacity: CGFloat = 0.5) -> CGImage? {
         let x = action == 2 ? a.width : 0, y = action == 3 ? a.height : 0
         let both = CGSize(width: max(a.width, x + b.width), height: max(a.height, y + b.height))
         return compose(action == 4 ? size(a) : both) { frame in
             draw(a, CGRect(origin: .zero, size: size(a)))
-            if action == 4 { draw(b, frame, 0.5) }
+            if action == 4 { draw(b, frame, opacity) }
             else { draw(b, CGRect(origin: CGPoint(x: x, y: y), size: size(b))) }
         }
     }
@@ -127,10 +127,12 @@ extension ShotEditorWindow {
     func editorMenu() -> NSPopUpButton {
         let button = NSPopUpButton(frame: .zero, pullsDown: true)
         for (index, item) in ["Image", "Add gradient frame", "Add image to right…", "Add image below…",
-                              "Overlay image at 50%…", "Save before/after GIF…", "Resize…",
-                              "Mask detected text", "Upload PNG to S3…"].enumerated() {
+                              "Overlay image…", "Save before/after GIF…", "Resize…",
+                              "Mask detected text", "Upload PNG to S3…", "Rotate clockwise", "Rotate counterclockwise",
+                              "Snap to marks", "Save As filename…"].enumerated() {
             button.addItem(withTitle: item)
             button.lastItem?.tag = index
+            if index == 11 { button.lastItem?.state = canvas.snapping ? .on : .off }
         }
         button.target = self
         button.action = #selector(editImage(_:))
@@ -140,6 +142,21 @@ extension ShotEditorWindow {
     @objc private func editImage(_ button: NSPopUpButton) {
         let action = button.selectedTag()
         if action == 7 { canvas.maskText(); return }
+        if action == 9 || action == 10 { canvas.rotate(clockwise: action == 9); return }
+        if action == 11 {
+            canvas.snapping.toggle()
+            button.menu?.item(withTag: 11)?.state = canvas.snapping ? .on : .off
+            return
+        }
+        if action == 12 {
+            let template = UserDefaults.standard.string(forKey: "ShotExportName") ?? "Capy {date} at {time}"
+            prompt("Save As filename", "Use {date}, {time}, {width} and {height}. Leave blank for the default.",
+                   NSTextField(string: template), "Save") { [weak self] value in
+                UserDefaults.standard.set(String(value.prefix(150)), forKey: "ShotExportName")
+                self?.show(status: "Updated the suggested PNG filename.")
+            }
+            return
+        }
         guard let shot = snapshot() else { return }
         switch action {
         case 1: canvas.replace(ShotStudio.framed(shot))
@@ -149,7 +166,15 @@ extension ShotEditorWindow {
             picker.beginSheetModal(for: self) { [weak self] result in
                 guard let self, result == .OK, let url = picker.url else { return }
                 guard let image = ShotStudio.read(url) else { return self.show(status: "Cannot load that image. Try a smaller PNG.") }
-                if action == 5 { self.savePair(shot, image) }
+                if action == 4 {
+                    self.prompt("Overlay opacity", "Percentage from 1 to 100", NSTextField(string: "50"), "Overlay") { [weak self] value in
+                        guard let percent = Int(value), (1...100).contains(percent) else {
+                            self?.show(status: "Choose a percentage from 1 to 100.")
+                            return
+                        }
+                        self?.canvas.replace(ShotStudio.combine(shot, image, action: 4, opacity: CGFloat(percent) / 100))
+                    }
+                } else if action == 5 { self.savePair(shot, image) }
                 else { self.canvas.replace(ShotStudio.combine(shot, image, action: action)) }
             }
         case 6:
