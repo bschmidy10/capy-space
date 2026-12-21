@@ -49,7 +49,7 @@ _PRIVATE = re.compile(
     r"api[ _-]?keys?|access[ _-]?tokens?|private|confidential|internal|localhost|file://|browsing history|"
     r"screen history|(?:current|this|attached|selected|active) (?:page|window|document|file|screen|selection|image)|"
     r"meetings?|transcripts?|invoices?|bank account|social security|messages?|e-?mails?|calendar|"
-    r"clients?|customers?|coworker|colleague|tickets?|saved (?:chats?|notes?|files?)|(?:this|that|the) (?:attachment|file|chat|conversation)|"
+    r"clients?|customers?|coworker|colleague|support ticket|ticket #|saved (?:chats?|notes?|files?)|(?:this|that|the) (?:attachment|file|chat|conversation)|"
     r"home address|phone number|near me|account number)\b|/(?:users|home)/"
     r"|@|\\|://|(?:\d{1,3}\.){3}\d{1,3}|\b[\w-]+\.(?:local|internal|lan)\b|(?:\d[\s.()\-]*){9,}|[\r\n]", re.I)
 _LOCAL = re.compile(r"^(?:(?:can|could|would) you )?(?:please )?(?:draft|write|rewrite|rephrase|edit|translate|"
@@ -70,12 +70,14 @@ def terms(q):
     s = re.sub(r"^(?:(?:hey[, ]+)?capy[, ]+)?(?:(?:can|could|would|will) you )?(?:please )?"
                r"(?:tell me (?:if )?|show me |find me |give me )?", "", q.strip(), flags=re.I)
     s = _EXPLICIT.sub("", s).strip(" :")
+    s = re.sub(r"^(?:for )?how (?:do|can|should) I ", "how to ", s, flags=re.I)
     return re.sub(r"^for\s+|\s+(?:for me|please|on the web|on the internet)[?.! ]*$", "", s, flags=re.I).strip()
 
 
 def private(q):
-    return (len(q) > 320 or _PRIVATE.search(q) is not None or _LOCAL.search(q.strip()) is not None
-            or re.search(r"\b(?:[Mm]e|us)\b", terms(q)) is not None)
+    query = terms(q)
+    return (len(q) > 320 or _PRIVATE.search(query) is not None or _LOCAL.search(q.strip()) is not None
+            or re.search(r"\b(?:[Mm]e|us)\b", query) is not None)
 
 
 def status_service(q):

@@ -78,6 +78,13 @@ class PublicWebTests(unittest.TestCase):
             self.assertEqual(answer["sources"][0]["site"], "Open-Meteo")
             self.assertEqual(get.call_args.args[1]["name"], "Tokyo")
 
+    def test_explicit_how_to_keeps_private_qualifiers_local(self):
+        self.assertEqual(self.pw.terms("Search the web for how can I change Safari settings?"),
+                         "how to change Safari settings?")
+        self.assertTrue(self.pw.private("Search the web for how can I change my bank account?"))
+        self.assertTrue(self.pw.private("Look up how do I share this file?"))
+        self.assertFalse(self.pw.private("Search the web for how can I change Safari settings?"))
+
     def test_evidence_and_no_following_links(self):
         seen = []
         def provider(url, params, *args, **kwargs):
@@ -104,6 +111,19 @@ class PublicWebTests(unittest.TestCase):
                 self.assertTrue(result["need"], q)
                 self.assertFalse(result.get("freshness"))
                 self.assertFalse(result.get("answer"))
+
+    def test_locked_can_revoke_but_not_grant(self):
+        import controlroutes
+        app = Mock(SENSITIVE_PREFS=(), MASK="masked")
+        app.LOCK.locked.return_value = True
+        handler, route = Mock(), Mock(path="/api/prefs/all")
+        env = Mock(cfg={})
+        controlroutes.post(handler, None, route, {"shield_web": True}, env, app)
+        self.assertEqual(handler._json.call_args.args[1], 423)
+        app.set_prefs.assert_not_called()
+        env.cfg["shield_web"] = True
+        controlroutes.post(handler, None, route, {"shield_web": False}, env, app)
+        app.set_prefs.assert_called_once_with(env.cfg, {"shield_web": False})
 
     def test_transport_scope(self):
         with self.assertRaises(PermissionError):
