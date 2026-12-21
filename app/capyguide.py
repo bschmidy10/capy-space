@@ -5,7 +5,7 @@ import sys
 
 # A stored choice selects fixed instructions. Never interpolate preference text into a model prompt.
 _STYLES = {
-    "partner": ("Be a sharp, calm partner. Lead with your recommendation, point out weak assumptions "
+    "partner": ("Be a sharp, calm partner. For decisions, make a recommendation, challenge weak assumptions "
                 "and suggest the next useful step when it helps."),
     "companion": ("Be a warm, conversational companion. Use contractions and natural phrasing. A little dry humor "
                   "is welcome when it fits. Keep serious topics, mistakes and sensitive moments straightforward."),
@@ -44,6 +44,9 @@ def calculation(question):
     if (not q or re.fullmatch(r"[+-]?[\d,.]+", q) or
             re.fullmatch(r"\d{1,4}[-/]\d{1,2}[-/]\d{1,4}", q)):
         return ""
+    if "," in q and any(not re.fullmatch(r"\d{1,3}(?:,\d{3})+", n) for n in re.findall(r"[\d,]+", q) if "," in n):
+        return ""
+    q = re.sub(r"(?<=\d)x(?=\d)", " × ", q)
     import launcher
     try:
         converted = launcher.convert_units(q)
@@ -148,4 +151,4 @@ def guidance(question, followup, cfg=None):
     elif _CHOICE.search(question):
         rules.append("Make a recommendation first. Challenge a risky premise directly. "
                      "Give the decisive reason and what would change your recommendation.")
-    return "\n" + " ".join(rules) + style(cfg or {})
+    return style(cfg or {}) + "\n" + " ".join(rules)

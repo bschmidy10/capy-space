@@ -47,10 +47,10 @@ class CapyGuide(unittest.TestCase):
             self.assertFalse(guide.local_answer(q, {}), q)
 
     def test_arithmetic_and_units(self):
-        for q, expected in (("What's 18% of 1,250?", "225"), ("Compute (27 + 13) × 4", "160"),
+        for q, expected in (("What's 18% of 1,250?", "225"), ("Compute (27 + 13) × 4", "160"), ("19,250x2", "38,500"),
                             ("Convert 5 km to miles", "3.1069 miles"), ("What is 68 F in C?", "20 °C")):
             self.assertTrue(guide.calculation(q).endswith(expected), q)
-        for q in ("2026-12-20", "invoice 10-15", "1/0", "100 + 5%", "say 7+2", "2+3 and explain", "10 USD to EUR",
+        for q in ("2026-12-20", "4,5 km to miles", "invoice 10-15", "1/0", "100 + 5%", "say 7+2", "2+3 and explain", "10 USD to EUR",
                   "3 ** 9000", "January 2", "12/10/26", "4+5\nprint('hello')", "2 + 2 " + "x"*500):
             self.assertFalse(guide.calculation(q), q)
 
