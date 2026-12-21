@@ -5,7 +5,7 @@ import Foundation
 /// carries, how a measurement reads, the quick ruler that finds the edges around a point, and the conversion from
 /// ScreenCaptureKit's window frames to a screen's own coordinates.
 public enum ShotTool: String, CaseIterable, Sendable {
-    case arrow, rect, highlight, blur, text, step, measure, pick, pen, spot, crop, erase
+    case arrow, rect, highlight, blur, text, step, measure, pick, pen, spot, crop, erase, lens, curve
 
     public var title: String {
         switch self {
@@ -21,6 +21,8 @@ public enum ShotTool: String, CaseIterable, Sendable {
         case .spot: "Spotlight"
         case .crop: "Crop"
         case .erase: "Remove object"
+        case .lens: "Magnifier"
+        case .curve: "Curved arrow"
         }
     }
 
@@ -39,6 +41,8 @@ public enum ShotTool: String, CaseIterable, Sendable {
         case .spot: "o"
         case .crop: "c"
         case .erase: "e"
+        case .lens: "l"
+        case .curve: "v"
         }
     }
 
@@ -56,13 +60,15 @@ public enum ShotTool: String, CaseIterable, Sendable {
         case .spot: "circle.lefthalf.filled"
         case .crop: "crop"
         case .erase: "eraser"
+        case .lens: "plus.magnifyingglass"
+        case .curve: "arrow.turn.up.right"
         }
     }
 }
 
 /// One mark on a shot, in image pixels (origin top left). `color` is "#RRGGBB".
 public struct ShotMark: Equatable, Sendable {
-    public enum Kind: String, Sendable { case arrow, rect, highlight, blur, text, step, measure, pen, spot, mask }
+    public enum Kind: String, Sendable { case arrow, rect, highlight, blur, text, step, measure, pen, spot, mask, lens, curve }
     public var kind: Kind
     public var start: CGPoint
     public var end: CGPoint
@@ -160,5 +166,96 @@ public enum ShotGeometry {
         format.locale = Locale(identifier: "en_US_POSIX")
         format.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
         return "Capy \(scrolling ? "Scroll " : "")\(format.string(from: date)).png"
+    }
+}
+
+public extension ShotMark {
+    func transformed(_ map: (CGPoint) -> CGPoint) -> ShotMark {
+        var result = self
+        result.start = map(start)
+        result.end = map(end)
+        result.path = path.map(map)
+        return result
+    }
+
+    func rotated(in size: CGSize, clockwise: Bool) -> ShotMark {
+        transformed { p in clockwise ? CGPoint(x: size.height - p.y, y: p.x)
+                                     : CGPoint(x: p.y, y: size.width - p.x) }
+    }
+
+    var curveControl: CGPoint {
+        CGPoint(x: (start.x + end.x) / 2 - (end.y - start.y) * 0.32,
+                y: (start.y + end.y) / 2 + (end.x - start.x) * 0.32)
+    }
+
+    func contains(_ point: CGPoint, scale: CGFloat) -> Bool {
+        let hit = 9 * scale
+        func near(_ p: CGPoint) -> Bool { hypot(p.x - point.x, p.y - point.y) <= hit }
+        switch kind {
+        case .text: return CGRect(origin: start, size: CGSize(width: CGFloat(max(1, text.count)) * 14 * scale,
+                                                             height: 26 * scale)).contains(point)
+        case .step: return hypot(start.x - point.x, start.y - point.y) < 16 * scale
+        case .pen: return near(start) || path.contains(where: near)
+        case .curve, .arrow:
+            let middle = kind == .curve ? curveControl : CGPoint(x: box.midX, y: box.midY)
+            let pieces = min(500, max(10, Int(hypot(end.x - start.x, end.y - start.y) / hit) * 2))
+            for i in 0...pieces {
+                let t = CGFloat(i) / CGFloat(pieces), u = 1 - t
+                let a = u * u, b = 2 * u * t, c = t * t
+                let x = a * start.x + b * middle.x + c * end.x
+                let y = a * start.y + b * middle.y + c * end.y
+                if near(CGPoint(x: x, y: y)) { return true }
+            }
+            return false
+        default: return box.insetBy(dx: -hit, dy: -hit).contains(point)
+        }
+    }
+}
+
+public extension ShotGeometry {
+    static func snapped(_ p: CGPoint, to marks: [ShotMark], tolerance: CGFloat) -> CGPoint {
+        var result = p, dx = tolerance, dy = tolerance
+        for mark in marks {
+            let r = mark.box
+            for x in [r.minX, r.midX, r.maxX] where abs(p.x - x) < dx {
+                result.x = x
+                dx = abs(p.x - x)
+            }
+            for y in [r.minY, r.midY, r.maxY] where abs(p.y - y) < dy {
+                result.y = y
+                dy = abs(p.y - y)
+            }
+        }
+        return result
+    }
+
+    static func contrast(_ first: String, _ second: String) -> Double {
+        func channel(_ x: CGFloat) -> Double {
+            let c = Double(x)
+            return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        func brightness(_ hex: String) -> Double {
+            let (r, g, b) = components(hex)
+            return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+        }
+        let a = brightness(first), b = brightness(second)
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    }
+
+    static func exportName(template: String, width: Int, height: Int, now: Date = Date()) -> String {
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.dateFormat = "yyyy-MM-dd"
+        let day = fmt.string(from: now)
+        fmt.dateFormat = "HH.mm.ss"
+        var name = template.replacingOccurrences(of: "{date}", with: day)
+            .replacingOccurrences(of: "{time}", with: fmt.string(from: now))
+            .replacingOccurrences(of: "{width}", with: String(width))
+            .replacingOccurrences(of: "{height}", with: String(height))
+            .components(separatedBy: CharacterSet(charactersIn: "/:\\").union(.controlCharacters)).joined(separator: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
+        if name.lowercased().hasSuffix(".png") { name.removeLast(4) }
+        while name.utf8.count > 220 { name.removeLast() }
+        return name.isEmpty ? fileName(date: now) : name + ".png"
     }
 }
