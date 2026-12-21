@@ -185,7 +185,9 @@ The same permission appears in **Settings → Web answers**. To search only when
 “What time is it in Tokyo?” or “What's the weather in Chicago?”.
 
 With this permission, Capy may send the question or lookup terms to Bing, DuckDuckGo, Wikipedia, Google News,
-Open-Meteo, ESPN, Yahoo Finance, CoinGecko, Frankfurter or GitHub and Cloudflare status pages. Keep personal
+Wikivoyage, Open-Meteo, ESPN, Yahoo Finance, CoinGecko, Frankfurter, Apple Support or GitHub and Cloudflare
+status pages. For restaurant suggestions, give a city and optionally a neighborhood. Capy looks up public
+listings and can check listed hours for the same places. Confirm hours before visiting. Keep personal
 information out of search questions. Capy does not include your conversation, saved city, window contents or
 attachments in these requests. Temporary chat stays local. Search uses result excerpts and structured data.
 It does not follow arbitrary result links, send browser cookies or enable network access for desktop tools.

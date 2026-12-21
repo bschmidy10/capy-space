@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
+import dining
 import shieldpolicy
 
 
@@ -27,9 +28,11 @@ _STATUS = {"github": ("GitHub", "www.githubstatus.com"), "cloudflare": ("Cloudfl
 _PATHS = {
     **{host: r"/api/v2/status\.json" for _, host in _STATUS.values()},
     "www.bing.com": r"/search",
+    "support.apple.com": r"/en-us/100100",
     "html.duckduckgo.com": r"/html/",
     "news.google.com": r"/rss(?:/search)?",
     "en.wikipedia.org": r"/w/api\.php",
+    "en.wikivoyage.org": r"/(?:w/api\.php|wiki/[a-zA-Z0-9._%()'-]{2,160})",
     "geocoding-api.open-meteo.com": r"/v1/search",
     "api.open-meteo.com": r"/v1/forecast",
     "api.coingecko.com": r"/api/v3/simple/price",
@@ -58,7 +61,10 @@ _LOCAL = re.compile(r"^(?:(?:can|could|would) you )?(?:please )?(?:draft|write|r
 _CHANGES = re.compile(r"\b(?:outages?|downtime|service status|service disruptions?|experiencing (?:issues|problems)|"
                       r"having (?:issues|problems)|new version|new release|still supported|end of (?:life|support)|"
                       r"in stock|live updates?|breaking news|next game|trading at|(?:is|are) .+ (?:working|online|offline|down))\b", re.I)
-_SPORT = re.compile(r"\b(?:scores?|standings|playoffs?|next game|(?:won|win|lost|beat|playing|game).*(?:game|night|today|tonight|yesterday)|"
+_SPORT = re.compile(r"\b(?:scores?|standings|playoffs?|next (?:home )?game|last game|play(?:ing)? (?:next|tonight|tomorrow|today)|"
+                    r"(?:when (?:do|does)|who (?:do|does|are)|what time (?:do|does)) .{1,60} play(?:ing)?\b|"
+                    r"(?:next|last) [\w.' -]{2,42} game|(?:what(?:'s| is) (?:the )?[\w.' -]{2,42} (?:season )?record)|"
+                    r"(?:game|season) (?:start|record)|(?:do|will|are) .{1,52} play(?:ing)? (?:tonight|today|tomorrow)|(?:did .+ (?:win|lose)|how did .+ do (?:last night|today|yesterday))|(?:won|win|lost|beat|playing|game).*(?:game|night|today|tonight|yesterday)|"
                     r"(?:nhl|nba|nfl|mlb|wnba|mls) (?:schedule|games?|results?))\b", re.I)
 
 
@@ -76,6 +82,8 @@ def terms(q):
 
 def private(q):
     query = terms(q)
+    if dining.request(query):
+        query = re.sub(r"^where (?:can|should) (?:i|we) (?:get|eat|dine|find|go for) ", "", query, flags=re.I)
     return (len(q) > 320 or _PRIVATE.search(query) is not None or _LOCAL.search(q.strip()) is not None
             or re.search(r"\b(?:[Mm]e|us)\b", query) is not None)
 
@@ -95,7 +103,7 @@ def public_kind(q, web):
     s = text.lower()
     if not s:
         return None
-    if status_service(text) or _CLOCK.fullmatch(text):
+    if dining.request(text) or status_service(text) or _CLOCK.fullmatch(text) or _APPLE.fullmatch(text.replace("’", "'")):
         return "web"
     if web.historical_weather_route(text) == "recall":
         return None
@@ -118,7 +126,7 @@ def preferred_route(q):
     """Explicit public lookups and dated public questions take priority over broad local keyword shortcuts."""
     if private(q):
         return False
-    return bool(explicit(q) or _CLOCK.fullmatch(terms(q)) or _CHANGES.search(q)
+    return bool(explicit(q) or dining.request(terms(q)) or _CLOCK.fullmatch(terms(q)) or _CHANGES.search(q)
                 or re.search(r"\b(?:stock|shares?|trading at|exchange rate|headlines?|service status)\b", q, re.I)
                 or re.search(r"\b(?:latest|current|newest|new) (?:version|release|release notes|prices?|specs?)\b", q, re.I))
 
@@ -197,7 +205,9 @@ def fetch(url, params, as_json, timeout):
     import certifi
     tls = ssl.create_default_context(cafile=certifi.where())
     conn = http.client.HTTPSConnection(u.netloc, timeout=min(timeout, 6), context=tls)
-    headers = {"Host": u.netloc, "Accept-Encoding": "identity", "User-Agent": "CapySpace/1.0 (public search)",
+    agent = ("CapySpace/1.0 (https://github.com/bschmidy10/capy-space; public search)"
+             if u.netloc in {"en.wikipedia.org", "en.wikivoyage.org"} else "CapySpace/1.0 (public search)")
+    headers = {"Host": u.netloc, "Accept-Encoding": "identity", "User-Agent": agent,
                "Accept": "application/json" if as_json else "text/html, application/rss+xml, application/xml", "Connection": "close"}
     payload = ("GET " + target + " HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in headers.items()) + "\r\n").encode("ascii")
     try:
@@ -223,9 +233,36 @@ def _source(site, url, title=None):
     return {"n": 1, "site": site, "title": title or site, "url": url}
 
 
+_APPLE = re.compile(
+    r"(?:(?:what(?:'s| is)|which is) (?:the )?|(?:the )?)?"
+    r"(?:(?:latest|newest|current|most recent) (?:stable |public )?(?:(?:release|version|update) (?:of|for) )?"
+    r"(macos|ios|ipados|watchos|tvos|visionos)(?: (?:version|release|update))?|"
+    r"(macos|ios|ipados|watchos|tvos|visionos) (?:latest|newest|current) (?:version|release|update))"
+    r"(?: right now| today)?[?!. ]*", re.I)
+
+
+def apple_version(match, web):
+    """Only Apple's explicit current-release statement. The first table row may be a security backport."""
+    from html import unescape
+    url = "https://support.apple.com/en-us/100100"
+    raw = web.fetch(url, as_json=False)
+    text = " ".join(unescape(re.sub(r"<[^>]*>", " ", raw)).split())
+    name = next(x for x in ("macOS", "iOS", "iPadOS", "tvOS", "watchOS", "visionOS")
+                if x.lower() == (match[1] or match[2]).lower())
+    label = r"iOS and iPadOS" if name in ("iOS", "iPadOS") else name
+    found = re.search(r"\blatest version of (?:" + label + "|" + name + r") is (\d{1,3}(?:\.\d{1,3}){1,3})(?!\d|\.\d)", text, re.I)
+    if not found:
+        return {"need": "Apple's release page didn't confirm the current version.", "reason": "absent_evidence"}
+    answer = f"Apple lists {name} {found[1]} as the latest release."
+    return {"answer": answer, "text": answer, "sources": [_source("Apple Support", url, "Apple security releases")], "intent": "direct"}
+
+
 def direct(q, web):
     """Use a primary source for status, and a public timezone plus the local clock for world time."""
     query = terms(q)
+    apple = _APPLE.fullmatch(query.replace("’", "'"))
+    if apple:
+        return apple_version(apple, web)
     service = status_service(query)
     clock = _CLOCK.fullmatch(query)
     if service:
@@ -244,7 +281,7 @@ def direct(q, web):
         if not place or not place.get("timezone"):
             return {"need": "Which city and country should I check?", "reason": "ambiguous_identity"}
         now = datetime.now(ZoneInfo(place["timezone"]))
-        label = ", ".join(x for x in (place["name"], place["region"], place["country"]) if x)
+        label = ", ".join(dict.fromkeys(x for x in (place["name"], place["region"], place["country"]) if x))
         answer = f"In {label} it’s {now:%I:%M %p %Z} on {now:%A, %B %d}.".replace("it’s 0", "it’s ")
         source = _source("Open-Meteo", "https://open-meteo.com/en/docs/geocoding-api", "Time zone · " + place["timezone"])
     else:

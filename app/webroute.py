@@ -17,6 +17,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+import dining
 import moduleparts
 import requests
 import publicweb
@@ -340,8 +341,15 @@ _DETAIL = re.compile(r"^(?:and |what about |how about )?(?:their |the )?(?:tally
 _TENURE_FOLLOWUP = re.compile(r"(?:and\s+)?when did (?:he|she|they) (?:start|take office|take over|start (?:the|that) job)[?!. ]*", re.I)
 
 
+_NEXT_GAME = re.compile(
+    r"(?:and |but )?(?:(?:who|when|what time|where) (?:do they|does (?:the team|it)) play(?: next| today| tonight| tomorrow)?|"
+    r"who are they playing(?: next| today| tonight| tomorrow)?|(?:when (?:is|do they have)|when's|what time is) (?:their |the )?next (?:home )?game|"
+    r"(?:what(?:'s| is) |how about |what about )?(?:their |the )?next (?:home )?(?:game|opponent)|"
+    r"do they play (?:tonight|today|tomorrow))[?!. ]*", re.I)
+
+
 def public_followup(q):
-    return bool(_TENURE_FOLLOWUP.fullmatch(q.strip()) or _REFERRED_RECORD.match(q) or _FINAL_SCORE.fullmatch(q) or _DETAIL.fullmatch(q) or WEATHER_FOLLOWUP_RE.fullmatch(q))
+    return bool(dining.HOURS.fullmatch(q.strip()) or _NEXT_GAME.fullmatch(q.strip()) or _TENURE_FOLLOWUP.fullmatch(q.strip()) or _REFERRED_RECORD.match(q) or _FINAL_SCORE.fullmatch(q) or _DETAIL.fullmatch(q) or WEATHER_FOLLOWUP_RE.fullmatch(q))
 
 
 def resolve_request(q, token=None, scope="public"):
@@ -354,6 +362,16 @@ def resolve_request(q, token=None, scope="public"):
         if prior.get("kind") == "office":
             req.prior = prior
             req.prior_token = token
+        return req
+    if prior.get("kind") == "dining" and dining.HOURS.fullmatch(req.query):
+        req.detail = "dining_hours"
+        req.prior = prior
+        req.prior_token = token
+        return req
+    if _NEXT_GAME.fullmatch(req.query):
+        req.detail = "next_game"
+        if prior.get("kind") == "sports":
+            req.prior = prior
         return req
     if WEATHER_FOLLOWUP_RE.fullmatch(q) and prior.get("kind") == "weather":
         req.prior = prior
@@ -424,9 +442,29 @@ def _record_answer(req):
                           team=team, event=game, intent="record")
 
 
+def _dining_request(q):
+    return dining.request(publicweb.terms(q))
+
+
+def _dining_reply(req):
+    prior = req.prior if req.detail == "dining_hours" else None
+    if prior:
+        day = dining.HOURS.fullmatch(req.query)[1] or ""
+        result = dining.answer(web, prior["params"], prior, day)
+    else:
+        result = dining.answer(web, _dining_request(req.query))
+    return web._ground_result(kind="web", **result)
+
+
 def grounded_lookup(req, prefs, *, explicit=False, deep=False, decide=None, llm=None):
     if req.scope != "public":
         return None
+    restaurant = _dining_request(req.query)
+    if restaurant and not restaurant["city"]:
+        return web._ground_result(kind="web", need=dining.clarify(), outcome="ambiguous_identity", ms=0, work=[])
+    if restaurant and publicweb.private(req.query):
+        return web._ground_result(kind="web", need="Please give just a city or neighborhood and a cuisine.",
+                                  outcome="privacy_refusal", reason="privacy_refusal", work=[], ms=0)
     kind = web.live_public_kind(req.query) or publicweb.public_kind(req.query, web)
     requested = explicit or publicweb.explicit(req.query)
     if shieldpolicy.enabled():
@@ -462,7 +500,19 @@ def grounded_lookup(req, prefs, *, explicit=False, deep=False, decide=None, llm=
 def _answer(req, prefs, *, explicit, deep, decide, llm):
     started = time.monotonic()
     work = []
-    if req.detail == "tenure_start":
+    if req.detail == "dining_hours" or (not req.detail and _dining_request(req.query) and not publicweb.private(req.query)):
+        info = _dining_reply(req)
+    elif req.detail == "next_game":
+        team = req.prior.get("team")
+        if not team:
+            info = web._ground_result(need="Which team should I check?", reason="ambiguous_identity")
+        else:
+            result = web.scheduled_game(req.query, team, web.team_games(team))
+            info = web._ground_result(**result)
+            publicweb.add_sources(info)
+            if info.get("sources"):
+                info["freshness"] = datetime.now().astimezone().isoformat(timespec="seconds")
+    elif req.detail == "tenure_start":
         facts = req.prior.get("facts", {})
         who, since = facts.get("who"), facts.get("since")
         if not who:
@@ -508,7 +558,7 @@ def _answer(req, prefs, *, explicit, deep, decide, llm):
         # Repeating a question about this evidence must not renew its original lifetime.
         info["turn"] = req.prior_token
         return info
-    turn = None
+    turn = info.get("dining")
     if info.get("intent") == "fact" and info.get("facts", {}).get("who") and info["facts"].get("role") not in ("founder", "owner"):
         turn = {"kind": "office", "facts": info["facts"], "sources": info["sources"]}
     elif info["kind"] in ("sports", "weather"):
