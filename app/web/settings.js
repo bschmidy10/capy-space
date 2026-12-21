@@ -582,8 +582,8 @@ function renderMorePrefs(p, shortcuts) {
       <div class="pref"><div class="pref-copy"><label for="pref-capy_personality"><b>${TH("Capy’s personality")}</b></label>
         <span id="capyPersonalityHint" class="muted" aria-live="polite"></span></div>
         <select id="pref-capy_personality" data-pk="capy_personality" aria-describedby="capyPersonalityHint" class="hkrec" style="width:200px">
-          ${[["partner", "Partner"], ["companion", "Companion"], ["operator", "Operator"]].map(([v, l]) =>
-            `<option value="${v}" ${p.capy_personality === v ? "selected" : ""}>${TH(l)}</option>`).join("")}
+          ${[["partner", TH("Partner")], ["companion", TH("Companion")], ["operator", TH("Operator")]].map(([v, label]) =>
+            `<option value="${v}" ${p.capy_personality === v ? "selected" : ""}>${label}</option>`).join("")}
         </select></div>
     </div>
     <details class="pref-sub" id="prefs-web"><summary>${TH("Web answers")}</summary>
