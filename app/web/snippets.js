@@ -15,6 +15,7 @@ async function snippetApi(path, body) {
 
 const snippetTokens = [
   ["{date}", T("Date")], ["{time}", T("Time")], ["{clipboard}", T("Clipboard")], ["{cursor}", T("Cursor")],
+  ["{multiline:Notes}", "Multiline"], ["{pickdate:Due}", "Date picker"], ["{optional:Extra}Include this{end}", "Optional section"],
   ["{field:Name}", T("Fill-in")], ["{choice:Pick=one|two}", T("Pick list")],
 ];
 
@@ -67,7 +68,11 @@ async function showSnippets(initialQuery = "") {
           <h3>Encrypted snippet library</h3>
           <p class="muted">Use a shared local folder on your devices. Share only the selected templates. Give readers read-only access in your folder provider. Anyone with the passphrase and file can read its contents.</p>
           <label class="snip-row">Local folder<input type="text" id="libraryFolder" class="hkrec" placeholder="Full folder path"></label>
-          <label class="snip-row">This device<select class="hkrec" id="libraryMode"><option value="receive">Receive only</option><option value="publish">Publish selected</option><option value="both">Sync both ways</option></select></label>
+          <label class="snip-row">This device<select class="hkrec" id="libraryMode"><option value="receive">Reader · Receive only</option><option value="publish">Publisher · Publish selected</option><option value="both">Contributor · Sync both ways</option></select></label>
+          <div id="libraryGroups" hidden>
+            <p class="muted">Selected groups include future members. Use individual checkboxes below to share only specific snippets.</p>
+            <div id="libraryGroupList"></div>
+          </div>
           <div id="librarySelection" style="max-height:12rem;overflow:auto"></div>
           <label class="snip-row">Library passphrase<input id="libraryPhrase" class="hkrec" type="password" autocomplete="off" placeholder="At least 12 characters"></label>
           <label><input type="checkbox" id="libraryAuto"> Sync every five minutes while unlocked</label>
@@ -78,6 +83,16 @@ async function showSnippets(initialQuery = "") {
             <button class="btn" id="libraryOff" type="button" hidden>Disconnect</button>
           </div>
           <p role="status" id="libraryNote"></p>
+          <section id="teamTotals" hidden>
+            <h3>Team usage</h3>
+            <p class="muted">Refresh reads the encrypted team report. Share replaces this device’s totals for matching library snippets with lifetime expansions prepared and estimated characters saved. A random device ID identifies your entry. Anyone with the file and passphrase can read device totals. Remove your entry before disconnecting if you want it cleared.</p>
+            <div class="snip-tokens">
+              <button type="button" class="btn" id="loadTotals">Refresh</button>
+              <button type="button" class="btn" id="shareTotals" hidden>Share my totals</button>
+              <button type="button" class="btn" id="removeTotals" hidden>Remove my totals</button>
+            </div>
+            <p role="status" id="teamNote"></p>
+          </section>
         </details>
         <select id="snipScope" aria-label="Filter by group" class="hkrec glass-inset"></select>
         <ul class="snip-list" id="snipList" aria-label="${TH("Snippets")}"></ul>
@@ -127,11 +142,16 @@ async function showSnippets(initialQuery = "") {
             <button class="btn" type="button" id="snipDelete">${TH("Delete")}</button></div>
         </form>
         <p class="muted" id="snipUsage"></p>
+        <details><summary>Usage on this device</summary>
+          <p class="muted">Lifetime totals for current snippets, including expansions prepared but canceled before insertion.</p>
+          <table style="width:100%;text-align:left"><thead><tr><th>Group</th><th>Prepared</th><th>Est. characters saved</th></tr></thead>
+          <tbody id="localTotals"></tbody></table>
+        </details>
         <details><summary>Recent versions</summary>
           <p class="muted">The latest 40 edits and deletions stay on this device. Select a version to review, then save to restore it.</p>
           <select id="snipHistory" aria-label="Version to review"></select>
         </details>
-        <details><summary>${TH("Placeholders")}</summary><p class="muted">${TH("{date} or {date:YYYY-MM-DD}, {date+3d} for three days from now (d, w, m, y). {time} or {time:HH:mm}. {clipboard} for what you copied. {cursor} for where the caret ends up. {field:Name} or {field:Name=default} asks before typing, and {choice:When=today|tomorrow} gives a pick list. An AI snippet rewrites the text you copied with the local model: copy, then type its trigger.")}</p></details>
+        <details><summary>${TH("Placeholders")}</summary><p class="muted">Use {multiline:Notes} for a longer response. {pickdate:Due} starts at today and inserts YYYY-MM-DD. Wrap text in {optional:Extra} and {end} for a checkbox. Use {optional:Extra=yes} to check it by default. Each form supports up to 12 distinct fields.</p><p class="muted">${TH("{date} or {date:YYYY-MM-DD}, {date+3d} for three days from now (d, w, m, y). {time} or {time:HH:mm}. {clipboard} for what you copied. {cursor} for where the caret ends up. {field:Name} or {field:Name=default} asks before typing, and {choice:When=today|tomorrow} gives a pick list. An AI snippet rewrites the text you copied with the local model: copy, then type its trigger.")}</p></details>
       </section>
     </div>
   </div>`;
@@ -317,6 +337,18 @@ async function showSnippets(initialQuery = "") {
       scope.value = groups.includes(selected) ? selected : "";
       $s("#groupOptions").replaceChildren(...groups.map(n=>new Option(n,n)));
       usage = reply.usage || {};
+      const rows = new Map();
+      for (const item of items) {
+        const k = item.group?.name || null, [a,b] = rows.get(k) || [0,0], [x,y] = usage[item.id] || [0,0];
+        rows.set(k,[a+x,b+y]);
+      }
+      $s("#localTotals").replaceChildren(...[...rows].map(([k,[a,b]])=>{
+        const tr=document.createElement("tr");
+        for (const value of [k || "(Ungrouped)",a.toLocaleString(),b.toLocaleString()]) {
+          const td=document.createElement("td"); td.textContent=value; tr.append(td);
+        }
+        return tr;
+      }));
       versions = reply.versions || [];
       history.replaceChildren(new Option("Select a version…"));
       for (const v of versions) history.add(new Option(v.trigger+" · "+v.name+" · "+v.saved.replace("T"," ")));
@@ -432,13 +464,28 @@ async function showSnippets(initialQuery = "") {
     finally {review.disabled=false;}
   };
   const mode=$s("#libraryMode"), selection=$s("#librarySelection"), phrase=$s("#libraryPhrase");
-  mode.onchange=()=>{selection.hidden=mode.value==="receive";};
+  const groupList=$s("#libraryGroupList"), teamNote=$s("#teamNote");
+  let mayReport=false;
+  mode.onchange=()=>{selection.hidden=$s("#libraryGroups").hidden=mode.value==="receive";};
+  const reportButtons=["loadTotals","shareTotals","removeTotals"].map(id=>$s("#"+id));
+  async function report(action) {
+    reportButtons.forEach(b=>b.disabled=true);
+    try {
+      const r=await snippetApi("/api/snippets/library",{action});
+      if (!alive()) return;
+      teamNote.textContent=r.devices+" devices · "+r.expansions+" expansions prepared · "+r.characters+" est. characters saved";
+      $s("#removeTotals").hidden=!r.shared || !mayReport;
+    } catch(e) {teamNote.textContent=e.message;}
+    finally {reportButtons.forEach(b=>b.disabled=false);}
+  }
+  reportButtons.forEach((b,i)=>{b.onclick=()=>report(["totals","share-totals","remove-totals"][i]);});
   async function library(action) {
     const buttons=["libraryConnect","libraryNow","libraryOff"].map(k=>$s("#"+k));
     buttons.forEach(b=>b.disabled=true);
     try {
       const data={action};
       if (action==="connect") Object.assign(data,{folder:$s("#libraryFolder").value,mode:mode.value,phrase:phrase.value,
+        groups:[...groupList.querySelectorAll("input:checked")].map(b=>b.value),
         auto:$s("#libraryAuto").checked,selected:[...selection.querySelectorAll("input:checked")].map(b=>b.value)});
       phrase.value="";
       if (action!=="status") {
@@ -454,6 +501,17 @@ async function showSnippets(initialQuery = "") {
       mode.value=info.mode||"receive";
       $s("#libraryFolder").value=info.folder||"";
       $s("#libraryAuto").checked=!!info.auto;
+      teamNote.textContent="";
+      mayReport=info.connected && info.mode!=="receive";
+      $s("#teamTotals").hidden=!info.connected;
+      $s("#shareTotals").hidden=!mayReport;
+      $s("#removeTotals").hidden=true;
+      groupList.replaceChildren();
+      for (const group of new Set(items.map(s=>s.group?.name).filter(Boolean))) {
+        const label=document.createElement("label"), check=document.createElement("input");
+        check.type="checkbox";check.value=group;check.checked=info.groups?.includes(group)||false;
+        label.style.display="block";label.append(check," Group · "+group);groupList.append(label);
+      }
       selection.replaceChildren();
       for(const row of items) {
         const label=document.createElement("label"), check=document.createElement("input");

@@ -6,6 +6,19 @@ final class SnippetMatcherTests: XCTestCase {
         text.compactMap { matcher.feed(String($0)) }
     }
 
+    func testRichFormKindsAndSpaceDelimiter() {
+        let reply: [String: Any] = ["fields": [
+            ["name": "Details", "kind": "multiline"], ["name": "Due", "kind": "pickdate", "default": "2026-12-31"],
+            ["name": "Extra", "kind": "optional", "default": "no"]
+        ]]
+        let controls = SnippetField.parse(reply)
+        XCTAssertEqual(controls.map { $0.kind }, ["multiline", "pickdate", "optional"])
+        XCTAssertEqual(controls[1].defaultValue, "2026-12-31")
+        var matcher = SnippetMatcher(triggers: ["/hello "])
+        XCTAssertEqual(type("/hello", into: &matcher), [])
+        XCTAssertEqual(type(" ", into: &matcher), ["/hello "])
+    }
+
     func testTriggerFiresOnItsLastCharacter() {
         var matcher = SnippetMatcher(triggers: [";sig", ";date"])
         XCTAssertEqual(type("Thanks;sig", into: &matcher), [";sig"])

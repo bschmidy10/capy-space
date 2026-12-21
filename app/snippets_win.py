@@ -384,23 +384,56 @@ def ask_fields(name: str, asks: list[dict]) -> dict | None:  # pragma: no cover 
     root.title(f"Capy snippet: {name}")
     root.attributes("-topmost", True)
     root.resizable(False, False)
-    frame = ttk.Frame(root, padding=14)
-    frame.grid()
-    widgets, result = {}, {"values": None}
+    from tkinter import messagebox
+    canvas = tk.Canvas(root, highlightthickness=0)
+    canvas.grid(row=0, column=0)
+    frame = ttk.Frame(canvas, padding=14)
+    canvas.create_window(0, 0, window=frame, anchor="nw")
+    widgets, readers, result = {}, {}, {"values": None}
+    toggles = []
     for row, ask in enumerate(asks[:12]):
         ttk.Label(frame, text=ask["name"]).grid(row=row, column=0, sticky="w", padx=(0, 10), pady=3)
-        widget: ttk.Entry
-        if "options" in ask:
+        widget: tk.Widget
+        key = ask["name"]
+        value = ask.get("default") or ""
+        if ask.get("kind") == "multiline":
+            text = tk.Text(frame, width=36, height=4, wrap="word")
+            text.insert("1.0", value)
+            widget = text
+            readers[key] = lambda w=text: w.get("1.0", "end-1c")
+        elif ask.get("kind") == "optional":
+            flag = tk.StringVar(root, value=value)
+            toggles.append(flag)
+            widget = ttk.Checkbutton(frame, variable=flag, text="Include", onvalue="yes", offvalue="no")
+            readers[key] = flag.get
+        elif ask.get("kind") == "pickdate":
+            widget = ttk.Frame(frame)
+            parts = []
+            for v, limit in zip(value.split("-"), (9999, 12, 31)):
+                spin = ttk.Spinbox(widget, width=6, from_=1, to=limit, format="%04.0f" if limit == 9999 else "%02.0f")
+                spin.set(v)
+                spin.pack(side="left", padx=2)
+                parts.append(spin)
+            readers[key] = lambda p=parts: snippets.valid_date("-".join(w.get() for w in p))
+        elif "options" in ask:
             widget = ttk.Combobox(frame, values=ask["options"], state="readonly", width=34)
             widget.current(0)
+            readers[key] = widget.get
         else:
             widget = ttk.Entry(frame, width=36)
-            widget.insert(0, ask.get("default") or "")
+            widget.insert(0, value)
+            readers[key] = widget.get
         widget.grid(row=row, column=1, pady=3)
         widgets[ask["name"]] = widget
 
-    def done(_=None):
-        result["values"] = {k: w.get() for k, w in widgets.items()}
+    def done(event=None):
+        if event is not None and isinstance(event.widget, tk.Text):
+            return
+        try:
+            result["values"] = {k: read() for k, read in readers.items()}
+        except snippets.SnippetError as exc:
+            messagebox.showerror("Check the date", str(exc), parent=root)
+            return
         root.destroy()
     buttons = ttk.Frame(frame)
     buttons.grid(row=len(widgets), column=0, columnspan=2, sticky="e", pady=(10, 0))
@@ -408,6 +441,14 @@ def ask_fields(name: str, asks: list[dict]) -> dict | None:  # pragma: no cover 
     ttk.Button(buttons, text="Insert", command=done).grid(row=0, column=1)
     root.bind("<Return>", done)
     root.bind("<Escape>", lambda _: root.destroy())
+    root.update_idletasks()
+    height = min(frame.winfo_reqheight(), int(root.winfo_screenheight() * 0.7))
+    canvas.configure(width=frame.winfo_reqwidth(), height=height, scrollregion=canvas.bbox("all"))
+    if frame.winfo_reqheight() > height:
+        bar = ttk.Scrollbar(root, orient="vertical", command=canvas.yview)
+        bar.grid(row=0, column=1, sticky="ns")
+        canvas.configure(yscrollcommand=bar.set)
+        root.bind("<MouseWheel>", lambda e: canvas.yview_scroll(-int(e.delta/120), "units"))
     root.update_idletasks()
     x = (root.winfo_screenwidth() - root.winfo_width()) // 2
     y = (root.winfo_screenheight() - root.winfo_height()) // 3

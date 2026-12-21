@@ -94,11 +94,17 @@ def configure(ctx, box, body, check):
     ids = {row["id"] for row in box.load()["snippets"]}
     if any(not isinstance(i, str) or i not in ids for i in selected):
         raise ValueError("Review your selection again.")
-    if not selected and mode == "publish":
+    groups = [] if mode == "receive" else body.get("groups", [])
+    available = {s["group"]["name"] for s in box.load()["snippets"] if s.get("group")}
+    if not isinstance(groups, list) or any(not isinstance(g, str) or g not in available for g in groups):
+        raise ValueError("Review your group selection again.")
+    if not selected and not groups and mode == "publish":
         raise ValueError("Select snippets to publish.")
     previous = read_config(ctx)
     base = previous.get("base", {}) if previous.get("folder") == str(folder) else {}
     cfg = dict(folder=str(folder), phrase=phrase, mode=mode, selected=[] if mode == "receive" else selected,
+               groups=sorted(set(groups)),
+               report_id=previous.get("report_id") if previous.get("folder") == str(folder) else None,
                auto=body.get("auto") is True, base=base)
     return exchange(ctx, box, cfg, check)
 
@@ -123,7 +129,9 @@ def exchange(ctx, box, cfg, check):
     with snippets._lock:
         state = json.loads(json.dumps(box.load()))
         current = {s["trigger"]: s for s in state["snippets"]}
-        outgoing = {t for t, s in current.items() if s["id"] in selected and cfg["mode"] != "receive"}
+        groups = set(cfg.get("groups", []))
+        outgoing = {t for t, s in current.items() if cfg["mode"] != "receive" and
+                    (s["id"] in selected or s.get("group", {}).get("name") in groups)}
         for trigger in sorted(set(remote) | outgoing):
             mine = current.get(trigger)
             theirs = remote.get(trigger)
@@ -162,6 +170,8 @@ def exchange(ctx, box, cfg, check):
                 else:
                     counts["conflicts"] += 1
         cfg["selected"] = sorted(selected)
+        if not cfg.get("report_id"):
+            cfg["report_id"] = os.urandom(16).hex()
         cfg["counts"] = counts
         outgoing_data = encode(remote, cfg["phrase"]) if counts["published"] else None
         protected = ctx["encrypt"](json.dumps(cfg).encode())
@@ -176,6 +186,64 @@ def exchange(ctx, box, cfg, check):
     return counts
 
 
+REPORT = b"Capy shared totals v1\n"
+
+
+def totals(box, cfg, action, check):
+    """A manual snapshot. Only count templates that still match this library."""
+    if not cfg or not cfg.get("report_id"):
+        raise ValueError("Sync the library once before viewing reports.")
+    folder = Path(cfg["folder"])
+    library = folder / "Capy-Snippets.capy"
+    path = folder / "Capy-Usage.capy"
+    if folder.resolve() != folder or library.is_symlink() or not library.is_file() or path.is_symlink():
+        raise ValueError("Reconnect the library folder.")
+    if path.exists() and not path.is_file():
+        raise ValueError("Use a regular report file.")
+    check()
+    remote = decode(backup._bounded_read(library, LIMIT), cfg["phrase"])
+    original = backup._bounded_read(path, 262144) if path.exists() else None
+    reports = {}
+    if original is not None:
+        if not original.startswith(REPORT) or len(original) < len(REPORT) + 46:
+            raise ValueError("Invalid usage report.")
+        offset = len(REPORT)
+        with closing(backup.Gcm(backup.derive_key(cfg["phrase"], original[offset:offset+16]))) as cipher:
+            reports = json.loads(cipher.open(original[offset+16:], REPORT))
+        if (not isinstance(reports, dict) or len(reports) > 1000 or any(
+                len(k) != 32 or not isinstance(pair, list) or len(pair) != 2
+                or any(type(n) is not int or not 0 <= n < 2**53 for n in pair) for k, pair in reports.items())):
+            raise ValueError("Invalid usage report.")
+    device = cfg["report_id"]
+    if action != "totals":
+        if cfg["mode"] == "receive":
+            raise ValueError("Receive-only devices cannot write reports.")
+        if action == "share-totals":
+            if device not in reports and len(reports) == 1000:
+                raise ValueError("The team report is full.")
+            with snippets._lock:
+                state = box.load()
+                usage = box._usage(state)
+                pairs = [usage[s["id"]] for s in state["snippets"] if s["id"] in usage
+                         and s["trigger"] in cfg["base"] and portable(s) == remote.get(s["trigger"])]
+            reports[device] = [sum(p[i] for p in pairs) for i in range(2)]
+        elif action == "remove-totals":
+            reports.pop(device, None)
+        else:
+            raise ValueError("Choose a report action.")
+        salt = os.urandom(16)
+        with closing(backup.Gcm(backup.derive_key(cfg["phrase"], salt))) as cipher:
+            data = REPORT + salt + cipher.seal(json.dumps(reports).encode(), REPORT)
+        check()
+        if (folder.resolve() != folder or path.is_symlink()
+                or (backup._bounded_read(path, 262144) if path.exists() else None) != original):
+            raise ValueError("The team report changed. Refresh and try again.")
+        backup._write_config(path, data)
+    check()
+    return dict(devices=len(reports), shared=device in reports,
+                expansions=sum(p[0] for p in reports.values()), characters=sum(p[1] for p in reports.values()))
+
+
 def handle(ctx, box, body):
     check = guard_for(ctx["grant_id"])
     with _gate:
@@ -186,10 +254,12 @@ def handle(ctx, box, body):
             return {"connected": False}
         if action == "status":
             cfg = read_config(ctx)
-            return dict(connected=bool(cfg), **{k: cfg[k] for k in ("auto","mode","folder","selected","counts") if k in cfg})
+            return dict(connected=bool(cfg), **{k: cfg[k] for k in ("auto","mode","folder","selected","groups","counts") if k in cfg})
         with shieldpolicy.unprotected_operation(check):
             if action == "connect":
                 return configure(ctx, box, body, check)
+            if action in ("totals", "share-totals", "remove-totals"):
+                return totals(box, read_config(ctx), action, check)
             if action == "sync":
                 return exchange(ctx, box, read_config(ctx), check)
         raise ValueError("Unknown library action.")

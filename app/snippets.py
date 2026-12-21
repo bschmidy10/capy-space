@@ -383,7 +383,7 @@ def check(snippet) -> dict:
     name = snippet.get("name") or trigger
     if not isinstance(name, str):
         raise SnippetError("The name must be text.")
-    parse(body)  # raises SnippetError for a malformed placeholder
+    fields(body)  # validate syntax and the native form limit
     out = {"trigger": trigger, "name": name.strip()[:MAX_NAME] or trigger, "kind": kind,
            "body": body.replace("\r\n", "\n"), "enabled": snippet.get("enabled", True) is not False}
     if snippet.get("formatted") is True and kind == "text":
@@ -441,7 +441,7 @@ def parse(body: str) -> list:
             if kind == "cursor" and ("cursor", None) in parts:
                 raise SnippetError("Use {cursor} once.")
             parts.append((kind, None))
-        elif kind in ("field", "choice") and arg.startswith(":"):
+        elif kind in ("field", "choice", "multiline", "pickdate", "optional") and arg.startswith(":"):
             name, _, default = arg[1:].partition("=")
             name = name.strip()
             if not _FIELD_NAME.fullmatch(name):
@@ -449,7 +449,13 @@ def parse(body: str) -> list:
             options = [o.strip() for o in default.split("|") if o.strip()]
             if kind == "choice" and len(options) < 2:
                 raise SnippetError(f"List two or more choices, like {{choice:{name}=yes|no}}.")
-            parts.append((kind, (name, default if kind == "field" else options)))
+            if kind == "optional":
+                if default not in ("", "no", "yes"):
+                    raise SnippetError("Optional sections default to yes or no.")
+                default = default or "no"
+            if kind == "pickdate" and default:
+                valid_date(default)
+            parts.append((kind, (name, options if kind == "choice" else default)))
         else:
             raise SnippetError(f"Capy doesn’t know {m.group(0)}. Write {{{{ and }}}} for literal braces.")
     if pos < len(body):
@@ -457,7 +463,7 @@ def parse(body: str) -> list:
     level = 0
     for part in parts:
         if isinstance(part, tuple):
-            level += (part[0] == "if") - (part[0] == "end")
+            level += (part[0] in ("if", "optional")) - (part[0] == "end")
             if not 0 <= level <= 8:
                 raise SnippetError("Check conditional sections. Nest up to eight.")
     if level:
@@ -500,14 +506,36 @@ def formatted_html(text, logo=""):
     return "<div>" + safe.replace("\n", "<br>") + "</div>"
 
 
-def fields(body: str) -> list[dict]:
+def valid_date(value):
+    try:
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+            raise ValueError
+        return dt.date.fromisoformat(value).isoformat()
+    except (ValueError, TypeError):
+        raise SnippetError("Use a valid date in YYYY-MM-DD format.")
+
+
+def fields(body: str, now=None) -> list[dict]:
     """The fill-ins a body asks for, in order, each name once: [{"name", "default"} or {"name", "options"}]."""
-    out, seen = [], set()
+    out: list[dict] = []
+    seen: dict[str, str] = {}
     for p in parse(body):
-        if isinstance(p, tuple) and p[0] in ("field", "choice") and p[1][0] not in seen:
-            seen.add(p[1][0])
-            out.append({"name": p[1][0], "default": p[1][1]} if p[0] == "field"
-                       else {"name": p[1][0], "options": p[1][1]})
+        if not isinstance(p, tuple) or p[0] not in ("field", "choice", "multiline", "pickdate", "optional"):
+            continue
+        kind, (name, default) = p
+        if name in seen:
+            if seen[name] != kind and {kind, seen[name]} - {"choice", "field"}:
+                raise SnippetError("Use a different name for each type of fill-in.")
+            continue
+        if len(seen) >= 12:
+            raise SnippetError("Use up to 12 distinct fill-ins per snippet.")
+        seen[name] = kind
+        if kind == "pickdate" and not default:
+            default = (now or dt.datetime.now()).date().isoformat()
+        field = {"name": name, "options" if kind == "choice" else "default": default}
+        if kind not in ("field", "choice"):
+            field["kind"] = kind
+        out.append(field)
     return out
 
 
@@ -517,7 +545,7 @@ def needs_clipboard(snippet: dict) -> bool:
     parts = parse(snippet["body"])
     if ("clipboard", None) in parts:
         return True
-    return snippet["kind"] == "ai" and not any(isinstance(p, tuple) and p[0] in ("field", "choice") for p in parts)
+    return snippet["kind"] == "ai" and not fields(snippet["body"])
 
 
 def render(body: str, values: dict | None = None, *, clipboard: str = "", now: dt.datetime | None = None) -> dict:
@@ -525,7 +553,7 @@ def render(body: str, values: dict | None = None, *, clipboard: str = "", now: d
     values = values or {}
     now = now or dt.datetime.now()
     # A name used twice is asked once, so its first default counts everywhere.
-    prompts = fields(body)
+    prompts = fields(body, now)
     defaults = {f["name"]: f["default"] for f in prompts if "default" in f}
     out: list[str] = []
     cursor_at = None
@@ -534,8 +562,10 @@ def render(body: str, values: dict | None = None, *, clipboard: str = "", now: d
     start = 0
     defaults.update({f["name"]: f["options"][0] for f in prompts if "options" in f})
     for p in parse(body):
-        if isinstance(p, tuple) and p[0] == "if":
+        if isinstance(p, tuple) and p[0] in ("if", "optional"):
             key, expected = p[1]
+            if p[0] == "optional":
+                expected = "yes"
             conditions.append(conditions[-1] and values.get(key, defaults.get(key)) == expected)
             continue
         if isinstance(p, tuple) and p[0] == "end":
@@ -561,7 +591,9 @@ def render(body: str, values: dict | None = None, *, clipboard: str = "", now: d
             out.append(clipboard or "")
         elif kind == "cursor":
             cursor_at = sum(len(s) for s in out)
-        elif kind == "field":
+        elif kind == "pickdate":
+            out.append(valid_date(values.get(arg[0], defaults[arg[0]])))
+        elif kind in ("field", "multiline"):
             value = values.get(arg[0], defaults.get(arg[0], arg[1]))
             out.append(str(value)[:MAX_FIELD_VALUE])
         elif kind == "choice":
@@ -723,7 +755,7 @@ def expand(store: Store, trigger: str, values: dict | None = None, *, clipboard=
     if snippet is None or not permitted(snippet, apps):
         return {"status": "none"}
     snippet = dict(snippet, body=resolve(store, snippet["body"], cfg, (trigger,), apps=apps))
-    asks = fields(snippet["body"])
+    asks = fields(snippet["body"], now)
     if asks and values is None:
         return {"status": "fields", "fields": asks, "name": snippet["name"], "trigger": trigger}
     values = {k: v for k, v in (values or {}).items() if isinstance(k, str) and isinstance(v, str)}
