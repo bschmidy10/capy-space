@@ -151,6 +151,7 @@ async function exercise(page) {
     await select("answers");
     const personality = get("pref-capy_personality");
     assert.equal(await personality.inputValue(), "partner");
+    assert.match(await get("capyPersonalityHint").innerText(), /Calm and direct/);
     await personality.selectOption("companion");
     assert.match(await get("capyPersonalityHint").innerText(), /dry humor/);
     await personality.selectOption("operator");

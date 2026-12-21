@@ -871,6 +871,7 @@ function renderMorePrefs(p, shortcuts) {
       el.closest(".pref")?.classList.toggle("pref-edited", Object.hasOwn(edited, el.dataset.pk || "lock_minutes"));
     }
   }
+  updateActions();
   function markEdited(event) {
     if (event.target.matches("[data-pk], #helloDuration, #helloMinutes")) updateActions();
   }
