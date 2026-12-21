@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import Carbon.HIToolbox
 import WebKit
 import CapyCore
@@ -9,6 +10,13 @@ final class OverlayPanel: NSPanel {
     override var canBecomeMain: Bool { true }
     var onCancel: (() -> Void)?
     override func cancelOperation(_ sender: Any?) { onCancel?() }
+
+    // Local delivery only. Never inspect characters, key codes or the contents of the field.
+    var receivedKey = false
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown { receivedKey = true }
+        super.sendEvent(event)
+    }
 }
 
 /// The strip under a window's transparent title bar, above the web view: the page can't act as a title bar, so this
@@ -251,7 +259,7 @@ final class OverlayController: NSObject {
 
         NotificationCenter.default.addObserver(self, selector: #selector(appDidResignActive),
                                                name: NSApplication.didResignActiveNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(syncEscapeShortcut),
+        NotificationCenter.default.addObserver(self, selector: #selector(appDidBecomeActive),
                                                name: NSApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(displayParametersChanged),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
@@ -575,6 +583,7 @@ final class OverlayController: NSObject {
         // Keep the old page invisible until both the show message and the keyboard handoff have completed.
         if presentation == .overlay {
             if view == "home" { message["keyboardTicket"] = String(generation) }
+            panel.receivedKey = false
             panel.alphaValue = 0
             focus()
         }
@@ -600,6 +609,9 @@ final class OverlayController: NSObject {
         selection = nil
         closeQuickLook()
         guard isShown else { return }
+        if presentation == .overlay && !awaitingReveal {
+            log("overlay keyboard delivered to panel=\(panel.receivedKey)")
+        }
         isShown = false
         compactBox = false
         keyTask?.cancel()
@@ -651,9 +663,11 @@ final class OverlayController: NSObject {
                     }
                     let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
                     let ours = front == ProcessInfo.processInfo.processIdentifier
-                    let changed = front != nil && !ours && front != self.previousApp?.processIdentifier
                     let blocked = self.panel.attachedSheet != nil || NSApp.modalWindow != nil
-                    let decision = OverlayKeyboard.decide(active: NSApp.isActive, frontmost: ours,
+                    let conflict = ours && NSApp.isActive && !blocked ? self.otherKeyboardOwner() : nil
+                    let owner = conflict ?? front
+                    let changed = owner != nil && owner != getpid() && owner != self.previousApp?.processIdentifier
+                    let decision = OverlayKeyboard.decide(active: NSApp.isActive, frontmost: ours && conflict == nil,
                         key: self.ownsKeyWindow, responder: self.webHasKeyboard,
                         switchedApps: changed, timedOut: index == delays.count - 1)
                     switch decision {
@@ -665,8 +679,13 @@ final class OverlayController: NSObject {
                         self.hide(restoreFocus: !changed && !blocked)
                         return
                     case .wait:
-                        // Don't dismiss a system sheet or keep fighting another app for activation.
-                        if !blocked && (index == 1 || index == 3 || (self.ownsKeyWindow && !self.webHasKeyboard)) {
+                        // A global shortcut can arrive while AppKit keeps the previous editor active.
+                        // Give Launch Services one opportunity to activate the existing app. The
+                        // next pass still has to verify ownership, even if the open request succeeds.
+                        if OverlayKeyboard.needsWorkspaceActivation(attempt: index, active: NSApp.isActive && conflict == nil,
+                                blocked: blocked, front: owner, previous: self.previousApp?.processIdentifier) {
+                            self.requestWorkspaceActivation()
+                        } else if !blocked && (index == 1 || index == 3 || (self.ownsKeyWindow && !self.webHasKeyboard)) {
                             self.focus()
                         }
                     }
@@ -746,7 +765,51 @@ final class OverlayController: NSObject {
         return view === webView || view.isDescendant(of: webView)
     }
 
+    /// AppKit can report a key window while another app's floating editor still owns input.
+    /// With existing Accessibility access, compare process identity only. WebKit can host an
+    /// editor out of process, so a content process by itself isn't evidence of a conflict.
+    private func otherKeyboardOwner() -> pid_t? {
+        guard AXIsProcessTrusted() else { return nil }
+        let system = AXUIElementCreateSystemWide()
+        func owner(_ attribute: String) -> pid_t? {
+            var item: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(system, attribute as CFString, &item) == .success,
+                  let item, CFGetTypeID(item) == AXUIElementGetTypeID() else { return nil }
+            var pid: pid_t = 0
+            guard AXUIElementGetPid(item as! AXUIElement, &pid) == .success, pid > 0 else { return nil }
+            return pid
+        }
+        if let app = owner(kAXFocusedApplicationAttribute), app != getpid() { return app }
+        if let previous = previousApp?.processIdentifier,
+           owner(kAXFocusedUIElementAttribute) == previous { return previous }
+        return nil
+    }
+
+    @objc private func appDidBecomeActive() {
+        syncEscapeShortcut()
+        guard awaitingReveal, presentation == .overlay, panel.attachedSheet == nil,
+              NSApp.modalWindow == nil else { return }
+        // AppKit can deliver activation after the first makeKeyAndOrderFront.
+        panel.makeKey()
+        panel.makeFirstResponder(webView)
+    }
+
+    private func requestWorkspaceActivation() {
+        let url = Bundle.main.bundleURL
+        guard url.pathExtension == "app" else { return }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        config.createsNewApplicationInstance = false
+        config.allowsRunningApplicationSubstitution = false
+        config.addsToRecentItems = false
+        config.promptsUserIfNeeded = false
+        log("overlay keyboard requesting workspace activation")
+        NSWorkspace.shared.openApplication(at: url, configuration: config, completionHandler: nil)
+    }
+
     private func focus() {
+        // Escape can hide the entire accessory app when there was no prior app to restore.
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
         if panel.isMiniaturized { panel.deminiaturize(nil) }
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
@@ -936,6 +999,12 @@ final class OverlayController: NSObject {
             }
         case "composer-ready":
             if isOnScreen, NSApp.isActive, ownsKeyWindow, webHasKeyboard, measuringComposer, let start = warmShowStarted {
+                if presentation == .overlay, panel.attachedSheet == nil, NSApp.modalWindow == nil,
+                   otherKeyboardOwner() != nil {
+                    log("overlay keyboard ownership changed during paint")
+                    hide(restoreFocus: false)
+                    return
+                }
                 measuringComposer = false
                 warmShowStarted = nil
                 let elapsed = (DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000
@@ -1066,6 +1135,18 @@ extension OverlayController: WKNavigationDelegate {
 }
 
 extension OverlayController: NSWindowDelegate, WKDownloadDelegate {
+    func windowDidResignKey(_ notification: Notification) {
+        guard presentation == .overlay, isOnScreen else { return }
+        let generation = showGeneration
+        // Give a sheet, file picker or other Capy window a chance to become key first.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.showGeneration == generation, self.isOnScreen,
+                  self.presentation == .overlay, self.panel.attachedSheet == nil,
+                  NSApp.modalWindow == nil, NSApp.keyWindow == nil else { return }
+            self.hide(restoreFocus: false)
+        }
+    }
+
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         closeHub()
         return false

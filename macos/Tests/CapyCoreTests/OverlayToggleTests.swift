@@ -41,6 +41,20 @@ final class OverlayToggleTests: XCTestCase {
                                                switchedApps: true, timedOut: false), .cancel)
     }
 
+    func testWorkspaceActivationOnlyRetriesOnceAndRespectsOtherAppsAndSheets() {
+        let retries = (0..<6).filter {
+            OverlayKeyboard.needsWorkspaceActivation(attempt: $0, active: false, blocked: false, front: 21, previous: 21)
+        }
+        XCTAssertEqual(retries, [2])
+        for (active, blocked, front, previous) in [
+            (true, false, 21, 21), (false, true, 21, 21), (false, false, 32, 21),
+            (false, false, nil, nil), (false, false, 21, nil), (false, false, nil, 21)
+        ] as [(Bool, Bool, Int32?, Int32?)] {
+            XCTAssertFalse(OverlayKeyboard.needsWorkspaceActivation(attempt: 2, active: active, blocked: blocked,
+                                                                   front: front, previous: previous))
+        }
+    }
+
     func testHiddenHubOpensOnTheRequestedPage() {
         XCTAssertEqual(OverlayToggle.decide(requested: nil, shown: false, onScreen: false, focused: false, currentView: nil),
                        .show("home"))

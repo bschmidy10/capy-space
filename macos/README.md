@@ -89,7 +89,8 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   Scrolling screenshot are off until set in Settings, and an install upgraded from before keeps the ones it had.
   **Check Shortcuts…** also names clashes with macOS's own shortcuts (input sources, Spotlight) and with VoiceOver's ⌃⌥.
 - **Keyboard focus**. The full overlay waits until Capy Space is the frontmost app, its panel is the key window
-  and its web view has the keyboard. If another app takes focus or the handoff times out, the overlay stays
+  and its web view has the keyboard. If the previous editor is still active, Capy asks macOS to bring the
+  running app forward once. If another app takes focus or the handoff times out, the overlay stays
   closed. The docked panel can stay open while you work in a different app.
 - **Double-tap Command** opens Ask Capy or closes the overlay. If a window or side panel is behind another app,
   the gesture brings it forward. Enable it in Keyboard shortcuts. It uses listen-only Input Monitoring and stays
