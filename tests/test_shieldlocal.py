@@ -295,5 +295,79 @@ def tearDownModule():
     # pytest never runs unittest's module cleanups on its own; without this, the patches above leak into later files.
     unittest.case.doModuleCleanups()
 
+
+class LongMessages(unittest.TestCase):
+    def text(self, chat):
+        return chat[-1]["content"]
+
+    def test_the_latest_message_is_read_whole_while_it_fits(self):
+        text = "start " + "word " * 1700 + "end"
+        chat = local.recent_chat([{"role": "user", "content": text}], 8192, 900)
+        self.assertEqual(text, self.text(chat))
+        self.assertFalse(local.was_cut(chat))
+
+    def test_a_longer_one_keeps_its_start_and_end_and_says_so(self):
+        for words in ("word ", "\u4f60\u597d "):
+            text = "START " + words * 9000 + " What is this about?"
+            chat = local.recent_chat([{"role": "user", "content": "earlier"}, {"role": "user", "content": text}], 8192, 900)
+            self.assertTrue(local.was_cut(chat))
+            self.assertTrue(self.text(chat).startswith("START"))
+            self.assertTrue(self.text(chat).endswith("What is this about?"))
+            self.assertLessEqual(len(self.text(chat).encode()), (8192 - 900 - 2400) * 2)
+
+    def test_text_with_an_image_and_older_messages(self):
+        image = {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}
+        chat = local.recent_chat([{"role": "user", "content": [{"type": "text", "text": "a" * 30000}, image]}], 8192, 900)
+        self.assertEqual("image_url", self.text(chat)[1]["type"])
+        self.assertTrue(local.was_cut(chat))
+        old = local.recent_chat([{"role": "user", "content": "b" * 6000}, {"role": "assistant", "content": "ok"},
+                                 {"role": "user", "content": "And now?"}], 8192, 900)
+        self.assertEqual(4000, len(old[0]["content"]))
+        self.assertEqual([], local.recent_chat([], 8192, 900))
+
+
+class HistoryAnswerStream(unittest.TestCase):
+    def test_markers_are_removed_even_when_they_arrive_in_pieces(self):
+        import chatroutes
+        for pieces in (["You saw it ", "[#1", "23]", " on Monday", ". [#4]"], ["You saw it [#123] on Monday. [#4]"],
+                       list("You saw it [#123] on Monday. [#4]")):
+            out = []
+            clean = chatroutes.WithoutMarkers(out.append)
+            for piece in pieces:
+                clean(piece)
+            clean.end()
+            self.assertEqual("You saw it on Monday.", "".join(out))
+        out = []
+        clean = chatroutes.WithoutMarkers(out.append)
+        clean("Use list[0] and [x")
+        clean.end()
+        self.assertEqual("Use list[0] and [x", "".join(out))
+
+    def ask(self, write, live=lambda: b"key"):
+        row = {"id": 7, "ts": 1.0, "app": "Mail", "title": "Trip", "text": "Flight at 9"}
+        reply = b"".join(b"data: " + json.dumps({"choices": [{"delta": {"content": w}}]}).encode() + b"\n\n"
+                         for w in ("Your flight", " is at 9 [#7]"))
+        with patch.object(mr, "search", return_value=[row]), patch.object(mr, "ensure_llm", return_value=None), \
+                patch.object(mr.historydb, "by_ids", return_value={7: row}), \
+                patch.object(mr.shieldlocal, "open_model", return_value=io.BytesIO(reply)), \
+                mr.historydb.grant(live, expected=b"key"):
+            return mr.ask(None, dict(mr.DEFAULT_CONFIG), None, "When is my flight?", write)
+
+    def test_words_are_passed_on_as_they_come(self):
+        out = []
+        self.assertEqual("Your flight is at 9 [#7]", self.ask(out.append)["answer"])
+        self.assertEqual(["Your flight", " is at 9 [#7]"], out)
+
+    def test_locking_stops_the_answer(self):
+        out, key = [], [b"key"]
+
+        def write(text):
+            out.append(text)
+            key[0] = None
+        with self.assertRaises(mr.historydb.Locked):
+            self.ask(write, lambda: key[0])
+        self.assertEqual(["Your flight"], out)
+
+
 if __name__ == "__main__":
     unittest.main()

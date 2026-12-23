@@ -348,6 +348,28 @@ class Grounding(unittest.TestCase):
                     self.assertIn("May 14. [2]", result["answer"])
                 self.assertEqual(result["outcome"], "quoted")
 
+    def test_everyday_file_questions_reach_the_sentence_that_answers_them(self):
+        lease = [{"name": "apartment-lease.md", "text": "The lease runs until June 30. Monthly rent is $2,150. "
+                                                        "The security deposit is $3,100. Pets need written approval."}]
+        seen = []
+
+        def decide(question, choices, work):
+            seen.append(choices)
+            return choices[1]
+        with patch.object(mr, "local_decider", return_value=decide):
+            for q, want in (("How much is the security deposit in my apartment lease?", "The security deposit is $3,100. [1]"),
+                            ("Do pets need approval in my lease document?", "Pets need written approval. [1]"),
+                            ("Find in my files: what is the monthly rent?", "Monthly rent is $2,150. [1]")):
+                with self.subTest(q=q):
+                    self.assertEqual(want, mr.file_answer(self.cfg, q, lease)["answer"])
+            self.assertIn("apartment-lease.md: The security deposit is $3,100.", seen[0])
+            # An amount only answers for the thing it is about, and a named thing must still be there.
+            self.assertIsNone(mr._ranked_choices("How much is the parking?", [("Monthly rent is $2,150.", 1, "x.md")], amount=True))
+            self.assertIsNone(mr._file_choices("What is the Birch fee?", [("The Alder fee is $5.", 1, "x.md")]))
+            two = lease + [{"name": "old-lease.md", "text": "The security deposit is $2,900."}]
+            self.assertEqual("conflicting_evidence",
+                             mr.file_answer(self.cfg, "How much is the security deposit?", two)["outcome"])
+
     def test_file_partial_conflict_missing_and_lock(self):
         with patch.object(mr, "local_decider", return_value=lambda q, choices, w: choices[1]):
             result = mr.file_answer(self.cfg, "Who is funding the exhibit and what is the exhibit fee?", self.ps)

@@ -1468,7 +1468,8 @@ def first_word_summary() -> dict:
             "under_target": sum(1 for x in recent if x <= FIRST_WORD_TARGET_S), "target_s": FIRST_WORD_TARGET_S}
 
 
-def ask(c, cfg, embedder: Embedder, question: str) -> dict:
+def ask(c, cfg, embedder: Embedder, question: str, write=None) -> dict:
+    """Answer from screen history. With `write`, the answer's words are also passed on as the model writes them."""
     hits = search(c, embedder, question, limit=6)
     if not hits:
         return {"answer": "I couldn't find anything on your screen history related to that.", "sources": []}
@@ -1494,10 +1495,21 @@ def ask(c, cfg, embedder: Embedder, question: str) -> dict:
             f"Current time: {now}.")},
         {"role": "user", "content": "Screenshots:\n\n" + "\n\n---\n\n".join(ctx) + f"\n\nQuestion: {question}"},
     ]
-    body = json.dumps({"model": cfg["llm_model"], "messages": messages, "max_tokens": 600, "temperature": 0.2}).encode()
+    body = json.dumps({"model": cfg["llm_model"], "messages": messages, "max_tokens": 600, "temperature": 0.2,
+                       **({"stream": True} if write else {})}).encode()
     req = urllib.request.Request(cfg["llm_url"].rstrip("/") + "/chat/completions", body, {"Content-Type": "application/json"})
     t = time.time()
     historydb.check()
+    if write:
+        said = []
+
+        def pass_on(delta):
+            historydb.check()  # locked meanwhile: not one more word
+            said.append(delta)
+            write(delta)
+        _stream_body(req, pass_on, {}, time.perf_counter())
+        historydb.check()
+        return {"answer": "".join(said), "sources": hits, "seconds": round(time.time() - t, 1)}
     with shieldlocal.open_model(req, timeout=300) as r:
         out = json.loads(r.read())
     historydb.check()
@@ -2453,9 +2465,16 @@ def file_answer(cfg, q, passages, deep=False):
             continue
         decline = "The passages do not answer this question."
         quotes = choices["quotes"]
-        chosen = decide(part, [decline, *quotes], work)
+        # The file's name often holds the subject ("lease.pdf: Rent is due on the 1st"), so the model sees it too.
+        # Only the quoted sentence itself reaches the answer.
+        options = {}
+        for sentence, n in quotes.items():
+            name = Path(passages[n - 1].get("name") or "").name[:60]
+            options[f"{name}: {sentence}" if name else sentence] = sentence
+        chosen = decide(part, [decline, *options], work)
         if LOCK.locked(cfg):
             return locked()
+        chosen = options.get(chosen, chosen)
         if chosen not in quotes:
             answers.append(missing)
             outcomes.append("absent_evidence" if chosen == decline else "invalid_arguments")
@@ -2476,7 +2495,24 @@ _FILE_RELATIONS = (
 )
 
 
+_FEE_WORDS = re.compile(r"\b(?:fees?|costs?|pric(?:e|ing)|charg(?:e[sd]?|ing))\b", re.I)
+_MONEY = re.compile(r"[$€£]\s*\d|\b\d[\d,.]*\s*(?:dollars|euros|pounds)\b", re.I)
+# Words a request starts with. They are capitalized there but name nothing.
+_OPENERS = {"Find", "Show", "Tell", "Give", "List", "Check", "Look", "Search", "Read", "Quote", "Explain", "Please", "Do", "Does",
+            "Did", "Is", "Are", "Was", "Were", "Can", "Could", "Will", "Would", "Should", "Has", "Have", "In", "On", "At", "From",
+            "For", "My", "Our"}
+
+
 def _file_choices(question, sentences):
+    """The excerpts that could answer, or None. "How much is the deposit?" rarely meets the word "fee" in a document,
+    so an amount of money answers it, and without one the question is matched as an ordinary one."""
+    if re.search(r"\bhow much\b", question, re.I) and not _FEE_WORDS.search(question):
+        return (_ranked_choices(question, sentences, amount=True) or
+                _ranked_choices(re.sub(r"\bhow much\b", "what", question, flags=re.I), sentences))
+    return _ranked_choices(question, sentences)
+
+
+def _ranked_choices(question, sentences, amount=False):
     """Rank excerpts, preserving file numbers. Match paraphrases and keep contradictory scalar values visible."""
     def words(text):
         text = text.lower()
@@ -2486,9 +2522,14 @@ def _file_choices(question, sentences):
     terms = words(question)
     fields = {key for key, _ in _FILE_RELATIONS} & terms
     names = set(re.findall(r"\b[A-Z][\w-]+", question)) - {"Who", "What", "Where", "When", "Which", "How", "Why", "According", "The"}
+    opener = re.match(r"\W*([\w-]+)", question)
+    if opener and opener[1] in _OPENERS:
+        names.discard(opener[1])
     ranked = []
     for sentence, n, name in sentences:
         body = words(sentence)
+        if amount and _MONEY.search(sentence) and body & (terms - fields):
+            body.add("fee")
         combined = body | words(Path(name).stem)
         if fields - body or any(x.lower() not in combined for x in names):
             continue
@@ -3156,12 +3197,15 @@ CAPY = (CAPY_CORE + " Your name is Capy. Answer straightforward questions immedi
 
 
 def stream_chat(cfg, messages: list, write, system: str | None = None, limit: int = 4000, deep: bool = False,
-                max_tokens: int = 900, ordinary_chat: bool = False):
+                max_tokens: int = 900, ordinary_chat: bool = False, notice=None):
     import llmbackend
     asked = time.perf_counter()
     if ordinary_chat:
         context = min(8192, llmbackend.llama_context(cfg)) if llmbackend.choose(cfg) == "llamacpp" else 8192
         messages = shieldlocal.recent_chat(messages[-12:], context, max_tokens)
+        limit = None  # already fitted to the model's context
+        if notice and shieldlocal.was_cut(messages):
+            notice("Your message was too long to read in full, so this answer uses its beginning and end.")
     system = system or (chat_system() + capyguide.style(cfg))
     if deep and (deep_available() or _port_open(DEEP_PORT)):
         return stream_deep(messages, write, system, limit)
