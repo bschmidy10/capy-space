@@ -112,15 +112,59 @@ def messages(history, limit=None, *, roles=("user", "assistant")):
     return result
 
 
+CUT = "\n\n[… the middle of this text was left out because it is too long …]\n\n"
+
+
+def fit_text(entry, room):
+    """Shorten a message's longest text to `room` UTF-8 bytes, keeping its start and its end. True if it was cut."""
+    content = entry["content"]
+    parts = content if isinstance(content, list) else [{"type": "text", "text": content}]
+    texts = [p for p in parts if p["type"] == "text"]
+    sizes = [len(p["text"].encode("utf-8", errors="replace")) for p in texts]
+    room = max(4000, room - 3000 * (len(parts) - len(texts)))
+    if sum(sizes) <= room:
+        return False
+    longest = sizes.index(max(sizes))
+    keep = max(0, room - (sum(sizes) - sizes[longest]) - len(CUT.encode()))
+    raw = texts[longest]["text"].encode("utf-8", errors="replace")
+    half = keep // 2
+    text = raw[:half].decode("utf-8", "ignore") + CUT + raw[len(raw) - half:].decode("utf-8", "ignore")
+    if isinstance(content, list):
+        texts[longest]["text"] = text
+    else:
+        entry["content"] = text
+    return True
+
+
+def bytes_per_token(content) -> int:
+    """A cautious guess. Plain prose runs above 4 bytes a token; code, numbers and other scripts can need one for every 2."""
+    text = content if isinstance(content, str) else " ".join(p.get("text", "") for p in content)
+    prose = len(re.findall(r"[A-Za-z\s.,;:'!?-]", text))
+    return 3 if text and prose >= 0.95 * len(text) and len(text.split()) >= 0.12 * len(text) else 2
+
+
+def was_cut(chat) -> bool:
+    """True if fit_text left out part of the latest message."""
+    content = chat[-1]["content"] if chat else ""
+    return CUT in content if isinstance(content, str) else any(CUT in p.get("text", "") for p in content)
+
+
 def recent_chat(history, context, answer_tokens):
     """Bound conversation history while retaining the latest question and its image."""
     budget = max(0, (context - answer_tokens - 2400) * 2)
     kept = []
-    for entry in reversed(messages(history, 4000)):
+    recent = messages(history, 4000)
+    if recent and recent[-1]["role"] == "user":  # the question itself, often with pasted text, gets all the room there is
+        recent[-1] = messages(history)[-1]
+        rate = bytes_per_token(recent[-1]["content"])
+        fit_text(recent[-1], budget * rate // 2 - 24)
+    for entry in reversed(recent):
         content = entry["content"]
         parts = content if isinstance(content, list) else [{"type": "text", "text": content}]
         size = sum(len(p["text"].encode("utf-8", errors="replace")) if p["type"] == "text" else 3000
                    for p in parts) + 24
+        if not kept:
+            size = size * 2 // bytes_per_token(content)
         if kept and size > budget:
             break
         kept.append(entry)

@@ -15,6 +15,31 @@ import privacy_session
 NOT_HANDLED = object()
 
 
+class WithoutMarkers:
+    """Pass streamed text on without its [#123] snapshot markers, which mean nothing where there are no links.
+    A marker can arrive in pieces, so text from an open bracket on waits until it is clear what it is."""
+    _PARTIAL = re.compile(r"\s*\[(?:#\d*)?$|\s+$")
+
+    def __init__(self, write):
+        self.write, self.held, self.used = write, "", False
+
+    def __call__(self, text):
+        self.held = re.sub(r"\s*\[#\d+\]", "", self.held + text)
+        if not self.used:
+            self.held = self.held.lstrip()
+        waiting = self._PARTIAL.search(self.held)
+        ready = self.held[:waiting.start()] if waiting else self.held
+        self.held = self.held[len(ready):]
+        if ready:
+            self.used = True
+            self.write(ready)
+
+    def end(self):
+        if self.held.strip():
+            self.write(self.held.rstrip())
+        self.held = ""
+
+
 def writing_guidance(cfg, question):
     # Only fixed instructions. Writing samples never enter the service or model prompt.
     style = cfg.get("writing_style")
@@ -120,10 +145,12 @@ def post(h, c, u, body, env, app):
                 write(result["answer"])
             elif kind == "recall":
                 with app.historydb.grant(env.utilities["grant_id"], expected=recall_grant), closing(app.db()) as history:
-                    r = app.ask(history, env.cfg, env.embedder, q)
-                    text = re.sub(r"\[#\d+\]", "", r.get("answer", "")).strip()
+                    clean = WithoutMarkers(write)
+                    r = app.ask(history, env.cfg, env.embedder, q, clean)
                     app.historydb.check()
-                    write(text)
+                    if not clean.used:  # nothing found, or no model: a ready sentence instead of a stream
+                        clean(r.get("answer", ""))
+                    clean.end()
             elif kind == "meeting":
                 rows = [r for r in app.meetings.search(q) if r["status"] == "done"] or \
                        [app.meetings.summary_row(m) for m in app.meetings.all_meetings() if m.get("status") == "done"]
@@ -249,7 +276,7 @@ def post(h, c, u, body, env, app):
                     write(help_text)
                     return
             if temporary:
-                work = app.stream_chat(env.cfg, msgs, write, deep=deep, ordinary_chat=True,
+                work = app.stream_chat(env.cfg, msgs, write, deep=deep, ordinary_chat=True, notice=lambda text: emit({"note": text}),
                                        system=app.chat_system() + capyguide.guidance(q, len(msgs) > 1, env.cfg)
                                        + "\nTemporary chat uses only the current conversation. No saved memory or web lookups.")
                 if work:
@@ -324,7 +351,7 @@ def post(h, c, u, body, env, app):
                 memory = app.memory_block(env.cfg, q)
                 if memory:
                     emit({"private_context": True})
-                work = app.stream_chat(env.cfg, msgs, write, deep=deep, ordinary_chat=True,
+                work = app.stream_chat(env.cfg, msgs, write, deep=deep, ordinary_chat=True, notice=lambda text: emit({"note": text}),
                                    system=app.chat_system(memory) + capyguide.guidance(q, len(msgs) > 1, env.cfg)
                                    + writing_guidance(env.cfg, q))
             if work:

@@ -51,6 +51,27 @@ def _drain(h):
     elif n:
         h.close_connection = True
 
+def stream_history_answer(h, app, history, env, q):
+    """NDJSON: {"t": words} as they are written, then the whole answer with its snapshots, or {"locked"} / {"error"}."""
+    h.send_response(200)
+    h.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+    h.send_header("Cache-Control", "no-store")
+    h.end_headers()
+
+    def emit(event):
+        h.wfile.write((json.dumps(event) + "\n").encode("utf-8"))
+        h.wfile.flush()
+    try:
+        emit(app.ask(history, env.cfg, env.embedder, q, lambda text: emit({"t": text})))
+    except historydb.Locked:
+        emit({"locked": True})
+    except (ConnectionError, OSError):
+        return  # the window asking was closed
+    except Exception as e:
+        app.log.exception("history answer")
+        emit({"error": str(e)})
+
+
 def post(h, c, u, env, app):
     if u.path.startswith("/api/device-checks/"):
         if not env.utilities["unlocked"]():
@@ -276,7 +297,10 @@ def post(h, c, u, env, app):
         if u.path == "/api/ask":
             try:
                 with historydb.grant(env.utilities["grant_id"]), app.closing(app.db()) as history:
-                    return h._json(app.ask(history, env.cfg, env.embedder, str(body.get("q", ""))[:500]))
+                    q = str(body.get("q", ""))[:500]
+                    if body.get("stream") is not True:
+                        return h._json(app.ask(history, env.cfg, env.embedder, q))
+                    return stream_history_answer(h, app, history, env, q)
             except historydb.Locked:
                 return h._json({"locked": True}, 423)
         m_clip = re.fullmatch(r"/api/clips/([0-9]+)/action", u.path)

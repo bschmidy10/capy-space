@@ -514,9 +514,26 @@ async function doAsk(q) {
   main.innerHTML = `<div class="answer"><span class="spinner"></span>${TH("Searching saved history…")}</div>`;
   const pending = main.firstElementChild;
   try {
-    const r = await api("/api/ask", { q });
-    if (!pending.isConnected) return;
-    const text = esc(r.answer).replace(/\[#(\d+)\]/g, (m, id) => `<a data-id="${id}">[#${id}]</a>`);
+    const linked = text => esc(text).replace(/\[#(\d+)\]/g, (m, id) => `<a data-id="${id}">[#${id}]</a>`);
+    const response = await fetch("/api/ask", {method:"POST", headers:{"Content-Type":"application/json", "X-MyRecall":"1"},
+      body:JSON.stringify({q, stream:true})});
+    if (!response.ok) throw apiError(response.status, await response.text().catch(() => ""));
+    const reader = response.body.getReader(), decoder = new TextDecoder();
+    let buffer = "", said = "", r = null;
+    for (;;) {
+      const {value, done} = await reader.read();
+      if (!pending.isConnected) return reader.cancel();
+      buffer += done ? decoder.decode() : decoder.decode(value, {stream:true});
+      const lines = buffer.split("\n");
+      buffer = lines.pop();
+      for (const event of lines.filter(line => line.trim()).map(line => JSON.parse(line))) {
+        if (event.t) { said += event.t; pending.innerHTML = linked(said); }
+        else r = event;
+      }
+      if (done) break;
+    }
+    if (typeof r?.answer !== "string") throw new Error("No answer");
+    const text = linked(r.answer);
     const foot = r.seconds ? `<div class="foot">${TH("Answered from saved history")}</div>` : "";
     main.innerHTML = `<div class="answer">${text}${foot}</div>` +
       (r.sources?.length ? `<h2>${TH("Snapshots used")}</h2><div class="grid">${r.sources.map((f) => card(f, `<span class="badge">#${f.id}</span>`)).join("")}</div>` : "");
