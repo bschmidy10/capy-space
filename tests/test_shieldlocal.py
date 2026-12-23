@@ -301,19 +301,19 @@ class LongMessages(unittest.TestCase):
         return chat[-1]["content"]
 
     def test_the_latest_message_is_read_whole_while_it_fits(self):
-        text = "start " + "word " * 1700 + "end"
+        text = "start " + "word " * 2700 + "end"
         chat = local.recent_chat([{"role": "user", "content": text}], 8192, 900)
         self.assertEqual(text, self.text(chat))
         self.assertFalse(local.was_cut(chat))
 
     def test_a_longer_one_keeps_its_start_and_end_and_says_so(self):
-        for words in ("word ", "\u4f60\u597d "):
+        for words, rate in (("word ", 3), ("\u4f60\u597d ", 2), ("x=[1];", 2)):
             text = "START " + words * 9000 + " What is this about?"
             chat = local.recent_chat([{"role": "user", "content": "earlier"}, {"role": "user", "content": text}], 8192, 900)
             self.assertTrue(local.was_cut(chat))
             self.assertTrue(self.text(chat).startswith("START"))
             self.assertTrue(self.text(chat).endswith("What is this about?"))
-            self.assertLessEqual(len(self.text(chat).encode()), (8192 - 900 - 2400) * 2)
+            self.assertLessEqual(len(self.text(chat).encode()), (8192 - 900 - 2400) * rate)
 
     def test_text_with_an_image_and_older_messages(self):
         image = {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}
