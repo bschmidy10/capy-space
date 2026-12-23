@@ -24,7 +24,7 @@ async function audit(page, label) {
     args:['--disable-background-networking','--disable-component-update','--disable-sync','--no-proxy-server']});
   try {
     for (const scheme of cfg.shots ? ['light','dark'] : ['light']) {
-      const page = await browser.newPage({viewport:{width:1150,height:820},colorScheme:scheme,serviceWorkers:'block',
+      const page = await browser.newPage({viewport:{width:1150,height:820},colorScheme:scheme,reducedMotion:'reduce',serviceWorkers:'block',
                                           deviceScaleFactor: cfg.shots ? 2 : 1});
       const get = s => page.locator(s), errors = [], posts = [], files = new Set(fs.readdirSync(cfg.web));
       let bin = [

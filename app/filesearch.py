@@ -139,15 +139,13 @@ def files_search(embedder: Embedder, q: str, limit=40) -> dict:
             qv = embedder.embed([f"search_query: {q}"])[0]
             if len(tids):
                 sims = tmat @ qv
+                # keep only matches close to the best one; unrelated text still scores ~0.55-0.62 with nomic
+                near = np.flatnonzero(sims >= max(0.62, float(sims.max()) - 0.07))
                 per_file: dict[int, float] = {}
-                for fid, s in zip(tids.tolist(), sims.tolist()):
+                for fid, s in zip(tids[near].tolist(), sims[near].tolist()):
                     if s > per_file.get(fid, -1):
                         per_file[fid] = s
-                if per_file:
-                    # keep only matches close to the best one; unrelated text still scores ~0.55-0.62 with nomic
-                    floor = max(0.62, max(per_file.values()) - 0.07)
-                    ranked = sorted((f for f in per_file if per_file[f] >= floor), key=lambda f: -per_file[f])[:60]
-                    vec_rank = {f: i for i, f in enumerate(ranked)}
+                vec_rank = {f: i for i, f in enumerate(sorted(per_file, key=lambda f: -per_file[f])[:60])}
             import imagesearch
             qi = imagesearch.query_vector(q) if len(iids) else None  # the photo model's own words (one shared space)
             if qi is not None:
@@ -244,9 +242,12 @@ def files_passages(embedder: Embedder, q: str, k: int = 8, per_file: int = 3) ->
         if len(tids):
             qv = embedder.embed([f"search_query: {q}"])[0]
             sims = tmat @ qv
-            sim = dict(zip(cids.tolist(), sims.tolist()))  # meaning score of every passage, keyword hits included
-            for n, i in enumerate(np.argsort(-sims)[:80]):
+            top = np.argpartition(-sims, 80)[:80] if len(sims) > 80 else np.arange(len(sims))
+            for n, i in enumerate(top[np.argsort(-sims[top], kind="stable")]):
                 vec[int(cids[i])] = n
+            # The meaning score of each candidate only, keyword hits included: an index can hold 200,000 passages.
+            wanted = np.flatnonzero(np.isin(cids, np.fromiter(set(fts) | set(vec), dtype=np.int64)))
+            sim = dict(zip(cids[wanted].tolist(), sims[wanted].tolist()))
         cand = set(fts) | set(vec)
         if not cand:
             return []

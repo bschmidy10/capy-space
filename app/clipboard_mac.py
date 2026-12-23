@@ -20,7 +20,7 @@ from pathlib import PurePosixPath
 from html import unescape
 
 from clipformats import MAX_CHARS, MAX_RICH, _BasicHTML, _Skipped, _safe_text, _screen
-from macpool import pooled
+from macpool import input_idle_seconds, pooled
 
 log = logging.getLogger("clipboard")
 
@@ -53,9 +53,7 @@ def sequence() -> int:
 @pooled
 def _idle_seconds() -> float:
     try:
-        import Quartz
-        return float(Quartz.CGEventSourceSecondsSinceLastEventType(
-            Quartz.kCGEventSourceStateCombinedSessionState, Quartz.kCGAnyInputEventType))
+        return input_idle_seconds()
     except Exception:
         return 0.0
 

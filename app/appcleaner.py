@@ -27,6 +27,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 from osenv import profile_root
 
@@ -73,8 +74,10 @@ def read_app(path: str | Path) -> dict:
     try:
         with open(p / "Contents" / "Info.plist", "rb") as f:
             info = plistlib.load(f)
-    except (OSError, plistlib.InvalidFileException, ValueError):
+    except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):  # ExpatError: malformed XML
         raise ValueError("This app's Info.plist couldn't be read.") from None
+    if not isinstance(info, dict):
+        raise ValueError("This app's Info.plist couldn't be read.")
     bundle_id = str(info.get("CFBundleIdentifier") or "").strip()
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.\-_]{2,200}", bundle_id) or "." not in bundle_id:
         raise ValueError("This app has no usable bundle identifier.")

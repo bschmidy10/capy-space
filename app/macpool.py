@@ -16,9 +16,11 @@ from __future__ import annotations
 import contextlib
 import functools
 import sys
+import threading
 
 _objc = None
 _checked = False
+_idle_lookup = threading.Lock()
 
 
 def _module():
@@ -46,3 +48,13 @@ def pooled(fn):
         with pool():
             return fn(*args, **kwargs)
     return wrapper
+
+
+def input_idle_seconds() -> float:
+    """Seconds since the last keyboard or pointer input. PyObjC resolves each Quartz name on first use, and two
+    threads doing that at once can raise KeyError, so every caller looks them up here, one at a time."""
+    import Quartz
+    with _idle_lookup:
+        seconds, session, any_input = (Quartz.CGEventSourceSecondsSinceLastEventType,
+                                       Quartz.kCGEventSourceStateCombinedSessionState, Quartz.kCGAnyInputEventType)
+    return float(seconds(session, any_input))

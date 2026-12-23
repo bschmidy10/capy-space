@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 
 import capyplatform as cp
-from macpool import pooled
+from macpool import input_idle_seconds, pooled
 
 _WAIT = 15  # seconds to wait for a ScreenCaptureKit callback
 _VERIFY_WAIT = 150  # seconds, same as Windows Hello
@@ -197,9 +197,7 @@ class MacCapture(cp.ScreenCapture):
 
     @pooled
     def idle_seconds(self):
-        import Quartz
-        return float(Quartz.CGEventSourceSecondsSinceLastEventType(
-            Quartz.kCGEventSourceStateCombinedSessionState, Quartz.kCGAnyInputEventType))
+        return input_idle_seconds()
 
     @pooled
     def foreground_window(self):
@@ -230,6 +228,10 @@ def _front_pid(windows):
     return None
 
 
+# Web apps installed from Chrome, Edge or Brave all run this same small program: use the app's own name instead.
+_SHARED_EXECUTABLES = {"app_mode_loader"}
+
+
 def _front_window(pid, windows, name, exe, bundle=""):
     """Pick the app's topmost normal window from CGWindowList entries (front to back). Pure, for tests."""
     win = next((w for w in windows if w.get("kCGWindowOwnerPID") == pid and w.get("kCGWindowLayer", 0) == 0), None)
@@ -242,7 +244,7 @@ def _front_window(pid, windows, name, exe, bundle=""):
         # Window titles need Screen Recording permission; without it macOS returns none.
         "title": str(win.get("kCGWindowName") or name),
         "exe": exe,
-        "app": Path(exe).name if exe else name,
+        "app": name if name and Path(exe).name in _SHARED_EXECUTABLES or not exe else Path(exe).name,
         "bundle": bundle,  # e.g. com.1password.1password: what exclude_processes matches on a Mac
         "pid": pid,
         "cx": int(x + w / 2),  # global display points, the space grab_display_at uses

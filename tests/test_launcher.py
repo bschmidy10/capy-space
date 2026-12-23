@@ -6,6 +6,8 @@ import sys
 import tempfile
 import time
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 import launcher as L
@@ -208,6 +210,28 @@ class AppScan(unittest.TestCase):
                 p.mkdir() if ext == ".app" else p.write_text("")
             apps = L.scan_apps([(root, 2)])
             self.assertEqual([a["name"] for a in apps], ["Deep Tool", "Notes"])
+
+
+class MacFiles(unittest.TestCase):
+    def search(self, query, lines=()):
+        with patch.object(L.subprocess, "run", return_value=SimpleNamespace(stdout="\n".join(lines))) as run:
+            return L.mac_files(query, 2), run
+
+    def test_asks_spotlight_for_word_starts(self):
+        _, run = self.search('lease "24')
+        self.assertEqual('kMDItemFSName == "lease*"cdw && kMDItemFSName == "\\"24*"cdw', run.call_args.args[0][-1])
+
+    def test_blank_or_wildcard_only_runs_nothing(self):
+        for q in ("", "  ", "**"):
+            found, run = self.search(q)
+            self.assertEqual([], found)
+            run.assert_not_called()
+
+    def test_skips_hidden_and_library_files_and_stops_at_the_limit(self):
+        home = Path.home()
+        found, _ = self.search("lease", [str(home / p) for p in
+                                         ("Library/lease.txt", ".x/lease.txt", "a/lease.pdf", "lease 2.pdf", "lease 3.pdf")])
+        self.assertEqual(["lease.pdf", "lease 2.pdf"], [f["name"] for f in found])
 
 
 if __name__ == "__main__":

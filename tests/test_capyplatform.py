@@ -259,6 +259,12 @@ class FrontWindow(unittest.TestCase):
         self.assertEqual({"hwnd": 3, "title": "Inbox", "exe": "/System/Applications/Mail.app/Contents/MacOS/Mail",
                           "app": "Mail", "bundle": "com.apple.mail", "pid": 7, "cx": 500, "cy": 350}, fg)
 
+    def test_installed_web_apps_use_their_own_name(self):
+        shim = "/Users/a/Applications/Chrome Apps.localized/Mail.app/Contents/MacOS/app_mode_loader"
+        fg = mac._front_window(7, self.WINDOWS, "Mail", shim, "com.google.Chrome.app.abc")
+        self.assertEqual(("Mail", shim), (fg["app"], fg["exe"]))
+        self.assertEqual("app_mode_loader", mac._front_window(7, self.WINDOWS, "", shim)["app"])
+
     def test_front_pid_skips_overlays_and_system_windows(self):
         windows = [
             {"kCGWindowOwnerPID": 1, "kCGWindowLayer": 0, "kCGWindowOwnerName": "Dock"},
