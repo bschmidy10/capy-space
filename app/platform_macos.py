@@ -15,15 +15,21 @@ imports anywhere and its pure parts are unit tested on any OS.
 from __future__ import annotations
 
 import io
+import json
+import logging
 import os
 import re
 import secrets
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
 
 import capyplatform as cp
 from macpool import pooled
+
+log = logging.getLogger("myrecall")
 
 _WAIT = 15  # seconds to wait for a ScreenCaptureKit callback
 _VERIFY_WAIT = 150  # seconds, same as Windows Hello
@@ -349,45 +355,85 @@ def _to_pixels(box, width, height):
     return {"x": x * width, "y": (1 - y - h) * height, "w": w * width, "h": h * height}
 
 
+def read_text(data, width, height, cpu=False):
+    """Vision's lines for one TIFF image. `cpu` asks it to stay off the Neural Engine and the GPU."""
+    import Foundation
+    import Vision
+
+    request = Vision.VNRecognizeTextRequest.alloc().init()
+    request.setRecognitionLevel_(Vision.VNRequestTextRecognitionLevelAccurate)
+    request.setUsesLanguageCorrection_(True)
+    if hasattr(request, "setAutomaticallyDetectsLanguage_"):  # macOS 13+
+        request.setAutomaticallyDetectsLanguage_(True)
+    if cpu and hasattr(request, "setComputeDevice_forComputeStage_"):  # macOS 14+
+        stages, _ = request.supportedComputeStageDevicesAndReturnError_(None)
+        for stage, devices in (stages or {}).items():
+            device = next((d for d in devices if "CPU" in type(d).__name__), None)
+            if device is not None:
+                request.setComputeDevice_forComputeStage_(device, stage)
+    data = Foundation.NSData.dataWithBytes_length_(data, len(data))
+    handler = Vision.VNImageRequestHandler.alloc().initWithData_options_(data, None)
+    ok, error = handler.performRequests_error_([request], None)
+    if not ok:
+        raise OSError(f"Vision text recognition failed ({error})")
+    lines = []
+    for obs in request.results() or []:
+        candidates = obs.topCandidates_(1)
+        if not candidates:
+            continue
+        cand = candidates[0]
+        text = str(cand.string())
+        offsets = _utf16_offsets(text)
+        words = []
+        for m in re.finditer(r"\S+", text):
+            start, end = offsets[m.start()], offsets[m.end()]
+            rect, _ = cand.boundingBoxForRange_error_(Foundation.NSMakeRange(start, end - start), None)
+            if rect is None:
+                continue
+            bb = rect.boundingBox()
+            words.append({"text": m.group(), **_to_pixels((tuple(bb.origin), tuple(bb.size)), width, height)})
+        bb = obs.boundingBox()
+        lines.append({"text": text, "words": words,
+                      "_top": _to_pixels((tuple(bb.origin), tuple(bb.size)), width, height)})
+    return _reading_order(lines)
+
+
+def _read_text_apart(data, width, height):
+    """read_text in a new process (visionocr.py). The image goes through a pipe and is never written to disk."""
+    done = subprocess.run([sys.executable, "-B", str(Path(__file__).with_name("visionocr.py")), str(width), str(height)],
+                          input=data, capture_output=True, timeout=_APART_WAIT)
+    if done.returncode:
+        raise OSError(f"Vision text recognition failed in a new process too ({done.stderr[-300:].decode('utf-8', 'replace')})")
+    return json.loads(done.stdout)
+
+
+_APART_WAIT = 90     # seconds: macOS may prepare its text model again, which took 34 s once
+_APART_FOR = 600     # seconds to keep using a new process before trying this one again
+
+
 class VisionOcr(cp.TextRecognizer):
+    """Vision fails now and then for a single image, and can get stuck in a long-running process: one run failed every
+    time for two days until Capy restarted. So a failure is tried again, then handed to a new process."""
+
+    def __init__(self):
+        self._apart_until = 0.0
+
     @pooled
     def lines(self, img):
-        import Foundation
-        import Vision
-
         buf = io.BytesIO()
         img.convert("RGB").save(buf, "TIFF")
-        data = Foundation.NSData.dataWithBytes_length_(buf.getvalue(), buf.tell())
-        request = Vision.VNRecognizeTextRequest.alloc().init()
-        request.setRecognitionLevel_(Vision.VNRequestTextRecognitionLevelAccurate)
-        request.setUsesLanguageCorrection_(True)
-        if hasattr(request, "setAutomaticallyDetectsLanguage_"):  # macOS 13+
-            request.setAutomaticallyDetectsLanguage_(True)
-        handler = Vision.VNImageRequestHandler.alloc().initWithData_options_(data, None)
-        ok, error = handler.performRequests_error_([request], None)
-        if not ok:
-            raise OSError(f"Vision text recognition failed ({error})")
-        lines = []
-        for obs in request.results() or []:
-            candidates = obs.topCandidates_(1)
-            if not candidates:
-                continue
-            cand = candidates[0]
-            text = str(cand.string())
-            offsets = _utf16_offsets(text)
-            words = []
-            for m in re.finditer(r"\S+", text):
-                start, end = offsets[m.start()], offsets[m.end()]
-                rect, _ = cand.boundingBoxForRange_error_(Foundation.NSMakeRange(start, end - start), None)
-                if rect is None:
-                    continue
-                bb = rect.boundingBox()
-                words.append({"text": m.group(), **_to_pixels(
-                    (tuple(bb.origin), tuple(bb.size)), img.width, img.height)})
-            bb = obs.boundingBox()
-            lines.append({"text": text, "words": words,
-                          "_top": _to_pixels((tuple(bb.origin), tuple(bb.size)), img.width, img.height)})
-        return _reading_order(lines)
+        image = buf.getvalue(), img.width, img.height
+        if time.monotonic() >= self._apart_until:
+            for cpu in (False, True):
+                try:
+                    return read_text(*image, cpu=cpu)
+                except OSError as e:
+                    log.warning("reading screen text%s: %s", " again" if cpu else "", e)
+        lines = _read_text_apart(*image)
+        if time.monotonic() >= self._apart_until:
+            log.warning("reading screen text in a new process for %d minutes", _APART_FOR // 60)
+            self._apart_until = time.monotonic() + _APART_FOR
+        return lines
 
 
 def _reading_order(lines):
