@@ -446,7 +446,9 @@ class CapyServiceTests(unittest.TestCase):
             def fake_search(embedder, tool, args, grant_id, grant):
                 seen.append((tool, args, grant))
                 return [{"title": "Budget review", "time": "Mon", "text": "Decided to cut travel"}]
+            import hubwin
             with patch.object(myrecall.LOCK, "grant_id", lambda cfg: b"unlocked"), \
+                    patch.object(hubwin, "show_hub"), \
                     patch.object(myrecall, "ai_search", fake_search), serve(handler) as port:
                 result = {}
 

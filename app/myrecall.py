@@ -776,7 +776,8 @@ def excluded(cfg, fg: dict, *, capture=False, clip=False) -> str | None:
         return "couldn't identify the window"
     if privacy_session.remote(fg):
         return "remote support window"
-    names = {fg["app"].lower(), (fg.get("bundle") or "").lower()} - {""}
+    # The program's own name too: installed web apps are listed by their title, but an exclusion may name the program.
+    names = {fg["app"].lower(), (fg.get("bundle") or "").lower(), Path(fg.get("exe") or "").name.lower()} - {""}
     if any(p.lower() in names for p in cfg["exclude_processes"]):
         return f"excluded app {fg['app']}"
     title = fg["title"].lower()

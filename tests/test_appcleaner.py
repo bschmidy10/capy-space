@@ -83,6 +83,13 @@ class Cleaner(unittest.TestCase):
         self.assertEqual(["Example", "Example Two"], [a["name"] for a in apps])
         self.assertEqual("2.1", apps[0]["version"])
 
+    def test_a_damaged_app_does_not_break_the_list(self):
+        for name, data in (("Broken", b"<?xml version='1.0'?><plist><dict><key>a</key>"), ("Odd", plistlib.dumps(["a"]))):
+            info = self.apps / f"{name}.app" / "Contents"
+            info.mkdir(parents=True)
+            (info / "Info.plist").write_bytes(data)
+        self.assertEqual(["Example", "Example Two"], [a["name"] for a in appcleaner.list_apps()])
+
     def test_scan_finds_leftovers_and_nothing_else(self):
         r = appcleaner.scan(str(self.app))
         found = {i["path"]: i["checked"] for i in r["items"][1:]}

@@ -227,6 +227,13 @@ class Exclusions(unittest.TestCase):
         fg = {"app": "Mail", "bundle": "com.apple.mail", "title": "Inbox", "hwnd": 3}
         self.assertIsNone(myrecall.excluded(cfg, fg))
 
+    def test_program_name_still_excludes_installed_web_apps(self):
+        import myrecall
+        cfg = dict(myrecall.DEFAULT_CONFIG, exclude_processes=["app_mode_loader"], exclude_sites=[], exclude_private=False)
+        fg = {"app": "Mail", "bundle": "com.google.Chrome.app.abc", "title": "Inbox", "hwnd": 1,
+              "exe": "/Users/a/Applications/Mail.app/Contents/MacOS/app_mode_loader"}
+        self.assertIn("excluded app", myrecall.excluded(cfg, fg))
+
 
 class FakeBoard:
     def __init__(self):

@@ -649,10 +649,16 @@ def _short_path(path: str) -> str:
 
 # ----------------------------------------------------------------------------------------------------- the server
 def mac_files(query: str, limit: int) -> list[dict]:
-    """Spotlight's file-name search in your home folder: what Finder and Spotlight find."""
-    safe = query.replace("\\", "\\\\").replace('"', '\\"').replace("*", "")
+    """Spotlight's file-name search in your home folder: files with a word starting with each word you typed.
+
+    kMDItemFSName with word prefixes answers from Spotlight's index in about 0.1 s. A display name with a leading
+    wildcard took 0.7 to 2.7 s on a full home folder, past the timeout below, so common words found no files at all."""
+    words = [w.replace("\\", "\\\\").replace('"', '\\"') for w in query.replace("*", " ").split()]
+    if not words:
+        return []
+    predicate = " && ".join(f'kMDItemFSName == "{w}*"cdw' for w in words)
     try:
-        out = subprocess.run(["mdfind", "-onlyin", str(Path.home()), f'kMDItemDisplayName == "*{safe}*"cd'],
+        out = subprocess.run(["mdfind", "-onlyin", str(Path.home()), predicate],
                              capture_output=True, text=True, timeout=0.8).stdout
     except (OSError, subprocess.SubprocessError):
         return []
