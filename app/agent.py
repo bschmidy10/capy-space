@@ -192,6 +192,8 @@ def _literal(s):
 
 def _goal(task):
     q = re.sub(r"^please\s+", "", task.strip(), flags=re.I).rstrip("?.!")
+    # "Rename the file notes.txt to plan.txt" names notes.txt, not "the file notes.txt".
+    q = re.sub(r"^(move|rename|read|quote)\s+(?:(?:the|my)\s+)?file\s+(?:(?:called|named)\s+)?(?!to\b|into\b)", r"\1 ", q, flags=re.I)
     patterns = (
         ("move_file", r"move\s+(.+?)\s+(?:in)?to\s+(.+)"),
         ("rename_file", r"rename\s+(.+?)\s+to\s+(.+)"),
