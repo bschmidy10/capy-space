@@ -442,6 +442,14 @@ document.addEventListener("click", event => {
   if (source) openLifeSource(source).catch(() => {});
 });
 
+async function doRecallInline(q, msg) {
+  const r = await api("/api/ask", { q });
+  msg.content = r.answer;
+  msg.html = mdLite(r.answer).replace(/\[#(\d+)\]/g, (m, id) => `<a data-id="${id}">[#${id}]</a>`) +
+    (r.sources?.length ? `<div class="grid" style="margin-top:10px">${r.sources.slice(0, 4).map((f) => card(f)).join("")}</div>` : "");
+  renderConv();
+}
+
 // ---------------------------------------------------------------- entry
 function goHome() { hub.mode = "auto"; hub.navFrom = null; showHome(); }
 document.querySelector(".brand-home").addEventListener("click", goHome);
