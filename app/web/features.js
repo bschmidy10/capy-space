@@ -73,6 +73,8 @@ document.addEventListener("keydown", e => {
 const CLIP_ACTS = [["summarize", "Summarize"], ["rewrite", "Rewrite"], ["fix", T("Fix grammar")], ["translate", "Translate"],
   ["table", T("Make a table")], ["explain", "Explain"], ["reply", T("Draft reply")]];
 
+// ⌘F on a Mac, where the clipboard's other shortcuts keep Control (⌘1–5 open pages).
+const macFind = e => commandOnMac && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f";
 window.hideClipboard = () => main.querySelector(".clipboard-workspace")?.dispatchEvent(new Event("clipboard-lock"));
 
 function showClipboard(q = "", focus = null) {
@@ -83,7 +85,7 @@ function showClipboard(q = "", focus = null) {
       <button data-skip>${TH("Ignore next copy")}</button><button data-clear disabled>${TH("Clear unpinned…")}</button>
       <button data-clear-all disabled>${TH("Clear including pins…")}</button></div></details></div>
     <label class="cl-search">${icon("search")}<input id="clq" type="search" aria-label="${TH("Search clipboard")}"
-      placeholder="${TH("Search clipboard")}" autocomplete="off" spellcheck="false"><kbd aria-hidden="true">Ctrl F</kbd></label>
+      placeholder="${TH("Search clipboard")}" autocomplete="off" spellcheck="false"><kbd aria-hidden="true">${commandOnMac ? "⌘F" : "Ctrl F"}</kbd></label>
     <div class="cl-capture" hidden><span role="status" data-capture-message></span>
       <button type="button" class="btn sm" data-capture-settings>${TH("Clipboard settings")}</button></div>
     <div class="cl-layout">
@@ -96,7 +98,7 @@ function showClipboard(q = "", focus = null) {
         <div data-preview></div></section>
     </div>
     <div class="cl-footer"><span><kbd>↑</kbd> <kbd>↓</kbd> ${TH("Select")}</span><span><kbd>${TH("Enter")}</kbd> ${TH("Copy")}</span>
-      <span><kbd>Ctrl 1–9</kbd> ${TH("Quick copy")}</span><span role="status" data-notice></span></div>
+      <span><kbd>${commandOnMac ? "⌃1–9" : "Ctrl 1–9"}</kbd> ${TH("Quick copy")}</span><span role="status" data-notice></span></div>
     <dialog data-confirm aria-labelledby="clconfirm"><h2 id="clconfirm"></h2><p data-warning></p>
       <label data-typed hidden>${TH("Type DELETE to confirm")}<input autocomplete="off" spellcheck="false"></label>
       <div class="cl-buttons"><button class="btn" data-cancel autofocus>${TH("Cancel")}</button><button class="btn danger" data-erase>${TH("Clear unpinned")}</button></div></dialog>
@@ -322,7 +324,7 @@ function showClipboard(q = "", focus = null) {
       li.querySelector("[data-copy]").setAttribute("aria-label", "Copy " + (image(row) ? "image" : sample.slice(0,45) || "clip"));
       const key = li.querySelector("kbd");
       key.hidden = i >= 9;
-      if (!key.hidden) { setText(key, String(i+1)); key.title = "Ctrl+" + (i+1); }
+      if (!key.hidden) { setText(key, String(i+1)); key.title = (commandOnMac ? "⌃" : "Ctrl+") + (i+1); }
     }
     for (const node of existing.values()) node.remove();
     if (focused && !root.contains(document.activeElement)) {
@@ -553,7 +555,7 @@ function showClipboard(q = "", focus = null) {
   confirm.addEventListener("cancel", () => { requestAnimationFrame(() => { if (visible() && !locked) find(".cl-manage summary").focus(); }); });
   query.oninput = () => { offset = 0; linked = null; clearedFilter = false; startPage(180); };
   root.addEventListener("keydown", e => {
-    if (!visible() || locked || e.defaultPrevented || e.isComposing || e.metaKey || confirm.open || document.querySelector("dialog:modal")) return;
+    if (!visible() || locked || e.defaultPrevented || e.isComposing || (e.metaKey && !macFind(e)) || confirm.open || document.querySelector("dialog:modal")) return;
     const menu = e.target.closest("details");
     if (menu && e.key === "Escape" && menu.open) { e.preventDefault(); e.stopPropagation(); menu.open = false; menu.querySelector("summary").focus(); return; }
     if (menu || e.target.closest("select")) return;
@@ -571,7 +573,7 @@ function showClipboard(q = "", focus = null) {
       e.preventDefault();
       if (preview.contains(e.target)) query.focus();
       else (find("[data-ocr]") || find("[data-primary]"))?.focus();
-    } else if (e.ctrlKey && e.key.toLowerCase() === "f") { e.preventDefault(); query.focus(); query.select(); }
+    } else if (macFind(e) || (e.ctrlKey && e.key.toLowerCase() === "f")) { e.preventDefault(); query.focus(); query.select(); }
     else if (e.ctrlKey && !e.shiftKey && /^[1-9]$/.test(e.key)) {
       e.preventDefault(); if (!e.repeat) copy(rows[+e.key-1]);
     } else if (atList && !e.ctrlKey && ["ArrowDown","ArrowUp"].includes(e.key) && rows.length) {
@@ -677,7 +679,7 @@ async function showAgent(task = "") {
     <p class="muted">Describe a task. Capy can inspect your apps to plan the steps. Anything that
       changes something (opening, clicking, typing, renaming) waits for your <b>${TH("Approve")}</b>. It never types passwords or card numbers, never presses Esc,
       and stops after 30 steps.</p>
-    <form class="ask" id="agform" style="margin-top:14px"><textarea id="agq" rows="2" placeholder="e.g. Open Notepad and write a shopping list: eggs, milk, bread · Rename my newest screenshots by what's in them">${esc(task)}</textarea>
+    <form class="ask" id="agform" style="margin-top:14px"><textarea id="agq" rows="2" placeholder="${commandOnMac ? TH("e.g. Open TextEdit and write a shopping list: eggs, milk, bread · Rename my newest screenshots by what’s in them") : TH("e.g. Open Notepad and write a shopping list: eggs, milk, bread · Rename my newest screenshots by what’s in them")}">${esc(task)}</textarea>
       <div class="askbar"><label class="muted" title="${TH("Use Inkling 2 Mini to plan each step")}"><input type="checkbox" id="agcareful"> ${TH("Use Deep Think for planning")}</label><span class="row">
       <button class="btn danger" type="button" id="agstop" hidden>${TH("Stop")}</button><button class="btn go" type="submit">${TH("Start")}</button></span></div></form>
     <section class="recipes" id="agrecipesBox" aria-labelledby="agrecipesTitle" style="margin-top:16px" hidden><h2 id="agrecipesTitle" style="font-size:16px;margin:0 0 4px">${TH("Saved recipes")}</h2>

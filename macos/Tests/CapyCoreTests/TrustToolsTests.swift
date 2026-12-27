@@ -19,6 +19,13 @@ final class TrustToolsTests: XCTestCase {
         XCTAssertNil(MacPermission.notifications.tccService)
     }
 
+    func testOnlyNewlyAllowedScreenOrAccessibilityRestartsTheService() {
+        XCTAssertTrue(MacPermission.needsServiceRestart(before: [], after: [.screenRecording]))
+        XCTAssertTrue(MacPermission.needsServiceRestart(before: [.screenRecording], after: [.screenRecording, .accessibility]))
+        XCTAssertFalse(MacPermission.needsServiceRestart(before: [.screenRecording], after: [.screenRecording, .microphone]))
+        XCTAssertFalse(MacPermission.needsServiceRestart(before: [.accessibility], after: []))
+    }
+
     func testCheckupSummary() {
         let allowed = MacPermission.allCases.map { ($0, PermissionState.allowed) }
         XCTAssertEqual(allowed.checkupSummary, "All permissions allowed")

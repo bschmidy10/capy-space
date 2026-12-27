@@ -282,6 +282,56 @@ def gguf_paths(cfg) -> tuple[Path | None, Path | None]:
     return m, v
 
 
+def setup_state(cfg) -> dict:
+    """Whether Capy's chat model is on this device yet, for Ask Capy's first-run card and the reply to a question asked
+    too early: {"state": "ready" | "downloading" | "missing", "part": "chat" | "other", "percent": 0-99 or None}.
+    The Mac app downloads the models after it opens (install-mac.sh --models-only)."""
+    ready = {"state": "ready", "part": "", "percent": None}
+    if not local_url(cfg.get("llm_url", "")) or choose(cfg) == "geniex":
+        return ready
+    model, projector = gguf_paths(cfg)
+    if model and projector:
+        return ready
+    now = time.time()
+
+    def fresh(path, seconds=120):  # curl gives up after 90 s without data, so an older file is a stopped download
+        try:
+            return now - path.stat().st_mtime < seconds
+        except OSError:
+            return False
+
+    progress = ROOT / "data" / "setup-progress.tsv"
+    try:
+        label, total, part = progress.read_text(encoding="utf-8").strip().split("\t")
+        part, total = Path(part), int(float(total))
+    except (OSError, ValueError):
+        label, total, part = "", 0, None
+    # Another download (photo search, the smarter model) writes the same file, but not while the chat model is missing.
+    core = label.startswith(("search model", "chat model")) or label.endswith("vision projector")
+    if core and (fresh(part) or fresh(progress)):
+        done = part.stat().st_size if part.is_file() else 0
+        return {"state": "downloading", "part": "chat" if label.startswith("chat model") else "other",
+                "percent": max(0, min(99, done * 100 // total)) if total > 0 else None}
+    # Between two files, or while a finished one is being checked, there is no progress line for a few seconds.
+    chat = Path.home() / ".cache" / "geniex" / "models" / "local" / "capy-chat-vl"
+    between = [ROOT / "models" / "embeddinggemma-300M-Q8_0.gguf", *chat.glob("capy-chat-*.gguf"), *chat.glob("*.part")]
+    if IS_MAC and any(fresh(path, 60) for path in between):
+        return {"state": "downloading", "part": "other", "percent": None}
+    return ready if model else {"state": "missing", "part": "", "percent": None}
+
+
+def setup_message(cfg) -> str:
+    """What Capy says to a question it can't answer because its chat model isn't here yet."""
+    setup = setup_state(cfg)
+    if setup["state"] == "downloading":
+        done = f" ({setup['percent']}% of the current file)" if setup["percent"] is not None else ""
+        return f"Capy’s chat model is still downloading{done}. Ask again when it’s done. Math and dates already work."
+    if IS_MAC:
+        return ("Capy needs its chat model to answer this. Choose Help › Download AI models… in Capy’s menu-bar menu. "
+                "Math and dates already work.")
+    return "Capy needs its chat model to answer this. Run the Capy Space installer again to download it."
+
+
 def llama_context(cfg):
     size = cfg.get("llm_context_tokens")
     return size if type(size) is int and 4096 <= size <= 32768 else 8192

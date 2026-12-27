@@ -15,6 +15,8 @@ const [executablePath, web, scenario] = process.argv.slice(2);
 const WINDOW = {
   browser:{source:"s".repeat(32), app:"Safari", title:"Pricing – Acme"},
   off:{reason:"Window context is off. You can enable it in Privacy settings."},
+  downloading:{source:"s".repeat(32), app:"Safari", title:"Pricing – Acme"},
+  missing:{source:"s".repeat(32), app:"Safari", title:"Pricing – Acme"},
   returning:{source:"s".repeat(32), app:"Mail", title:"Re: launch"},
 }[scenario];
 
@@ -37,13 +39,18 @@ const WINDOW = {
       return route.abort();
     });
     await page.addInitScript(({scenario, WINDOW}) => {
-      window.fixture = {asks:[], windowReads:0};
+      window.fixture = {asks:[], windowReads:0, host:[], setup:{
+        downloading:{state:"downloading", part:"chat", percent:42}, missing:{state:"missing", part:"", percent:null},
+      }[scenario] || {state:"ready"}};
+      if (scenario === "missing") window.chrome = {webview:Object.assign(new EventTarget(),
+        {platform:"macos", postMessage:m => fixture.host.push(m)})};
       if (scenario === "returning" && !sessionStorage.reloaded) localStorage.setItem("capy.composerFootnoteSeen", "1");
       window.fetch = async (input, init={}) => {
         const pathname = new URL(input, location.href).pathname;
         // The 4 AM–noon automatic briefing can submit "Good morning" before the first click.
         // This fixture exercises the user's first question at any time of day.
         if (pathname === "/api/hub/prefs") return Response.json({briefing_auto:false});
+        if (pathname === "/api/setup") return Response.json(fixture.setup);
         if (pathname === "/api/context/window") { fixture.windowReads++; return Response.json(WINDOW); }
         if (pathname === "/api/webchat") {
           fixture.asks.push(JSON.parse(init.body));
@@ -79,11 +86,44 @@ const WINDOW = {
       await el("#hubq").waitFor();
       await page.waitForTimeout(300);
       assert.equal(await el("#firstRun").count(), 0, "The card is shown until the first question only");
+    } else if (scenario === "downloading") {
+      await el("#firstRunTitle").getByText("Capy is getting ready").waitFor();
+      assert.equal(await el("#firstRun progress").evaluate(bar => bar.value), 42);
+      assert.match(await el("#firstRun .first-run-note").textContent(), /Chat model: 42%/);
+      assert.equal(await el('[data-first-run="skip"]').isVisible(), false);
+      assert.deepEqual(await el("#firstRun [data-first-question]").allTextContents(),
+        ["What can you do?", "What’s a 20% tip on $64?", "How many days until New Year’s Day?"]);
+      // The model arrives: the same card turns into questions about the window, without a click.
+      await page.evaluate(() => { fixture.setup = {state:"ready"}; });
+      await el("#firstRun").getByText("Summarize this page").waitFor({timeout:8000});
+      assert.equal(await el("#firstRun progress").isVisible(), false);
+      // A question asked while it downloads doesn't use up the card.
+      await page.evaluate(() => { fixture.setup = {state:"downloading", part:"chat", percent:80}; });
+      await page.reload();
+      await el("#firstRun").getByText("What’s a 20% tip on $64?").click();
+      await el("#conv .msg.ai").getByText("A fixture reply.").waitFor();
+      const asks = await page.evaluate(() => fixture.asks);
+      assert.equal(asks.length, 1);
+      assert.equal(asks[0].window_source, undefined, "No window goes with a question that needs no model");
+      assert.equal(await page.evaluate(() => localStorage.getItem("capy.firstRunDone")), null);
+      await page.reload();
+      await el("#firstRun").waitFor();
+      await el("#firstRunTitle").getByText("Capy is getting ready").waitFor();
+      await el("#hubq").fill("How many days until Christmas?");
+      await el("#hubq").press("Enter");
+      await el("#conv .msg.ai").getByText("A fixture reply.").waitFor();
+      assert.equal(await page.evaluate(() => localStorage.getItem("capy.composerFootnoteSeen")), null,
+        "A typed question doesn't use it up either");
+    } else if (scenario === "missing") {
+      await el("#firstRunTitle").getByText("Capy needs its chat model").waitFor();
+      assert.equal(await el("#firstRun progress").isVisible(), false);
+      await el('[data-first-run="fix"]').click();
+      assert.ok((await page.evaluate(() => fixture.host)).includes("download-models"));
     } else if (scenario === "off") {
       await el("#firstRun .first-run-window").getByText("Window context is off", {exact:false}).waitFor();
       assert.equal(await el('[data-first-run="fix"]').textContent(), "Open Settings");
       assert.deepEqual(await el("#firstRun [data-first-question]").allTextContents(),
-        ["What can you do?", "What did I work on yesterday?", "Remember that I prefer short answers"]);
+        ["Draft a short note moving a meeting to tomorrow", "What can you do?", "Remember that I prefer short answers"]);
       await el('[data-first-run="skip"]').click();
       assert.equal(await el("#firstRun").count(), 0);
       assert.equal(await page.evaluate(() => localStorage.getItem("capy.firstRunDone")), "1");
@@ -119,6 +159,12 @@ class FirstRunBrowser(unittest.TestCase):
 
     def test_without_a_window_it_says_why_and_offers_general_questions(self):
         self.exercise("off")
+
+    def test_while_the_model_downloads_it_shows_progress_and_questions_that_work_already(self):
+        self.exercise("downloading")
+
+    def test_without_the_model_it_offers_the_download(self):
+        self.exercise("missing")
 
     def test_returning_people_see_ask_capy_as_before(self):
         self.exercise("returning")

@@ -436,7 +436,7 @@ def _preview(body, ctx, kind):
         prompt, image, metadata = _custom_draft(body, ctx, model)
     else:
         if grant == b"protection-disabled":
-            raise PermissionError("Unlock with Windows Hello to send a public provider request.")
+            raise PermissionError("Unlock Capy to send a public provider request.")
         if (kind == "plugin" or policy.enabled) and body["provider"] not in _HOSTED:
             raise ValueError("Select a listed cloud provider for this public request.")
         prompt = _public_prompt(kind, body)

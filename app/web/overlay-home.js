@@ -344,6 +344,6 @@ function overlaySuggestions(win, today) {
     out.push(...pick.map(text => ({text, window:true})));
   }
   if (today?.promises?.length) out.push({text:T("What did I promise?"), icon:"chat"});
-  else out.push({text:T("What did I work on today?"), icon:"timeline"});
+  else if (today?.moments?.length) out.push({text:T("What did I work on today?"), icon:"timeline"});  // not on an empty history
   return out;
 }

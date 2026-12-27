@@ -1345,7 +1345,8 @@ def _ensure_llm_locked(cfg) -> str | None:
     try:
         cmd, env = llmbackend.command(cfg, port, mode)  # NPU clock mode follows Capy's power mode
     except FileNotFoundError as e:
-        return str(e)
+        log.info("chat model not started: %s", e)
+        return llmbackend.setup_message(cfg)
     shieldlocal.engine(cmd[0], port)
     for flag in ("-m", "--mmproj"):
         if flag in cmd:
@@ -1790,26 +1791,27 @@ def clip_images_enabled(cfg):
 
 
 # Clipboard diagnostics use only fixed descriptions, never text, paths, app names or window titles.
+_CLIP_OS = "macOS" if sys.platform == "darwin" else "Windows"
 CLIP_SKIP_FEEDBACK = {
     "ignored copy": "The last copy was skipped by your capture or privacy rules.",
     "sensitive content": "The last copy matched a sensitive-text rule.",
     "app asked not to be recorded": "The source app asked Capy to skip the last copy.",
     "unreadable history permission": "Capy could not verify permission to save the last copy.",
-    "busy": "Windows was busy. Copy the item again.",
+    "busy": _CLIP_OS + " was busy. Copy the item again.",
     "clipboard changed": "The clipboard changed before Capy could save the last copy.",
     "foreground or clipboard changed": "The active window or clipboard changed during the last copy.",
     "foreground unavailable": "Capy could not identify the source window.",
-    "clipboard sequence unavailable": "Capy could not verify the last Windows copy.",
+    "clipboard sequence unavailable": "Capy could not verify the last copy.",
     "text too long or incomplete": "The last text copy was incomplete or exceeded the 20,000-character limit.",
     "empty or invalid text": "The last copy contained empty or unreadable text.",
-    "unreadable": "Windows could not provide the copied item. Try copying it again.",
-    "clipboard format unavailable": "Windows could not provide the requested clipboard format.",
+    "unreadable": _CLIP_OS + " could not provide the copied item. Try copying it again.",
+    "clipboard format unavailable": _CLIP_OS + " could not provide the requested clipboard format.",
     "invalid or unsupported clipboard format": "The last copy used an unsupported format or exceeded the size limit.",
     "no supported format": "The last copy did not contain a supported, enabled format.",
     "not text": "The last copy did not contain text. Check which formats are enabled.",
     "media capture disabled": "Capture for this type of item was turned off.",
     "capture disabled": "Capture was turned off during the last copy.",
-    "listener unavailable": "The Windows clipboard listener is reconnecting.",
+    "listener unavailable": "The clipboard listener is reconnecting.",
     "clipboard unavailable": "Capy could not save the last copy. Try copying it again.",
 }
 
@@ -1825,7 +1827,7 @@ def clip_capture_status(cfg, state):
     elif paused:
         reason = "Capture is paused."
     elif not listening:
-        reason = "The Windows clipboard listener is unavailable."
+        reason = "The clipboard listener is unavailable."
     elif skipped == "ignored copy" and isinstance(getattr(state, "clip_skip_detail", None), str):
         reason = state.clip_skip_detail
     else:
@@ -2024,7 +2026,7 @@ def life_prompt(q: str, src: list[dict]) -> str:
     kinds = {"screen": "on screen", "file": "file", "meeting": "meeting", "clip": "clipboard"}
     parts = [f"[{i}] ({kinds[s['type']]}, {datetime.fromtimestamp(s['ts']):%a %b %d %Y %H:%M}) {s['label']}\n{s['text']}"
              for i, s in enumerate(src, 1)]
-    return ("You answer the user's question about their own life on this PC, using ONLY the numbered sources: things "
+    return ("You answer the user's question about their own life on this computer, using ONLY the numbered sources: things "
             "they saw on screen, their files, their meeting notes and what they copied. Cite every fact like [2]. Lead "
             "with the direct answer in one or two sentences; prefer the most recent source when they disagree, and say "
             "when. If the sources don't answer it, say so in one sentence. "
@@ -3399,7 +3401,7 @@ def memory_command(cfg, q: str) -> dict | None:
                 ([f"Teams: {', '.join(p['teams'])}"] if p.get("teams") else []) + [i["text"].rstrip(".") for i in items[:15]]
         if not lines:
             return {"reply": "I don't remember anything about you yet. Tell me things like “remember that I prefer metric units” "
-                             "or “my team is the Lakers”, and I'll keep them here on this PC."}
+                             "or “my team is the Lakers”, and I'll keep them here on this " + ("Mac." if sys.platform == "darwin" else "PC.")}
         return {"reply": "Here's what I remember (you can change it in Preferences → Capy's memory):\n" + "\n".join(f"- {x}" for x in lines),
                 "private_context": True}
     if c["action"] == "forget":

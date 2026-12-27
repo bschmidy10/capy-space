@@ -96,6 +96,9 @@ def get(h, c, u, qs, env, app):
             routed = toolboxroutes.get(h, u, qs, env, app)
             if routed is not toolboxroutes.NOT_HANDLED:
                 return routed
+        if u.path == "/api/setup":  # is the chat model here yet? (Ask Capy's first-run card)
+            import llmbackend
+            return h._json(llmbackend.setup_state(env.cfg))
         if u.path == "/api/power":  # power modes + live battery numbers
             import powermodes
             return h._json(powermodes.describe() | {"npu_running": (app._llm_power[0] or "").rstrip("?") or None,

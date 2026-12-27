@@ -89,6 +89,14 @@ public enum MacPermission: String, CaseIterable, Sendable {
     }
 }
 
+public extension MacPermission {
+    /// Capy's service reads these when it starts, so allowing one while it runs only counts after a restart.
+    static func needsServiceRestart(before: Set<MacPermission>, after: Set<MacPermission>) -> Bool {
+        let readAtStart: Set<MacPermission> = [.screenRecording, .accessibility]
+        return !after.subtracting(before).isDisjoint(with: readAtStart)
+    }
+}
+
 /// What the checkup shows for one permission.
 public enum PermissionState: Equatable, Sendable {
     case allowed

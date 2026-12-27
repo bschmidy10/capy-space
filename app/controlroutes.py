@@ -153,7 +153,7 @@ def post(h, c, u, body, env, app):
             return h._json({"locked": True, "error": "Unlock Capy Space to change privacy settings"}, 423)
         if env.cfg.get("lock_with_hello", True) and body.get("lock_with_hello") is False and app.LOCK.required(env.cfg):
             if not app.LOCK.confirm() or app.LOCK.locked(env.cfg):
-                return h._json({"error": "Turning the lock off needs Windows Hello", "changed": []}, 403)
+                return h._json({"error": "Turning the lock off needs " + app.capyguide.unlock_name(), "changed": []}, 403)
         return h._json(app.set_prefs(env.cfg, body))
     if u.path in ("/api/voice/start", "/api/voice/stop"):
         from voice import VOICE

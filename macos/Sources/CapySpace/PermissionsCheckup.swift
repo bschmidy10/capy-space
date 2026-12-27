@@ -133,11 +133,15 @@ final class PermissionsModel: ObservableObject {
 
     @Published var rows: [Row] = MacPermission.allCases.map { Row(permission: $0, state: .unknown) }
     @Published var checked = false
+    /// Opened by itself on first launch: closing it opens Ask Capy.
+    @Published var firstRun = false
     var restartService: (() -> Void)?
 
     var summary: String {
         checked ? rows.map { ($0.permission, $0.state) }.checkupSummary : "Checking…"
     }
+
+    var allowed: Set<MacPermission> { Set(rows.filter { $0.state.isAllowed }.map(\.permission)) }
 
     func refresh() async {
         var updated: [Row] = []
@@ -187,7 +191,7 @@ private struct PermissionsView: View {
             HStack {
                 Button("Restart Capy’s Service") { model.restartService?() }
                 Spacer()
-                Button("Done") { NSApp.keyWindow?.performClose(nil) }
+                Button(model.firstRun ? "Continue to Ask Capy" : "Done") { NSApp.keyWindow?.performClose(nil) }
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -249,13 +253,18 @@ final class PermissionsCheckup: NSObject, NSWindowDelegate {
     private let model = PermissionsModel()
     private var window: NSWindow?
     private var timer: Timer?
+    private var allowedAtOpen: Set<MacPermission>?
+    /// First launch only: the window closed, and whether a permission was allowed that the service must restart for.
+    var onFirstRunClosed: ((Bool) -> Void)?
 
     var restartService: (() -> Void)? {
         get { model.restartService }
         set { model.restartService = newValue }
     }
 
-    func show() {
+    func show(firstRun: Bool = false) {
+        model.firstRun = firstRun
+        allowedAtOpen = nil
         if window == nil {
             let hosting = NSHostingController(rootView: PermissionsView(model: model))
             let window = NSWindow(contentViewController: hosting)
@@ -268,7 +277,10 @@ final class PermissionsCheckup: NSObject, NSWindowDelegate {
         }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
-        Task { await model.refresh() }
+        Task {
+            await model.refresh()
+            if allowedAtOpen == nil { allowedAtOpen = model.allowed }
+        }
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -287,5 +299,9 @@ final class PermissionsCheckup: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         timer?.invalidate()
         timer = nil
+        guard model.firstRun else { return }
+        model.firstRun = false
+        let restart = allowedAtOpen.map { MacPermission.needsServiceRestart(before: $0, after: model.allowed) } ?? false
+        onFirstRunClosed?(restart)
     }
 }
