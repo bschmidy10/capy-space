@@ -195,6 +195,8 @@ final class ModelSetup {
         }
         alert.addButton(withTitle: "Accept and Download")
         alert.addButton(withTitle: "Not Now")
+        // On first launch the permissions window waits for this answer, so it must not stay behind on another desktop.
+        alert.window.collectionBehavior.insert([.canJoinAllSpaces, .fullScreenAuxiliary])
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         start(target)
