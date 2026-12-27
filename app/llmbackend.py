@@ -302,9 +302,15 @@ def setup_state(cfg) -> dict:
 
     progress = ROOT / "data" / "setup-progress.tsv"
     try:
-        label, total, part = progress.read_text(encoding="utf-8").strip().split("\t")
+        line = progress.read_text(encoding="utf-8").strip()
+    except OSError:
+        line = ""
+    if line == "stopped":  # install-mac.sh was told to stop (Quit or Cancel); starting again removes this
+        return ready if model else {"state": "missing", "part": "", "percent": None}
+    try:
+        label, total, part = line.split("\t")
         part, total = Path(part), int(float(total))
-    except (OSError, ValueError):
+    except ValueError:
         label, total, part = "", 0, None
     # Another download (photo search, the smarter model) writes the same file, but not while the chat model is missing.
     core = label.startswith(("search model", "chat model")) or label.endswith("vision projector")
@@ -314,7 +320,8 @@ def setup_state(cfg) -> dict:
                 "percent": max(0, min(99, done * 100 // total)) if total > 0 else None}
     # Between two files, or while a finished one is being checked, there is no progress line for a few seconds.
     chat = Path.home() / ".cache" / "geniex" / "models" / "local" / "capy-chat-vl"
-    between = [ROOT / "models" / "embeddinggemma-300M-Q8_0.gguf", *chat.glob("capy-chat-*.gguf"), *chat.glob("*.part")]
+    between = [*(ROOT / "models").glob("embeddinggemma-300M-Q8_0.gguf*"), *chat.glob("capy-chat-*.gguf"),
+               *chat.glob("*.part")]
     if IS_MAC and any(fresh(path, 60) for path in between):
         return {"state": "downloading", "part": "other", "percent": None}
     return ready if model else {"state": "missing", "part": "", "percent": None}

@@ -17,6 +17,7 @@ const WINDOW = {
   off:{reason:"Window context is off. You can enable it in Privacy settings."},
   downloading:{source:"s".repeat(32), app:"Safari", title:"Pricing – Acme"},
   missing:{source:"s".repeat(32), app:"Safari", title:"Pricing – Acme"},
+  locked:{reason:"Unlock Capy to choose a window.", locked:true},
   returning:{source:"s".repeat(32), app:"Mail", title:"Re: launch"},
 }[scenario];
 
@@ -39,8 +40,9 @@ const WINDOW = {
       return route.abort();
     });
     await page.addInitScript(({scenario, WINDOW}) => {
-      window.fixture = {asks:[], windowReads:0, host:[], setup:{
-        downloading:{state:"downloading", part:"chat", percent:42}, missing:{state:"missing", part:"", percent:null},
+      window.fixture = {locked:scenario === "locked", asks:[], windowReads:0, host:[], setup:{
+        downloading:{state:"downloading", part:"chat", percent:42},
+        locked:{state:"downloading", part:"chat", percent:42}, missing:{state:"missing", part:"", percent:null},
       }[scenario] || {state:"ready"}};
       if (scenario === "missing") window.chrome = {webview:Object.assign(new EventTarget(),
         {platform:"macos", postMessage:m => fixture.host.push(m)})};
@@ -51,12 +53,14 @@ const WINDOW = {
         // This fixture exercises the user's first question at any time of day.
         if (pathname === "/api/hub/prefs") return Response.json({briefing_auto:false});
         if (pathname === "/api/setup") return Response.json(fixture.setup);
+        if (pathname === "/api/context/window" && scenario === "locked" && !fixture.locked)
+          return Response.json({source:"s".repeat(32), app:"Safari", title:"Pricing – Acme"});
         if (pathname === "/api/context/window") { fixture.windowReads++; return Response.json(WINDOW); }
         if (pathname === "/api/webchat") {
           fixture.asks.push(JSON.parse(init.body));
           return new Response('{"t":"A fixture reply."}\n');
         }
-        if (pathname === "/api/status") return Response.json({ui_version:1, platform:"windows", lock:{locked:false},
+        if (pathname === "/api/status") return Response.json({ui_version:1, platform:"windows", lock:{locked:!!fixture.locked},
           shield:{healthy:true, enabled:true}, frames:0, power:{}});
         return Response.json(pathname === "/api/hub/inbox" || pathname === "/api/meetings" || pathname === "/api/clips" ? [] : {});
       };
@@ -114,6 +118,30 @@ const WINDOW = {
       await el("#conv .msg.ai").getByText("A fixture reply.").waitFor();
       assert.equal(await page.evaluate(() => localStorage.getItem("capy.composerFootnoteSeen")), null,
         "A typed question doesn't use it up either");
+    } else if (scenario === "locked") {
+      // Capy starts locked. The first lock check and Shield's status arrive after the card and must not take it away.
+      const ready = () => el("#firstRunTitle").getByText("Capy is getting ready").waitFor();
+      await ready();
+      await page.waitForTimeout(500);
+      await ready();
+      await page.evaluate(() => syncCapyChatAccess(false, true));
+      await ready();
+      for (const healthy of [false, true]) {
+        await page.evaluate(healthy => dispatchEvent(new CustomEvent("capy-shield-protection",
+          {detail:{enabled:true, healthy}})), healthy);
+        await ready();
+      }
+      assert.equal(await el("#firstRun").count(), 1);
+      // The model arrives while Capy is still locked: the card says how to unlock and names no window.
+      await page.evaluate(() => { fixture.setup = {state:"ready"}; });
+      await el("#firstRun").getByText("Unlock Capy to choose a window.").waitFor({timeout:8000});
+      assert.equal(await el('[data-first-run="fix"]').textContent(), "Unlock");
+      // Unlocking brings the window's questions; locking again takes the window's name away but keeps the card.
+      await page.evaluate(() => { fixture.locked = false; syncCapyChatAccess(true); });
+      await el("#firstRun").getByText("Summarize this page").waitFor();
+      await page.evaluate(() => { fixture.locked = true; syncCapyChatAccess(false); });
+      await el("#firstRun").getByText("Unlock Capy to choose a window.").waitFor();
+      assert.doesNotMatch(await el("#firstRun").textContent(), /Acme/);
     } else if (scenario === "missing") {
       await el("#firstRunTitle").getByText("Capy needs its chat model").waitFor();
       assert.equal(await el("#firstRun progress").isVisible(), false);
@@ -162,6 +190,9 @@ class FirstRunBrowser(unittest.TestCase):
 
     def test_while_the_model_downloads_it_shows_progress_and_questions_that_work_already(self):
         self.exercise("downloading")
+
+    def test_the_card_stays_while_capy_is_locked(self):
+        self.exercise("locked")
 
     def test_without_the_model_it_offers_the_download(self):
         self.exercise("missing")

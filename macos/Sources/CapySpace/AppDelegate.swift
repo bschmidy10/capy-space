@@ -204,7 +204,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 if self.overlay?.isShown == true {
                     self.openAskCapyUntil = Date().addingTimeInterval(60)
                 } else {
-                    self.postActivity("Capy is ready. Open it to ask your first question.", view: "home")
+                    // Without notifications Ask Capy opens instead: nothing else would say the wait is over.
+                    self.postActivity("Capy is ready. Open it to ask your first question.", view: "home") { [weak self] in
+                        guard let self else { return }
+                        // The restart below is usually still under way (no token); availabilityChanged opens it then.
+                        if self.supervisor?.token != nil && self.overlay?.isReady == true {
+                            self.showFirstAskCapy()
+                        } else {
+                            self.openAskCapyUntil = Date().addingTimeInterval(60)
+                        }
+                    }
                 }
             }
             self.supervisor?.restart()
@@ -249,9 +258,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         self.models = models
         buildStatusItem()
         supervisor.start()
+        // Relaunched partway through first launch ("Quit & Reopen" after allowing Screen Recording).
+        let firstAskPending = UserDefaults.standard.bool(forKey: Self.firstAskPendingPreference)
         // The disk-image build has everything but the models: offer them once the menu-bar item is up.
-        if ServiceSupervisor.bundledRuntime != nil && models.modelsMissing {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.models?.offer() }
+        let offersModels = ServiceSupervisor.bundledRuntime != nil && models.modelsMissing
+        if offersModels {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                self?.models?.offer()  // returns once it's answered; Ask Capy would cover the question
+                if firstAskPending { self?.openFirstAskCapy(restart: false) }
+            }
         }
 
         // The server shows and hides the panel through this socket (wake word, popping out to a window, ...).
@@ -293,8 +308,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         clickToDo.log = { [weak overlay] message in overlay?.log(message) }
 
         overlay.boot()
-        // Relaunched partway through first launch ("Quit & Reopen" after allowing Screen Recording).
-        if UserDefaults.standard.bool(forKey: Self.firstAskPendingPreference) { openFirstAskCapy(restart: false) }
+        if firstAskPending && !offersModels { openFirstAskCapy(restart: false) }
         offerPermissionsCheckupOnce()
         let links = queuedLinks
         queuedLinks = []
@@ -351,9 +365,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     /// `unique`: a notice for each call, so a newer one doesn't replace an older one in Notification Center.
-    private func postActivity(_ title: String, view: String, unique: Bool = false) {
+    private func postActivity(_ title: String, view: String, unique: Bool = false,
+                              ifNotAllowed: (@MainActor @Sendable () -> Void)? = nil) {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { allowed, _ in
-            guard allowed else { return }
+            guard allowed else {
+                if let ifNotAllowed { DispatchQueue.main.async { ifNotAllowed() } }
+                return
+            }
             DispatchQueue.main.async {
                 let content = UNMutableNotificationContent()
                 content.title = "Capy Space"
@@ -370,7 +388,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                                            withCompletionHandler completionHandler: @escaping () -> Void) {
         let view = response.notification.request.content.userInfo["view"] as? String
         DispatchQueue.main.async { [weak self] in
-            if view == "meetings" || view == "recap", let view { self?.overlay?.show(view: view) }
+            if let view, ["home", "meetings", "recap"].contains(view) { self?.overlay?.show(view: view) }
             completionHandler()
         }
     }

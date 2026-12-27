@@ -54,6 +54,18 @@ class SetupState(unittest.TestCase):
         self.assertEqual(self.state(), ("downloading", "chat", 42))
         self.assertIn("still downloading (42%", llmbackend.setup_message(CFG))
 
+    def test_checking_the_finished_search_model_is_still_downloading(self):
+        part = self.root / "models/embeddinggemma-300M-Q8_0.gguf.part"
+        part.write_bytes(b"x")
+        self.assertEqual(self.state(), ("downloading", "other", None))
+        os.utime(part, (time.time() - 600,) * 2)
+        self.assertEqual(self.state()[0], "missing")
+
+    def test_quitting_stops_the_download_at_once(self):
+        self.progress("chat model Gemma 4 E4B (Apache-2.0)", 200, 84)
+        (self.root / "data/setup-progress.tsv").write_text("stopped\n", encoding="utf-8")
+        self.assertEqual(self.state(), ("missing", "", None))
+
     def test_a_stopped_download_is_not_in_progress(self):
         self.progress("chat model Gemma 4 E4B (Apache-2.0)", 200, 84, age=600)
         self.assertEqual(self.state()[0], "missing")

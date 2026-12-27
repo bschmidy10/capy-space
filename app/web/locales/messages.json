@@ -7949,6 +7949,11 @@
     "chat-history.js"
    ]
   },
+  "Unlock Capy to choose a window.": {
+   "where": [
+    "hub-conversation.js"
+   ]
+  },
   "Unlock Capy to clear history. Nothing was deleted.": {
    "where": [
     "settings.js"

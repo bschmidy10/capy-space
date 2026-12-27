@@ -63,6 +63,14 @@ function mountWindowContext(composer, revision) {
     home.querySelector("#firstRun")?.remove();
     clear();
   }
+  // Locked or unprotected: the window's name goes, but someone new still needs the card (the model's download progress,
+  // or the way to unlock).
+  function withhold() {
+    forget();
+    if (!composer.isConnected || !capyOnScreen() || hub.temporary || window.capyPrivate) return;
+    const result = chatUnlocked === false ? {locked:true, reason:T("Unlock Capy to choose a window.")} : null;
+    if (typeof mountFirstRun === "function") mountFirstRun(home, revision, result, suggest);
+  }
   async function suggest() {
     const request = ++suggesting;
     if (!capyOnScreen() || signal.aborted || hub.temporary || window.capyPrivate) return;
@@ -161,11 +169,12 @@ function mountWindowContext(composer, revision) {
     else { dismissed = false; suggest(); }
   }, {signal});
   window.addEventListener("capy-shield-protection", event => {
+    if (!event.detail?.healthy || chatUnlocked === false) return withhold();
     forget();
-    if (event.detail?.healthy && chatUnlocked !== false) suggest();
+    suggest();
   }, {signal});
   window.addEventListener("capy-window-context-restored", suggest, {signal});
-  window.addEventListener("capy-window-context-revoked", forget, {signal});
+  window.addEventListener("capy-window-context-revoked", withhold, {signal});
   bridge?.addEventListener("message", handoff);
   suggest();
   return {signal, choose, clear, forget, suggest, refresh: showSelection, active: () => review.open || !!selected,
