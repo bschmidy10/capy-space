@@ -33,6 +33,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var betaItem: NSMenuItem?
     private var permissionsItem: NSMenuItem?
     private static let checkupShownPreference = "PermissionsCheckupShown"
+    /// Set when first launch shows the checkup, cleared when Ask Capy has opened by itself. It survives macOS's
+    /// "Quit & Reopen" after Screen Recording is allowed.
+    private static let firstAskPendingPreference = "FirstAskCapyPending"
+    /// Open Ask Capy the next time its page is ready (the service is starting or restarting), if that's by then.
+    private var openAskCapyUntil: Date?
     private var overlay: OverlayController?
     private(set) var client: HubClient?
     private weak var shortcutTest: NSTextField?
@@ -192,10 +197,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             if let text { self.stateItem?.title = text } else { self.availabilityChanged(self.overlay?.isReady ?? false) }
             self.refreshModelsItem()
         }
-        models.onFinished = { [weak supervisor] target, ok in
-            if (target == .core || target == .photo || target == .smart) && ok { supervisor?.restart() }
+        models.onFinished = { [weak self] target, ok in
+            guard let self, ok, target == .core || target == .photo || target == .smart else { return }
+            if target == .core {
+                // The restart closes Ask Capy: bring it back if it was open, or say that it's ready.
+                if self.overlay?.isShown == true {
+                    self.openAskCapyUntil = Date().addingTimeInterval(60)
+                } else {
+                    self.postActivity("Capy is ready. Open it to ask your first question.", view: "home")
+                }
+            }
+            self.supervisor?.restart()
         }
         overlay.onMediaSetup = { [weak models] in models?.offerMedia() }
+        overlay.onDownloadModels = { [weak models] in models?.offer() }
         overlay.onPrivacySetup = { [weak self] in self?.openPrivacySettings() }
         overlay.onCheckForUpdates = { [weak self] in self?.checkForUpdates(nil) }
         overlay.onCheckShortcuts = { [weak self] in self?.checkShortcuts() }
@@ -278,6 +293,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         clickToDo.log = { [weak overlay] message in overlay?.log(message) }
 
         overlay.boot()
+        // Relaunched partway through first launch ("Quit & Reopen" after allowing Screen Recording).
+        if UserDefaults.standard.bool(forKey: Self.firstAskPendingPreference) { openFirstAskCapy(restart: false) }
         offerPermissionsCheckupOnce()
         let links = queuedLinks
         queuedLinks = []
@@ -937,6 +954,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         // The service may have just written shortcut settings (it keeps an upgraded install's old defaults on):
         // register what config.json says now.
         if up && !serviceWasUp { registerShortcuts() }
+        if up && !serviceWasUp, let until = openAskCapyUntil {
+            openAskCapyUntil = nil
+            // Through the main queue, so it waits for an open alert (the model download offer) to be answered.
+            if Date() < until { DispatchQueue.main.async { [weak self] in self?.showFirstAskCapy() } }
+        }
         if up && !serviceWasUp {
             client?.call("/api/native/status") { [weak self] reply in
                 guard let self, let status = CapyStatus(reply) else { return }
@@ -1585,16 +1607,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     // MARK: Permissions, problem reports, removal and beta updates
 
-    @objc private func openPermissionsCheckup() {
+    @objc private func openPermissionsCheckup() { showPermissionsCheckup(firstRun: false) }
+
+    private func showPermissionsCheckup(firstRun: Bool) {
         overlay?.hide(restoreFocus: false)
         statusPopover?.close()
         if permissions == nil {
             let checkup = PermissionsCheckup()
             checkup.restartService = { [weak self] in self?.supervisor?.restart() }
+            checkup.onFirstRunClosed = { [weak self] restart in self?.openFirstAskCapy(restart: restart) }
             permissions = checkup
         }
         UserDefaults.standard.set(true, forKey: Self.checkupShownPreference)
-        permissions?.show()
+        permissions?.show(firstRun: firstRun)
+    }
+
+    /// The end of first launch: Ask Capy opens by itself, once, so a new user doesn't have to find the menu-bar icon.
+    /// `restart`: a permission was just allowed that the service only sees after a restart.
+    private func openFirstAskCapy(restart: Bool) {
+        guard !terminating else { return }
+        if restart, let supervisor, supervisor.status != .external {
+            openAskCapyUntil = Date().addingTimeInterval(60)
+            supervisor.restart()
+        } else if overlay?.isReady == true {
+            showFirstAskCapy()
+        } else {
+            openAskCapyUntil = Date().addingTimeInterval(60)
+        }
+    }
+
+    private func showFirstAskCapy() {
+        guard !terminating, let overlay else { return }
+        UserDefaults.standard.set(false, forKey: Self.firstAskPendingPreference)
+        overlay.show(view: "home")
     }
 
     /// First launch: show the checkup once, after the model download offer has had its turn. After that it opens
@@ -1603,7 +1648,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         guard !UserDefaults.standard.bool(forKey: Self.checkupShownPreference) else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             guard let self, !self.terminating, !UserDefaults.standard.bool(forKey: Self.checkupShownPreference) else { return }
-            self.openPermissionsCheckup()
+            UserDefaults.standard.set(true, forKey: Self.firstAskPendingPreference)
+            self.showPermissionsCheckup(firstRun: true)
         }
     }
 

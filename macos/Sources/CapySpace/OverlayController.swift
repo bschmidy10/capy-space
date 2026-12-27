@@ -142,6 +142,7 @@ final class OverlayController: NSObject {
     var canZoomIn: Bool { zoomPercent < (Self.zoomLevels.last ?? 100) }
     var canZoomOut: Bool { zoomPercent > (Self.zoomLevels.first ?? 100) }
     var onMediaSetup: (() -> Void)?
+    var onDownloadModels: (() -> Void)?
     var onPrivacySetup: (() -> Void)?
     var onCheckForUpdates: (() -> Void)?
     var onCheckShortcuts: (() -> Void)?
@@ -974,6 +975,7 @@ final class OverlayController: NSObject {
             if isShown && presentation == .overlay, let screen = panel.screen ?? currentScreen() { fitOverlay(to: screen) }
         case "hide": closeHub()
         case "media-setup": onMediaSetup?()
+        case "download-models": hide(restoreFocus: false); onDownloadModels?()
         case "open-privacy": onPrivacySetup?()
         case "check-for-updates": onCheckForUpdates?()
         case "check-shortcuts": onCheckShortcuts?()

@@ -4,6 +4,9 @@
 // asks about that window straight away, so the first thing Capy does is useful on their own screen. When no window is
 // available it says why, with the fix (Screen Recording, unlock, turn window context on), and offers general questions.
 // The card goes away for good after the first question, by any route, or "Not now".
+// Until Capy's chat model is on this device (the Mac app downloads it after it opens) the card shows how far the
+// download is and offers questions Capy answers without the model. Those don't use the card up: it changes to the
+// window's questions once the model is ready.
 const FIRST_RUN_KEY = "capy.firstRunDone";
 
 function firstRunDone() {
@@ -29,7 +32,19 @@ function firstRunQuestions(app, title) {
     return [T("Summarize this page"), T("What are the key points here?"), T("What should I do next on this page?")];
   return [T("What’s on my screen?"), T("Summarize this window"), T("What should I do next here?")];
 }
-const FIRST_RUN_GENERAL = () => [T("What can you do?"), T("What did I work on yesterday?"), T("Remember that I prefer short answers")];
+// Nothing here needs screen history or indexed files, which are still empty for someone new.
+const FIRST_RUN_GENERAL = () => [T("Draft a short note moving a meeting to tomorrow"), T("What can you do?"), T("Remember that I prefer short answers")];
+// Answered by capyguide.py, without the chat model.
+const FIRST_RUN_NO_MODEL = () => [T("What can you do?"), T("What’s a 20% tip on $64?"), T("How many days until New Year’s Day?")];
+const FIRST_RUN_POLL_MS = 3000;
+
+async function firstRunSetup() {
+  try {  // _fetch: no unlock sheet, and an unreachable service just shows the usual card
+    const r = await _fetch("/api/setup", {cache:"no-store", headers:{"X-MyRecall":"1"}});
+    const setup = r.ok ? await r.json() : null;
+    return ["downloading", "missing"].includes(setup?.state) ? setup : null;
+  } catch { return null; }
+}
 
 function mountFirstRun(home, revision, result, retry) {
   if (!home || firstRunDone() || hub.temporary || hub.chat.length || document.getElementById("firstRun")) return;
@@ -39,17 +54,19 @@ function mountFirstRun(home, revision, result, retry) {
   card.setAttribute("aria-labelledby", "firstRunTitle");
   card.innerHTML = `<style>
       #main > .conversation-home > .first-run { grid-column: 2; }
-      .first-run { margin: 14px auto 4px; max-width: 640px; padding: 16px 18px; border: 1px solid var(--line);
+      .first-run { margin: 14px auto 4px; width: 100%; max-width: 640px; box-sizing: border-box; padding: 16px 18px; border: 1px solid var(--line);
         border-radius: 14px; background: var(--panel); }
       .first-run h2 { font-size: 16px; margin: 0 0 4px; }
       .first-run p { margin: 0 0 10px; }
       .first-run-asks { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
       .first-run-asks button { border-radius: 999px; }
+      .first-run progress { display: block; width: 100%; height: 6px; margin: 0 0 12px; accent-color: var(--accent); }
       .first-run .row { justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
       .first-run-note { font-size: 12px; }
     </style>
     <h2 id="firstRunTitle">${TH("Try Capy on what you’re looking at")}</h2>
     <p class="first-run-window muted" role="status">${TH("Checking the window you were using…")}</p>
+    <progress max="100" aria-label="${TH("Model download")}" hidden></progress>
     <div class="first-run-asks" role="group" aria-label="${TH("Suggested first questions")}"></div>
     <div class="row"><span class="first-run-note muted">${TH("Answers come from Capy’s model on this device.")}</span>
       <span><button type="button" class="btn sm" data-first-run="fix" hidden></button>
@@ -64,12 +81,19 @@ function mountFirstRun(home, revision, result, retry) {
   const busy = () => hub.chat.some(message => message.pending);
   const previewed = Date.now();
 
+  let settingUp = false;
   const offer = (questions, source) => {
     asks.innerHTML = questions.map(q => `<button type="button" class="btn sm" data-first-question>${esc(q)}</button>`).join("");
     asks.onclick = async event => {
       const button = event.target.closest("[data-first-question]");
       if (!button || !alive() || busy()) return;
       const question = button.textContent;
+      if (settingUp) {  // keep the card for the first real answer
+        card.remove();
+        handle(question, "chat");
+        document.getElementById("hubq")?.focus({preventScroll:true});
+        return;
+      }
       // A window source expires after 75 seconds. Renew an older preview only for the
       // same visible window. If it changed, show the new choices without sending.
       let choice = source;
@@ -96,6 +120,39 @@ function mountFirstRun(home, revision, result, retry) {
     if (action) { fix.textContent = action.label; fix.onclick = action.run; }
     offer(FIRST_RUN_GENERAL(), null);
   };
+  const title = card.querySelector("#firstRunTitle"), bar = card.querySelector("progress");
+  const note = card.querySelector(".first-run-note"), skip = card.querySelector('[data-first-run="skip"]');
+  function showSetup(setup) {
+    const bridge = window.chrome?.webview, downloading = setup.state === "downloading";
+    const percent = Number.isFinite(setup.percent) ? setup.percent : null;
+    title.textContent = downloading ? T("Capy is getting ready") : T("Capy needs its chat model");
+    // The percentage stays out of the live region, so a screen reader doesn't read every step.
+    const line = !downloading ? T("Most answers need it. It runs on this device, so your questions stay here.")
+      : T("The chat model is downloading. You can keep working, and Capy will be ready when it’s done.");
+    if (status.textContent !== line) status.textContent = line;
+    bar.hidden = !downloading;
+    if (percent === null) bar.removeAttribute("value"); else bar.value = percent;
+    note.textContent = !downloading ? T("These work without it.")
+      : percent === null ? T("These work already.")
+      : setup.part === "chat" ? T("Chat model: {percent}%. These work already.", {percent})
+      : T("Current file: {percent}%. These work already.", {percent});
+    fix.hidden = downloading || bridge?.platform !== "macos";
+    if (!fix.hidden) { fix.textContent = T("Download…"); fix.onclick = () => bridge.postMessage("download-models"); }
+    skip.hidden = true;
+    if (!settingUp) offer(FIRST_RUN_NO_MODEL(), null);
+    settingUp = true;
+  }
+  async function watchSetup() {
+    if (!card.isConnected) return;
+    if (!document.hidden) {
+      const setup = await firstRunSetup();
+      if (!alive()) return;
+      window.capySettingUp = !!setup;
+      if (!setup) return settingUp ? retry() : showWindow();  // ready: a fresh card with the current window
+      showSetup(setup);
+    }
+    setTimeout(watchSetup, FIRST_RUN_POLL_MS);
+  }
   function showWindow() {
     if (!result) return fallback(T("Window context is unavailable right now."));
     if (result.source) {
@@ -112,10 +169,10 @@ function mountFirstRun(home, revision, result, retry) {
       return fallback(result.reason, {label:T("Open Settings"), run:() => openShellDestination("prefs")});
     fallback(result.reason);
   }
-  card.querySelector('[data-first-run="skip"]').onclick = () => {
+  skip.onclick = () => {
     finishFirstRun();
     document.getElementById("hubq")?.focus({preventScroll:true});
   };
-  card.querySelector('[data-first-run="tour"]').onclick = () => { finishFirstRun(); startTour(0); };
-  showWindow();
+  card.querySelector('[data-first-run="tour"]').onclick = () => { if (!settingUp) finishFirstRun(); startTour(0); };
+  watchSetup();
 }

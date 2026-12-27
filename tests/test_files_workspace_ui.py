@@ -91,6 +91,7 @@ const cfg = JSON.parse(fs.readFileSync(0,"utf8"));
       if (p==="/api/hub/inbox" || p==="/api/hub/recent") return json([]);
       if (p==="/api/hub/prefs") return json({});
       if (p==="/api/context/window") return json({});  // Ask Capy names the window behind it: none here
+      if (p==="/api/setup") return json({state:"ready"});  // the first-run card asks whether the chat model is here
       if (p==="/api/chat-archive") return json([]);
       if (p==="/api/llm/prepare") return json({started:false});  // Ask Capy focus warms the chat model
       if (p==="/api/context/prefetch") return json({started:false});  // the panel opened: the window is read ahead

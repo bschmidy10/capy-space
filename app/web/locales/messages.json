@@ -31,7 +31,7 @@
     "settings.js"
    ]
   },
-  "A gentle toast at this time when you’re at your device. Leave blank to turn it off.": {
+  "A gentle notification at this time when you’re at your device. Leave blank to turn it off.": {
    "where": [
     "settings.js"
    ]
@@ -893,6 +893,11 @@
     "ui.js"
    ]
   },
+  "Capy is getting ready": {
+   "where": [
+    "first-run.js"
+   ]
+  },
   "Capy is listening": {
    "where": [
     "ui.js"
@@ -941,6 +946,11 @@
   "Capy may send public questions or terms to approved search and data providers. Leave private details out. Attachments and temporary chats stay local. The globe beside Add current window controls this permission.": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Capy needs its chat model": {
+   "where": [
+    "first-run.js"
    ]
   },
   "Capy returned an empty reply. Try again.": {
@@ -1084,6 +1094,11 @@
   "Chat model": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Chat model: {percent}%. These work already.": {
+   "where": [
+    "first-run.js"
    ]
   },
   "Chat options": {
@@ -2162,6 +2177,11 @@
     "organize.js"
    ]
   },
+  "Current file: {percent}%. These work already.": {
+   "where": [
+    "first-run.js"
+   ]
+  },
   "Current window": {
    "where": [
     "hub-routing.js"
@@ -2517,6 +2537,11 @@
     "hub-conversation.js"
    ]
   },
+  "Download…": {
+   "where": [
+    "first-run.js"
+   ]
+  },
   "Draft a reply": {
    "where": [
     "hub.js"
@@ -2545,6 +2570,11 @@
   "Draft a reply to this message": {
    "where": [
     "overlay-home.js"
+   ]
+  },
+  "Draft a short note moving a meeting to tomorrow": {
+   "where": [
+    "first-run.js"
    ]
   },
   "Draft and review": {
@@ -2576,6 +2606,16 @@
   "Duration": {
    "where": [
     "index.html"
+   ]
+  },
+  "e.g. Open Notepad and write a shopping list: eggs, milk, bread · Rename my newest screenshots by what’s in them": {
+   "where": [
+    "features.js"
+   ]
+  },
+  "e.g. Open TextEdit and write a shopping list: eggs, milk, bread · Rename my newest screenshots by what’s in them": {
+   "where": [
+    "features.js"
    ]
   },
   "Each window’s picture instead of its app icon. Needs Screen Recording for Capy Space.": {
@@ -3246,6 +3286,11 @@
   "How big Capy’s answers read": {
    "where": [
     "settings.js"
+   ]
+  },
+  "How many days until New Year’s Day?": {
+   "where": [
+    "first-run.js"
    ]
   },
   "How small": {
@@ -3941,6 +3986,11 @@
     "shieldclient.js"
    ]
   },
+  "Model download": {
+   "where": [
+    "first-run.js"
+   ]
+  },
   "Model, window and sources for each answer": {
    "where": [
     "hub.js"
@@ -3964,6 +4014,11 @@
   "Morning briefing": {
    "where": [
     "index.html"
+   ]
+  },
+  "Most answers need it. It runs on this device, so your questions stay here.": {
+   "where": [
+    "first-run.js"
    ]
   },
   "Moving around": {
@@ -7392,6 +7447,11 @@
     "snippets.js"
    ]
   },
+  "The chat model is downloading. You can keep working, and Capy will be ready when it’s done.": {
+   "where": [
+    "first-run.js"
+   ]
+  },
   "The cited passages expired. Ask again to refresh them.": {
    "where": [
     "hub-routing.js"
@@ -7498,6 +7558,16 @@
     "work-assist.js"
    ]
   },
+  "These work already.": {
+   "where": [
+    "first-run.js"
+   ]
+  },
+  "These work without it.": {
+   "where": [
+    "first-run.js"
+   ]
+  },
   "They come after the windows on screen.": {
    "where": [
     "settings.js"
@@ -7563,7 +7633,12 @@
     "meetings.js"
    ]
   },
-  "Tip: right-click files in Finder or Explorer, or shake while dragging to park them on the drop shelf.": {
+  "Tip: right-click files in File Explorer, or shake while dragging to park them on the drop shelf.": {
+   "where": [
+    "filefix.js"
+   ]
+  },
+  "Tip: right-click files in Finder, or shake while dragging to park them on the drop shelf.": {
    "where": [
     "filefix.js"
    ]
@@ -8246,11 +8321,6 @@
     "overlay-home.js"
    ]
   },
-  "What did I work on yesterday?": {
-   "where": [
-    "first-run.js"
-   ]
-  },
   "What do you need?": {
    "where": [
     "workspace-tools.js"
@@ -8326,6 +8396,11 @@
     "features.js",
     "index.html",
     "ui.js"
+   ]
+  },
+  "What’s a 20% tip on $64?": {
+   "where": [
+    "first-run.js"
    ]
   },
   "What’s on my screen?": {

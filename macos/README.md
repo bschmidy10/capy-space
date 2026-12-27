@@ -109,6 +109,9 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   Screen Recording, Accessibility, Input Monitoring, Microphone, Speech Recognition, Automation and Notifications,
   what each is for, whether it's allowed, and a button that asks macOS or opens the right System Settings pane
   (`PermissionsCheckup.swift`). It opens once by itself on first launch and rechecks every two seconds while open.
+  Closing it that first time opens Ask Capy, restarting the service first if Screen Recording or Accessibility was
+  just allowed. Until the chat model has downloaded, Ask Capy shows its progress (`/api/setup`) and offers questions
+  that don't need it.
 - **Privacy dashboard**: Settings › Privacy & recording › Privacy dashboard shows what Capy records right now, what it
   never records, disk use per part of the data folder, and every connection beyond the Mac that Capy Shield let
   through since the service started (host names only; `app/privacyreport.py`, `shieldpolicy.allowed_requests`).

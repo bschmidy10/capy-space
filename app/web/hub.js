@@ -402,7 +402,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     }
     if (attaching || (!t && !hub.image)) return;
     if (windowContext.awaitingConfirmation()) return;
-    if (!hub.temporary) localStorage.setItem(FOOTNOTE_SEEN, "1");
+    if (!hub.temporary && !window.capySettingUp) localStorage.setItem(FOOTNOTE_SEEN, "1");  // first-run.js: no model yet
     $("#firstRun")?.remove();
     $("#draftSourcePolicy").hidden = true;
     attachmentVersion++;

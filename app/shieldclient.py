@@ -76,7 +76,7 @@ def handle(handler, method, unlocked, chat):
             or handler.headers.get("Origin") or not ACCESS.authorized(handler.headers.get("Authorization", ""))):
         return fail(401, "A dedicated local client key is required.")
     if not unlocked():
-        return fail(423, "Unlock Capy with Windows Hello.")
+        return fail(423, "Unlock Capy Space first.")
     path = urlsplit(handler.path)
     if path.query:
         return fail(400, "Query parameters are not supported.")
