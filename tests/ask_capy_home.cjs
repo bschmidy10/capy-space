@@ -95,6 +95,7 @@ function transport({today, windowSource}) {
       }
       return response;
     }
+    if (p === "/api/setup") return Response.json({state:"ready"});
     if (p === "/api/context/window") return Response.json(fixture.locked ? {reason:"Unlock Capy to choose a window.", locked:true}
       : fixture.windowSource ? {source:"s".repeat(32), ...fixture.windowSource} : {reason:"Switch to the window you want to use."});
     const replies = {
