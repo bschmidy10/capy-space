@@ -62,7 +62,7 @@ async function showFileFix() {
         <button class="btn" data-action="add">${TH("Add")}</button>
       </details>
       <div class="fix-files" data-files role="list"></div>
-      <p class="muted" data-empty>${commandOnMac ? TH("Tip: right-click files in Finder, or shake while dragging to park them on the drop shelf.") : TH("Tip: right-click files in File Explorer, or shake while dragging to park them on the drop shelf.")}</p>
+      <p class="muted" data-empty>${/Mac/.test(navigator.platform) ? TH("Tip: right-click files in Finder, or shake while dragging to park them on the drop shelf.") : TH("Tip: right-click files in File Explorer, or shake while dragging to park them on the drop shelf.")}</p>
     </section>
     <section class="mrec glass-surface" aria-labelledby="fix-what-title">
       <h2 id="fix-what-title">${TH("What to do")}</h2>
