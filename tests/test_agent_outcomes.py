@@ -215,6 +215,16 @@ class AgentOutcomes(unittest.TestCase):
         run = self.episode(self.task, [self.move])
         self.assertEqual(run.state, "verification_failed")
 
+    def test_calling_it_the_file_names_the_same_file(self):
+        for task, want in (("Rename the file /a b/x.txt to y.txt", ("rename_file", ("/a b/x.txt", "y.txt"))),
+                           ("Please rename my file called x.txt to y.txt", ("rename_file", ("x.txt", "y.txt"))),
+                           ("Move file x.txt into Docs", ("move_file", ("x.txt", "Docs"))),
+                           ("Read the file x.txt and tell me the rent", ("file_answer", ("x.txt", "the rent"))),
+                           ("Rename the files x.txt to y.txt", ("rename_file", ("the files x.txt", "y.txt"))),
+                           ("Rename the file to y.txt", ("rename_file", ("the file", "y.txt")))):
+            with self.subTest(task=task):
+                self.assertEqual(want, agent._goal(task))
+
     def test_rename_and_wrong_action_or_arguments(self):
         rename = call("rename_file", path=str(self.src), new_name="renamed.txt")
         run = self.episode(self.task, [rename, DONE])
