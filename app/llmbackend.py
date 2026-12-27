@@ -302,9 +302,15 @@ def setup_state(cfg) -> dict:
 
     progress = ROOT / "data" / "setup-progress.tsv"
     try:
-        label, total, part = progress.read_text(encoding="utf-8").strip().split("\t")
+        line = progress.read_text(encoding="utf-8").strip()
+    except OSError:
+        line = ""
+    if line == "stopped":  # install-mac.sh was told to stop (Quit or Cancel); starting again removes this
+        return ready if model else {"state": "missing", "part": "", "percent": None}
+    try:
+        label, total, part = line.split("\t")
         part, total = Path(part), int(float(total))
-    except (OSError, ValueError):
+    except ValueError:
         label, total, part = "", 0, None
     # Another download (photo search, the smarter model) writes the same file, but not while the chat model is missing.
     core = label.startswith(("search model", "chat model")) or label.endswith("vision projector")

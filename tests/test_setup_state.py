@@ -61,6 +61,11 @@ class SetupState(unittest.TestCase):
         os.utime(part, (time.time() - 600,) * 2)
         self.assertEqual(self.state()[0], "missing")
 
+    def test_quitting_stops_the_download_at_once(self):
+        self.progress("chat model Gemma 4 E4B (Apache-2.0)", 200, 84)
+        (self.root / "data/setup-progress.tsv").write_text("stopped\n", encoding="utf-8")
+        self.assertEqual(self.state(), ("missing", "", None))
+
     def test_a_stopped_download_is_not_in_progress(self):
         self.progress("chat model Gemma 4 E4B (Apache-2.0)", 200, 84, age=600)
         self.assertEqual(self.state()[0], "missing")

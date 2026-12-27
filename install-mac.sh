@@ -122,7 +122,8 @@ file_sha() { shasum -a 256 "$1" | awk '{print $1}'; }
 # Downloads resume where they stopped (curl -C -) and retry on network errors. curl runs in the background so a
 # TERM (the app's Quit or Cancel) stops it too, instead of leaving it writing the .part file.
 CURL_PID=""
-trap '[ -n "$CURL_PID" ] && kill "$CURL_PID" 2>/dev/null; exit 143' TERM INT HUP
+# "stopped" tells llmbackend.setup_state at once that nothing is downloading any more.
+trap '[ -n "$CURL_PID" ] && kill "$CURL_PID" 2>/dev/null; [ -n "${PROGRESS:-}" ] && echo stopped > "$PROGRESS"; exit 143' TERM INT HUP
 PROGRESS=""   # --models-only: "label<TAB>bytes<TAB>file.part" for the menu-bar app's progress
 get_file() {  # url dest label sha256
   local bytes got partial=0 free remaining rc=0; bytes="$(size_bytes "$1")"; bytes="${bytes:-0}"
