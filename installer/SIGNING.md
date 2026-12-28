@@ -1,7 +1,5 @@
 # Code-signing the Windows installer
 
-Set the repository variable `AZURE_SIGNING_PUBLISHER` to the exact simple name on the publisher certificate. Signed releases verify this name, the certificate chain and timestamp before uploading the installer.
-
 Unsigned, `CapySpace-Setup.exe` makes Windows SmartScreen say **"Unknown publisher"**. The
 [Windows installer workflow](../.github/workflows/windows-installer.yml) signs it with
 [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/overview) (formerly Trusted Signing) on
@@ -50,12 +48,17 @@ and a few other countries. As an individual, the name on your ID becomes the pub
    | `AZURE_SIGNING_ENDPOINT` | `https://eus.codesigning.azure.net/` |
    | `AZURE_SIGNING_ACCOUNT` | `capyspace` |
    | `AZURE_SIGNING_PROFILE` | `capyspace-public` |
+   | `AZURE_SIGNING_PUBLISHER` | the verified name from step 5, exactly as the certificate shows it (its CN) |
 
-   `AZURE_SIGNING_ACCOUNT` is the switch: once it's set, tag builds sign. The `windows-signing` environment is
-   created on the first signed run. Optionally, under Settings > Environments > `windows-signing`, limit it to `v*`
-   tags.
+   `AZURE_SIGNING_ACCOUNT` is the switch: once it's set, tag builds and runs started by hand sign, and a run stops
+   with the missing names if any other variable is empty. The `windows-signing` environment is created on the first
+   signed run. Optionally, under Settings > Environments > `windows-signing`, limit it to `v*` tags and `main`.
 
 ## Checking it
+
+Before the next release, try it without releasing anything: GitHub > Actions > *Windows installer* > Run workflow, on
+`main`. The run signs a 0.0.0 installer, checks the publisher name, certificate chain and timestamp, and keeps the
+result as a download on the run. Nothing is published.
 
 The next `v*` tag's *Windows installer* run shows "Signed by: CN=…" in its *Check the signature* step, and fails
 rather than shipping a broken signature. On a PC: right-click `CapySpace-Setup.exe` > Properties > Digital Signatures.
@@ -66,6 +69,8 @@ identity and certificate profile so that reputation carries over between release
 
 ## Not covered yet
 
-- The uninstaller (`unins000.exe`) and the native components that `install.ps1` downloads aren't signed. Neither is
-  opened from a browser download, so SmartScreen doesn't check them; `install.ps1` verifies the native components
-  against `native/release-manifest.json`.
+- The uninstaller (`unins000.exe`), the native components that `install.ps1` downloads, Capy's scripts, llama.cpp and
+  the Python packages aren't signed by Capy. SmartScreen doesn't check them, because none is opened from a browser
+  download, and `install.ps1` verifies the native components against `native/release-manifest.json`.
+- **Smart App Control** (Windows Security > App & browser control) is stricter: where it is on, Windows can block any
+  of those files, even with a signed installer. Capy isn't expected to work there yet.

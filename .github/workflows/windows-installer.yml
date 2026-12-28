@@ -2,11 +2,16 @@ name: Windows installer
 
 # Builds CapySpace-Setup.exe, a per-user installer, from the same version tags the Mac app ships from, and installs and
 # removes it once on a clean runner. Release builds are code-signed once signing is set up (installer/SIGNING.md). The Mac release workflow attaches the tag's installer to the GitHub release.
+#
+# Run by hand (Actions > Windows installer > Run workflow) it signs a build of main without releasing anything: use it to
+# check the signing setup. Pull requests also install the result for real on an Intel/AMD runner (job "x64-install").
 on:
+  workflow_dispatch:
   push:
     tags: ["v*"]
   pull_request:
     paths: ["installer/**", "install.ps1", "update.ps1", "uninstall.ps1", "myrecall.ps1", "tools/check_shipped_imports.py",
+            "requirements.txt", "native/release-manifest.json", "qualification/windows_x64_install.py",
             ".github/workflows/windows-installer.yml"]
 
 permissions:
@@ -20,15 +25,15 @@ jobs:
   installer:
     runs-on: windows-latest
     timeout-minutes: 20
-    # Code signing (installer/SIGNING.md) runs for version tags once the AZURE_SIGNING_* repository variables exist.
+    # Code signing (installer/SIGNING.md) runs for version tags and runs started by hand once the AZURE_SIGNING_* repository variables exist.
     # The environment gives Azure's federated credential one fixed subject to trust; pull requests never sign.
-    environment: ${{ startsWith(github.ref, 'refs/tags/v') && vars.AZURE_SIGNING_ACCOUNT != '' && 'windows-signing' || '' }}
+    environment: ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && vars.AZURE_SIGNING_ACCOUNT != '' && 'windows-signing' || '' }}
     permissions:
       contents: read
       id-token: write
     env:
       EXPECTED_PUBLISHER: ${{ vars.AZURE_SIGNING_PUBLISHER }}
-      SIGN: ${{ startsWith(github.ref, 'refs/tags/v') && vars.AZURE_SIGNING_ACCOUNT != '' }}
+      SIGN: ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && vars.AZURE_SIGNING_ACCOUNT != '' }}
     steps:
       - uses: actions/checkout@v4
       - name: Check setup syntax and prerequisite detection without downloads
@@ -78,9 +83,23 @@ jobs:
         if: env.SIGN != 'true'
         shell: pwsh
         run: |
-          if ($env:GITHUB_REF -like 'refs/tags/v*') {
+          if ($env:GITHUB_REF -like 'refs/tags/v*' -or $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
             "::warning::CapySpace-Setup.exe is unsigned (no AZURE_SIGNING_ACCOUNT variable), so Windows shows 'Unknown publisher'. See installer/SIGNING.md."
           } else { 'Not a version tag: the installer is left unsigned.' }
+      - name: Every signing setting is filled in
+        if: env.SIGN == 'true'
+        shell: pwsh
+        env:
+          AZURE_SIGNING_CLIENT_ID: ${{ vars.AZURE_SIGNING_CLIENT_ID }}
+          AZURE_SIGNING_TENANT_ID: ${{ vars.AZURE_SIGNING_TENANT_ID }}
+          AZURE_SIGNING_SUBSCRIPTION_ID: ${{ vars.AZURE_SIGNING_SUBSCRIPTION_ID }}
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+          AZURE_SIGNING_PUBLISHER: ${{ vars.AZURE_SIGNING_PUBLISHER }}
+        run: |
+          $missing = @('CLIENT_ID', 'TENANT_ID', 'SUBSCRIPTION_ID', 'ENDPOINT', 'PROFILE', 'PUBLISHER' |
+            ForEach-Object { "AZURE_SIGNING_$_" } | Where-Object { -not [Environment]::GetEnvironmentVariable($_) })
+          if ($missing) { throw "Missing repository variables: $($missing -join ', '). See step 8 of installer/SIGNING.md." }
       - name: Sign in to Azure (OIDC, no stored password)
         if: env.SIGN == 'true'
         uses: azure/login@v3
@@ -152,3 +171,58 @@ jobs:
           path: |
             build/CapySpace-Setup.exe
             build/CapySpace-Setup.exe.sha256
+
+  # The whole install on a real Intel/AMD machine: the installer run silently as update.ps1 runs it, every download, then
+  # the running app. Not on tags: a release shouldn't wait for (or fail on) 5 GB of model downloads.
+  x64-install:
+    needs: installer
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "9.0.x"
+      - uses: actions/download-artifact@v5
+        with:
+          name: Capy-Space-Windows-installer
+          path: setup
+      - name: Install Capy Space with every required download
+        shell: pwsh
+        timeout-minutes: 45
+        run: |
+          "$((Get-CimInstance Win32_Processor).Name), $env:PROCESSOR_ARCHITECTURE, $((Get-PSDrive C).Free / 1GB) GB free"
+          $p = Start-Process setup\CapySpace-Setup.exe -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', `
+            '/NORESTART', '/ACCEPTDOWNLOADS=1', "/LOG=$env:RUNNER_TEMP\setup.log"
+          Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 40
+          if ($p.ExitCode) { throw "Setup exited with $($p.ExitCode)" }
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\MyRecall\install.ps1" -Check
+      - name: Use the installed app
+        shell: pwsh
+        timeout-minutes: 25
+        run: |
+          & "$env:LOCALAPPDATA\MyRecall\venv\Scripts\python.exe" qualification\windows_x64_install.py --out "$env:RUNNER_TEMP\report"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Run setup again over the installed copy, as an update does
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $p = Start-Process setup\CapySpace-Setup.exe -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          if ($p.ExitCode) { throw "The silent update exited with $($p.ExitCode)" }
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\MyRecall\myrecall.ps1" status
+      - name: Collect logs
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\report" | Out-Null
+          Copy-Item "$env:LOCALAPPDATA\MyRecall\data\*.log", "$env:RUNNER_TEMP\setup.log" "$env:RUNNER_TEMP\report" -ErrorAction SilentlyContinue
+          Get-ChildItem "$env:RUNNER_TEMP\report" -Filter *.log | ForEach-Object { "=== $($_.Name)"; Get-Content $_ -Tail 60 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-x64-install-report
+          path: ${{ runner.temp }}/report
