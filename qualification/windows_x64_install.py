@@ -68,7 +68,17 @@ def selfcheck():
 
 
 def recording():
-    for _ in range(24):
+    # Capy doesn't record while nobody is using the PC: open a window and keep nudging the mouse.
+    notepad = subprocess.Popen(["notepad.exe"])
+    try:
+        return wait_for_snapshot()
+    finally:
+        notepad.terminate()
+
+
+def wait_for_snapshot():
+    for turn in range(24):
+        ctypes.windll.user32.mouse_event(1, 40 if turn % 2 else -40, 0, 0, 0)
         status = json.loads(call("/api/status"))
         if status["frames"]:
             return f"{status['frames']} snapshots"
@@ -89,6 +99,7 @@ def overlay(out):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # self-check details use characters the console may lack
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, required=True)
     out = parser.parse_args().out

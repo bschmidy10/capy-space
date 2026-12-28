@@ -185,8 +185,9 @@ class Surface:
 
     def field(self, widget):
         widget.configure(relief="flat", borderwidth=0, highlightthickness=1)
-        return self.paint(widget, bg="inset", fg="text", insertbackground="text", highlightbackground="rim",
-                          highlightcolor="focus", selectbackground="accent", selectforeground="accent_text")
+        caret = {"insertbackground": "text"} if "insertbackground" in widget.keys() else {}  # a Listbox has no caret
+        return self.paint(widget, bg="inset", fg="text", highlightbackground="rim", highlightcolor="focus",
+                          selectbackground="accent", selectforeground="accent_text", **caret)
 
     def entry(self, parent, **options):
         entry = ttk.Entry(parent, **options)
