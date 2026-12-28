@@ -191,11 +191,6 @@ jobs:
         with:
           name: Capy-Space-Windows-installer
           path: setup
-      - name: "TEMPORARY: what the published 0.1.44 installer does when run silently"
-        shell: powershell
-        run: |
-          curl.exe -L --fail -s -S -o old.exe https://github.com/bschmidy10/capy-space/releases/download/v0.1.44/CapySpace-Setup.exe
-          & .\qualification\run_setup.ps1 -Setup .\old.exe -Minutes 1 -Out "$env:RUNNER_TEMP\report\old" -AllowFailure
       - name: A first silent install stops without agreement to the downloads
         shell: powershell
         run: |
@@ -206,7 +201,9 @@ jobs:
         shell: powershell
         run: |
           "$((Get-CimInstance Win32_Processor).Name), $env:PROCESSOR_ARCHITECTURE, $((Get-PSDrive C).Free / 1GB) GB free"
-          & .\qualification\run_setup.ps1 -Setup setup\CapySpace-Setup.exe -Minutes 25 -Out "$env:RUNNER_TEMP\report\install" -Extra '/ACCEPTDOWNLOADS=1'
+          $code = & .\qualification\run_setup.ps1 -Setup setup\CapySpace-Setup.exe -Minutes 25 -Out "$env:RUNNER_TEMP\report\install" -Extra '/ACCEPTDOWNLOADS=1' -AllowFailure
+          Get-Content "$env:LOCALAPPDATA\MyRecall\setup.log" -Tail 60
+          if ($code -ne 0) { throw "Setup result: $code" }
           & "$env:LOCALAPPDATA\MyRecall\install.ps1" -Check
       - name: Use the installed app
         shell: pwsh

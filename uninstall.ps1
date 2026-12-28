@@ -31,7 +31,7 @@ if (-not $Yes) {
 & (Join-Path $Root 'myrecall.ps1') link-off 2>$null | Out-Null
 & (Join-Path $Root 'myrecall.ps1') upscale-menu-off 2>$null | Out-Null
 
-foreach ($p in 'app', 'venv', 'bin', 'requirements.txt', 'install.ps1', 'myrecall.ps1', 'data\hub-edge') {
+foreach ($p in 'app', 'venv', 'bin', 'requirements.txt', 'install.ps1', 'setup.log', 'myrecall.ps1', 'data\hub-edge') {
     Remove-Item (Join-Path $Root $p) -Recurse -Force -ErrorAction SilentlyContinue
 }
 if (-not $KeepData)   { Remove-Item (Join-Path $Root 'data'), (Join-Path $Root 'config.json') -Recurse -Force -ErrorAction SilentlyContinue }
