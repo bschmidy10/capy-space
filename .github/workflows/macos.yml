@@ -177,7 +177,7 @@ jobs:
           # What the app does: code and llama.cpp run from the bundle, data in a separate folder (no /var link).
           root="$(cd "$(mktemp -d)" && pwd -P)"; touch "$root/stamp"
           printf '%064d\n' 1 | MYRECALL_ROOT="$root" CAPY_BIN_DIR="$RES/capy/bin" CAPY_DATA_KEY_ON_STDIN=1 \
-            PYTHONNOUSERSITE=1 PYTHONPYCACHEPREFIX="$root/data/pycache" \
+            PYTHONNOUSERSITE=1 PYTHONPYCACHEPREFIX="$root/data/pycache.noindex" \
             "$RES/python/bin/python3" "$RES/capy/app/myrecall.py" > "$root/server.log" 2>&1 &
           pid=$!
           for i in $(seq 90); do nc -z 127.0.0.1 18200 && break; sleep 1; done
@@ -218,7 +218,7 @@ jobs:
           root="$(cd "$(mktemp -d)" && pwd -P)"
           # Empty stand-ins for the core models, so the first-run download offer (a modal alert) doesn't open.
           chat="$HOME/.cache/geniex/models/local/capy-chat-vl"
-          mkdir -p "$root/models" "$chat"
+          mkdir -p "$root/models" "$chat" "$root/data/pycache"  # data/pycache: left by 0.1.44 and older
           touch "$root/models/embeddinggemma-300M-Q8_0.gguf" "$chat/capy-chat-Q4_0.gguf" "$chat/capy-chat-mmproj-Q8_0.gguf"
           touch "$root/stamp"
           # The smoke test above ran the server alone, which made its own key (data-key-v1). Copying that to v2 asks
@@ -261,6 +261,8 @@ jobs:
           # The panel logs "show (<why>) visible_ms=<n>" once it is on screen with the page loaded.
           for i in $(seq 60); do grep -q "show (" "$root/data/overlay-mac.log" 2>/dev/null && break; sleep 1; done
           grep "show (" "$root/data/overlay-mac.log" || fail "The panel didn't open within a minute"
+          # Spotlight would list the byte-code cache, a folder named "Capy Space.app", as a second app.
+          [ -d "$root/data/pycache.noindex" ] && [ ! -e "$root/data/pycache" ] || fail "The Python cache is in the wrong place"
           echo "Panel opened $((SECONDS - started)) s after launch"
           # Quit as macOS does at logout: the app stops its server.
           kill $app
