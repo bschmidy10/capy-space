@@ -138,8 +138,9 @@ final class ServiceSupervisor {
         if runsFromBundle, let resources = Self.bundledRuntime {
             environment["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
             environment["PYTHONNOUSERSITE"] = "1"
-            // Byte-code caches go to the data folder, never into the signed app.
-            environment["PYTHONPYCACHEPREFIX"] = paths.root.appendingPathComponent("data/pycache").path
+            // Byte-code caches go to the data folder, never into the signed app. Python repeats the app's whole path
+            // there, "Capy Space.app" included: ".noindex" keeps Spotlight from listing that folder as a second app.
+            environment["PYTHONPYCACHEPREFIX"] = paths.root.appendingPathComponent("data/pycache.noindex").path
             environment["CAPY_BIN_DIR"] = codeRoot.appendingPathComponent("bin").path  // llama.cpp, in the bundle
             environment["CAPY_DATA_KEY_ON_STDIN"] = "1"
             let certs = resources.appendingPathComponent("python/lib/python3.13/site-packages/certifi/cacert.pem")
@@ -229,6 +230,8 @@ final class ServiceSupervisor {
         let marker = dataRoot.appendingPathComponent("data/bundle-prepared.txt")
         if !version.isEmpty, (try? String(contentsOf: marker, encoding: .utf8)) == version { return }
 
+        // Up to 0.1.44 the byte-code cache was here, and Spotlight showed it as another Capy Space (see launch()).
+        try? fm.removeItem(at: dataRoot.appendingPathComponent("data/pycache"))
         let isClone = fm.fileExists(atPath: dataRoot.appendingPathComponent(".git").path)
         if !isClone && fm.fileExists(atPath: dataRoot.appendingPathComponent("VERSION").path) {
             for name in ["app", "bin", "requirements.txt", "requirements-macos.txt", "install-mac.sh", "myrecall.sh",
