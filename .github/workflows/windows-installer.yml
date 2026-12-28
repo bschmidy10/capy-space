@@ -215,7 +215,10 @@ jobs:
         shell: pwsh
         timeout-minutes: 10
         run: |
-          & .\qualification\run_setup.ps1 -Setup setup\CapySpace-Setup.exe -Minutes 8 -Out "$env:RUNNER_TEMP\report\update"
+          # From PowerShell 7 on purpose: Capy's own update check runs there.
+          $code = & .\qualification\run_setup.ps1 -Setup setup\CapySpace-Setup.exe -Minutes 8 -Out "$env:RUNNER_TEMP\report\update" -AllowFailure
+          Get-Content "$env:LOCALAPPDATA\MyRecall\setup.log" | Select-Object -Skip 18
+          if ($code -ne 0) { throw "Setup result: $code" }
           & "$env:LOCALAPPDATA\MyRecall\myrecall.ps1" status
       - name: Collect logs
         if: always()

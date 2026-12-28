@@ -95,7 +95,10 @@ begin
   if not WizardSilent then
     Pause := 'Read-Host ''Press Enter to close'' | Out-Null; ';
   // install.ps1 shows its own progress. -Yes answers the download questions the wizard already asked.
-  Command := 'try { Start-Transcript -Path ''' + SetupLog + ''' -Force | Out-Null } catch { }; ' +
+  // Started from PowerShell 7 (an update can be), setup inherits its module path, and Windows PowerShell then loads the
+  // wrong modules and loses commands such as Get-FileHash. Go back to the PC's own path.
+  Command := '$env:PSModulePath = [Environment]::GetEnvironmentVariable(''PSModulePath'', ''Machine''); ' +
+    'try { Start-Transcript -Path ''' + SetupLog + ''' -Force | Out-Null } catch { }; ' +
     'try { & ''' + Script + ''' -Yes' + InstallFlags() + '; exit 0 } catch { ' +
     'Write-Host (''Setup stopped: '' + $_.Exception.Message + '' (line '' + $_.InvocationInfo.ScriptLineNumber + '')''); ' +
     'Write-Host ''Fix the problem above, then run Capy Space setup again.''; ' + Pause + 'exit 1 }';
