@@ -11,7 +11,7 @@ on:
     tags: ["v*"]
   pull_request:
     paths: ["installer/**", "install.ps1", "update.ps1", "uninstall.ps1", "myrecall.ps1", "tools/check_shipped_imports.py",
-            "requirements.txt", "native/release-manifest.json", "qualification/windows_x64_install.py",
+            "requirements.txt", "native/release-manifest.json", "qualification/windows_x64_install.py", "qualification/run_setup.ps1",
             ".github/workflows/windows-installer.yml"]
 
 permissions:
@@ -178,7 +178,7 @@ jobs:
     needs: installer
     if: github.event_name == 'pull_request'
     runs-on: windows-latest
-    timeout-minutes: 75
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -191,16 +191,23 @@ jobs:
         with:
           name: Capy-Space-Windows-installer
           path: setup
+      - name: "TEMPORARY: what the published 0.1.44 installer does when run silently"
+        shell: powershell
+        run: |
+          curl.exe -L --fail -s -S -o old.exe https://github.com/bschmidy10/capy-space/releases/download/v0.1.44/CapySpace-Setup.exe
+          & .\qualification\run_setup.ps1 -Setup .\old.exe -Minutes 1 -Out "$env:RUNNER_TEMP\report\old" -AllowFailure
+      - name: A first silent install stops without agreement to the downloads
+        shell: powershell
+        run: |
+          $code = & .\qualification\run_setup.ps1 -Setup setup\CapySpace-Setup.exe -Minutes 2 -Out "$env:RUNNER_TEMP\report\refused" -AllowFailure
+          if ($code -eq 0 -or $code -eq 'timeout') { throw "Expected setup to stop with an error; got $code" }
+          if (Test-Path "$env:LOCALAPPDATA\MyRecall\app") { throw "It installed anyway." }
       - name: Install Capy Space with every required download
-        shell: pwsh
-        timeout-minutes: 45
+        shell: powershell
         run: |
           "$((Get-CimInstance Win32_Processor).Name), $env:PROCESSOR_ARCHITECTURE, $((Get-PSDrive C).Free / 1GB) GB free"
-          $p = Start-Process setup\CapySpace-Setup.exe -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', `
-            '/NORESTART', '/ACCEPTDOWNLOADS=1', "/LOG=$env:RUNNER_TEMP\setup.log"
-          Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 40
-          if ($p.ExitCode) { throw "Setup exited with $($p.ExitCode)" }
-          powershell -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\MyRecall\install.ps1" -Check
+          & .\qualification\run_setup.ps1 -Setup setup\CapySpace-Setup.exe -Minutes 25 -Out "$env:RUNNER_TEMP\report\install" -Extra '/ACCEPTDOWNLOADS=1'
+          & "$env:LOCALAPPDATA\MyRecall\install.ps1" -Check
       - name: Use the installed app
         shell: pwsh
         timeout-minutes: 25
@@ -211,15 +218,14 @@ jobs:
         shell: pwsh
         timeout-minutes: 10
         run: |
-          $p = Start-Process setup\CapySpace-Setup.exe -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
-          if ($p.ExitCode) { throw "The silent update exited with $($p.ExitCode)" }
-          powershell -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\MyRecall\myrecall.ps1" status
+          & .\qualification\run_setup.ps1 -Setup setup\CapySpace-Setup.exe -Minutes 8 -Out "$env:RUNNER_TEMP\report\update"
+          & "$env:LOCALAPPDATA\MyRecall\myrecall.ps1" status
       - name: Collect logs
         if: always()
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\report" | Out-Null
-          Copy-Item "$env:LOCALAPPDATA\MyRecall\data\*.log", "$env:RUNNER_TEMP\setup.log" "$env:RUNNER_TEMP\report" -ErrorAction SilentlyContinue
+          Copy-Item "$env:LOCALAPPDATA\MyRecall\data\*.log" "$env:RUNNER_TEMP\report" -ErrorAction SilentlyContinue
           Get-ChildItem "$env:RUNNER_TEMP\report" -Filter *.log | ForEach-Object { "=== $($_.Name)"; Get-Content $_ -Tail 60 }
       - uses: actions/upload-artifact@v4
         if: always()

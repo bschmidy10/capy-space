@@ -54,7 +54,7 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 [Run]
 ; install.ps1 shows its own progress. -Yes answers the download questions the wizard already asked.
 Filename: "powershell.exe"; \
-  Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""try {{ & '{app}\install.ps1' -Yes{code:InstallFlags} }} catch {{ Write-Host ('Setup stopped: ' + $_.Exception.Message); Write-Host 'Fix the problem above, then run Capy Space setup again.'; Read-Host 'Press Enter to close' | Out-Null; exit 1 }}"""; \
+  Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""try {{ & '{app}\install.ps1' -Yes{code:InstallFlags} }} catch {{ Write-Host ('Setup stopped: ' + $_.Exception.Message); Write-Host 'Fix the problem above, then run Capy Space setup again.'; {code:PauseOnFailure}exit 1 }}"""; \
   StatusMsg: "Setting up Python, the search engine and the AI models…"; \
   Flags: waituntilterminated; Check: RunSetupScript
 
@@ -88,6 +88,25 @@ begin
     Result := Result + ' -InstallPrerequisites';
 end;
 
+function PauseOnFailure(Param: String): String;
+begin
+  // Nobody is there to press Enter during a silent install or update.
+  if WizardSilent then
+    Result := ''
+  else
+    Result := 'Read-Host ''Press Enter to close'' | Out-Null; ';
+end;
+
+function SilentDownloadsAccepted(): Boolean;
+begin
+  // A silent update (update.ps1) covers downloads this PC's owner agreed to at first install. A first silent install
+  // has to say so itself with /ACCEPTDOWNLOADS=1.
+  Result := (ExpandConstant('{param:ACCEPTDOWNLOADS|0}') = '1') or
+    FileExists(ExpandConstant('{localappdata}\MyRecall\capy-release.json'));
+  if not Result then
+    Log('Stopped: a first silent install needs /ACCEPTDOWNLOADS=1 to agree to the downloads.');
+end;
+
 procedure InitializeWizard();
 begin
   DownloadsPage := CreateInputOptionPage(wpReady,
@@ -116,6 +135,12 @@ begin
   Result := True;
   if (CurPageID = DownloadsPage.ID) and (not DownloadsPage.Values[0]) then
   begin
+    // Setup also "clicks" through this page when silent, where a message box would wait for someone to close it.
+    if WizardSilent then
+    begin
+      Result := SilentDownloadsAccepted();
+      Exit;
+    end;
     MsgBox('Capy Space needs these downloads to work. Agree to continue, or cancel to install later.', mbInformation, MB_OK);
     Result := False;
   end;

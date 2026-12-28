@@ -49,7 +49,10 @@ if (-not (Test-Path (Join-Path $Root '.git')) -and (Test-Path $ReleasePath)) {
     if ($LASTEXITCODE) { throw "Couldn't download $($setup.browser_download_url)" }
     $expected = ((curl.exe -L --fail -s -S -A 'capy-updater' $sum.browser_download_url) -split '\s+')[0].ToLower()
     if ((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower() -ne $expected) { Remove-Item $exe; throw "The downloaded installer doesn't match its checksum; not installing it." }
-    $p = Start-Process $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+    # (not -Wait: that also waits for Capy itself, which the installer starts)
+    $p = Start-Process $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+    $null = $p.Handle  # keeps ExitCode readable after it exits
+    $p.WaitForExit()
     Remove-Item $exe -ErrorAction SilentlyContinue
     if ($p.ExitCode) { throw "The installer stopped with code $($p.ExitCode)." }
     "Updated to Capy Space $($latest.tag_name)."
