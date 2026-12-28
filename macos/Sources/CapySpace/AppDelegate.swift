@@ -203,16 +203,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 // The restart closes Ask Capy: bring it back if it was open, or say that it's ready.
                 if self.overlay?.isShown == true {
                     self.openAskCapyUntil = Date().addingTimeInterval(60)
-                } else {
-                    // Without notifications Ask Capy opens instead: nothing else would say the wait is over.
+                } else if self.permissions?.isFirstRunOpen != true {  // closing that window opens Ask Capy anyway
+                    // Unless notifications are already allowed, Ask Capy opens instead. Asking for them here would hold
+                    // the news back until someone answers macOS's prompt.
                     self.postActivity("Capy is ready. Open it to ask your first question.", view: "home") { [weak self] in
-                        guard let self else { return }
-                        // The restart below is usually still under way (no token); availabilityChanged opens it then.
-                        if self.supervisor?.token != nil && self.overlay?.isReady == true {
-                            self.showFirstAskCapy()
-                        } else {
-                            self.openAskCapyUntil = Date().addingTimeInterval(60)
-                        }
+                        self?.openFirstAskCapy(restart: false)
                     }
                 }
             }
@@ -365,13 +360,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     /// `unique`: a notice for each call, so a newer one doesn't replace an older one in Notification Center.
+    /// `ifNotAllowed`: what to do instead when notifications aren't allowed yet, without asking for them.
     private func postActivity(_ title: String, view: String, unique: Bool = false,
                               ifNotAllowed: (@MainActor @Sendable () -> Void)? = nil) {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { allowed, _ in
-            guard allowed else {
-                if let ifNotAllowed { DispatchQueue.main.async { ifNotAllowed() } }
-                return
+        if let ifNotAllowed {
+            UNUserNotificationCenter.current().getNotificationSettings { settings in
+                let allowed = settings.authorizationStatus == .authorized && settings.alertSetting == .enabled
+                DispatchQueue.main.async { [weak self] in
+                    if allowed { self?.postActivity(title, view: view, unique: unique) } else { ifNotAllowed() }
+                }
             }
+            return
+        }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { allowed, _ in
+            guard allowed else { return }
             DispatchQueue.main.async {
                 let content = UNMutableNotificationContent()
                 content.title = "Capy Space"
@@ -1647,7 +1649,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         if restart, let supervisor, supervisor.status != .external {
             openAskCapyUntil = Date().addingTimeInterval(60)
             supervisor.restart()
-        } else if overlay?.isReady == true {
+        } else if overlay?.isReady == true && supervisor?.token != nil {  // no token: the service is restarting
             showFirstAskCapy()
         } else {
             openAskCapyUntil = Date().addingTimeInterval(60)

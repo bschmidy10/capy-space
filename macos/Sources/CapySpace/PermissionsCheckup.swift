@@ -257,6 +257,9 @@ final class PermissionsCheckup: NSObject, NSWindowDelegate {
     /// First launch only: the window closed, and whether a permission was allowed that the service must restart for.
     var onFirstRunClosed: ((Bool) -> Void)?
 
+    /// The first-launch window is up; closing it opens Ask Capy.
+    var isFirstRunOpen: Bool { model.firstRun && window?.isVisible == true }
+
     var restartService: (() -> Void)? {
         get { model.restartService }
         set { model.restartService = newValue }
