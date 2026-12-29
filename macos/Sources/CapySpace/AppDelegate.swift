@@ -1228,6 +1228,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         // The hub's and launcher's Screenshot tiles capture straight away, with no trip through the server.
         toolbox.handle("screenshot") { [weak self] in self?.takeScreenshot() }
         toolbox.handle("scrollshot") { [weak self] in self?.takeScrollingScreenshot() }
+        // Shottr's other keys: the whole screen, copy text from an area, and the last shot.
+        toolbox.handle("screenshot.full") { [weak self] in self?.statusPopover?.close(); self?.screenshots?.captureFullScreen() }
+        toolbox.handle("screenshot.text") { [weak self] in self?.statusPopover?.close(); self?.screenshots?.capture(readText: true) }
+        toolbox.handle("screenshot.last") { [weak self] in self?.screenshots?.showLast() }
         failed += toolbox.register(root: paths.root)
         dropShelf?.enabled = !ToolboxBindings.isSwitchedOff("dropshelf", config: try? Data(contentsOf: paths.config))
         for (key, spec, item) in [("mac_screenshot_hotkey", HotkeySpec.screenshotFromConfig(data: config), screenshotItem),

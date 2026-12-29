@@ -286,8 +286,19 @@ class Toolbox(unittest.TestCase):
     def test_screenshot_tools_register_with_their_config_keys(self):
         import toolbox
         toolbox.load()
-        self.assertEqual(toolbox.hotkey({}, "screenshot", "mac"), "ctrl+option+s")
+        self.assertEqual(toolbox.hotkey({}, "screenshot", "mac"), "shift+cmd+s")
         self.assertEqual(toolbox.hotkey({"scrollshot_hotkey": "ctrl+alt+9"}, "scrollshot", "win"), "ctrl+alt+9")
         self.assertEqual(toolbox.hotkey({"screenshots": False}, "screenshot", "win"), "off")
         for platform in ("mac", "win"):
-            self.assertFalse([c for c in toolbox.clashes({}, platform) if c["id"] in ("screenshot", "scrollshot")])
+            self.assertFalse([c for c in toolbox.clashes({}, platform) if c["id"].split(".")[0] in ("screenshot", "scrollshot")])
+
+    def test_mac_defaults_are_shottrs_keys(self):
+        import toolbox
+        toolbox.load()
+        self.assertEqual(toolbox.shortcuts({}, "screenshot", "mac"),
+                         {"full": "shift+cmd+1", "text": "ctrl+option+cmd+o", "last": "ctrl+`"})
+        self.assertEqual(set(toolbox.shortcuts({}, "screenshot", "win").values()), {"off"})
+        rows = [b for b in toolbox.bindings({}, "mac") if b["tool"] == "screenshot"]
+        self.assertEqual({b["shortcut"] for b in rows}, {"full", "text", "last"})  # ⇧⌘S itself is the app's own key
+        self.assertIsNone(toolbox.reserved("shift+cmd+s", "mac"))
+        self.assertEqual(toolbox.reserved("cmd+s", "mac"), "an everyday app command")

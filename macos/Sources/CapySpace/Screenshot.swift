@@ -7,10 +7,13 @@ import UniformTypeIdentifiers
 
 /// Capy Screenshot on the Mac, the counterpart of app/shotwin.py on Windows (Shottr-style):
 ///
-/// * ⌃⌥S (`mac_screenshot_hotkey`) freezes the screen under the pointer. Drag an area, press Space to pick a window
+/// * ⇧⌘S (`mac_screenshot_hotkey`) freezes the screen under the pointer. Drag an area, press Space to pick a window
 ///   (captured on its own, without what covers it), or Return for the whole screen. A loupe shows the pixels, the
 ///   position and the color under the pointer; C copies that color, arrow keys move the pointer by one point.
-/// * ⌃⌥R (`mac_scrollshot_hotkey`) asks for an area, then captures it while you scroll (or press Auto-scroll), and
+/// * ⇧⌘1 (Toolbox "screenshot.full") captures the whole screen under the pointer straight away, ⌃⌥⌘O
+///   ("screenshot.text") copies the text and QR codes in an area or window, and ⌃` ("screenshot.last") reopens the
+///   last shot in the editor. These and ⇧⌘S are Shottr's keys.
+/// * ⌃⌥R (`mac_scrollshot_hotkey`, off unless chosen) asks for an area, then captures it while you scroll (or press Auto-scroll), and
 ///   the hub joins the frames into one tall shot (/api/shots/stitch, app/shots.py).
 /// * Every shot is copied, saved to the Screenshots folder and listed in clipboard history (/api/shots/save). A
 ///   small preview in the corner offers Edit, Pin and Copy text, and goes away by itself.
@@ -86,6 +89,17 @@ final class ScreenshotTool {
 
     @objc private func reopen(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? UUID, let doc = recent.first(where: { $0.id == id }) else { return }
+        openSaved(doc)
+    }
+
+    /// ⌃` (Shottr's "Show Shottr"): the last shot in the editor, or a beep when there is none.
+    func showLast() {
+        guard let doc = recent.first else { return NSSound.beep() }
+        openSaved(doc)
+    }
+
+    private func openSaved(_ doc: ShotDocument) {
+        let id = doc.id
         guard let clip = doc.clipID else { return }
         Task {
             let page = await client.request("/api/clips/manager?id=\(clip)", includeErrors: true)
@@ -133,7 +147,14 @@ final class ScreenshotTool {
 
     // MARK: Capture
 
-    func capture(scrolling: Bool = false) {
+    /// The whole screen under the pointer straight away (⇧⌘1), saved, copied and previewed like any other shot.
+    func captureFullScreen() {
+        guard !isBusy else { return }
+        captureWholeScreen()
+    }
+
+    /// `readText`: the area or window picked is read instead of saved, and its text (and QR codes) copied (⌃⌥⌘O).
+    func capture(scrolling: Bool = false, readText: Bool = false) {
         guard !isBusy else { return }
         let mouse = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main else {
@@ -148,7 +169,7 @@ final class ScreenshotTool {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
                 let image = try await Self.captureDisplay(screen, content: content)
                 let windows = Self.windows(on: screen, content: content)
-                present(image: image, on: screen, windows: windows, scrolling: scrolling)
+                present(image: image, on: screen, windows: windows, scrolling: scrolling, readText: readText)
             } catch {
                 log?("Screenshot: capture failed: \(error.localizedDescription)")
                 if CGPreflightScreenCaptureAccess() { NSSound.beep() } else { onNeedsPermission?() }
@@ -192,7 +213,7 @@ final class ScreenshotTool {
         }
     }
 
-    private func present(image: CGImage, on screen: NSScreen, windows: [ShotWindow], scrolling: Bool) {
+    private func present(image: CGImage, on screen: NSScreen, windows: [ShotWindow], scrolling: Bool, readText: Bool = false) {
         let window = ClickToDoWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.level = .statusBar
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
@@ -201,7 +222,7 @@ final class ScreenshotTool {
         window.backgroundColor = .black
         window.hasShadow = false
         let view = CaptureView(frame: NSRect(origin: .zero, size: screen.frame.size), image: image, screen: screen,
-                               windows: windows, scrolling: scrolling)
+                               windows: windows, scrolling: scrolling, readText: readText)
         view.onCancel = { [weak self] in
             self?.closeOverlay(restoreFocus: true)
             self?.resolveShortcut(.cancelled)
@@ -211,6 +232,8 @@ final class ScreenshotTool {
             self.closeOverlay(restoreFocus: true)
             if scrolling {
                 self.startScrolling(rect: rect, on: screen)
+            } else if readText, let crop = image.cropping(to: view.pixels(rect).integral) {
+                self.readText(crop, scale: screen.backingScaleFactor)
             } else if let crop = image.cropping(to: view.pixels(rect).integral) {
                 self.finish(crop, source: source, scale: screen.backingScaleFactor)
             } else {
@@ -220,6 +243,10 @@ final class ScreenshotTool {
         view.onWindow = { [weak self, weak view] shot in
             guard let self, let view else { return }
             self.closeOverlay(restoreFocus: true)
+            if readText {
+                if let crop = image.cropping(to: view.pixels(shot.rect).integral) { self.readText(crop, scale: screen.backingScaleFactor) }
+                return
+            }
             Task { await self.captureWindow(shot, scale: screen.backingScaleFactor, fallback: image, view: view) }
         }
         view.onCopyColor = { hex in
@@ -395,6 +422,20 @@ final class ScreenshotTool {
         pin.orderFrontRegardless()
     }
 
+    /// ⌃⌥⌘O: copies the area's text without saving the shot; the preview says what was copied and still offers
+    /// Edit and Pin.
+    private func readText(_ image: CGImage, scale: CGFloat) {
+        preview?.close()
+        let panel = ShotPreviewPanel(image: image, note: "Reading text…")
+        panel.onEdit = { [weak self] in self?.edit(image, scale: scale) }
+        panel.onPin = { [weak self] in self?.pin(image, scale: scale) }
+        panel.onCopyText = { [weak self, weak panel] in self?.copyText(image) { panel?.show(note: $0) } }
+        panel.onClosed = { [weak self, weak panel] in if self?.preview === panel { self?.preview = nil } }
+        preview = panel
+        panel.present()
+        copyText(image) { [weak panel] in panel?.show(note: $0) }
+    }
+
     /// Reads the shot's text on this Mac (Vision) and copies it.
     func copyText(_ image: CGImage, done: @escaping (String) -> Void) {
         Task {
@@ -502,13 +543,14 @@ final class CaptureView: NSView {
     var onWindow: ((ShotWindow) -> Void)?
     var onCopyColor: ((String) -> Void)?
 
-    init(frame: NSRect, image: CGImage, screen: NSScreen, windows: [ShotWindow], scrolling: Bool) {
+    init(frame: NSRect, image: CGImage, screen: NSScreen, windows: [ShotWindow], scrolling: Bool, readText: Bool = false) {
         self.image = image
         self.screen = screen
         self.windows = windows
         self.scrolling = scrolling
         picture = NSImage(cgImage: image, size: frame.size)
         hint = scrolling ? "Drag over the area to capture while you scroll. Esc cancels."
+            : readText ? "Drag over the text to copy · Space: window · Esc cancels"
             : "Drag an area · Space: window · Return: whole screen · C: copy color · Esc cancels"
         super.init(frame: frame)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect, .cursorUpdate],

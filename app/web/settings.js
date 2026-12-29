@@ -674,7 +674,7 @@ function renderMorePrefs(p, shortcuts) {
         '<label class="pref">'+TH("Ignore additional pasteboard types, one per line")+'<textarea data-pk="clipboard_skip_types" id="pref-clipboard_skip_types" data-list="1" rows="3" placeholder="com.example.private">'+esc((p.clipboard_skip_types || []).join("\n"))+'</textarea></label>' : ""}
       ${windows || mac ? tog("clipboard_images", T("Save copied images"), T("Save copied images in Clipboard history. Images may contain private details.")) : ""}
       ${windows || mac ? tog("clipboard_media", T("Save formatting and file lists"), T("Keep supported text formatting and the paths of copied files in Clipboard history.")) : ""}
-      ${windows || mac ? tog("screenshots", "Screenshots", `Capture an area or window (${mac ? "⌃⌥S" : "Ctrl+Alt+S"}) or a scrolling page (${mac ? "⌃⌥R" : "Ctrl+Alt+R"}), then mark it up, copy its text or pin it on top. Capy's own windows are left out.`) : ""}
+      ${windows || mac ? tog("screenshots", "Screenshots", `Capture an area or window (${mac ? "⇧⌘S" : "Ctrl+Alt+S"}) or a scrolling page${mac ? "" : " (Ctrl+Alt+R)"}, then mark it up, copy its text or pin it on top. Capy's own windows are left out.`) : ""}
       ${windows || mac ? tog("screenshot_save", T("Save screenshots as files"), T("Also save each screenshot as a PNG in the folder below.")) : ""}
       ${windows || mac ? tog("screenshot_history", T("List screenshots in Clipboard history"), T("Keep each screenshot in Clipboard history, even when saving copied images is off.")) : ""}
       ${windows || mac ? `<div class="pref"><label for="pref-screenshot_folder"><b>${TH("Screenshots folder")}<br><span class="muted" style="font-weight:400">${TH("Empty uses Pictures › Capy Screenshots.")}</span></b></label>

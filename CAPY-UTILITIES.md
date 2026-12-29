@@ -75,7 +75,7 @@ Turn the shelf off, or give it a shortcut, in **Settings → Toolbox**. While th
 
 ## Capy Screenshot
 
-Press **⌃⌥S** on a Mac or **Ctrl+Alt+S** on Windows. The screen under the pointer freezes:
+Press **⇧⌘S** on a Mac or **Ctrl+Alt+S** on Windows. The screen under the pointer freezes:
 
 - **Drag** over an area, press **Space** and click a window, or press **Return** for the whole screen.
 - The loupe beside the pointer shows the pixels, the position and the color under it. **C** copies that color as hex,
@@ -100,7 +100,11 @@ In the Mac editor, **F** draws freehand, **O** spotlights a rectangle, and **C**
 
 **Copy text** reads the shot on this device (Vision on a Mac, Windows OCR) and copies the text.
 
-**Scrolling capture** (⌃⌥R, Ctrl+Alt+R): drag over the part of the window that scrolls, then scroll down slowly, or
+On a Mac the other keys are Shottr's too: **⇧⌘1** captures the whole screen at once, **⌃⌥⌘O** copies the text (and
+QR codes) in an area without saving a shot, and **⌃`** reopens the last shot in the editor. Change any of them in
+**Settings → Toolbox**.
+
+**Scrolling capture** (off on a Mac unless you choose keys, Ctrl+Alt+R on Windows): drag over the part of the window that scrolls, then scroll down slowly, or
 press **Auto-scroll**. Press **Done** when you reach the end. Capy joins the frames and keeps a sticky header or
 footer only once. On a Mac, Auto-scroll needs the Accessibility permission.
 

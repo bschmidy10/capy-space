@@ -2629,11 +2629,11 @@ HOTKEY_KEYS = ("hub_hotkey", "clicktodo_hotkey", "captions_hotkey", "files_hotke
                "screenshot_hotkey", "scrollshot_hotkey")
 # The Mac app registers its own shortcuts from these keys (see macos/Sources/CapyCore/HotkeySpec.swift, which holds the
 # same defaults). Settings saves them here and then asks the app to register them again. A new install has three on:
-# ⌥Space for Capy, ⌃⌥V for the clipboard and ⌃⌥S for screenshots. The rest are a Settings choice (the launcher's old
+# ⌥Space for Capy, ⌃⌥V for the clipboard and ⇧⌘S for screenshots (Shottr's keys). The rest are a Settings choice (the launcher's old
 # ⌃⌥Space is macOS's own "Select next source in Input menu").
 MAC_HOTKEY_DEFAULTS = {"mac_hotkey": "option+space", "mac_clipboard_hotkey": "ctrl+option+v",
                        "mac_minibar_hotkey": "off", "mac_captions_hotkey": "off",
-                       "mac_clicktodo_hotkey": "off", "mac_screenshot_hotkey": "ctrl+option+s",
+                       "mac_clicktodo_hotkey": "off", "mac_screenshot_hotkey": "shift+cmd+s",
                        "mac_scrollshot_hotkey": "off"}
 _MAC_HOTKEY = re.compile(r"((cmd|ctrl|option|shift)\+){0,4}([a-z0-9]|f\d{1,2}|space|[-=\[\];',./`\\])")
 
