@@ -59,7 +59,7 @@ async function renderRecentlyDeleted() {
   if (!list.isConnected || asked !== rdFilter) return;
   $("#rdEmpty").hidden = !r.items.length || !!asked;
   if (!r.items.length) {
-    list.innerHTML = `<div class="empty"><div class="icon">${icon("trash")}</div><p>${TH("Nothing here. Items you delete show up for 7 days.")}</p></div>`;
+    list.innerHTML = `<div class="empty"><p>${TH("Nothing here. Items you delete show up for 7 days.")}</p></div>`;
     return;
   }
   const when = (t) => new Date(t * 1000).toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});

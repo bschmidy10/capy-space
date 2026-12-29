@@ -818,11 +818,13 @@ async function showAgent(task = "") {
 }
 
 // ---------------------------------------------------------------- onboarding tour + what's new
-const UPDATE_KEY = "overlay-privacy-refresh";
+const UPDATE_KEY = "first-launch-refresh";
 const RECENT_UPDATES = [
-  [T("Temporary chat"), [T("Window suggestions disappear when you start a temporary chat.")]],
-  [T("Ask Capy"), [T("Reopening the overlay refreshes Today, recent copies and the current window. Locking Capy clears private previews.")]],
-  [T("Search"), [T("The search shortcut now focuses Meeting notes, Snippets and Plugins. Website suggestions are back in Screen history and Settings.")]],
+  [T("Getting started"), [T("While the chat model downloads, Ask Capy shows its progress and questions Capy can already answer."),
+    T("The morning briefing waits until you have finished setting up.")]],
+  [T("Ask Capy"), [T("Suggested questions match the window you have open, including Windows apps, email and spreadsheets."),
+    T("Everyday questions, such as “What is a W-2?”, get an answer instead of a search of your files or a settings page.")]],
+  [T("Search and tips"), [T("Tips use the right names for your computer, such as Finder on a Mac and File Explorer on Windows.")]],
 ];
 const TOUR = [
   [T("Navigate Capy Space"), T("Use the sidebar or open Go to to find a page or tool."), null],

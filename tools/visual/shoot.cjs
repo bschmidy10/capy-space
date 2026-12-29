@@ -74,7 +74,7 @@ function fixtureScript({fixtures, frozen, firstRun}) {
   window.Date = FixedDate;
   Math.random = (() => { let seed = 7; return () => (seed = (seed * 16807) % 2147483647) / 2147483647; })();
   if (!firstRun) localStorage.setItem("capy.firstRunDone", "1");
-  localStorage.mrSeen = "overlay-privacy-refresh";
+  localStorage.mrSeen = "first-launch-refresh";
   window.visualFixture = {requests:[]};
   window.fetch = async (input, init = {}) => {
     const pathname = new URL(input, location.href).pathname, method = init.method || "GET";

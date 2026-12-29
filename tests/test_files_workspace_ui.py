@@ -103,7 +103,7 @@ const cfg = JSON.parse(fs.readFileSync(0,"utf8"));
       const question="What color is in the fixture?";
       const contentCalls=()=>log.filter(c=>c.p.startsWith("/api/files/"));
       await page.goto(host+"?view=files");
-      const openIndex=page.getByRole("button",{name:"Ask the existing content index"});
+      const openIndex=page.getByRole("button",{name:"Ask about your files"});
       await openIndex.waitFor();await get("#findQuery").fill(question);
       assert.equal(await get("#findAsk").isVisible(),false);
       locked=true;

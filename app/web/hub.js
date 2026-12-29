@@ -565,11 +565,12 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   hub.prefs = prefs;
   updateDraftSourcePolicy();
   const today = new Date().toDateString();
-  if (!skipBriefing && hr >= 4 && hr < 12 && prefs.briefing_auto !== false && localStorage.mrBriefed !== today) {
+  // Not for someone new: the welcome card, with the model's download, comes first.
+  if (!skipBriefing && (typeof firstRunDone !== "function" || firstRunDone()) && hr >= 4 && hr < 12 && prefs.briefing_auto !== false && localStorage.mrBriefed !== today) {
     setTimeout(() => {
       if (revision !== navRevision || !q.isConnected || hub.temporary || hub.chat.length || q.value.trim() || hub.image || windowContext.active()) return;
       localStorage.mrBriefed = today;
-      handle("Good morning", "auto")  // the server recognizes this English phrase;
+      handle("Good morning", "auto");  // the server recognizes this English phrase
     }, 300);
   }
 }

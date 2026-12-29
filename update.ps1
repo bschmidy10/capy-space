@@ -125,7 +125,9 @@ Restart-Capy stop
 try {
     G merge --ff-only --quiet $new
     $py = Join-Path $env:LOCALAPPDATA 'MyRecall\venv\Scripts\python.exe'
-    if ($reqChanged) { "Python packages changed: installing…"; & $py -m pip install -q -r (Join-Path $Root 'requirements.txt') }
+    if ($reqChanged) { "Python packages changed: installing…"; & $py -m pip install -q -r (Join-Path $Root 'requirements.txt')
+        if ($LASTEXITCODE) { throw "the new Python packages didn't install" }
+    }
     "Checking the new code compiles…"
     & $py -m py_compile (Get-ChildItem (Join-Path $Root 'app') -Filter *.py).FullName
     if ($LASTEXITCODE) { throw "the new code doesn't compile" }

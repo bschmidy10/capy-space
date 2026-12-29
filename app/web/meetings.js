@@ -365,7 +365,7 @@ document.addEventListener("click", event => {
 function meetingRoute(s) {
   if (/\b(start|begin|take|taking|record)\b.*\b(meeting notes|notes|minutes|transcri\w*)\b/.test(s) || /\brecord (this|the) (meeting|call)\b/.test(s)) return "meetstart";
   if (/\b(stop|end|finish)\b.*\b(meeting notes|notes|transcri\w*|recording the (meeting|call))\b/.test(s)) return "meetstop";
-  if (/\b(meeting|meetings|call|standup|stand-up|sync|1:1|one on one)\b/.test(s) && /\b(what|who|when|did|decide|decided|agree|agreed|action items?|summar\w*|said|say|todo|to-do|follow.?ups?|recap)\b/.test(s)) return "meetask";
+  if (/\b(meeting|meetings|standup|stand-up|(?:the|my|our|this|that|last|latest|today'?s|yesterday'?s|on a|sales|phone|zoom|team) (?:\w+ )?(?:call|sync)|1:1 with|one on one)\b/.test(s) && /\b(what|who|when|did|decide|decided|agree|agreed|action items?|summar\w*|said|say|todo|to-do|follow.?ups?|recap)\b/.test(s)) return "meetask";
   return null;
 }
 

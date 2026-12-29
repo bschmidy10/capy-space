@@ -19,17 +19,12 @@ function finishFirstRun() {
 
 // Three first questions for the kind of window, by app name and title.
 function firstRunQuestions(app, title) {
-  const s = `${app || ""} ${title || ""}`.toLowerCase();
-  if (/\b(mail|outlook|messages|slack|teams|gmail|discord|whatsapp|telegram|signal)\b/.test(s))
-    return [T("Summarize this conversation"), T("What is being asked of me here?"), T("Draft a reply to this")];
-  if (/\.pdf\b|\b(preview|acrobat|pages|word|docs|notion|obsidian|bear|notes)\b/.test(s))
-    return [T("Summarize this document"), T("List the action items in this document"), T("Explain the hardest part simply")];
-  if (/\b(xcode|visual studio|code|cursor|terminal|iterm|intellij|pycharm|android studio|warp)\b/.test(s))
-    return [T("Explain what this code does"), T("Find a likely bug here"), T("What does this error mean?")];
-  if (/\b(excel|numbers|sheets)\b/.test(s))
-    return [T("Summarize this spreadsheet"), T("What stands out in this table?"), T("Explain these numbers simply")];
-  if (/\b(safari|chrome|edge|firefox|arc|brave|opera|vivaldi)\b/.test(s))
-    return [T("Summarize this page"), T("What are the key points here?"), T("What should I do next on this page?")];
+  const kind = windowKind(app, title);
+  if (kind === "message") return [T("Summarize this conversation"), T("What is being asked of me here?"), T("Draft a reply to this")];
+  if (kind === "document") return [T("Summarize this document"), T("List the action items in this document"), T("Explain the hardest part simply")];
+  if (kind === "code") return [T("Explain what this code does"), T("Find a likely bug here"), T("What does this error mean?")];
+  if (kind === "sheet") return [T("Summarize this spreadsheet"), T("What stands out in this table?"), T("Explain these numbers simply")];
+  if (kind === "page") return [T("Summarize this page"), T("What are the key points here?"), T("What should I do next on this page?")];
   return [T("What’s on my screen?"), T("Summarize this window"), T("What should I do next here?")];
 }
 // Nothing here needs screen history or indexed files, which are still empty for someone new.

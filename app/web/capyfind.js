@@ -43,7 +43,7 @@ async function showCapyFind(initialQuery = "") {
     <button id="findRetry" class="btn" hidden>Retry index status</button>
     </section>
     <p id="findMessage" role="status"></p><p id="findError" role="alert"></p>
-    <button id="findContentIndex" type="button" class="btn" hidden>Ask the existing content index</button>
+    <button id="findContentIndex" type="button" class="btn" hidden>Ask about your files</button>
     <details id="findAsk" class="mtrans glass-surface" hidden>
       <summary>Ask about these files</summary>
       <form id="findAskForm">
@@ -383,10 +383,10 @@ async function showCapyFind(initialQuery = "") {
       waiting: {windows: "Watching for file changes", macos: "Watching for file changes", mixed: "Watching changes · timed fallback for some roots",
         timer: "Timed rescan fallback"}[s.monitor] || "Automatic updates active",
       locked: "Scan stopped at lock. Reopen Files or refresh to resume.",
-      error: "Scan interrupted. Refresh to retry.", idle: s.live ? "Refresh to resume updates." : "Manual updates"}[s.phase];
+      error: "Scan interrupted. Refresh to retry.", idle: s.live ? "Refresh to resume updates." : s.roots.length ? "Manual updates" : ""}[s.phase];
     const coverage = s.last_scan ? "Last update " + new Date(s.last_scan * 1000).toLocaleString()
       + " · " + s.skipped + " excluded · " + s.inaccessible + " unavailable in this pass" : "";
-    el("Status").textContent = [s.count.toLocaleString() + " indexed", s.roots.length + (s.roots.length === 1 ? " root" : " roots"), phase, coverage]
+    el("Status").textContent = [s.count.toLocaleString() + " indexed", !s.roots.length ? "No folders chosen yet" : s.roots.length + (s.roots.length === 1 ? " folder" : " folders"), phase, coverage]
       .filter(Boolean).join(" · ");
     if (populate) {
       roots.value = s.roots.join("\n");

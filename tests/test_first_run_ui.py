@@ -19,6 +19,7 @@ const WINDOW = {
   missing:{source:"s".repeat(32), app:"Safari", title:"Pricing – Acme"},
   locked:{reason:"Unlock Capy to choose a window.", locked:true},
   returning:{source:"s".repeat(32), app:"Mail", title:"Re: launch"},
+  morning:{source:"s".repeat(32), app:"Safari", title:"Pricing – Acme"},
 }[scenario];
 
 (async () => {
@@ -39,6 +40,7 @@ const WINDOW = {
       }
       return route.abort();
     });
+    if (scenario === "morning") await page.clock.install({time:new Date(2027, 0, 4, 8, 30)});
     await page.addInitScript(({scenario, WINDOW}) => {
       window.fixture = {locked:scenario === "locked", asks:[], windowReads:0, host:[], setup:{
         downloading:{state:"downloading", part:"chat", percent:42},
@@ -51,7 +53,7 @@ const WINDOW = {
         const pathname = new URL(input, location.href).pathname;
         // The 4 AM–noon automatic briefing can submit "Good morning" before the first click.
         // This fixture exercises the user's first question at any time of day.
-        if (pathname === "/api/hub/prefs") return Response.json({briefing_auto:false});
+        if (pathname === "/api/hub/prefs") return Response.json({briefing_auto:scenario === "morning"});
         if (pathname === "/api/setup") return Response.json(fixture.setup);
         if (pathname === "/api/context/window" && scenario === "locked" && !fixture.locked)
           return Response.json({source:"s".repeat(32), app:"Safari", title:"Pricing – Acme"});
@@ -71,6 +73,16 @@ const WINDOW = {
     if (scenario === "returning") {
       await page.waitForTimeout(300);
       assert.equal(await el("#firstRun").count(), 0, "Someone who has asked before sees no first-run card");
+    } else if (scenario === "morning") {
+      // The automatic briefing would push the welcome card down on someone's first morning; it starts the next time.
+      await el("#firstRun").getByText("Summarize this page").waitFor();
+      await page.clock.runFor(1500);
+      assert.equal(await page.evaluate(() => fixture.asks.length), 0, "No briefing over the welcome card");
+      await el('[data-first-run="skip"]').click();
+      await page.reload();
+      await page.clock.runFor(1500);
+      await el("#conv .msg.ai").getByText("A fixture reply.").waitFor();
+      assert.match(JSON.stringify(await page.evaluate(() => fixture.asks)), /Good morning/);
     } else if (scenario === "browser") {
       await el("#firstRun .first-run-window").getByText("You were just in", {exact:false}).waitFor();
       assert.match(await el("#firstRun .first-run-window").textContent(), /You were just in Safari · Pricing – Acme/);
@@ -166,7 +178,9 @@ QUESTIONS = r"""
 const fs = require("node:fs"), vm = require("node:vm");
 const context = vm.createContext({T: s => s, localStorage: {getItem: () => null}});
 vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), context);
-process.stdout.write(JSON.stringify(JSON.parse(process.argv[2]).map(([app, title]) =>
+const conversation = fs.readFileSync(process.argv[2], "utf8").replace(/\r\n/g, "\n"), at = conversation.indexOf("function windowKind(");
+vm.runInContext(conversation.slice(at, conversation.indexOf("\n}\n", at) + 3), context);
+process.stdout.write(JSON.stringify(JSON.parse(process.argv[3]).map(([app, title]) =>
   vm.runInContext(`firstRunQuestions(${JSON.stringify(app)}, ${JSON.stringify(title)})[0]`, context))));
 """
 
@@ -194,6 +208,9 @@ class FirstRunBrowser(unittest.TestCase):
     def test_the_card_stays_while_capy_is_locked(self):
         self.exercise("locked")
 
+    def test_the_morning_briefing_waits_for_the_welcome_card(self):
+        self.exercise("morning")
+
     def test_without_the_model_it_offers_the_download(self):
         self.exercise("missing")
 
@@ -203,13 +220,22 @@ class FirstRunBrowser(unittest.TestCase):
     def test_questions_fit_the_kind_of_window(self):
         import json
         windows = [["Mail", "Re: launch"], ["Preview", "Contract.pdf"], ["Cursor", "app.py"], ["Numbers", "Budget"],
-                   ["Google Chrome", "News"], ["Finder", "Downloads"]]
-        run = subprocess.run([self.runtime.node, "-e", QUESTIONS, str(WEB / "first-run.js"), json.dumps(windows)],
+                   ["Google Chrome", "News"], ["Finder", "Downloads"],
+                   # Words in a title don't decide the kind, and Windows reports program names.
+                   ["Google Chrome", "Dress code – Pages of history"], ["Finder", "Search March knowledge"],
+                   ["msedge.exe", "Inbox - Gmail"], ["WINWORD.EXE", "Email"], ["Code.exe", "notes.md"], ["OUTLOOK.EXE", "Inbox"],
+                   ["Safari", "lease.pdf"], ["EXCEL.EXE", "Q3"]]
+        run = subprocess.run([self.runtime.node, "-e", QUESTIONS, str(WEB / "first-run.js"),
+                              str(WEB / "hub-conversation.js"), json.dumps(windows)],
                              capture_output=True, encoding="utf-8", timeout=30, env=self.runtime.env)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual(json.loads(run.stdout), ["Summarize this conversation", "Summarize this document",
                                                   "Explain what this code does", "Summarize this spreadsheet",
-                                                  "Summarize this page", "What’s on my screen?"])
+                                                  "Summarize this page", "What’s on my screen?",
+                                                  "Summarize this page", "What’s on my screen?",
+                                                  "Summarize this conversation", "Summarize this document",
+                                                  "Explain what this code does", "Summarize this conversation",
+                                                  "Summarize this document", "Summarize this spreadsheet"])
 
 
 if __name__ == "__main__":

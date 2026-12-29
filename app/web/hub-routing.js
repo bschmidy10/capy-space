@@ -5,6 +5,33 @@
 const isQuestion = (s) => /\?\s*$/.test(s) || /^(what|what's|whats|when|where|which|who|how|does|do|did|is|are|can|should|according|summari[sz]e|explain|list)\b/.test(s);
 const DOC_NOUNS = /\b(files?|documents?|docs?|pdfs?|notes|lease|contract|polic(y|ies)|manual|invoices?|receipts?|statements?|resume|cv|warrant(y|ies)|agreement|reports?|letters?|bills?|insurance|tax(es)?|w-?2|1099|pay ?stubs?|payslips?|syllabus|handbook|spreadsheets?|presentations?|slides|itinerar(y|ies)|bookings?|reservations?|quotes?|estimates?|prescriptions?|paperwork|terms|guide|datasheet|specs?|release notes)\b/;
 
+// The words "lease", "taxes" or "volume" don't make a question about your files or this computer. These decide it, and
+// app/questionscope.py is the same rules for the mini bar, voice and the server (tests/test_question_scope.py runs both).
+const DOC_THEIRS = new RegExp(String.raw`\b(my|our|mine|ours|we|this|that|these|those|attached|saved|indexed)\b|\baccording to\b|` +
+  String.raw`\bi (have|had|saved|got|signed|paid|sent|wrote|received|downloaded)\b|\.(pdf|docx?|xlsx?|pptx?|txt|md|csv)\b|` +
+  String.raw`\bthe (?!best|difference|purpose|point|average|typical|usual|standard|meaning)(\w+ ){0,2}(files?|documents?|docs?|pdfs?|notes|lease|contract|polic(y|ies)|` +
+  String.raw`manual|invoices?|receipts?|statements?|resume|cv|warrant(y|ies)|agreement|reports?|letters?|bills?|insurance|tax(es)?|handbook|` +
+  String.raw`spreadsheets?|presentations?|slides|itinerar(y|ies)|bookings?|reservations?|quotes?|estimates?|paperwork|terms|guide|release notes)\b`);
+const DOC_GENERAL = new RegExp(String.raw`^(what('?s| is| are)|explain|define) (an? |some |good |(the )?(best|difference|purpose|point|average|typical|usual|standard|meaning)\b)|` +
+  String.raw`^what('?s| is| are) (\w+[ -]){0,2}[\w-]+\s*\??$|` +
+  String.raw`^how (do|can|should|would) (i|you|people|someone)\b|^how to\b|^how (do|does) (\w+ ){1,3}work\b|^how (much|long) (do|does)\b|` +
+  String.raw`\b(do|would|will) i need\b|\bshould i\b|` +
+  String.raw`^(can|could|would|will) you (please )?(help me )?(write|draft|compose|create|make|generate|design)\b`);
+const aboutFiles = s => !DOC_GENERAL.test(s) || DOC_THEIRS.test(s);
+
+const DEVICE_ASK = /^(what|what's|whats|which|who|when|where|why|how|does|do|did|is|are|was|were|has|have|should)\b/;
+const DEVICE_THIS = new RegExp(String.raw`\b(my|this|the) ((mac|pc|computer|laptop|screen|display)('?s)? )?(brightness|volume|sound|dark mode|light mode|bluetooth|wi-?fi|` +
+  String.raw`night (light|shift)|do not disturb|wallpaper|notifications?|screen|battery|power|performance|startup apps|default|text|background|webcam|camera)\b|` +
+  String.raw`\bhow (do|can|would|should) i (\w+ )?(turn|switch|change|adjust|set|enable|disable|increase|decrease|lower|raise|reduce|connect|pair|make|dim|mute|unmute|uninstall|blur|stop|hide|save|get)\b|` +
+  String.raw`\b(on|off|enabled|disabled|muted|connected)\s*\??$|\bsettings?\b|\btoo (bright|dim|loud|quiet|small)\b`);
+const DEVICE_OTHER = new RegExp(String.raw`\b(volume|brightness|battery|battery life|screen|camera) (of|in|for|on) (?!my\b|this\b|the (screen|display|speakers?|mac|pc|computer|laptop|music|sound)\b)|` +
+  String.raw`\b(car|truck|bike|scooter|phone|iphone|watch|tesla) battery\b|\b(un)?mute (someone|somebody|people|him|her|them|an? )`);
+const aboutDevice = s => !DEVICE_OTHER.test(s) && (!DEVICE_ASK.test(s) || DEVICE_THIS.test(s));
+
+// "what was the name of that restaurant?" looks back; "what was the first computer?" doesn't.
+const LOOK_BACK = new RegExp(String.raw`\b(i|my|me|we|our|us|that|those|saw|read|watched|earlier|yesterday|ago|last|screen|opened|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|` +
+  String.raw`\bwhat was the (name|title|link|url|website|site|page|article|video|email|message|error|address|phone number|number|code|price|total|cost)\b`);
+
 // A request for a screenshot ("the screenshot with the tracking number") searches the words read from screenshots.
 const SHOT_RE = /\b(screen ?shots?|screen ?grabs?|screen ?caps?|screen captures?)\b/;
 // …when it looks one up, not when it asks about one ("was it raining in the screenshot I saved?" stays with history).
@@ -14,6 +41,10 @@ const BRIEF_RE = /^\s*(?:hey,?\s+)?(?:capy,?\s+)?(good morning|morning|gm|brief 
 
 // "what did I promise?" (the same words as promises.ASK_RE on the server)
 const PROMISE_RE = /^\s*(?:hey,?\s+)?(?:capy,?\s+)?(?:what (?:did|have) i (?:promise|commit(?:ted)? to|say i'?d do|agree(?:d)? to do)|(?:show |list )?(?:me )?my (?:promises|commitments|open promises)|promises|what do i owe (?:people|anyone|everyone))\b/i;
+
+// With a window in the composer's chip, "summarize this document" and "what's on my screen?" mean that window.
+const SHOWN_WINDOW = /\b(this|the current|the open) (window|page|tab|site|website|article|document|doc|pdf|file|report|letter|contract|lease|agreement|resume|invoice|receipt|statement|spreadsheet|sheet|presentation|slides?|form|email|message|thread|conversation|chat|code|error|text)\b|\bon (my|the) screen(?! (yesterday|earlier|before|last|this|when))\b/i;
+const SHOWN_NOT = /\b(yesterday|earlier|ago|last (night|week|month|time)|this (morning|week|month)|did i|was|were|rename|delete|move|find|open the)\b/i;
 
 function route(q, priorWeb) {
   const s = q.toLowerCase();
@@ -26,11 +57,11 @@ function route(q, priorWeb) {
   const meet = meetingRoute(s);
   if (meet) return meet;
   // a question about documents ("…according to the release notes?") beats a setting word like "uninstall"
-  if (isQuestion(s) && DOC_NOUNS.test(s) && !/^(where|which)\b.*\b(is|are)\b/.test(s)) return "askfiles";
+  if (isQuestion(s) && DOC_NOUNS.test(s) && aboutFiles(s.trim()) && !/^(where|which)\b.*\b(is|are)\b/.test(s)) return "askfiles";
   const asksAdvice = /^(?:please )?(?:draft|write|rewrite|compose|compare|explain)\b|\b(?:troubleshoot|diagnose|debug|root cause|drops?|keeps? (?:failing|crashing)|stopped working|broken|won't (?:open|connect|start)|doesn't work|what (?:would|should) (?:you|i|we) (?:check|try)|why (?:does|is|won't|did))\b/i.test(s.trim());
-  if (!asksAdvice && settingsHere() && /\b(turn (on|off)|switch (on|off)|brightness|volume|mute|unmute|dark mode|light mode|bluetooth|wi-?fi|night (light|shift)|do not disturb|wallpaper|notifications?|settings?|screen (is )?too|too (bright|dim|loud|quiet)|battery|power (mode|saving|saver)|performance mode|max(imum)? performance|save power|uninstall|startup apps|default (app|browser)|text (is )?too small|blur my background|background blur|eye contact|background noise|webcam|camera effects?)\b/.test(s)) return "settings";
+  if (!asksAdvice && settingsHere() && aboutDevice(s.trim()) && /\b(turn (on|off)|switch (on|off)|brightness|volume|mute|unmute|dark mode|light mode|bluetooth|wi-?fi|night (light|shift)|do not disturb|wallpaper|notifications?|settings?|screen (is )?too|too (bright|dim|loud|quiet)|battery|power (mode|saving|saver)|performance mode|max(imum)? performance|save power|uninstall|startup apps|default (app|browser)|text (is )?too small|blur my background|background blur|eye contact|background noise|webcam|camera effects?)\b/.test(s)) return "settings";
   if (SHOT_RE.test(s) && SHOT_LOOKUP.test(s) && !/\b(take|taking|capture|make|how (do|to|can)|turn (on|off)|settings?|shortcut|keyboard)\b/.test(s)) return "shots";
-  if (/\b(find|open|where('?s| is| are)|locate|look for|search for|show me)\b.*\b(file|files|document|pdf|doc|docx|photo|photos|picture|pictures|image|images|screenshot|spreadsheet|presentation|slides|folder|download|installer|zip)\b/.test(s)) return "files";
+  if ((aboutFiles(s.trim()) || !/\bhow (do|can|to)\b/.test(s)) && !/\bshow me how\b/.test(s) && /\b(find|open|where('?s| is| are)|locate|look for|search for|show me)\b.*\b(file|files|document|pdf|doc|docx|photo|photos|picture|pictures|image|images|screenshot|spreadsheet|presentation|slides|folder|download|installer|zip)\b/.test(s)) return "files";
   // Match the server's historical_weather_route before sports and generic Recall.
   const weatherQuestion = s.trim().replace(/^i (?:was wondering|wonder|want to know|would like to know)\s+/, "");
   if (/\b(was|were|did|had|yesterday|ago|earlier today|last (night|week|weekend|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/.test(weatherQuestion) &&
@@ -46,6 +77,8 @@ function route(q, priorWeb) {
   if (/^(?:and )?(?:what(?:'s| is| was) )?(?:their|its|the) (?:current |season )?record\b/i.test(s) ||
       (priorWeb && /^(?:and |what about |how about )?(?:their |the )?(?:tally|scoreline|final score)\b/i.test(s)) ||
       (!/\b(my|i|me)\b/.test(s) && /\b(game|score|won|win|season record)\b/.test(s))) return "chat";
+  if (/\bnews\b/.test(s) && !/\b(i|my|we|our|screen)\b/.test(s)) return "chat";
+  if (/\bwhat was\b/.test(s) && !LOOK_BACK.test(s)) return "chat";
   if (/\b(what was|what did i|when did i|did i see|i saw|was i (looking|reading)|earlier today|yesterday|last week|on my screen|remind me what)\b/.test(s)) return "recall";
   return "chat";
 }
@@ -79,6 +112,7 @@ async function handle(q, mode, voice = false, image = null, windowSource = null,
     }
   }
   let kind = mode === "auto" ? route(q, hub.chat.at(-1)?.web) : mode;
+  if (mode === "auto" && context?.hint && ["askfiles", "files", "recall"].includes(kind) && SHOWN_WINDOW.test(q) && !SHOWN_NOT.test(q)) kind = "chat";
   if (kind === "files" && isQuestion(q.toLowerCase()) && !/^(where|which)\b/i.test(q)) kind = "askfiles";  // a question, not a lookup
   const msg = { role: "assistant", content: "", html: thinking(), via: "", pending: true,
     privateContext: ["files", "shots", "askfiles", "recall", "meetstart", "meetstop", "meetask"].includes(kind),
