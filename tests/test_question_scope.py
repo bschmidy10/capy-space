@@ -33,7 +33,7 @@ PRIVATE = ("files", "settings", "recall", "meeting")
 
 SHOWN = r"""
 const fs = require("node:fs"), vm = require("node:vm"), path = require("node:path");
-const read = name => fs.readFileSync(path.join(process.argv[1], name), "utf8");
+const read = name => fs.readFileSync(path.join(process.argv[1], name), "utf8").replace(/\r\n/g, "\n");
 const kinds = [];
 const context = vm.createContext({T: s => s, document: {addEventListener() {}}, addEventListener() {}, settingsHere: () => true,
   thinking: () => "", hub: {chat: []}, meetingRoute: () => null, AbortController,

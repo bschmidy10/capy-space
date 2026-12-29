@@ -178,7 +178,7 @@ QUESTIONS = r"""
 const fs = require("node:fs"), vm = require("node:vm");
 const context = vm.createContext({T: s => s, localStorage: {getItem: () => null}});
 vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), context);
-const conversation = fs.readFileSync(process.argv[2], "utf8"), at = conversation.indexOf("function windowKind(");
+const conversation = fs.readFileSync(process.argv[2], "utf8").replace(/\r\n/g, "\n"), at = conversation.indexOf("function windowKind(");
 vm.runInContext(conversation.slice(at, conversation.indexOf("\n}\n", at) + 3), context);
 process.stdout.write(JSON.stringify(JSON.parse(process.argv[3]).map(([app, title]) =>
   vm.runInContext(`firstRunQuestions(${JSON.stringify(app)}, ${JSON.stringify(title)})[0]`, context))));
