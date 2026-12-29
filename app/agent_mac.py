@@ -43,7 +43,7 @@ MODIFIERS = {"cmd": 1 << 20, "command": 1 << 20, "win": 1 << 20, "ctrl": 1 << 18
 
 
 def parse_combo(keys: str) -> tuple[int, int]:
-    """'shift+cmd+s' -> (key code, CGEvent flags). Exactly one non-modifier key."""
+    """'cmd+shift+s' -> (key code, CGEvent flags). Exactly one non-modifier key."""
     parts = [p.strip().lower() for p in str(keys).replace(" ", "+").split("+") if p.strip()]
     flags, codes = 0, []
     for part in parts:

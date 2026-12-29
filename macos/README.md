@@ -80,7 +80,7 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   Capy moves only when the pointer does, so it costs nothing while you aren't moving the mouse.
 - **Server control**: the server shows and hides the panel through `data/overlay.sock` (owner-only; callers from
   other user accounts are refused), e.g. after "Open as a window" or the wake word.
-- **Global shortcut:** ⌥Space by default. Change it with `"mac_hotkey": "shift+cmd+space"` in `config.json`
+- **Global shortcut:** ⌥Space by default. Change it with `"mac_hotkey": "cmd+shift+space"` in `config.json`
   (modifiers `cmd`, `shift`, `option`, `ctrl`; F-keys may be used alone). It uses Carbon `RegisterEventHotKey`, so it
   needs no Accessibility or Input Monitoring permission. If another app already owns the shortcut, the menu says so.
   It means "bring Capy to me": it hides Capy only when Capy is on screen and has the keyboard, and otherwise brings

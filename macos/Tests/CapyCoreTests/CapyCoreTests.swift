@@ -105,7 +105,7 @@ final class HotkeySpecTests: XCTestCase {
     }
 
     func testConfig() {
-        XCTAssertEqual(HotkeySpec.fromConfig(data: Data(#"{"mac_hotkey": "shift+cmd+space"}"#.utf8)).description, "⇧⌘Space")
+        XCTAssertEqual(HotkeySpec.fromConfig(data: Data(#"{"mac_hotkey": "cmd+shift+space"}"#.utf8)).description, "⇧⌘Space")
         XCTAssertEqual(HotkeySpec.fromConfig(data: Data(#"{"mac_hotkey": "nonsense"}"#.utf8)).description, "⌥Space")
         XCTAssertEqual(HotkeySpec.fromConfig(data: Data(#"{"mac_hotkey": 5}"#.utf8)).description, "⌥Space")
         XCTAssertEqual(HotkeySpec.fromConfig(data: nil).description, "⌥Space")
