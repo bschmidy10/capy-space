@@ -56,7 +56,7 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   the shared app group container every 10 minutes (`WidgetFeed.swift`), only while a Capy widget is on the desktop,
   and deletes it when the last one is removed. While Capy is locked the widget keeps only the greeting, date and
   weather. Calendar access is asked the first time a widget is added. Clicking opens Ask Capy, Meetings or Screen
-  history (`capy://open/<view>`). A Developer ID build uses the team-prefixed app group; set `CAPY_APP_GROUP` to override.
+  history (`capy://open/<view>`). A Developer ID build uses the team-prefixed app group, which macOS allows without asking; set `CAPY_APP_GROUP` to override.
 - **Clipboard shortcut**: ⌃⌥V opens the clipboard view (`"mac_clipboard_hotkey"`, or `"off"`).
 - **Live Captions**: a shortcut you set in Settings (`"mac_captions_hotkey"`, off by default), the menu's Tools, or the hub's Live captions tile shows a
   floating caption bar (`CaptionPanel.swift`). The server listens and translates (`app/captions_mac.py`); the bar
@@ -236,13 +236,19 @@ or `bash install-mac.sh --image-models-only`.
 ```bash
 cd macos
 swift test                # origin rules, config, capy: links, shortcut parsing
-./build-app.sh            # build/Capy Space.app, universal, ad-hoc signed
+./build-app.sh            # build/Capy Space.app, universal, signed with your Developer ID if you have one
 ./build-app.sh --install  # also copy to ~/Applications and register capy: links
 ./build-app.sh --rollback # restore the previous verified build installed by this script
 ```
 
-Set `CODESIGN_IDENTITY` to a Developer ID to sign for distribution. CI builds the app on every change under `macos/`
-(`.github/workflows/macos.yml`) and uploads it as an artifact. It signs with the certificate in the
+Local builds use the first valid **Developer ID Application** certificate in your keychain, so macOS keeps the
+permissions you gave the release (Screen Recording, Accessibility and the rest). Without one they are signed ad hoc, and
+macOS asks again after each build. Set `CODESIGN_IDENTITY` to pick a certificate, or to `-` for ad hoc. The first time,
+macOS may ask whether codesign can use the key: choose **Always Allow**.
+
+CI builds the app on every pull request and on `main` (`.github/workflows/macos.yml`) and uploads it as an artifact.
+When GitHub has no Mac free, it cancels the job after about 15 minutes without starting it;
+`.github/workflows/macos-retry.yml` then tries again, up to three times. It signs with the certificate in the
 `macos-release` environment on builds triggered by a pushed `v*` tag. Development artifacts use ad hoc signing.
 For distribution, limit the `macos-release` environment to protected version tags and apply a required reviewer where
 available. Add `MACOS_SIGNING_P12` and `MACOS_SIGNING_P12_PASSWORD` for the Developer ID Application certificate. Set

@@ -3,7 +3,8 @@ name: macOS app
 on:
   push:
     # Version tags build signed release candidates. Promotion is a separate manual workflow.
-    branches: ["**"]
+    # Other branches build through their pull request: building both took two of GitHub's scarce Macs per push.
+    branches: [main]
     tags: ["v*"]
     paths: ["macos/**", "app/**", "tests/**", "install-mac.sh", "requirements*.txt", "qualification/search_index_cipher.py", "tools/mac-download-hashes.sh", ".github/workflows/macos.yml"]
   pull_request:

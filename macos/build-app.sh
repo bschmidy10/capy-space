@@ -1,9 +1,9 @@
 #!/bin/bash
 # Builds "Capy Space.app" (universal: Apple Silicon + Intel) into macos/build/.
-#   ./build-app.sh            release build, ad-hoc signed
+#   ./build-app.sh            release build, signed with your Developer ID certificate if the keychain has one
 #   ./build-app.sh --install  also copies it to ~/Applications and registers the capy: links
 #   ./build-app.sh --rollback restores the previously installed local build
-# Signing: set CODESIGN_IDENTITY="Developer ID Application: ..." to sign for distribution instead of ad-hoc.
+# Signing (signing-identity.sh): set CODESIGN_IDENTITY to choose a certificate, or CODESIGN_IDENTITY=- to sign ad hoc.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -50,6 +50,8 @@ if [[ "${1:-}" == "--rollback" ]]; then
   exit 0
 fi
 
+source ./signing-identity.sh
+
 swift build -c release --arch arm64 --arch x86_64
 BIN="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/CapySpace"
 
@@ -91,7 +93,7 @@ else
 fi
 
 if [[ "${CAPY_NOTARIZE:-0}" == "1" ]]; then
-  : "${CODESIGN_IDENTITY:?Release signing identity required}"
+  : "${CODESIGN_TEAM:?Release signing needs a Developer ID certificate with a team ID}"
   : "${CAPY_SPARKLE_PUBLIC_KEY:?Sparkle public key required}"
   : "${CAPY_RELEASE_REPOSITORY:?Release repository required}"
   : "${CAPY_RELEASE_VERSION:?Release version required}"
@@ -148,9 +150,7 @@ cp Resources/CapySpace.entitlements "$entitlements/app.entitlements"
 
 # Desktop widget: the CapyWidget extension, sharing one app group container with the app (WidgetFeed.swift).
 # A Developer ID build uses the team-prefixed group macOS grants without a prompt; set CAPY_APP_GROUP to override.
-team="$(sed -nE 's/.*\(([A-Z0-9]{10})\)$/\1/p' <<<"${CODESIGN_IDENTITY:-}")"
-app_group="${CAPY_APP_GROUP:-${team:+$team.}io.github.bschmidy10.capyspace}"
-[[ -n "$team" || -n "${CAPY_APP_GROUP:-}" ]] || app_group="group.io.github.bschmidy10.capyspace"
+app_group="${CAPY_APP_GROUP:-${CODESIGN_TEAM:-group}.io.github.bschmidy10.capyspace}"
 WIDGET="$APP/Contents/PlugIns/CapyWidget.appex"
 mkdir -p "$WIDGET/Contents/MacOS"
 cp "$(dirname "$BIN")/CapyWidget" "$WIDGET/Contents/MacOS/CapyWidget"
@@ -166,12 +166,12 @@ for file in "$entitlements/app.entitlements" "$entitlements/widget.entitlements"
   plutil -replace 'com\.apple\.security\.application-groups' -json "[\"$app_group\"]" "$file"
 done
 codesign --force --options runtime "$timestamp" --entitlements "$entitlements/widget.entitlements" \
-  --sign "${CODESIGN_IDENTITY:--}" "$WIDGET"
+  --sign "$CODESIGN_IDENTITY" "$WIDGET"
 
 # bundle-runtime.sh signs the app again after adding the runtime: it reuses these entitlements (with the group).
 cp "$entitlements/app.entitlements" build/CapySpace.entitlements
 codesign --force --options runtime "$timestamp" --entitlements build/CapySpace.entitlements \
-  --sign "${CODESIGN_IDENTITY:--}" "$APP"
+  --sign "$CODESIGN_IDENTITY" "$APP"
 rm -rf "$entitlements"
 codesign --verify --strict "$APP"
 echo "Built $APP"
