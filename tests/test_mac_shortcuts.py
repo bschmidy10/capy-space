@@ -46,7 +46,7 @@ class MacShortcutPrefs(unittest.TestCase):
     def test_new_installs_ship_three_global_shortcuts(self):
         on = {k: v for k, v in mr.MAC_HOTKEY_DEFAULTS.items() if v != "off"}
         self.assertEqual(on, {"mac_hotkey": "option+space", "mac_clipboard_hotkey": "ctrl+option+v",
-                              "mac_screenshot_hotkey": "ctrl+option+s"})
+                              "mac_screenshot_hotkey": "shift+cmd+s"})
         report = mr.mac_hotkey_report({})
         self.assertEqual(report["mac_minibar_hotkey"], "off")  # ⌃⌥Space is macOS's input-source switch
 

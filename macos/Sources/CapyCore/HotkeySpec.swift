@@ -50,7 +50,7 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
     public static let defaultClipboardSpec = "ctrl+option+v"
 
     /// The Live Captions shortcut (captions_hotkey on Windows): `mac_captions_hotkey` in config.json. Off unless
-    /// chosen in Settings: a new install ships three global shortcuts (⌥Space, ⌃⌥V and ⌃⌥S). Installs from before
+    /// chosen in Settings: a new install ships three global shortcuts (⌥Space, ⌃⌥V and ⇧⌘S). Installs from before
     /// keep the ones they had (app/myrecall.py pins them in config.json).
     public static let defaultCaptionsSpec = "off"
 
@@ -73,7 +73,7 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
 
     /// Capy Screenshot (screenshot_hotkey on Windows): `mac_screenshot_hotkey` in config.json captures an area or a
     /// window, and `mac_scrollshot_hotkey` starts a scrolling capture (off unless chosen in Settings).
-    public static let defaultScreenshotSpec = "ctrl+option+s"
+    public static let defaultScreenshotSpec = "shift+cmd+s"
     public static let defaultScrollshotSpec = "off"
 
     /// Reads `mac_screenshot_hotkey`; "off" (or "") turns it off, and so does Screenshots being off in Settings

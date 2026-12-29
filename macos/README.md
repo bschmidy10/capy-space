@@ -85,7 +85,7 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   needs no Accessibility or Input Monitoring permission. If another app already owns the shortcut, the menu says so.
   It means "bring Capy to me": it hides Capy only when Capy is on screen and has the keyboard, and otherwise brings
   the overlay, window or side panel forward. A shortcut or tile for another page switches to that page. A new install
-  has three global shortcuts on (⌥Space, ⌃⌥V clipboard, ⌃⌥S screenshot); Click to Do, Live Captions, Quick Ask and
+  has three global shortcuts on (⌥Space, ⌃⌥V clipboard, ⇧⌘S screenshot); Click to Do, Live Captions, Quick Ask and
   Scrolling screenshot are off until set in Settings, and an install upgraded from before keeps the ones it had.
   **Check Shortcuts…** also names clashes with macOS's own shortcuts (input sources, Spotlight) and with VoiceOver's ⌃⌥.
 - **Keyboard focus**. The full overlay waits until Capy Space is the frontmost app, its panel is the key window

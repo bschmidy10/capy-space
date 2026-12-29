@@ -26,7 +26,7 @@ with a Snapdragon X Elite. Reports from other machines are welcome.
 - **Power-aware**: background work slows down on battery; on a Mac, Capy's low-power mode turns on by itself on low
   battery or with macOS Low Power Mode
 - **Capy Shield**: block general web requests and microphone or system-audio recording
-- **Screenshots** (⌃⌥S on a Mac, Ctrl+Alt+S on Windows): capture an area or a window, mark it up (arrows, boxes,
+- **Screenshots** (⇧⌘S on a Mac, Ctrl+Alt+S on Windows): capture an area or a window, mark it up (arrows, boxes,
   highlights, blur, text, numbered steps), measure pixels, pick colors, copy the text in a shot, pin a shot above every
   app, or capture a long page while it scrolls (Ctrl+Alt+R; on a Mac, set a shortcut in Settings). Each shot is copied, saved to Pictures › Capy
   Screenshots and listed in Clipboard history
@@ -142,7 +142,7 @@ original working name). It asks before every download and shows its source and s
 
 **Mac**
 
-- **⌥Space** opens Capy over your screen (or brings it forward), **⌃⌥V** the clipboard and **⌃⌥S** a screenshot; or
+- **⌥Space** opens Capy over your screen (or brings it forward), **⌃⌥V** the clipboard and **⇧⌘S** a screenshot; or
   use the menu-bar icon. Click to Do, Live captions, Quick Ask and Scrolling screenshot get shortcuts in Settings ›
   Appearance & shortcuts.
 - Turn on **Double-tap ⌘** to open or close Capy Space, or **Hold ⌘ to talk**, in Help › Keyboard shortcuts.
