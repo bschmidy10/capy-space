@@ -163,8 +163,9 @@ if (-not (Test-Path (Join-Path $Bin 'llama-server.exe')) -or (-not $Snapdragon -
 if ($NativeSet -and -not (Test-Native)) {
     $src = $NativeZip
     if (-not $src) {  # the GitHub release of the repository this copy was cloned from
+        # An installer copy has no .git: asking Git there prints an error, which stops Windows PowerShell 5.1.
         $git = if (Get-Command git -ErrorAction SilentlyContinue) { 'git' } else { Join-Path $env:ProgramFiles 'Git\cmd\git.exe' }   # Git is often not on PATH
-        $origin = if ($git -eq 'git' -or (Test-Path $git -PathType Leaf)) { (& $git -C $Root remote get-url origin 2>$null) -replace '\.git$', '' } else { $null }
+        $origin = if ((Test-Path (Join-Path $Root '.git')) -and ($git -eq 'git' -or (Test-Path $git -PathType Leaf))) { (& $git -C $Root remote get-url origin 2>$null) -replace '\.git$', '' } else { $null }
         if ($origin -match '^https://github\.com/[^/]+/[^/]+$') { $src = "$origin/releases/download/v$($Manifest.version)/$($NativeSet.asset)" }
         elseif ($ReleaseInfo -and [string]$ReleaseInfo.repo -match '^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$') {
             $src = "https://github.com/$($ReleaseInfo.repo)/releases/download/v$($Manifest.version)/$($NativeSet.asset)"

@@ -51,22 +51,19 @@ WelcomeLabel2=This sets up Capy Space, your private, on-device assistant, for yo
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
-[Run]
-; install.ps1 shows its own progress. -Yes answers the download questions the wizard already asked.
-Filename: "powershell.exe"; \
-  Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""try {{ & '{app}\install.ps1' -Yes{code:InstallFlags} }} catch {{ Write-Host ('Setup stopped: ' + $_.Exception.Message); Write-Host 'Fix the problem above, then run Capy Space setup again.'; Read-Host 'Press Enter to close' | Out-Null; exit 1 }}"""; \
-  StatusMsg: "Setting up Python, the search engine and the AI models…"; \
-  Flags: waituntilterminated; Check: RunSetupScript
-
 [UninstallRun]
 ; Keeps your screen history, settings and downloaded models unless you remove them with uninstall.ps1.
 Filename: "powershell.exe"; \
   Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\uninstall.ps1"" -Yes -KeepData -KeepModels"; \
   Flags: runhidden waituntilterminated; RunOnceId: "CapyUninstall"
 
+[UninstallDelete]
+Type: files; Name: "{app}\setup.log"
+
 [Code]
 var
   DownloadsPage: TInputOptionWizardPage;
+  SetupFailed: Boolean;
 
 function SkipSetupScript(): Boolean;
 begin
@@ -74,18 +71,70 @@ begin
   Result := ExpandConstant('{param:NOSETUP|0}') = '1';
 end;
 
-function RunSetupScript(): Boolean;
-begin
-  Result := not SkipSetupScript();
-end;
-
-function InstallFlags(Param: String): String;
+function InstallFlags(): String;
 begin
   Result := '';
   if (DownloadsPage <> nil) and (not DownloadsPage.Values[1]) then
     Result := Result + ' -NoOptional';
   if (DownloadsPage <> nil) and DownloadsPage.Values[2] then
     Result := Result + ' -InstallPrerequisites';
+end;
+
+procedure RunSetupScript();
+var
+  Script, SetupLog, Pause, Command: String;
+  ResultCode: Integer;
+begin
+  // The paths go inside single-quoted PowerShell strings, where an apostrophe (C:\Users\O'Brien) is written twice.
+  Script := ExpandConstant('{app}\install.ps1');
+  StringChangeEx(Script, #39, #39#39, True);
+  SetupLog := ExpandConstant('{app}\setup.log');
+  StringChangeEx(SetupLog, #39, #39#39, True);
+  // Nobody is there to press Enter during a silent install or update.
+  Pause := '';
+  if not WizardSilent then
+    Pause := 'Read-Host ''Press Enter to close'' | Out-Null; ';
+  // install.ps1 shows its own progress. -Yes answers the download questions the wizard already asked.
+  // Started from PowerShell 7 (an update can be), setup inherits its module path, and Windows PowerShell then loads the
+  // wrong modules and loses commands such as Get-FileHash. Go back to the PC's own path.
+  Command := '$env:PSModulePath = [Environment]::GetEnvironmentVariable(''PSModulePath'', ''Machine''); ' +
+    'try { Start-Transcript -Path ''' + SetupLog + ''' -Force | Out-Null } catch { }; ' +
+    'try { & ''' + Script + ''' -Yes' + InstallFlags() + '; exit 0 } catch { ' +
+    'Write-Host (''Setup stopped: '' + $_.Exception.Message + '' (line '' + $_.InvocationInfo.ScriptLineNumber + '')''); ' +
+    'Write-Host ''Fix the problem above, then run Capy Space setup again.''; ' + Pause + 'exit 1 }';
+  WizardForm.StatusLabel.Caption := 'Setting up Python, the search engine and the AI models...';
+  if Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -ExecutionPolicy Bypass -Command "' + Command + '"', '', SW_SHOWNORMAL, ewWaitUntilTerminated,
+      ResultCode) then
+    SetupFailed := ResultCode <> 0
+  else
+    SetupFailed := True;
+  Log(Format('install.ps1 finished with code %d', [ResultCode]));
+end;
+
+function GetCustomSetupExitCode(): Integer;
+begin
+  // The files are in place but Capy can't run yet: tell whoever started setup (update.ps1, CI).
+  Result := 0;
+  if SetupFailed then
+    Result := 20;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpFinished) and SetupFailed then
+    WizardForm.FinishedLabel.Caption := 'Capy Space isn''t ready yet: setting up Python, the engine or the AI models ' +
+      'stopped early. Run this setup again to continue. Details are in ' + ExpandConstant('{app}\setup.log') + '.';
+end;
+
+function SilentDownloadsAccepted(): Boolean;
+begin
+  // A silent update (update.ps1) covers downloads this PC's owner agreed to at first install. A first silent install
+  // has to say so itself with /ACCEPTDOWNLOADS=1.
+  Result := (ExpandConstant('{param:ACCEPTDOWNLOADS|0}') = '1') or
+    FileExists(ExpandConstant('{localappdata}\MyRecall\capy-release.json'));
+  if not Result then
+    Log('Stopped: a first silent install needs /ACCEPTDOWNLOADS=1 to agree to the downloads.');
 end;
 
 procedure InitializeWizard();
@@ -116,6 +165,12 @@ begin
   Result := True;
   if (CurPageID = DownloadsPage.ID) and (not DownloadsPage.Values[0]) then
   begin
+    // Setup also "clicks" through this page when silent, where a message box would wait for someone to close it.
+    if WizardSilent then
+    begin
+      Result := SilentDownloadsAccepted();
+      Exit;
+    end;
     MsgBox('Capy Space needs these downloads to work. Agree to continue, or cancel to install later.', mbInformation, MB_OK);
     Result := False;
   end;
@@ -125,6 +180,10 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   // Record which release this is, so install.ps1 fetches matching native components and update.ps1 can compare.
   if CurStep = ssPostInstall then
+  begin
     SaveStringToFile(ExpandConstant('{app}\capy-release.json'),
       '{"repo": "{#ReleaseRepo}", "version": "{#AppVersion}", "tag": "v{#AppVersion}", "source": "installer"}', False);
+    if not SkipSetupScript() then
+      RunSetupScript();
+  end;
 end;
