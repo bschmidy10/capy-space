@@ -14,6 +14,7 @@ REPO="$(cd .. && pwd)"
 APP="build/Capy Space.app"
 RES="$APP/Contents/Resources"
 [ -d "$APP" ] || { echo "Build the app first: ./build-app.sh"; exit 1; }
+source ./signing-identity.sh
 [ "$(uname -m)" = arm64 ] || { echo "The bundled runtime is built on Apple Silicon"; exit 1; }
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -88,8 +89,8 @@ echo "$LLAMA_TAG" > "$RES/capy/bin/LLAMA_VERSION"
 # (PYTHONPYCACHEPREFIX), so the signed bundle never changes
 "$PY" -m compileall -q -j 0 "$RES/python/lib" >/dev/null || true
 
-# --- sign: every Mach-O inside first, then the app itself as build-app.sh does. Development builds sign ad hoc
-# without the hardened runtime. Releases (notarized) need the hardened runtime and a secure timestamp on every
+# --- sign: every Mach-O inside first, then the app itself as build-app.sh does. Development builds sign
+# these without the hardened runtime. Releases (notarized) need the hardened runtime and a secure timestamp on every
 # executable; the Python interpreter also gets the exceptions in Resources/CapyPython.entitlements, since the server
 # uses ctypes/PyObjC callbacks, the microphone and Apple events in-process. Every library is signed with the same
 # identity, so library validation stays on.
@@ -106,13 +107,13 @@ while IFS= read -r -d '' f; do
     if [[ "${CAPY_NOTARIZE:-0}" == "1" && "$f" == "$RES/python/bin/"* ]] && file -b "$f" | grep -q 'executable'; then
       entitlements=(--entitlements Resources/CapyPython.entitlements)
     fi
-    codesign --force --sign "${CODESIGN_IDENTITY:--}" "${nested_options[@]}" ${entitlements[@]+"${entitlements[@]}"} "$f"
+    codesign --force --sign "$CODESIGN_IDENTITY" "${nested_options[@]}" ${entitlements[@]+"${entitlements[@]}"} "$f"
   fi
 done < <(find "$RES/python" "$RES/capy/bin" -type f -print0)
 # build-app.sh's entitlements carry the widget's app group; the extension itself is already signed.
 app_entitlements=build/CapySpace.entitlements
 [[ -f "$app_entitlements" ]] || app_entitlements=Resources/CapySpace.entitlements
 codesign --force "$timestamp" --options runtime --entitlements "$app_entitlements" \
-  --sign "${CODESIGN_IDENTITY:--}" "$APP"
+  --sign "$CODESIGN_IDENTITY" "$APP"
 codesign --verify --deep --strict "$APP"
 du -sh "$APP"

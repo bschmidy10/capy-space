@@ -1,0 +1,52 @@
+name: Retry macOS builds that never started
+
+# When GitHub has no Mac free it cancels the build job after about 15 minutes, before any step runs, and the run counts
+# as failed. This starts such a job again, up to three times. A build that did start is never retried.
+on:
+  workflow_run:
+    workflows: ["macOS app"]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    # Only a run's first attempt: the loop below follows the later ones itself.
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
+    steps:
+      - name: Start the build again while no Mac picks it up
+        run: |
+          set -euo pipefail
+          # "waiting", "never-started" (cancelled with no runner and no steps) or "started", for the newest attempt.
+          build_state() {
+            gh api "$RUN/jobs?filter=latest&per_page=100" --jq '
+              [.jobs[] | select(.name == "build")][0]
+              | if . == null then "waiting"
+                elif (.runner_name // "") != "" or ((.steps // []) | length) > 0 then "started"
+                elif .status != "completed" then "waiting"
+                elif .conclusion == "cancelled" then "never-started"
+                else "started" end'
+          }
+          [[ "$(build_state)" == never-started ]] || { echo "The build started, so its result stands."; exit 0; }
+          for retry in 1 2 3; do
+            # A re-run needs the previous attempt to be over, and someone may have re-run it by hand meanwhile.
+            for _ in $(seq 20); do
+              [[ "$(gh api "$RUN" --jq .status)" == completed ]] && break
+              sleep 15
+            done
+            [[ "$(gh api "$RUN" --jq '"\(.run_attempt) \(.conclusion)"')" == "$retry failure" ]] || {
+              echo "The run changed: a newer push or a manual re-run took over."; exit 0; }
+            gh api -X POST "$RUN/rerun-failed-jobs" --silent
+            echo "Retry $retry of 3"
+            sleep 30
+            while state="$(build_state)"; [[ "$state" == waiting ]]; do sleep 60; done
+            [[ "$state" == never-started ]] || { echo "A Mac picked up the build."; exit 0; }
+          done
+          echo "::error::GitHub had no Mac free after three retries. Re-run the failed job later."
+          exit 1
