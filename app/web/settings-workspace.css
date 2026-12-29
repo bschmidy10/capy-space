@@ -148,8 +148,8 @@
   #preferences .pref-group { border-radius: 14px; }
 }
 @container (max-width: 390px) {
-  #preferences .prefs-heading { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 6px; }
-  #preferences #prefShield { max-width: 53cqw; gap: 6px; font-size: .9rem; }
+  #preferences .prefs-heading { gap: 6px; }  /* the buttons go under the title when they don't fit beside it */
+  #preferences #prefShield { gap: 6px; font-size: .9rem; }
   #preferences .shield-core { width: 22px; height: 24px; }
   #preferences #prefShield > span:last-child { display: none; }
   #preferences .pref:has(> .pref-measure) { display: grid; grid-template-columns: minmax(0,1fr) auto; }

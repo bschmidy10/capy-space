@@ -723,7 +723,6 @@ function openShellDestination(id, state = null) {
     whatsnew: () => showWhatsNew(),
     tools: () => showTools(), timeline: () => state?.selected ? timeline(false, state.selected) : openTile("timeline"), recall: () => openTile("recall"), askfiles: () => openTile("askfiles"),
     files: () => openCapyUtility("files", state?.query || ""), meetings: () => showMeetings(state?.query || ""), clicktodo: () => openTile("clicktodo"),
-    keepawake: () => showKeepAwake(), appcleaner: () => showAppCleaner(), timespent: () => showTimeSpent(""),
     projects: () => showProjects(), people: () => showPeople(), recap: () => showRecap(""),
     keepawake: () => showKeepAwake(), appcleaner: () => showAppCleaner(), timespent: () => showTimeSpent(""), recentlydeleted: () => showRecentlyDeleted(""),
     captions: () => openTile("captions"), settings: () => openTile("settings"),

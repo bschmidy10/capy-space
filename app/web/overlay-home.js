@@ -333,13 +333,15 @@ function mountOverlayDashboard(home, revision, signal) {
 function overlaySuggestions(win, today) {
   const out = [];
   if (win) {
-    const name = `${win.app} ${win.title}`.toLowerCase();
+    const kind = windowKind(win.app, win.title);
     const pick =
-      /safari|chrome|firefox|arc|edge|brave|opera|vivaldi/.test(name) ? [T("Summarize this page"), T("What are the key points on this page?")] :
-      /mail|outlook|gmail|messages|slack|teams|discord|whatsapp|telegram|signal/.test(name) ? [T("Draft a reply to this message"), T("Summarize this thread")] :
-      /\.pdf\b|preview|acrobat|pdf/.test(name) ? [T("Summarize this document"), T("List the key dates in this document")] :
-      /xcode|visual studio|code|cursor|terminal|iterm|warp|pycharm|intellij|android studio/.test(name) ? [T("Explain this error"), T("What does this code do?")] :
-      /pages|word|notes|docs|notion|obsidian|bear|textedit/.test(name) ? [T("Summarize this document"), T("Proofread this text")] :
+      kind === "page" ? [T("Summarize this page"), T("What are the key points on this page?")] :
+      kind === "message" ? [T("Draft a reply to this message"), T("Summarize this thread")] :
+      kind === "document" ? /\.pdf\b|preview|acro/i.test(`${win.app} ${win.title}`)
+        ? [T("Summarize this document"), T("List the key dates in this document")]
+        : [T("Summarize this document"), T("Proofread this text")] :
+      kind === "code" ? [T("Explain this error"), T("What does this code do?")] :
+      kind === "sheet" ? [T("Summarize this spreadsheet"), T("What stands out in this table?")] :
       [T("Summarize this window"), T("What should I know about this window?")];
     out.push(...pick.map(text => ({text, window:true})));
   }

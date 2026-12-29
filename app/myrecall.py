@@ -56,6 +56,7 @@ from historyrules import app_history_rules, history_rule_for, rule_site
 import foreground
 import meetings
 import promises
+import questionscope
 import workspaces
 from filesearch import (FILEVEC, QUESTION_WORDS, STOPWORDS, FileVectors, file_context, files_db,  # noqa: F401
                         files_passages, files_search, files_similar)
@@ -1729,7 +1730,7 @@ _DOCS = (r"\b(files?|documents?|docs?|pdfs?|notes|lease|contract|polic(y|ies)|ma
 def quick_private_route(q):
     if publicweb.preferred_route(q):
         return None
-    if re.search(_Q, q, re.I) and re.search(_DOCS, q, re.I):
+    if re.search(_Q, q, re.I) and re.search(_DOCS, q, re.I) and questionscope.about_files(q):
         return "files"
     if re.search(r"\b(my (?:screen|history|clipboard|meetings?|inbox|emails?|messages?)|what did i|when did i|i saw)\b", q, re.I):
         return "recall"
@@ -1744,12 +1745,12 @@ def quick_route(q: str, previous=None, allow_web=True) -> str:
     s = q.lower().strip()
     if publicweb.preferred_route(q):
         return "web"
-    if re.search(r"\b(meeting|meetings|call|standup|sync)\b", s) and re.search(r"\b(what|who|when|decide\w*|agree\w*|action items?|summar\w*|said|recap)\b", s):
+    if re.search(r"\b(meeting|meetings|standup|(?:the|my|our|this|that|last|latest|today'?s|yesterday'?s|on a|sales|phone|zoom|team) (?:\w+ )?(?:call|sync))\b", s) and re.search(r"\b(what|who|when|decide\w*|agree\w*|action items?|summar\w*|said|recap)\b", s):
         return "meeting"
-    if re.search(_Q, s) and re.search(_DOCS, s):
+    if re.search(_Q, s) and re.search(_DOCS, s) and questionscope.about_files(s):
         return "files"
     # Settings answers name a Windows Settings or Mac System Settings page; elsewhere the question goes on.
-    if (IS_WINDOWS or sys.platform == "darwin") and not capyguide.wants_advice(s) and re.search(r"\b(turn (on|off)|brightness|volume|mute|dark mode|light mode|bluetooth|wi-?fi|night (light|shift)|do not disturb|too (bright|dim|loud|quiet)|"
+    if (IS_WINDOWS or sys.platform == "darwin") and not capyguide.wants_advice(s) and questionscope.about_device(s) and re.search(r"\b(turn (on|off)|brightness|volume|mute|dark mode|light mode|bluetooth|wi-?fi|night (light|shift)|do not disturb|too (bright|dim|loud|quiet)|"
                  r"power (mode|saving|saver)|battery saver|performance mode|max(imum)? performance|save (power|battery)|"
                  r"make the battery last)\b", s):
         return "settings"
@@ -1760,7 +1761,8 @@ def quick_route(q: str, previous=None, allow_web=True) -> str:
     if (websearch._REFERRED_RECORD.match(q) or (previous and websearch.public_followup(q)) or
             (websearch.SPORTY.search(s) and not websearch.PERSONAL_RE.search(s) and re.search(r"\b(game|score|record|win|won)\b", s))):
         return "web"
-    if re.search(r"\b(what was|what did i|when did i|did i see|i saw|earlier today|yesterday|last week|on my screen|remind me what)\b", s):
+    general_news = re.search(r"\bnews\b", s) and not re.search(r"\b(i|my|we|our|screen)\b", s)
+    if not general_news and questionscope.looks_back(s) and re.search(r"\b(what was|what did i|when did i|did i see|i saw|earlier today|yesterday|last week|on my screen|remind me what)\b", s):
         return "recall"
     try:
         import websearch

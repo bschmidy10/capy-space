@@ -3,6 +3,24 @@
 // Loaded after hub-voice.js.
 
 // ---------------------------------------------------------------- conversation + routing
+// What a window holds, for the questions Capy suggests about it: the app decides, and a browser's title can say more
+// ("Inbox - Gmail", "lease.pdf"). Windows reports program names (msedge.exe, WINWORD.EXE).
+function windowKind(app, title) {
+  const a = String(app || "").toLowerCase().replace(/\.exe$/, ""), t = String(title || "").toLowerCase();
+  if (/\b(safari|chrome|chromium|msedge|edge|firefox|arc|brave|opera|vivaldi|orion|duckduckgo|zen)\b/.test(a)) {
+    if (/\b(gmail|outlook|proton mail|slack|microsoft teams|messenger|discord|whatsapp|telegram)\b/.test(t)) return "message";
+    if (/\.pdf\b|\bgoogle docs\b/.test(t)) return "document";
+    if (/\bgoogle sheets\b/.test(t)) return "sheet";
+    return "page";
+  }
+  if (/\b(mail|outlook|olk|messages|slack|teams|ms-teams|discord|whatsapp|telegram|signal|spark|thunderbird)\b/.test(a)) return "message";
+  if (/\b(xcode|visual studio|devenv|code|cursor|terminal|windowsterminal|powershell|cmd|iterm2?|warp|ghostty|intellij|idea64|idea|pycharm(64)?|android studio|studio64|zed|sublime text)\b/.test(a)) return "code";
+  if (/\b(excel|numbers)\b/.test(a) || /\.(xlsx?|csv|numbers)\b/.test(t)) return "sheet";
+  if (/\b(preview|acrobat|acrord32|pages|word|winword|notion|obsidian|bear|notes|textedit|notepad|onenote)\b/.test(a) ||
+      /\.(pdf|docx?|pages)\b/.test(t)) return "document";
+  return "";
+}
+
 function openWindowContext() {
   if (!$("#hubq")?.openWindowContext) {
     hub.mode = "auto";

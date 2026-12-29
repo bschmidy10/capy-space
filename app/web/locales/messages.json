@@ -2753,6 +2753,11 @@
     "settings.js"
    ]
   },
+  "Everyday questions, such as “What is a W-2?”, get an answer instead of a search of your files or a settings page.": {
+   "where": [
+    "features.js"
+   ]
+  },
   "Everyone from your meeting notes. Open someone to see your meetings with them, what you promised each other and messages that mention them.": {
    "where": [
     "organize.js"
@@ -3136,6 +3141,11 @@
   "Get test builds before everyone else. Choose it from the Capy Space menu under Help.": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Getting started": {
+   "where": [
+    "features.js"
    ]
   },
   "Go online for live questions": {
@@ -5875,11 +5885,6 @@
     "organize.js"
    ]
   },
-  "Reopening the overlay refreshes Today, recent copies and the current window. Locking Capy clears private previews.": {
-   "where": [
-    "features.js"
-   ]
-  },
   "Replace client key": {
    "where": [
     "shieldclient.js"
@@ -6455,11 +6460,15 @@
   },
   "Search": {
    "where": [
-    "features.js",
     "index.html"
    ]
   },
   "Search again or choose All clips.": {
+   "where": [
+    "features.js"
+   ]
+  },
+  "Search and tips": {
    "where": [
     "features.js"
    ]
@@ -7267,6 +7276,11 @@
     "overlay-home.js"
    ]
   },
+  "Suggested questions match the window you have open, including Windows apps, email and spreadsheets.": {
+   "where": [
+    "features.js"
+   ]
+  },
   "Summarize": {
    "where": [
     "hub.js"
@@ -7291,7 +7305,8 @@
   },
   "Summarize this spreadsheet": {
    "where": [
-    "first-run.js"
+    "first-run.js",
+    "overlay-home.js"
    ]
   },
   "Summarize this thread": {
@@ -7373,7 +7388,6 @@
   },
   "Temporary chat": {
    "where": [
-    "features.js",
     "hub.js"
    ]
   },
@@ -7507,6 +7521,11 @@
     "capyshield.js"
    ]
   },
+  "The morning briefing waits until you have finished setting up.": {
+   "where": [
+    "features.js"
+   ]
+  },
   "The next copy will be skipped.": {
    "where": [
     "features.js"
@@ -7520,11 +7539,6 @@
   "The request failed.": {
    "where": [
     "hub.js"
-   ]
-  },
-  "The search shortcut now focuses Meeting notes, Snippets and Plugins. Website suggestions are back in Screen history and Settings.": {
-   "where": [
-    "features.js"
    ]
   },
   "The self-improvement record includes your questions, so it's locked.": {
@@ -7641,6 +7655,11 @@
   "Tip: right-click files in Finder, or shake while dragging to park them on the drop shelf.": {
    "where": [
     "filefix.js"
+   ]
+  },
+  "Tips use the right names for your computer, such as Finder on a Mac and File Explorer on Windows.": {
+   "where": [
+    "features.js"
    ]
   },
   "Title Case": {
@@ -8363,7 +8382,8 @@
   },
   "What stands out in this table?": {
    "where": [
-    "first-run.js"
+    "first-run.js",
+    "overlay-home.js"
    ]
   },
   "What to add": {
@@ -8456,6 +8476,11 @@
     "settings.js"
    ]
   },
+  "While the chat model downloads, Ask Capy shows its progress and questions Capy can already answer.": {
+   "where": [
+    "features.js"
+   ]
+  },
   "Why it was allowed": {
    "where": [
     "settings.js"
@@ -8499,11 +8524,6 @@
   "Window source": {
    "where": [
     "hub-conversation.js"
-   ]
-  },
-  "Window suggestions disappear when you start a temporary chat.": {
-   "where": [
-    "features.js"
    ]
   },
   "Window switcher": {

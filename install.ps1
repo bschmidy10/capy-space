@@ -36,7 +36,8 @@ function Get-Size([string]$url) {
 }
 function Get-File([string]$url, [string]$dest, [string]$label) {
     $mb = Get-Size $url
-    if (-not (Ask "Download $label ($mb MB) from $url ?")) { "  skipped $label"; return $false }
+    if (-not (Ask "Download $label ($mb MB) from $url ?")) { Write-Host "  skipped $label"; return $false }  # (not output: it would make the answer true)
+    Write-Host "  downloading $label ($mb MB)…"
     curl.exe -L --fail -s -S -A 'capy-installer' -o "$dest.part" $url
     if ($LASTEXITCODE) { throw "download failed: $url" }
     Move-Item "$dest.part" $dest -Force
@@ -134,10 +135,14 @@ if (-not $sysPy) { throw "Python 3.11 is required: winget install Python.Python.
 & (Join-Path $Root 'myrecall.ps1') stop 2>$null | Out-Null
 if ($Clean -and (Test-Path $Venv)) { "Removing old environment…"; Remove-Item $Venv -Recurse -Force }
 if (-not (Test-Path $Py)) { "Creating environment…"; & $sysPy -m venv $Venv }
+if (-not (Test-Path $Py)) { throw "Python couldn't create the environment in $Venv." }
 "Installing packages (this can take a few minutes)…"
 & $Py -m pip install -q --upgrade pip
 & $Py -m pip install -q -r (Join-Path $Root 'requirements.txt')
-if ($Arch -eq 'arm64') { & $Py -m pip install -q --no-deps tokenizers }  # its optional dependency (pyyaml) has no ARM64 wheel
+if ($LASTEXITCODE) { throw "Python packages didn't install. Check your connection." }
+if ($Arch -eq 'arm64') { & $Py -m pip install -q --no-deps tokenizers  # its optional dependency (pyyaml) has no ARM64 wheel
+    if ($LASTEXITCODE) { throw "Python packages didn't install. Check your connection." }
+}
 
 New-Item -ItemType Directory -Force $Bin, $Models | Out-Null
 if (-not (Test-Path (Join-Path $Bin 'llama-server.exe')) -or (-not $Snapdragon -and -not (Test-Path (Join-Path $Bin 'llama-vulkan\llama-server.exe')))) {
@@ -240,6 +245,7 @@ if (-not $NoOptional -and -not ((Test-Path $PhotoModel) -and (Test-Path $PhotoPr
 
 "Checking the app compiles…"
 & $Py -m py_compile (Get-ChildItem (Join-Path $Root 'app') -Filter *.py).FullName
+if ($LASTEXITCODE) { throw "Capy's code doesn't run with this Python. Run setup again with -Clean." }
 if (-not $NoRegister) {
     & (Join-Path $Root 'myrecall.ps1') shortcuts-migrate
     & (Join-Path $Root 'myrecall.ps1') autostart-on

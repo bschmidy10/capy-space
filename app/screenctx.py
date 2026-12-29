@@ -31,7 +31,7 @@ SCREEN_RE = re.compile(
     r"(?:this|that|the current|the open) (?:page|tab|window|website|site|email|e-mail|mail|message|doc|document|article|error|"
     r"warning|code|function|script|chart|graph|table|picture|image|photo|screenshot|spreadsheet|sheet|form|pdf|text|paragraph|"
     r"thread|chat|conversation|post|tweet|review|recipe|slide|presentation|invoice|receipt|list|dialog|popup|pop-up|"
-    r"notification|bug|stack ?trace|log|output|result|results|question|problem|equation|word|sentence|letter|contract))\b", re.I)
+    r"notification|bug|stack ?trace|log|output|result|results|question|problem|equation|word|sentence|letter|contract|report|file|statement|agreement|lease|resume))\b", re.I)
 DEICTIC = re.compile(r"^\s*(?:hey,?\s+)?(?:capy(?: space)?,?\s+)?(?:can you |could you |please )?(?:what(?:'s| is| does| are| do)|explain|summari[sz]e|"
                      r"translate|rewrite|reply|respond|answer|fix|debug|proofread|check|read|tl;?dr|is (?:this|that)|how do i|"
                      r"help me with|what should i (?:say|reply|do))\b.*\b(?:this|that|it|these|those|here)\b", re.I)
