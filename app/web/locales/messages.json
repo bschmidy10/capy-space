@@ -93,6 +93,11 @@
     "work-assist.js"
    ]
   },
+  "Add a web page above, or ask Capy from the page or window you have open.": {
+   "where": [
+    "alerts.js"
+   ]
+  },
   "Add app or website": {
    "where": [
     "settings.js"
@@ -195,6 +200,13 @@
   "AI: rewrite the text I copied": {
    "where": [
     "snippets.js"
+   ]
+  },
+  "Alerts": {
+   "where": [
+    "alerts.js",
+    "index.html",
+    "ui.js"
    ]
   },
   "All": {
@@ -1028,6 +1040,16 @@
   "Capy Space is locked. Unlock it to see this page.": {
    "where": [
     "organize.js"
+   ]
+  },
+  "Capy watches a web page or an open window and tells you once when something happens. In Ask Capy, say “tell me when this page changes” or “let me know when the export finishes”.": {
+   "where": [
+    "alerts.js"
+   ]
+  },
+  "Capy watches a web page or window and tells you when something happens.": {
+   "where": [
+    "index.html"
    ]
   },
   "Capy's memory is locked with the rest of your personal data.": {
@@ -2132,6 +2154,11 @@
     "features.js"
    ]
   },
+  "Couldn’t stop that alert. Try again.": {
+   "where": [
+    "alerts.js"
+   ]
+  },
   "Couldn’t stop the conversation. Try again.": {
    "where": [
     "features.js"
@@ -2623,6 +2650,11 @@
     "settings.js"
    ]
   },
+  "Earlier": {
+   "where": [
+    "alerts.js"
+   ]
+  },
   "Edit": {
    "where": [
     "meetings.js"
@@ -2706,6 +2738,16 @@
   "End-of-day recap": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Ended after 30 days without happening": {
+   "where": [
+    "alerts.js"
+   ]
+  },
+  "Ended after a day without happening": {
+   "where": [
+    "alerts.js"
    ]
   },
   "Endpoint": {
@@ -3188,6 +3230,16 @@
     "workspace-tools.js"
    ]
   },
+  "Happened {time}": {
+   "where": [
+    "alerts.js"
+   ]
+  },
+  "Happened {time}: {found}": {
+   "where": [
+    "alerts.js"
+   ]
+  },
   "Harness": {
    "where": [
     "settings.js"
@@ -3571,6 +3623,11 @@
   "Last 24 hours": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Last checked {time}": {
+   "where": [
+    "alerts.js"
    ]
   },
   "Last day": {
@@ -4556,6 +4613,11 @@
     "organize.js"
    ]
   },
+  "Nothing to watch yet": {
+   "where": [
+    "alerts.js"
+   ]
+  },
   "Nothing yet. Try telling Capy “remember that I prefer metric units” or “my team is the Lakers”.": {
    "where": [
     "settings.js"
@@ -4691,6 +4753,7 @@
   },
   "Open": {
    "where": [
+    "alerts.js",
     "app.js",
     "hub-routing.js",
     "settings.js",
@@ -4849,6 +4912,11 @@
    "where": [
     "hub-conversation.js",
     "hub-routing.js"
+   ]
+  },
+  "Open {title}": {
+   "where": [
+    "alerts.js"
    ]
   },
   "Opened {name}.": {
@@ -5032,6 +5100,11 @@
   "Paused for energy saver": {
    "where": [
     "app-status.js"
+   ]
+  },
+  "Paused while Capy Shield is on": {
+   "where": [
+    "alerts.js"
    ]
   },
   "Pauses screen history, indexing and photo descriptions, and answers with the smaller model if it's installed. Automatic turns it on with macOS Low Power Mode or a low battery.": {
@@ -5615,6 +5688,11 @@
     "meetings.js"
    ]
   },
+  "Reading the page…": {
+   "where": [
+    "alerts.js"
+   ]
+  },
   "Reading the selected item…": {
    "where": [
     "hub.js"
@@ -5770,6 +5848,7 @@
   },
   "Remove": {
    "where": [
+    "alerts.js",
     "hub-conversation.js",
     "hub.js",
     "organize.js",
@@ -5848,9 +5927,19 @@
     "organize.js"
    ]
   },
+  "Remove {title}": {
+   "where": [
+    "alerts.js"
+   ]
+  },
   "Removed the reviewed items.": {
    "where": [
     "app-status.js"
+   ]
+  },
+  "Removed.": {
+   "where": [
+    "alerts.js"
    ]
   },
   "Rename": {
@@ -6674,6 +6763,11 @@
     "overlay-home.js"
    ]
   },
+  "See all alerts": {
+   "where": [
+    "alerts.js"
+   ]
+  },
   "See how much time you spent in each app and website this week.": {
    "where": [
     "index.html"
@@ -7163,6 +7257,11 @@
     "meetings.js"
    ]
   },
+  "Start watching": {
+   "where": [
+    "alerts.js"
+   ]
+  },
   "Starting…": {
    "where": [
     "features.js"
@@ -7180,6 +7279,7 @@
   },
   "Stop": {
    "where": [
+    "alerts.js",
     "features.js",
     "filefix.js",
     "hub-voice.js",
@@ -7216,13 +7316,24 @@
     "index.html"
    ]
   },
+  "Stop watching {title}": {
+   "where": [
+    "alerts.js"
+   ]
+  },
   "Stop when the call ends": {
    "where": [
     "settings.js"
    ]
   },
+  "Stopped {time}": {
+   "where": [
+    "alerts.js"
+   ]
+  },
   "Stopped.": {
    "where": [
+    "alerts.js",
     "filefix.js"
    ]
   },
@@ -7381,6 +7492,16 @@
     "settings.js"
    ]
   },
+  "Tell me when": {
+   "where": [
+    "alerts.js"
+   ]
+  },
+  "Tell me when {condition}": {
+   "where": [
+    "alerts.js"
+   ]
+  },
   "Tell speakers apart": {
    "where": [
     "settings.js"
@@ -7536,6 +7657,11 @@
     "settings.js"
    ]
   },
+  "the price drops below $200 (or leave empty for any change)": {
+   "where": [
+    "alerts.js"
+   ]
+  },
   "The request failed.": {
    "where": [
     "hub.js"
@@ -7560,6 +7686,11 @@
   "The tool catalog is unavailable.": {
    "where": [
     "toolsview.js"
+   ]
+  },
+  "The window closed {time}, before this happened": {
+   "where": [
+    "alerts.js"
    ]
   },
   "Theme": {
@@ -8230,6 +8361,11 @@
     "hub-voice.js"
    ]
   },
+  "Waiting for that window to be visible again": {
+   "where": [
+    "alerts.js"
+   ]
+  },
   "Waiting for your yes or no…": {
    "where": [
     "features.js"
@@ -8238,6 +8374,26 @@
   "Walk through the main features.": {
    "where": [
     "index.html"
+   ]
+  },
+  "Watch again": {
+   "where": [
+    "alerts.js"
+   ]
+  },
+  "Watch {title} again": {
+   "where": [
+    "alerts.js"
+   ]
+  },
+  "Watching": {
+   "where": [
+    "alerts.js"
+   ]
+  },
+  "Watching {title}.": {
+   "where": [
+    "alerts.js"
    ]
   },
   "Weather temperature and wind": {
@@ -8277,6 +8433,7 @@
   },
   "Web page": {
    "where": [
+    "alerts.js",
     "hub.js"
    ]
   },
@@ -8791,6 +8948,11 @@
   "{n} kept their names: fix the names marked in the preview and try again.": {
    "where": [
     "filefix.js"
+   ]
+  },
+  "{price} now": {
+   "where": [
+    "alerts.js"
    ]
   },
   "{p}% smaller": {

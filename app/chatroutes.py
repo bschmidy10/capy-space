@@ -85,7 +85,11 @@ def post(h, c, u, body, env, app):
         deep = bool(body.get("deep")) or bool(app.DEEP_WORDS.search(q))
         events = body.get("events") is True
         help_text = "" if fpath or image else capyguide.local_answer(q, env.cfg)
-        kind = "file" if fpath else "vision" if image else "chat" if help_text else app.quick_route(q, prev, env.cfg.get("web_auto", True))
+        alert = None
+        if not fpath and not image and not help_text:
+            import alerts
+            alert = alerts.parse(q)  # "tell me when…" goes to the chat branch, whatever words follow
+        kind = "file" if fpath else "vision" if image else "chat" if help_text or alert else app.quick_route(q, prev, env.cfg.get("web_auto", True))
         if kind in ("file", "files", "recall", "meeting") and app.LOCK.locked(env.cfg):
             return h._json({"locked": True, "kind": kind}, 423)
         recall_grant = env.utilities["grant_id"]() if kind == "recall" else None
@@ -178,7 +182,11 @@ def post(h, c, u, body, env, app):
                         if info.get("sources"):
                             write("\n\nSources: " + " · ".join(s["site"] for s in info["sources"][:5]))
             else:
-                mc = app.memory_command(env.cfg, q)
+                started = None
+                if alert:
+                    import alertroutes
+                    started = alertroutes.from_chat(q, env, app, use_current=True)
+                mc = started or app.memory_command(env.cfg, q)
                 import briefing
                 if mc:
                     write(mc["reply"])
@@ -284,6 +292,14 @@ def post(h, c, u, body, env, app):
                 return
             selected_source = body.get("window_source")
             hint = body.get("window_hint")
+            if q and not has_image:  # "tell me when this page changes", "let me know when the export finishes"
+                import alertroutes
+                started = alertroutes.from_chat(q, env, app, hint=hint, source=selected_source)
+                if started:
+                    mc = {"alert": True}  # (not something to learn from)
+                    emit({"alert": started.get("alert")})
+                    write(started["reply"])
+                    return
             if (selected_source is None and hint is not None and q and not has_image
                     and __import__("screenctx").is_screen_question(q, body.get("fresh") is True)):
                 # The composer's context chip: a question about the screen goes with the window the chip shows.

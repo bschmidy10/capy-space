@@ -25,7 +25,7 @@ SOCKET = ROOT / "data" / "overlay.sock"
 BUNDLE_ID = "io.github.bschmidy10.capyspace"
 EDGE = None  # no Edge app window on a Mac: "open as a window" uses the default browser
 VIEWS = {"home", "prefs", "meetings", "files", "clipboard", "tools", "agent", "capyplugins", "capyshield", "capysend",
-         "capyfind", "snippets", "filefix"}
+         "capyfind", "snippets", "filefix", "alerts"}
 
 
 def _send(cmd: str) -> bool:
@@ -42,7 +42,7 @@ def _send(cmd: str) -> bool:
 
 
 def notify_activity(kind):
-    if kind in ("promise-found", "recap-ready"):
+    if kind in ("promise-found", "recap-ready", "alert-ready"):
         return _send(kind)
     return False
 

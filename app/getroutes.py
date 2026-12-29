@@ -111,6 +111,9 @@ def get(h, c, u, qs, env, app):
             routed = organizeroutes.get(h, u, qs, env, app)
             if routed is not organizeroutes.NOT_HANDLED:
                 return routed
+        if u.path == "/api/alerts":  # "tell me when…"
+            import alertroutes
+            return alertroutes.get(h, u, env, app)
         if u.path == "/api/promises":  # "I'll send the deck Friday": promises from meetings and the screen
             import promiseroutes
             return promiseroutes.get(h, u, env, app)
@@ -387,7 +390,7 @@ def get(h, c, u, qs, env, app):
         if u.path in ("/app.js", "/app-images.js", "/app-status.js", "/settings.js", "/hub.js", "/hub-voice.js",
                      "/hub-conversation.js", "/hub-web.js", "/hub-routing.js", "/meetings.js", "/i18n.js", "/translations.js",
                      "/ui.js", "/features.js", "/toolsview.js", "/devicechecks.js", "/snippets.js", "/keepawake.js",
-                     "/appcleaner.js", "/toolbox.js", "/timespent.js", "/recentlydeleted.js", "/organize.js", "/markdown.js", "/workspace-tools.js", "/work-assist.js", "/home-layout.js", "/overlay-home.js", "/chat-history.js", "/keyboard.js", "/first-run.js") or u.path in capyutilities.ASSETS:
+                     "/appcleaner.js", "/toolbox.js", "/timespent.js", "/recentlydeleted.js", "/organize.js", "/alerts.js", "/markdown.js", "/workspace-tools.js", "/work-assist.js", "/home-layout.js", "/overlay-home.js", "/chat-history.js", "/keyboard.js", "/first-run.js") or u.path in capyutilities.ASSETS:
             return h._send(200, (app.WEB_DIR / u.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
         if u.path in ("/icon-192.png", "/favicon-32.png", "/favicon.ico"):
             p = app.WEB_DIR / ("favicon-32.png" if u.path == "/favicon.ico" else u.path[1:])

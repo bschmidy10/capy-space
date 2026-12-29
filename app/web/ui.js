@@ -88,6 +88,7 @@ const ICON_PATHS = {
   chevron: '<path d="m7 10 5 5 5-5"/>',
   copy: '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.2"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/>',
   popout: '<rect x="3.5" y="6" width="14.5" height="14.5" rx="2.2"/><path d="M13.5 3.5h7v7M20.5 3.5l-8 8"/>',
+  alerts: '<path d="M6 9a6 6 0 0 1 12 0c0 6.5 2.5 8.5 2.5 8.5h-17S6 15.5 6 9z"/><path d="M10.2 20.5a2 2 0 0 0 3.6 0"/>',
   bell: '<path d="M6 9a6 6 0 0 1 12 0c0 6.5 2.5 8.5 2.5 8.5h-17S6 15.5 6 9z"/><path d="M10.2 20.5a2 2 0 0 0 3.6 0"/>',
   note: '<path d="M14.5 3.5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14.5 3.5V9H20M8 13h8M8 16.5h5"/>',
 };
@@ -345,7 +346,7 @@ const workspaceNames = {
   capysend:T("Capy Send"), filefix:T("Quick file fixes"),
   recall:T("Ask about history"), settings:T("Device settings"), whatsnew:T("What's new"),
   keepawake:T("Keep awake"), appcleaner:T("Uninstall apps"), timespent:T("Where my time went"),
-  projects:T("Projects"), people:T("People"), recap:T("Day in review"),
+  projects:T("Projects"), people:T("People"), recap:T("Day in review"), alerts:T("Alerts"),
   keepawake:T("Keep awake"), appcleaner:T("Uninstall apps"), timespent:T("Where my time went"), recentlydeleted:T("Recently deleted"),
 };
 const otherDestinationNames = {context:T("Ask about a window"), clicktodo:T("Click to Do"), report:T("Report a problem")};
@@ -723,7 +724,7 @@ function openShellDestination(id, state = null) {
     whatsnew: () => showWhatsNew(),
     tools: () => showTools(), timeline: () => state?.selected ? timeline(false, state.selected) : openTile("timeline"), recall: () => openTile("recall"), askfiles: () => openTile("askfiles"),
     files: () => openCapyUtility("files", state?.query || ""), meetings: () => showMeetings(state?.query || ""), clicktodo: () => openTile("clicktodo"),
-    projects: () => showProjects(), people: () => showPeople(), recap: () => showRecap(""),
+    projects: () => showProjects(), people: () => showPeople(), recap: () => showRecap(""), alerts: () => showAlerts(),
     keepawake: () => showKeepAwake(), appcleaner: () => showAppCleaner(), timespent: () => showTimeSpent(""), recentlydeleted: () => showRecentlyDeleted(""),
     captions: () => openTile("captions"), settings: () => openTile("settings"),
     capyplugins: () => openTile("capyplugins"), capysend: () => openTile("capysend"), capyfind: () => openTile("capyfind"), capyshield: () => openTile("capyshield"),

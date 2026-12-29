@@ -8,7 +8,7 @@ import test_capyplugins_ui as browser_fixture
 
 
 WEB = Path(__file__).resolve().parents[1] / "app" / "web"
-VIEWS = ("home", "timeline", "files", "clipboard", "tools", "meetings", "prefs", "capyplugins", "capyshield", "capysend")
+VIEWS = ("home", "timeline", "files", "clipboard", "tools", "meetings", "prefs", "capyplugins", "capyshield", "capysend", "alerts")
 
 DRIVER = r"""
 const assert = require("node:assert/strict");
@@ -75,7 +75,7 @@ function stop() {
             return Response.json({ui_version:1, platform:"windows", lock:{locked:false, method:"Windows Hello"}, shield,
                                   frames:0, power:{}});
           const replies = {"/api/shield/status":shield, "/api/rewind":{frames:[]}, "/api/hub/inbox":[],
-            "/api/hub/prefs":{briefing_auto:false}, "/api/meetings":[], "/api/create/recent":[], "/api/clips":[],
+            "/api/hub/prefs":{briefing_auto:false}, "/api/alerts":{alerts:[], max:20}, "/api/meetings":[], "/api/create/recent":[], "/api/clips":[],
             "/api/create/info":{engines:{best:true}, fast_supported:false},
             "/api/utilities/plugins/status":{plugins:[], local_plugins:[], providers:[], protection:shield}};
           return Response.json(replies[pathname] || {});
