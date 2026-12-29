@@ -325,6 +325,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             postActivity("Capy noticed something you promised to do. Ask “what did I promise?” to add it to Reminders.",
                          view: "home")
         case .recapReady: postActivity("Your day in review is ready.", view: "recap")
+        case .alertReady:
+            let plain = "Something you asked Capy to watch for just happened."
+            guard let client else { postActivity(plain, view: "alerts", unique: true); break }
+            client.call("/api/alerts/notice", body: [:]) { [weak self] reply in  // no words while Capy is locked
+                self?.postActivity((reply?["text"] as? String) ?? plain, view: "alerts", unique: true)
+            }
         case .clickToDo: openClickToDo()
         case .dropShelf: dropShelf?.toggle()
         case .screenshot: takeScreenshot()
@@ -390,7 +396,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                                            withCompletionHandler completionHandler: @escaping () -> Void) {
         let view = response.notification.request.content.userInfo["view"] as? String
         DispatchQueue.main.async { [weak self] in
-            if let view, ["home", "meetings", "recap"].contains(view) { self?.overlay?.show(view: view) }
+            if let view, ["home", "meetings", "recap", "alerts"].contains(view) { self?.overlay?.show(view: view) }
             completionHandler()
         }
     }

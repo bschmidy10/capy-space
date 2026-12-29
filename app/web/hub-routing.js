@@ -42,6 +42,9 @@ const BRIEF_RE = /^\s*(?:hey,?\s+)?(?:capy,?\s+)?(good morning|morning|gm|brief 
 // "what did I promise?" (the same words as promises.ASK_RE on the server)
 const PROMISE_RE = /^\s*(?:hey,?\s+)?(?:capy,?\s+)?(?:what (?:did|have) i (?:promise|commit(?:ted)? to|say i'?d do|agree(?:d)? to do)|(?:show |list )?(?:me )?my (?:promises|commitments|open promises)|promises|what do i owe (?:people|anyone|everyone))\b/i;
 
+// "Tell me when…": Capy decides on the server (alerts.parse) whether it's something to watch or an ordinary question.
+const ALERT_RE = /^\s*(?:(?:hey|ok|okay)[, ]+)?(?:capy[, ]+)?(?:please\s+)?(?:(?:can|could|will|would) you\s+)?(?:please\s+)?(?:(?:tell|notify|alert|ping|remind|warn) me (?:when|once|as soon as|if)|let me know (?:when|once|as soon as|if)|(?:watch|monitor|keep an eye on) (?:this|the|https?:|\S+\.\w))\b/i;
+
 // With a window in the composer's chip, "summarize this document" and "what's on my screen?" mean that window.
 const SHOWN_WINDOW = /\b(this|the current|the open) (window|page|tab|site|website|article|document|doc|pdf|file|report|letter|contract|lease|agreement|resume|invoice|receipt|statement|spreadsheet|sheet|presentation|slides?|form|email|message|thread|conversation|chat|code|error|text)\b|\bon (my|the) screen(?! (yesterday|earlier|before|last|this|when))\b/i;
 const SHOWN_NOT = /\b(yesterday|earlier|ago|last (night|week|month|time)|this (morning|week|month)|did i|was|were|rename|delete|move|find|open the)\b/i;
@@ -54,6 +57,7 @@ function route(q, priorWeb) {
   if (!/\b(?:my|mine|our|i|we|clipboard|screen|inbox|meetings?|attached|selected|private)\b/.test(s) &&
       (/^(?:(?:hey[, ]+)?capy[, ]+)?(?:(?:can|could|would|will) you )?(?:please )?(?:search (?:the )?(?:web|internet|online)|web search|look (?:it |this |that )?up|check (?:the )?(?:web|internet)|google|browse (?:the )?(?:web|internet)|find (?:on the web|online))\b/.test(s.trim()) ||
        /\b(?:stock|shares?|trading at|exchange rate|headlines?|service status|outages?|(?:latest|current|newest|new) (?:version|release|release notes|prices?|specs?))\b/.test(s))) return "chat";
+  if (ALERT_RE.test(s)) return "chat";
   const meet = meetingRoute(s);
   if (meet) return meet;
   // a question about documents ("…according to the release notes?") beats a setting word like "uninstall"
@@ -201,7 +205,7 @@ async function doChat(msg) {
       if (!line.trim()) continue;
       let ev; try { ev = JSON.parse(line); } catch { throw new Error(T("Capy returned an incomplete reply. Try again.")); }
       if (ev.auto_deep) { msg.via = T("Deep think · automatic"); paint(); }
-      if (ev.private_context || ev.screen || ev.briefing || ev.memory || ev.promises) msg.privateContext = true;
+      if (ev.private_context || ev.screen || ev.briefing || ev.memory || ev.promises || ev.alert) msg.privateContext = true;
       if (ev.web) {  // the live data is here: show the cards right away, the AI's sentence follows
         msg.web = ev.web;
         const w = ev.web, n = (w.sources || []).length;
@@ -241,6 +245,11 @@ async function doChat(msg) {
         paint();
       } else if (ev.promises) {  // "what did I promise?": the list, each with Add to Reminders / To Do
         msg.promises = ev.promises;
+        msg.via = "";
+        msg.html = null;
+        paint();
+      } else if ("alert" in ev) {  // "tell me when…": what Capy is watching now, with Stop (null: it said why not)
+        msg.alert = ev.alert;
         msg.via = "";
         msg.html = null;
         paint();
@@ -501,4 +510,4 @@ else if (_view === "meetings") window.addEventListener("DOMContentLoaded", () =>
 else if (_view === "clipboard") window.addEventListener("DOMContentLoaded", () => showClipboard());
 else if (_view === "snippets") window.addEventListener("DOMContentLoaded", () => showSnippets());  // snippets.js loads after this file
 else if (_view === "keepawake" || _view === "appcleaner") window.addEventListener("DOMContentLoaded", () => openShellDestination(_view));
-else if (["projects", "people", "recap"].includes(_view)) window.addEventListener("DOMContentLoaded", () => openShellDestination(_view));  // organize.js loads after this file
+else if (["projects", "people", "recap", "alerts"].includes(_view)) window.addEventListener("DOMContentLoaded", () => openShellDestination(_view));  // organize.js loads after this file

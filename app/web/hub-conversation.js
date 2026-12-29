@@ -605,7 +605,7 @@ function syncNextSteps(message, row) {
   if (!next) return;
   loadNextStepTargets();
   const targets = nextStepTargets || {};
-  const ready = !message.pending && !message.error && !!message.content?.trim() && !message.briefing;
+  const ready = !message.pending && !message.error && !!message.content?.trim() && !message.briefing && !message.alert;
   next.hidden = !ready;
   const step = name => next.querySelector(`[data-answer-action="${name}"]`);
   step("remind").hidden = !targets.reminders || hub.temporary;
@@ -840,6 +840,7 @@ function aiBody(m) {
     ${x.undone ? "" : `<button type="button" data-memundo="${esc(x.id)}">${TH("Undo")}</button>`}</div>`).join("");
   if (m.briefing) return briefingCard(m.briefing, text) + mem + (m.via || fb ? `<div class="via">${esc(m.via || "")}${fb}</div>` : "");
   if (m.promises) return text + promiseCard(m.promises.items, m.promises.target, "") + mem;
+  if (m.alert) return text + alertCard(m.alert) + mem;
   const see = m.screen ? `<div class="seechip">${m.screen.thumb ? `<img src="${m.screen.thumb}" alt="">` : ""}<span>${TH("Window source")}
     <b>${esc((m.screen.title || "").slice(0, 70))}</b><i>${esc((m.screen.app || "").replace(/\.exe$/i, ""))}</i></span></div>` : "";
   const cards = m.pending ? "" : sourceCards(m.evidence);

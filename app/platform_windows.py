@@ -70,6 +70,20 @@ class WindowsCapture(cp.ScreenCapture):
         hwnd = _user32.GetForegroundWindow()
         if not hwnd or _user32.IsIconic(hwnd):
             return None
+        return self._describe(hwnd)
+
+    def window_state(self, window_id):
+        if not _user32.IsWindow(window_id):
+            return None
+        if _user32.IsIconic(window_id) or not _user32.IsWindowVisible(window_id):
+            return "away"
+        front = self.foreground_window()
+        if front and front["app"].lower() == "lockapp.exe":
+            return "away"
+        return self._describe(window_id)
+
+    @staticmethod
+    def _describe(hwnd) -> dict:
         n = _user32.GetWindowTextLengthW(hwnd)
         buf = ctypes.create_unicode_buffer(n + 1)
         _user32.GetWindowTextW(hwnd, buf, n + 1)

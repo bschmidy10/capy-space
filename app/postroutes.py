@@ -20,6 +20,7 @@ import http.server
 import json
 import meetingroutes
 import moment
+import alertroutes
 import organizeroutes
 import promiseroutes
 import privacy_session
@@ -372,6 +373,9 @@ def post(h, c, u, env, app):
             return routed
         routed = promiseroutes.post(h, u, body, env, app)
         if routed is not promiseroutes.NOT_HANDLED:
+            return routed
+        routed = alertroutes.post(h, u, body, env, app)
+        if routed is not alertroutes.NOT_HANDLED:
             return routed
         routed = organizeroutes.post(h, u, body, env, app)
         if routed is not organizeroutes.NOT_HANDLED:

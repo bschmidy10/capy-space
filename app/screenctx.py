@@ -138,6 +138,45 @@ def source_preview(cfg, excluded, *, grant=None):
     return {"app": window["app"], "title": _mask(window["title"])[:160], "source": _issue_source(window, grant)}
 
 
+def chosen_window(cfg, excluded, hint=None, source=None, *, grant=None):
+    """The window a request is about, checked: the one added to the question (source), or the one the context chip
+    named (hint) if it is still the window behind Capy. {"hwnd", "pid", "app", "title", "url"…} or None."""
+    if cfg.get("config_recovery_required") or not cfg.get("screen_aware", True):
+        return None
+    window = _window_for_use()
+    if not window or excluded(cfg, window, capture=True):
+        return None
+    if source is not None:
+        return window if _consume_source(source, window, grant) else None
+    if hint is not None and not (isinstance(hint, dict) and hint.get("app") == window["app"]
+                                 and hint.get("title") == _mask(window["title"])[:160]):
+        return None
+    return window
+
+
+_looks: dict = {}  # hwnd -> (small grey picture, lines): a window that looks the same isn't read again
+
+
+def window_lines(window, cfg, ocr_lines, current) -> list[str] | None:
+    """The text lines of a window being watched (alerts.py), or None when it can't be read now. Kept in memory only."""
+    import numpy as np
+    img = window_image(window["hwnd"])
+    if img is None or not current():
+        return None
+    small = np.asarray(img.convert("L").resize((160, 100)), dtype=np.int16)
+    last = _looks.get(window["hwnd"])
+    if last and np.array_equal(last[0], small):
+        return last[1]
+    read = _read(window, cfg, ocr_lines, current, img)
+    if isinstance(read, dict):
+        return None
+    lines = [line for line in (" ".join(x.split()) for x in read[1].splitlines()) if line][:600]
+    if len(_looks) >= 20:
+        _looks.clear()
+    _looks[window["hwnd"]] = (small, lines)
+    return lines
+
+
 def hinted_source(cfg, excluded, hint, *, grant=None):
     """A single-use ID for the window Ask Capy's context chip shows, or None.
 
@@ -255,10 +294,10 @@ def _mask(text: str) -> str:
     return text
 
 
-def _read(window, cfg: dict, ocr_lines, current):
+def _read(window, cfg: dict, ocr_lines, current, img=None):
     """Capture one window and read its text: (redacted image, text) or {"none": why}. current() rechecks the window."""
     changed = {"none": "The window changed or expired. Choose it again in Context & sources."}
-    img = window_image(window["hwnd"])
+    img = img or window_image(window["hwnd"])
     if img is None:
         return {"none": "Capy couldn’t capture that window. Check that it’s visible and try again."}
     if not current():

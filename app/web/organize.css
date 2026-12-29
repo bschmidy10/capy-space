@@ -72,6 +72,23 @@ button.org-row-main:hover { background: var(--hover); }
 .org-snippet { font-size: var(--type-label); color: var(--text2); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 .org-snippet mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 2px; }
 
+/* Alerts (alerts.js): what to watch in two labeled fields, then one row per page or window. */
+.alert-new { align-items: end; margin-bottom: 6px; }
+.alert-new label { flex: 1 1 260px; min-width: 0; display:grid; gap: 4px; font-size: var(--type-label); color: var(--muted); }
+.alert-new label input { flex: none; width: 100%; box-sizing: border-box; }
+.alerts .alert-status { min-height: 1.4em; margin: 0 0 14px; }
+.alert-row { gap: 10px; }
+.alert-row .org-actions { display:flex; gap: 6px; flex: none; }
+.alert-row .org-actions .btn { display: inline-flex; align-items: center; text-decoration: none; color: inherit; }
+.alert-mark { display:grid; place-items:center; flex: none; width: 32px; height: 32px; border-radius: 8px; background: var(--workspace-accent-bg); color: var(--capy-accent-ink); }
+.alert-mark .ico { width: 18px; height: 18px; }
+.alert-row .org-row-title { font-weight: 600; }
+.alert-row .alert-when, .alert-row .org-row-main .muted { white-space: normal; overflow-wrap: anywhere; }
+.msg.ai .alert-card { margin-top: 10px; }
+.msg.ai .alert-card .org-rows { margin: 0; padding: 0; }
+.alert-card .org-row { border-bottom: 0; margin: 0; }
+@media (max-width: 640px) { .alert-row { flex-wrap: wrap; } .alert-row .org-row-main { flex-basis: calc(100% - 52px); } .alert-row .org-actions { margin: 0 0 10px 50px; } }
+
 .person-head { gap: 14px; margin-bottom: 18px; }
 .person-head h1 { margin: 0; }
 .person-head p { margin: 2px 0 0; }

@@ -76,6 +76,11 @@ class ScreenCapture(ABC):
     def idle_seconds(self) -> float:
         """Seconds since the last keyboard or mouse input."""
 
+    def window_state(self, window_id) -> dict | str | None:
+        """One window by its hwnd, as foreground_window describes it; "away" while it can't be looked at (minimized, on
+        another desktop, screen locked); None once it has closed."""
+        return None
+
     def grab_window(self, window_id):
         """PIL RGB image of one window (foreground_window's hwnd), even if covered; None if unsupported or gone."""
         return None

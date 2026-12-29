@@ -206,6 +206,26 @@ class MacCapture(cp.ScreenCapture):
         return input_idle_seconds()
 
     @pooled
+    def window_state(self, window_id):
+        import AppKit
+        import Quartz
+
+        if not _login_session()[1]:
+            return "away"
+        found = [w for w in Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionIncludingWindow, int(window_id)) or []
+                 if int(w.get("kCGWindowNumber", 0)) == int(window_id)]
+        if not found:
+            return None
+        if not found[0].get("kCGWindowIsOnscreen"):
+            return "away"
+        pid = int(found[0].get("kCGWindowOwnerPID", 0))
+        app = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+        if app is None:
+            return None
+        return _front_window(pid, found, app.localizedName() or "",
+                             app.executableURL().path() if app.executableURL() else "", app.bundleIdentifier() or "")
+
+    @pooled
     def foreground_window(self):
         import AppKit
         import Quartz
