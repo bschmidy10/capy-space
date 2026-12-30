@@ -43,7 +43,7 @@ def _bing_url(u: str) -> str:
 
 
 def bing(q: str, n: int = 8) -> list[dict]:
-    page = web.fetch("https://www.bing.com/search", {"q": q, "setlang": "en", "cc": "US", "count": 15}, ttl=web._ttl("search", 600), as_json=False,
+    page = web.fetch("https://www.bing.com/search", {"q": q, "setlang": "en", "cc": "US", "count": 15}, ttl=600, as_json=False,
                  headers=web.BROWSER, timeout=4)
     out = []
     for blk in page.split('<li class="b_algo"')[1:]:
@@ -336,7 +336,7 @@ def _fast_search(q: str, brave_key: str, n_pages: int, t0: float) -> tuple[list[
     jobs = {"ia": web.POOL.submit(web.instant, q), "wiki": web.POOL.submit(web.wiki_pages, q, 2), "news": web.POOL.submit(web.news_results, q, 4)}
     prim = web.POOL.submit(web.brave, q, brave_key) if brave_key else web.POOL.submit(web.bing, q)
     try:
-        raw = prim.result(timeout=web._budget("engine_seconds", 1.4)) or []
+        raw = prim.result(timeout=1.4) or []
     except Exception as e:
         log.info("engine %s: %s", "brave" if brave_key else "bing", type(e).__name__)
         raw = []
@@ -344,7 +344,7 @@ def _fast_search(q: str, brave_key: str, n_pages: int, t0: float) -> tuple[list[
     reads = {}
     for r in [r for r in web_hits if not SKIP_SITES.search(r["url"])][:n_pages]:
         reads[web.POOL.submit(web.read, r["url"], 2.5, fresh=web._needs_fresh_page(q))] = r
-    done, _ = cf.wait(jobs.values(), timeout=max(0.15, web._budget("engine_seconds", 1.4) - (time.perf_counter() - t0)))
+    done, _ = cf.wait(jobs.values(), timeout=max(0.15, 1.4 - (time.perf_counter() - t0)))
     got = {k: (f.result() if f in done and not f.exception() else []) or [] for k, f in jobs.items()}
     ia = got["ia"] if isinstance(got["ia"], dict) else None
     wiki_hits = [r for r in got["wiki"] if web.relevant({"title": r["title"], "snippet": r["_page"]["text"][:3000]}, q)]
@@ -363,8 +363,8 @@ def gather(q: str, deep: bool = False, queries: list[str] | None = None, brave_k
     t0 = time.perf_counter()
     q = web.search_terms(q)
     queries = [web.search_terms(x) for x in queries] if queries else [q]
-    budget = web._budget("deep_seconds", 7.0) if deep else web._budget("fast_seconds", 1.9)
-    n_pages = int(web._budget("deep_pages", 8) if deep else web._budget("fast_pages", 3))
+    budget = 7.0 if deep else 1.9
+    n_pages = 8 if deep else 3
     results, seen, futs = [], set(), {}
     if not deep and len(queries) == 1:
         results, futs = web._fast_search(q, brave_key, n_pages, t0)
@@ -388,7 +388,7 @@ def gather(q: str, deep: bool = False, queries: list[str] | None = None, brave_k
                and not SKIP_SITES.search(r["url"])][:max(0, n_pages - len(futs))]
     futs.update({web.POOL.submit(web.read, r["url"], 2.5 if not deep else 6, fresh=web._needs_fresh_page(q)): r for r in to_read})
     pending = set(futs)
-    enough = int(web._budget("enough_pages", 2))
+    enough = 2
     got_pages = sum(1 for r in results if r.get("_page"))
     while pending:  # stop once a couple of good pages are in (fast path), or the budget runs out
         left = budget - (time.perf_counter() - t0)
@@ -408,12 +408,12 @@ def gather(q: str, deep: bool = False, queries: list[str] | None = None, brave_k
     sources = results[: (12 if deep else 6)]
     pages = [r["_page"] for r in sources if r.get("_page")]
     picks = web.passages(q, pages, k=14 if deep else 5, per_page=3 if deep else 2,
-                     rerank=deep or bool(web.spec().get("budget", {}).get("rerank_fast", 0)))
+                     rerank=deep)
     by_page: dict[int, list[str]] = {}
     for i, c in picks:
         by_page.setdefault(i, []).append(c)
     cited = []
-    cap = int(web._budget("deep_chars", 15000) if deep else web._budget("fast_chars", 5600))
+    cap = 15000 if deep else 5600
     page_ix = {id(p): n for n, p in enumerate(pages)}
     blocks = []
     for r in sources:

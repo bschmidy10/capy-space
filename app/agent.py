@@ -170,18 +170,7 @@ def _platform_prompt() -> str:
 
 
 def system_prompt() -> str:
-    """The agent's instructions plus any rules SIM learned for it (harness spec: prompt_rules.agent)."""
-    try:
-        import sim
-        rules = [r for r in (sim.harness().get("prompt_rules") or {}).get("agent", []) if isinstance(r, str)]
-    except Exception:
-        rules = []
-    return _platform_prompt() + ("\nLearned rules:\n" + "\n".join(f"- {r}" for r in rules[:12]) if rules else "")
-
-
-def plan_first_step(task: str, think) -> dict | None:
-    """What the agent would do first for a task - decided, never executed (SIM's safe 'Do it for me' tests)."""
-    return _parse(think(system_prompt(), [{"role": "user", "content": f"Task: {task}"}]))
+    return _platform_prompt()
 
 
 # Only single, concrete requests can earn a task receipt. An approved intermediate

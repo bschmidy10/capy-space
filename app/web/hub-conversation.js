@@ -831,18 +831,15 @@ function turnEnding(m) {
 function aiBody(m) {
   const body = m.html || (m.web ? citeLinks(mdLite(m.content || ""), m.web.sources) : mdLite(m.content || ""));
   const text = body + turnEnding(m);
-  const fb = m.trace && !m.html ? `<span class="fb">${m.fb
-    ? `<span role="status">${TH("Feedback saved")}</span><button type="button" data-fb="remove" data-tr="${esc(m.trace)}" title="${TH("Remove this feedback from Capy’s learning history")}">${TH("Remove feedback")}</button>`
-    : `<button type="button" data-fb="good" data-tr="${esc(m.trace)}">${TH("Helpful")}</button><button type="button" data-fb="bad" data-tr="${esc(m.trace)}">${TH("Not helpful")}</button>`}${m.fbError ? `<span role="status">${esc(m.fbError)}</span>` : ""}</span>` : "";
   const mem = (m.mem || []).map((x) => `<div class="memchip ${x.undone ? "undone" : ""}">${x.undone ? "Forgotten" : x.learned ? T("Saved to memory") : "Remembered"}: ${esc(x.text)}
     ${x.undone ? "" : `<button type="button" data-memundo="${esc(x.id)}">${TH("Undo")}</button>`}</div>`).join("");
-  if (m.briefing) return briefingCard(m.briefing, text) + mem + (m.via || fb ? `<div class="via">${esc(m.via || "")}${fb}</div>` : "");
+  if (m.briefing) return briefingCard(m.briefing, text) + mem + (m.via ? `<div class="via">${esc(m.via)}</div>` : "");
   if (m.alert) return text + alertCard(m.alert) + mem;
   const see = m.screen ? `<div class="seechip">${m.screen.thumb ? `<img src="${m.screen.thumb}" alt="">` : ""}<span>${TH("Window source")}
     <b>${esc((m.screen.title || "").slice(0, 70))}</b><i>${esc((m.screen.app || "").replace(/\.exe$/i, ""))}</i></span></div>` : "";
   const cards = m.pending ? "" : sourceCards(m.evidence);
   return see + (m.web ? webCards(m.web.cards) : "") + text + cards + (m.web ? webSources(m.web.sources) : "") + mem +
-    (m.via || fb ? `<div class="via">${esc(m.via || "")}${fb}</div>` : "");
+    (m.via ? `<div class="via">${esc(m.via)}</div>` : "");
 }
 
 // ---------------------------------------------------------------- source cards: what an answer drew on
@@ -978,30 +975,6 @@ document.addEventListener("click", async (e) => {  // undo a memory right from t
   catch (error) { b.disabled = false; return showActionError(b, error, T("Couldn’t undo. Try again.")); }
   hub.chat.forEach((m) => (m.mem || []).forEach((x) => { if (x.id === b.dataset.memundo) x.undone = true; }));
   renderConv();
-});
-
-document.addEventListener("click", async (e) => {  // 👍 / 👎 on an answer -> SIM's evidence
-  const b = e.target.closest("[data-fb]");
-  if (!b) return;
-  const m = hub.chat.find((x) => x.trace === b.dataset.tr);
-  if (!m) return;
-  const remove = b.dataset.fb === "remove";
-  if (remove && !confirm(T("Remove this answer and its feedback from Capy’s learning data?"))) return;
-  const good = b.dataset.fb === "good";
-  const note = remove || good ? "" : prompt(T("What was wrong with this answer? (optional)"));
-  if (note === null) return;
-  b.disabled = true;
-  try {
-    const r = remove ? await api("/api/sim/feedback/remove", {trace: m.trace})
-                     : await api("/api/sim/feedback", {trace: m.trace, good, note});
-    if (!r.ok) throw Error(r.error || T("The feedback change could not be saved."));
-    m.fbError = "";
-    if (remove) { m.trace = null; m.fb = null; }
-    else m.fb = good ? "good" : "bad";
-  } catch (e) {
-    m.fbError = e.message || String(e);
-  } finally { b.disabled = false; }
-  renderConv(m);
 });
 
 document.addEventListener("click", async event => {  // Copy on a code block in a reply

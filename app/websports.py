@@ -18,11 +18,11 @@ import shieldpolicy
 web = moduleparts.owner(__name__)
 log = logging.getLogger("web")
 __all__ = ["ESPN", "LEAGUES", "LEAGUE_WORDS", "SCORES_WORDS", "SOCCER", "SPORTY", "STAT_WORDS", "TEAM_LEAGUES",
-           "WEATHER_INTENTS", "_PH", "_closest", "_day_phrase", "_game", "_live_line", "_next_line", "_nm",
-           "_player_in", "_player_line", "_result_line", "_safe_search", "_sides", "_sports_answer", "_teams_lock",
+           "WEATHER_INTENTS", "_closest", "_day_phrase", "_game", "_live_line", "_next_line", "_nm",
+           "_player_in", "_player_line", "_result_line", "_sides", "_sports_answer", "_teams_lock",
            "_vs", "_when_phrase", "dated_score_evidence", "find_teams", "game_box", "game_facts", "game_line",
-           "kind_words", "live_games", "player_search", "render", "scoreboard", "sports", "sports_answer",
-           "sports_facts", "sports_intent", "scheduled_game", "team_games", "team_index", "team_info", "templated", "verified_score",
+           "live_games", "player_search", "scoreboard", "sports", "sports_answer",
+           "sports_facts", "sports_intent", "scheduled_game", "team_games", "team_index", "team_info", "verified_score",
            "weather_intent"]
 
 
@@ -95,42 +95,6 @@ def team_index() -> dict[str, list[dict]]:
         return idx
 
 
-def kind_words(kind: str) -> list[str]:
-    """Extra words SIM learned for a kind of question (harness spec: kind_words)."""
-    return list((web.spec().get("kind_words") or {}).get(kind, [])) + (web.spec().get("sports_context", []) if kind == "sports" else [])
-
-
-_PH = re.compile(r"\{([a-z_]+(?:\.[a-z_]+)?)\}")
-
-
-def render(tpl: str, facts: dict) -> str:
-    """SIM-written answer templates: {fact} placeholders; [optional parts] vanish when a fact inside is missing;
-    the whole template yields '' when a required fact is missing (then the next template or the model answers)."""
-    def seg(text):
-        miss = []
-
-        def rep(m):
-            v = facts.get(m.group(1))
-            if v is None or v == "":
-                miss.append(m.group(1))
-                return ""
-            return str(v)
-        out = _PH.sub(rep, text)
-        return None if miss else out
-    body = re.sub(r"\[([^\[\]]*)\]", lambda m: seg(m.group(1)) or "", tpl)
-    out = seg(body)
-    out = re.sub(r"\s+([.,;:])", r"\1", re.sub(r"\s{2,}", " ", out or "")).strip()
-    return out[:1].upper() + out[1:] if out else ""
-
-
-def templated(kind: str, intent: str, facts: dict) -> str:
-    for tpl in ((web.spec().get("answer_templates") or {}).get(kind) or {}).get(intent, []):
-        out = web.render(tpl, facts)
-        if out:
-            return out
-    return ""
-
-
 WEATHER_INTENTS = [
     {"name": "advice", "mode": "llm", "pattern": r"\b(should|need|wear|umbrella|jacket|coat|good (day|time)|can i|ok to|safe|walk|run|bike|golf|beach|plan)\b"},
     {"name": "tomorrow", "mode": "template", "pattern": r"\btomorrow\b"},
@@ -141,17 +105,10 @@ WEATHER_INTENTS = [
 
 def weather_intent(q: str) -> dict:
     s = q.lower()
-    for it in web.spec().get("weather_intents") or WEATHER_INTENTS:
-        if web._safe_search(it.get("pattern", "(?!)"), s):
+    for it in WEATHER_INTENTS:
+        if re.search(it["pattern"], s):
             return it
     return {"name": "now", "mode": "template"}
-
-
-def _safe_search(p: str, s: str) -> bool:
-    try:
-        return bool(re.search(p, s))
-    except re.error:
-        return False
 
 
 def find_teams(q: str) -> list[list[dict]]:
@@ -164,8 +121,7 @@ def find_teams(q: str) -> list[list[dict]]:
         if i < 0 or any(a <= i < b for a, b in used):
             continue
         multi = " " in alias
-        sporty = SPORTY.search(s) or re.search(r"\bhow (did|are|is|were)\b.*\b(do|doing|play|look)\b", s) or \
-            any(web._safe_search(p, s) for p in web.kind_words("sports"))  # words SIM learned mean "sports"
+        sporty = SPORTY.search(s) or re.search(r"\bhow (did|are|is|were)\b.*\b(do|doing|play|look)\b", s)
         if not multi and not sporty and not any(re.search(p, s) for p, _ in LEAGUE_WORDS):
             continue  # "heat", "magic", "thunder" ... only count as teams in a sports question
         if not sporty and all(alias == str(t.get("city") or "").lower() for t in idx[alias]):
@@ -214,7 +170,7 @@ def game_line(g: dict) -> str:
 def scoreboard(league: str, day: datetime | None = None) -> list[dict]:
     sport, lg, _ = LEAGUES[league]
     params = {"dates": day.strftime("%Y%m%d")} if day else None
-    j = web.fetch(f"{ESPN}/{sport}/{lg}/scoreboard", params, ttl=web._ttl("scoreboard", 20), timeout=4)
+    j = web.fetch(f"{ESPN}/{sport}/{lg}/scoreboard", params, ttl=20, timeout=4)
     return [web._game(e, league) for e in j.get("events", [])]
 
 
@@ -247,7 +203,7 @@ def team_games(team: dict) -> dict:
     """{'live'|'last'|'next': game} for one team: its season schedule plus today's live scoreboard."""
     sport, lg, _ = LEAGUES[team["league"]]
     url = f"{ESPN}/{sport}/{lg}/teams/{team['id']}/schedule"
-    ttl = web._ttl("schedule", 300)
+    ttl = 300
     futs = [web.POOL.submit(web.fetch, url, None, ttl, True, None, 4), web.POOL.submit(web.scoreboard, team["league"])]
     if sport == "soccer":
         futs.append(web.POOL.submit(web.fetch, url, {"fixture": "true"}, ttl, True, None, 4))
@@ -286,7 +242,7 @@ def team_games(team: dict) -> dict:
         out["next"] = nxt[0]
     home = [g for g in nxt if (g["home"] or {}).get("id") == team["id"]]
     if home and home[0]["id"] != out.get("next", {}).get("id"):
-        out["next_home"] = home[0]  # data for "when's the next home game" (how to answer it is the harness's call)
+        out["next_home"] = home[0]
     return out
 
 
@@ -329,15 +285,27 @@ STAT_WORDS = re.compile(r"\b(points?|pts|rebounds?|assists?|yards?|touchdowns?|t
                         r"stats|statline|stat line|box ?score|scored|score)\b")
 
 
+SPORTS_INTENTS = [
+    {"name": "player", "mode": "template",
+     "pattern": r"\bhow many (points|rebounds|assists|yards|touchdowns|tds|goals|saves|hits|home runs|strikeouts)\b|\b(stat ?line|box ?score)\b"},
+    {"name": "leaders", "mode": "template",
+     "pattern": r"\b(top scorer|leading scorer|who (scored the most|led)|led the|leaders?|best player|mvp)\b"},
+    {"name": "record", "mode": "template", "pattern": r"\b(record|standings?|how many (wins|losses)|win-loss)\b"},
+    {"name": "tv", "mode": "template", "pattern": r"\b(channel|tv|watch|stream(ing)?|broadcast|network)\b"},
+    {"name": "live", "mode": "template", "pattern": r"\b(right now|currently|live|halftime|at the half)\b|\bis .{1,30} (winning|losing)\b"},
+    {"name": "next", "mode": "template",
+     "pattern": r"\b(next|when (do|does|is|are)|schedule|upcoming|tomorrow|tonight|play next|start time|what time|kick ?off|tip ?off)\b"},
+    {"name": "score", "mode": "template", "pattern": r"\b(score|final)\b"},
+    {"name": "result", "mode": "template", "pattern": r"\b(win|won|beat|lose|lost|how did|result)\b"},
+]
+
+
 def sports_intent(q: str) -> dict:
-    """Which detail the question is about. The ordered list lives in the harness spec, so SIM can refine it."""
+    """Which detail the question is about: the first pattern that matches."""
     s = q.lower()
-    for it in web.spec().get("sports_intents", []):
-        try:
-            if re.search(it["pattern"], s):
-                return it
-        except re.error:
-            continue
+    for it in SPORTS_INTENTS:
+        if re.search(it["pattern"], s):
+            return it
     return {"name": "summary", "mode": "template"}
 
 
@@ -345,7 +313,7 @@ def team_info(team: dict) -> dict:
     """Season record and standing ('12-6', '2nd in Pacific Division')."""
     sport, lg, _ = LEAGUES[team["league"]]
     try:
-        j = web.fetch(f"{ESPN}/{sport}/{lg}/teams/{team['id']}", ttl=web._ttl("team", 600), timeout=4)["team"]
+        j = web.fetch(f"{ESPN}/{sport}/{lg}/teams/{team['id']}", ttl=600, timeout=4)["team"]
     except Exception:
         return {}
     items = (j.get("record") or {}).get("items") or []
@@ -358,7 +326,7 @@ def team_info(team: dict) -> dict:
 def game_box(league: str, game: dict) -> dict:
     """Leaders and every player's line for one game (ESPN game summary)."""
     sport, lg, _ = LEAGUES[league]
-    ttl = web._ttl("summary_live", 30) if game["state"] == "in" else web._ttl("summary_final", 3600)
+    ttl = 30 if game["state"] == "in" else 3600
     try:
         j = web.fetch(f"{ESPN}/{sport}/{lg}/summary", {"event": game["id"]}, ttl=ttl, timeout=5)
     except Exception:
@@ -468,7 +436,7 @@ def sports_answer(q: str, intent: dict, results: list, focus: dict | None, info:
 
 def _sports_answer(q: str, intent: dict, results: list, focus: dict | None, info: dict, box: dict, player: str | None) -> str:
     name = intent.get("name")
-    if intent.get("mode") == "llm" or not web.spec().get("instant", {}).get("sports", True):
+    if intent.get("mode") == "llm":
         return ""
     t, g = results[0]
     # yes/no only for "did they win?", not "who won?"
@@ -683,7 +651,7 @@ def sports(q: str) -> dict | None:
             if focus is None:
                 try:  # look through the season schedule for the most recent / next meeting
                     sport, lg, _ = LEAGUES[t["league"]]
-                    ev = web.fetch(f"{ESPN}/{sport}/{lg}/teams/{t['id']}/schedule", None, web._ttl("schedule", 300), True, None, 4)
+                    ev = web.fetch(f"{ESPN}/{sport}/{lg}/teams/{t['id']}/schedule", None, 300, True, None, 4)
                     meet = [web._game(e, t["league"]) for e in ev.get("events", [])]
                     meet = [x for x in meet if other in (str((x["home"] or {}).get("id")), str((x["away"] or {}).get("id")))]
                     past = [x for x in meet if x["state"] == "post"]
@@ -745,8 +713,8 @@ def sports(q: str) -> dict | None:
         return {"cards": [{"type": "scores", "title": " · ".join(tt["name"] for tt in picked), "games": uniq,
                            "live": {"league": uniq[0]["league"], "ids": [x["id"] for x in live]} if live else None}],
                 "text": "Live sports data (ESPN, fetched just now):\n" + "\n".join(lines),
-                "answer": "" if intent.get("mode") == "llm" or not web.spec().get("instant", {}).get("sports", True) else
-                (web.templated("sports", intent.get("name"), facts) or web.sports_answer(q, intent, results, focus, info, box, player)),
+                "answer": "" if intent.get("mode") == "llm" else
+                web.sports_answer(q, intent, results, focus, info, box, player),
                 "team": t if len(picked) == 1 else None,
                 "event": game if intent.get("name") in ("score", "result", "live") else None,
                 "intent": intent.get("name"), "facts": facts}

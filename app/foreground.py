@@ -1,4 +1,4 @@
-"""Process-local foreground work shared by the HTTP, voice and background SIM paths."""
+"""Process-local foreground work shared by the HTTP and voice paths."""
 from contextlib import contextmanager, nullcontext
 import threading
 import time

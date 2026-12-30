@@ -7,7 +7,6 @@ import capymem
 import clipprivacy
 import history
 import recentlydeleted
-import sim
 
 
 class Expired(ValueError):
@@ -34,8 +33,6 @@ def _items(c, start, end):
         "bin": tuple(c.execute("SELECT id FROM recently_deleted WHERE kind IN ('clip','moment') "
                                "AND item_ts BETWEEN ? AND ? ORDER BY id", (start, end))),
         "memories": collect(capymem, "updated", lambda r: r.get("source") == "learned"),
-        "traces": tuple(t["id"] for t in sim.traces(None) if isinstance(t, dict) and t.get("id")
-                        and isinstance(t.get("t"), (int, float)) and start <= t["t"] <= end),
     }
     history.check()
     return result
@@ -77,8 +74,6 @@ def confirm(c, app, token):
             kept = [r for r in data["items"] if (r["id"], r.get("updated")) not in removed]
             capymem.save({**data, "items": kept})
     history.check()
-    if items["traces"]:
-        sim.prune_traces(None, remove_ids=items["traces"])
     if any(_items(c, *bounds).values()):
         raise Expired()
     return {"ok": True}

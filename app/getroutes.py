@@ -117,12 +117,6 @@ def get(h, c, u, qs, env, app):
         if u.path == "/api/memory":  # Capy's memory (locked with the rest of your personal data)
             import capymem
             return h._json(capymem.public())
-        if u.path == "/api/sim/status":  # self-improvement: harness version, rounds, the SIM record, your reports
-            import sim
-            result = sim.status(env.cfg, {"locked": lambda: app.LOCK.locked(env.cfg)})
-            if app.LOCK.locked(env.cfg) or result.get("locked"):
-                return h._json({"locked": True, "error": "Capy Space is locked"}, 423)
-            return h._json(result)
         if u.path == "/api/web/live":  # live score cards refresh themselves with this
             import websearch
             qs = urllib.parse.parse_qs(u.query)

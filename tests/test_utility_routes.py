@@ -181,7 +181,6 @@ class TrustedEngine(unittest.TestCase):
             stack.enter_context(patch.object(mr, "npu_power_mode", return_value="burst"))
             stack.enter_context(patch.object(llmbackend, "choose", return_value="llamacpp"))
             stack.enter_context(patch.object(llmbackend, "command", return_value=([str(exe)], {})))
-            stack.enter_context(patch.object(llmbackend, "launch_files", return_value={}))
             popen = stack.enter_context(patch.object(mr.subprocess, "Popen", side_effect=launch))
             workers = [threading.Thread(target=request) for _ in range(2)]
             for worker in workers:

@@ -30,13 +30,7 @@ The WinForms overlay rendered a streamed reply in WebView2 on a private Windows 
 
 ## Recovery
 
-The baseline application is available at `refs/capy/baselines/pre-agent-m1`. The matching configuration checkpoint is `before-agent-milestones-20261128` in the installation’s user-protected release-point store. The local operator runbook checks source hashes and restores the application and protected preferences. Export and inspect it with:
-
-```powershell
-.\venv\Scripts\python.exe -I -B qualification\release_smoke.py --print-rollback
-```
-
-The isolated rehearsal starts a fresh process at each stage, exercises authenticated entry points, restores the original source and configuration, and reopens legacy SIM data. [Recovery rehearsal](results/rehearsal-m7.json)
+The baseline application is available at `refs/capy/baselines/pre-agent-m1`. The rehearsal and rollback scripts (`release_smoke.py`, `release_point.ps1`) covered self-improvement data and were removed with that feature. They remain in Git history. [Recovery rehearsal](results/rehearsal-m7.json)
 
 
 ## V3 qualification on 2026-11-28

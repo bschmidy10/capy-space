@@ -135,30 +135,6 @@ class Store:
 STORE = Store()
 
 
-def spec() -> dict:
-    """The tunable harness (intents, answer modes, prompt rules, cache times, budgets, routes) - improved by SIM (sim.py)."""
-    try:
-        import sim
-        return sim.harness()
-    except Exception:
-        log.exception("harness spec")
-        return {}
-
-
-def _ttl(key: str, default: float) -> float:
-    try:
-        return float((spec().get("ttl") or {}).get(key, default))
-    except (TypeError, ValueError):
-        return default
-
-
-def _budget(key: str, default: float) -> float:
-    try:
-        return float((spec().get("budget") or {}).get(key, default))
-    except (TypeError, ValueError):
-        return default
-
-
 def fetch(url: str, params: dict | None = None, ttl: float = 0, as_json: bool = True, headers: dict | None = None,
           timeout: float = 4.0, disk: bool = False):
     if publicweb.active():

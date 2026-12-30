@@ -1,4 +1,5 @@
 """Only synthetic text, fixture rows and throwaway storage. No system clipboard or live profile."""
+import os
 import sqlite3
 import sys
 import tempfile
@@ -69,6 +70,20 @@ class PrivacySessionTests(unittest.TestCase):
         with self.assertRaises(history.Locked), history.grant(lambda: None):
             self.fail()
 
+    def test_old_question_log_leaves_after_the_keep_time(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(app, "DATA", root))
+        log = root / "sim" / "traces.dat"
+        log.parent.mkdir()
+        log.write_bytes(b"sealed")
+        app.expire_question_log({"retention_days": 30})
+        self.assertTrue(log.exists())
+        old = time.time() - 31 * 86400
+        os.utime(log, (old, old))
+        app.expire_question_log({"retention_days": 30})
+        self.assertFalse(log.parent.exists())
+        app.expire_question_log({"retention_days": 30})
+
     def test_forget_is_scoped_to_the_reviewed_interval(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(app, "FRAMES", root))
@@ -90,11 +105,8 @@ class PrivacySessionTests(unittest.TestCase):
             data = {"items": rows}
             self.enterContext(patch.object(store, "load", return_value=data))
             self.enterContext(patch.object(store, "save", side_effect=data.update))
-        logs = [{"t": now-40, "id":"demo"}]
-        self.enterContext(patch.object(recent.sim, "traces", return_value=logs))
-        prune = self.enterContext(patch.object(recent.sim, "prune_traces", side_effect=lambda *a, **k: logs.clear()))
         plan = recent.preview(c)
-        self.assertEqual(plan["counts"], dict(moments=1, bin=0, copies=1, memories=1, traces=1))
+        self.assertEqual(plan["counts"], dict(moments=1, bin=0, copies=1, memories=1))
         with self.assertRaises(recent.Expired):
             recent.confirm(c, app, "unreviewed")
         clipstore.record(c, "text", "Later", None, now+5, "Fixture", "", bytes)
@@ -103,6 +115,5 @@ class PrivacySessionTests(unittest.TestCase):
         self.assertEqual(c.execute("SELECT count(*) FROM clips_fts WHERE clips_fts MATCH 'Recent'").fetchone()[0], 0)
         self.assertEqual(c.execute("SELECT count(*) FROM frames").fetchone()[0], 0)
         self.assertEqual([r["id"] for r in recent.capymem.load()["items"]], ["b"])
-        prune.assert_called_once_with(None, remove_ids=("demo",))
         with self.assertRaises(recent.Expired):
             recent.confirm(c, app, plan["token"])

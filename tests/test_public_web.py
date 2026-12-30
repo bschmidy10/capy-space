@@ -30,7 +30,6 @@ class PublicWebTests(unittest.TestCase):
         spec.loader.exec_module(w)
         self.addCleanup(w.STORE.c.close)
         self.addCleanup(w.POOL.shutdown)
-        self.enterContext(patch.object(w, "spec", return_value={}))
         self.enterContext(patch.object(w._S, "get", side_effect=AssertionError("Unprotected network")))
         self.enterContext(patch.object(w, "personalize", side_effect=AssertionError("Personal context")))
         self.cfg = {"shield_web": True, "web_home_city": "Private", "web_brave_key": "private"}

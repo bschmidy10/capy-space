@@ -1,13 +1,10 @@
 """Offline M6 scheduler and foreground request regressions, using a private loopback fixture."""
-from contextlib import closing, ExitStack, nullcontext, redirect_stderr, redirect_stdout
+from contextlib import closing, nullcontext
 import http.client
 from http.server import ThreadingHTTPServer
-import io
 import json
 import os
 from pathlib import Path
-import socket
-import sqlite3
 import sys
 import tempfile
 import threading
@@ -19,7 +16,7 @@ sys.path.insert(0, str(APP))
 
 
 def setUpModule():
-    global foreground, mr, sim, q, agent, convo
+    global foreground, mr, agent, convo
     tmp = tempfile.TemporaryDirectory(prefix="capy-m6-")
     unittest.addModuleCleanup(tmp.cleanup)
     env = patch.dict(os.environ, LOCALAPPDATA=tmp.name, USERPROFILE=tmp.name,
@@ -38,8 +35,6 @@ def setUpModule():
     unittest.addModuleCleanup(restore_modules)
     import foreground
     import myrecall as mr
-    import sim
-    import qualify_sim_replay as q
     import agent
     import convo
 
@@ -127,21 +122,17 @@ class ForegroundTests(unittest.TestCase):
             self.assertEqual(self.http(url)[0], 200)
         self.assertEqual(self.http("/api/chat", "POST", token="wrong")[0], 403)
         self.assertEqual(self.http("/api/chat", "POST", csrf="")[0], 403)
-        self.assertTrue(q.capy_idle(1000))
         responses = []
         t = threading.Thread(target=lambda: responses.append(self.http("/api/chat", "POST")[0]))
         t.start()
         try:
             self.assertTrue(entered.wait(3))
             self.assertEqual(json.loads(self.http(path)[1]), {"active": True, "idle_seconds": 0.0})
-            self.assertFalse(q.capy_idle(0))
         finally:
             release.set()
             t.join(3)
         self.assertEqual(responses, [200])
-        self.assertFalse(q.capy_idle(10))
         self.clock.monotonic.return_value = 1010.0
-        self.assertTrue(q.capy_idle(10))
 
     def test_disconnected_response_clears_activity_and_closes_db(self):
         h = mr.make_handler({}, None, None, "fixture", threading.Event())
@@ -186,125 +177,6 @@ class ForegroundTests(unittest.TestCase):
                 release.set()
                 agent.CURRENT._thread.join(3)
         self.assertEqual(foreground.snapshot(), {"active": False, "idle_seconds": 0.0})
-
-    def test_auto_loop_checks_start_and_each_counted_model_decision(self):
-        stop = threading.Event()
-        self.enterContext(patch.object(sim, "_auto_context", None))
-        self.enterContext(patch.object(sim, "_history", return_value=[]))
-        self.enterContext(patch.object(sim, "_read", side_effect=lambda path, default, **kwargs: default))
-        self.enterContext(patch.object(sim, "prune_traces"))
-        os_idle, ac = Mock(return_value=2000), Mock(return_value=True)
-        def wait(seconds):
-            if seconds == 1200:
-                stop.set()
-            return stop.is_set()
-
-        self.enterContext(patch.object(stop, "wait", side_effect=wait))
-        model = Mock(return_value="fixture")
-        calls, decisions, outcomes = {}, [], []
-        active = threading.Event()
-
-        def interactive_work():
-            with foreground.request():
-                active.set()
-                # The foreground approval uses the same SIM model slot.
-                acquired = sim._npu.acquire(timeout=2)
-                outcomes.append(acquired)
-                if acquired:
-                    sim._npu.release()
-            self.clock.monotonic.return_value += 601.0
-            with sim._npu:
-                sim._npu.notify_all()
-
-        def round_(cfg, ctx):
-            guarded = sim._counted_context(ctx, calls)["draft"]
-            decisions.append(ctx["should_yield"]())
-            with sim._npu:
-                t = threading.Thread(target=interactive_work)
-                t.start()
-                active.wait(3)
-                decisions.append(ctx["should_yield"]())
-                guarded("fixture")
-            t.join(3)
-            ac.return_value = False
-            decisions.append(ctx["should_yield"]())
-            ac.return_value = True
-            os_idle.return_value = 1
-            decisions.append(ctx["should_yield"]())
-
-        def make_ctx():
-            return {"draft": model, "locked": lambda: False}
-
-        round_mock = self.enterContext(patch.object(sim, "run_round", side_effect=round_))
-        with foreground.request():
-            sim.auto_loop(lambda: {}, make_ctx, os_idle, ac, stop)
-        round_mock.assert_not_called()
-        stop.clear()
-        self.clock.monotonic.return_value = 1600.0
-        sim.auto_loop(lambda: {}, make_ctx, os_idle, ac, stop)
-        round_mock.assert_called_once()
-        self.assertEqual(decisions, [False, True, True, True])
-        self.assertEqual(outcomes, [True])
-        model.assert_called_once_with("fixture")
-        self.assertEqual(calls, {"draft": 1})
-
-    def test_probe_absent_and_unknown_failures(self):
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))  # Reserved but not listening.
-            self.cfg_path.write_text(json.dumps({"web_port": sock.getsockname()[1]}), encoding="utf-8")
-            if os.name != "nt":
-                # macOS drops a connection to a bound socket that isn't listening (a timeout, not a refusal),
-                # so free the port: nothing listening there is what "Capy is absent" looks like on a Mac.
-                sock.close()
-            self.assertTrue(q.capy_idle(600))
-        self.cfg_path.write_text("invalid", encoding="utf-8")
-        self.assertFalse(q.capy_idle(0))
-        self.serve()
-        token = self.root / "data" / "token.txt"
-        token.write_text("wrong", encoding="ascii")
-        self.assertFalse(q.capy_idle(0))
-        token.unlink()
-        self.assertFalse(q.capy_idle(0))
-        token.write_text("fixture", encoding="ascii")
-        for value in (None, {"active": 0, "idle_seconds": 100}, {"active": False, "idle_seconds": True},
-                      {"active": False, "idle_seconds": float("inf")}, {"active": False, "idle_seconds": -1}):
-            with self.subTest(value=value), patch.object(foreground, "snapshot", return_value=value):
-                self.assertFalse(q.capy_idle(0))
-        with patch.object(http.client.HTTPConnection, "connect", side_effect=TimeoutError):
-            self.assertFalse(q.capy_idle(0))
-
-    def test_background_cli_pauses_and_resumes_committed_trial(self):
-        self.serve()
-        self.enterContext(patch.object(q, "power_line", return_value="ac"))
-        self.enterContext(patch.object(q, "idle_seconds", return_value=2000))
-        self.enterContext(redirect_stdout(io.StringIO()))
-        self.enterContext(redirect_stderr(io.StringIO()))
-        path = self.root / "ledger.sqlite"
-        args = ["--background-idle", "10", "--run", "foreground-fixture", "--ledger", str(path),
-                "--pairs", "1", "--brief"]
-        with foreground.request():
-            self.assertEqual(q.main(args), 75)
-        self.assertFalse(path.exists())
-        self.clock.monotonic.return_value = 1010.0
-
-        original = q.Scripted.answer
-        with ExitStack() as work:
-            def answer(engine, rule, visible):
-                work.enter_context(foreground.request())
-                return original(engine, rule, visible)
-
-            with patch.object(q.Scripted, "answer", answer):
-                self.assertEqual(q.main(args), 75)
-        with closing(sqlite3.connect(path)) as db:
-            first, = db.execute("SELECT id FROM trials").fetchall()
-            self.assertEqual(db.execute("SELECT count(*) FROM pending").fetchone(), (0,))
-        self.clock.monotonic.return_value = 1020.0
-        self.assertEqual(q.main(args), 0)
-        with closing(sqlite3.connect(path)) as db:
-            self.assertIn(first, db.execute("SELECT id FROM trials").fetchall())
-            self.assertGreater(db.execute("SELECT count(*) FROM trials").fetchone()[0], 1)
-            self.assertEqual(db.execute("SELECT count(*) FROM pending").fetchone(), (0,))
-
 
 
 def tearDownModule():

@@ -33,13 +33,11 @@ class ShippedApp(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             shipped = stage(Path(tmp), dev_only())
             self.assertEqual(check.missing(APP, shipped), [])
-            self.assertTrue((shipped / "sim.py").is_file(), "myrecall.main starts SIM, so sim.py ships")
 
     def test_the_check_catches_a_stripped_startup_module(self):
-        # What shipped before: sim.py was stripped while myrecall.py still imported it at startup.
         with tempfile.TemporaryDirectory() as tmp:
-            shipped = stage(Path(tmp), dev_only() + ["sim.py"])
-            self.assertIn("myrecall.py imports sim, which is not shipped", check.missing(APP, shipped))
+            shipped = stage(Path(tmp), dev_only() + ["websearch.py"])
+            self.assertIn("myrecall.py imports websearch, which is not shipped", check.missing(APP, shipped))
 
     def test_dev_only_files_exist(self):
         # A pattern that matches nothing is a typo or a leftover; drop it from installer/dev-only.txt.

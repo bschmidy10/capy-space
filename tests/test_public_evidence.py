@@ -35,7 +35,6 @@ class PublicEvidenceTests(unittest.TestCase):
         stack.callback(web.STORE.c.close)
         stack.callback(web.POOL.shutdown)
         self.web = web
-        stack.enter_context(patch.object(web, "spec", return_value={}))
         stack.enter_context(patch.object(web.shieldpolicy, "enabled", return_value=False))
         stack.enter_context(patch.object(web, "find_teams", return_value=[]))
         stack.enter_context(patch.object(web._S, "get", side_effect=AssertionError("unmocked request")))

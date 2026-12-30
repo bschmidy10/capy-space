@@ -29,7 +29,7 @@ def setUpModule():
     modules = patch.dict(sys.modules)
     modules.start()
     unittest.addModuleCleanup(modules.stop)
-    for name in ("myrecall", "websearch", "sim", "agent", "convo", "llmbackend"):
+    for name in ("myrecall", "websearch", "agent", "convo", "llmbackend"):
         sys.modules.pop(name, None)
     import myrecall as mr
     import websearch as web
@@ -242,7 +242,6 @@ class Grounding(unittest.TestCase):
         self.lock = self.enterContext(patch.object(mr.LOCK, "locked", return_value=False))
         for obj, method in ((web._S, "get"), (mr, "ensure_llm"), (mr, "ensure_deep")):
             self.enterContext(patch.object(obj, method, side_effect=AssertionError("live dependency")))
-        self.enterContext(patch.object(web, "spec", return_value={}))
         self.team = {"id": "11", "name": "River Otters", "league": "nba"}
         self.game = {"id": "77", "league": "nba", "date": "2020-04-10T20:00:00Z", "completed": True,
                      "state": "post", "home": {"id": "11", "score": "72", "winner": True, "postgame_record": "8-4"},
@@ -473,24 +472,6 @@ class Grounding(unittest.TestCase):
             prepare.side_effect = [endpoint, dict(endpoint, attribution=dict(identity, backend="geniex"))]
             self.assertIn("Do you mean", answer(grounding_ambiguity_profiles=[identity])["need"])
             generate.assert_called_once()
-
-    def test_sim_file_digests_and_saved_mode(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            model, exe = root / "tiny-Q4_K_M.gguf", root / "llama-server.exe"
-            model.write_bytes(b"synthetic model")
-            exe.write_bytes(b"synthetic backend")
-            cmd = [str(exe), "-m", str(model)]
-            proc = SimpleNamespace(launch_files=backend.launch_files(cmd), poll=lambda: None)
-            identity = backend.sim_identity(proc)
-            self.assertEqual(identity["artifact_sha256"], hashlib.sha256(model.read_bytes()).hexdigest())
-            self.assertEqual(identity["backend_build_sha256"], hashlib.sha256(exe.read_bytes()).hexdigest())
-            self.assertIsNone(backend.sim_identity(None)["artifact_sha256"])
-            with patch.object(mr, "CONFIG_PATH", root / "fixture.json"):
-                self.assertEqual(mr.load_config()["sim_mode"], "suggest")
-                for mode in ["auto", "suggest"]:
-                    mr.CONFIG_PATH.write_text(json.dumps({"sim_mode": mode}), encoding="utf8")
-                    self.assertEqual(mr.load_config()["sim_mode"], mode)
 
     def test_locked_conversation_start_stop_response_redaction(self):
         self.lock.return_value = True
