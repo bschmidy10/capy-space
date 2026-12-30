@@ -33,8 +33,10 @@ For an independent local text client, open **Connect a local chat client**, crea
 
 ## Snippets
 
-Open **Tools → Snippets**. Type a trigger such as `;sig` in any app and Capy replaces it with the snippet's text. A
-snippet can include `{date}` (or `{date:YYYY-MM-DD}`, `{date+3d}`), `{time}`, `{clipboard}`, `{cursor}` for where the
+Open **Tools → Snippets**. Type a trigger such as `;sig` in any app and Capy replaces it with the snippet's text. To
+make one, choose **New** and write the text. Capy suggests a trigger from it (`;home` for "Home address") and tells you
+when a trigger is taken or would go off while you type another. **Clipboard → Make a snippet** starts from something
+you copied. Opening another snippet or page saves your edit, and **Undo** brings back one you deleted. A snippet can include `{date}` (or `{date:YYYY-MM-DD}`, `{date+3d}`), `{time}`, `{clipboard}`, `{cursor}` for where the
 caret ends up, and fill-ins: `{field:Name}` or `{choice:When=today|tomorrow}` ask before the text goes in. An **AI**
 snippet rewrites the text you copied with the local model: copy some text, then type `;fix` (spelling and grammar) or
 `;short` (make it shorter).
@@ -142,13 +144,13 @@ read your snippets.
 
 ### Advanced snippets
 
-Type `;;` on Mac with Snippets enabled and unlocked to search by name or trigger. An existing `;;` shortcut takes priority. Include enabled text templates with `{include:;sig}`, use `{choice:Plan=Basic|Plus}{if:Plan=Plus} with support{end}`, and count weekdays with `{date+3b}` (holidays count). Mac formatted paste supports bold, HTTPS links and a small PNG logo. Other platforms get plain text.
+Type `;;` in any app on Mac, with Snippets on and Capy unlocked, to search your snippets by name, trigger or text. Use ↑↓ to choose, Return to insert and Esc to close. The ones you use most come first. An existing `;;` shortcut takes priority. Include enabled text templates with `{include:;sig}`, use `{choice:Plan=Basic|Plus}{if:Plan=Plus} with support{end}`, and count weekdays with `{date+3b}` (holidays count). Mac formatted paste supports bold, HTTPS links and a small PNG logo. Other platforms get plain text.
 
 Form actions on Mac support `{tab}`, `{return}` and `{delay:250}` in milliseconds. Review the actions before insertion. Return may submit a form. Script actions prompt you to select a trusted local file for that insertion using JavaScript for Automation, AppleScript or zsh. The chosen program runs with your account access. No script or path is read from the template. Standard output is inserted as text. Keep actions in plain templates. Usage counts measure prepared expansions, including canceled insertions. The latest 40 replaced or deleted versions are retained in the local snippet file.
 
 ### Bring over a library
 
-Open **Tools → Snippets → Import and sync**. Preview and confirm are separate. A TextExpander CSV needs abbreviation and snippet columns, with an optional label. Use UTF-8 and batches of up to 200 KB. The clipboard and cursor macros are translated. Review other macros and rich formatting as text before enabling imported entries.
+Open **Tools → Snippets → Import, sync and older versions**. Preview and confirm are separate. A TextExpander CSV needs abbreviation and snippet columns, with an optional label. Use UTF-8 and batches of up to 200 KB. The clipboard and cursor macros are translated. Review other macros and rich formatting as text before enabling imported entries.
 
 On a Mac, quit Maccy and supply the full path to a closed copy of Storage.sqlite. Use a database with up to 1,000 items. Capy reads common UTF-8 text and pins, skips duplicates and recognized sensitive items, and can import PNG and TIFF images when image history is on. It assigns Capy pin keys, omits file references and keeps text without its original styling. Images require manual review. Capy cancels imports that would evict existing clipboard entries.
 

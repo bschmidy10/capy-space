@@ -204,7 +204,7 @@ Cropping, resizing, masking and combining images flatten previous marks. Undo ca
 
 ### Snippet groups
 
-Under Snippets, open Group and expansion rules. Choose a name, then set a shared prefix, app list, punctuation or Space. Without a delimiter the shortcut expands immediately. App names match exactly ignoring case. You can also enter Mac bundle identifiers and Windows executable names. If the target cannot be identified, restricted groups stay inactive. Includes use the original trigger and respect the included group's app restrictions. Saving changes to a group's rules updates its members. Avoid shortcuts that begin with another complete shortcut. The Mac picker uses `;;` unless a shortcut starts that way.
+Under Snippets, open **More options**, then **Group**. Choose a name, then set a shared prefix, app list, punctuation or Space. Without a delimiter the shortcut expands immediately. App names match exactly ignoring case. You can also enter Mac bundle identifiers and Windows executable names. If the target cannot be identified, restricted groups stay inactive. Includes use the original trigger and respect the included group's app restrictions. Saving changes to a group's rules updates its members. Avoid shortcuts that begin with another complete shortcut. The Mac picker uses `;;` unless a shortcut starts that way.
 
 ### Forms and team libraries
 
