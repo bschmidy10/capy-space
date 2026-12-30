@@ -62,9 +62,14 @@ def bing(q: str, n: int = 8) -> list[dict]:
     return out
 
 
+_LOOSE = frozenset("last night tonight yesterday tomorrow week weekend win won lose lost beat play plays playing played game score".split())
+
+
 def relevant(r: dict, q: str) -> bool:
     """Keep a result only if it's actually about the question (engines sometimes answer a looser query)."""
     terms = [w for w in web._words(q) if w not in web.STOP]
+    # "did the Cowboys win last night": a result says "beat" and a date, not the words of the question
+    terms = [w for w in terms if w not in _LOOSE] or terms
     if not terms:
         return True
     hay = (r.get("title", "") + " " + r.get("snippet", "") + " " + r.get("url", "")).lower()

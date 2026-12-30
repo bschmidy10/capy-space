@@ -63,6 +63,14 @@ _SPORT = re.compile(r"\b(?:scores?|standings|playoffs?|next (?:home )?game|last 
                     r"(?:game|season) (?:start|record)|(?:do|will|are) .{1,52} play(?:ing)? (?:tonight|today|tomorrow)|(?:did .+ (?:win|lose)|how did .+ do (?:last night|today|yesterday))|(?:won|win|lost|beat|playing|game).*(?:game|night|today|tonight|yesterday)|"
                     r"(?:nhl|nba|nfl|mlb|wnba|mls) (?:schedule|games?|results?))\b", re.I)
 
+# Opening hours, and picks for a named place ("best pizza in Dallas").
+_VENUE = re.compile(
+    r"\bwhat time (?:do|does|will|is) .{2,60}\b(?:open|close)\b|\bwhen (?:do|does|will) (?:the )?[\w.'’& -]{2,50} (?:open|close)\b|"
+    r"\b(?:opening|closing|store|business|holiday) hours\b|\bis [\w.'’& -]{2,50} open (?:on|today|tonight|tomorrow|late|now)\b|"
+    r"\b(?:best|top|good|great|cheap|find|recommend|where|any|nice)\b.{0,30}\b(?:restaurants?|pizza|pizzerias?|sushi|barbecue|bbq|burgers?|"
+    r"steak(?:house)?s?|seafood|tacos?|ramen|coffee(?: shops?)?|caf[eé]s?|brunch|breakfast|lunch|dinner|food|bars?|hotels?|museums?|"
+    r"things to do|places to (?:eat|stay|visit|go))\b.{0,20}\b(?:in|near|around)\s+(?!(?:an?|the|my|our|your|this|that|general)\b)[a-z]", re.I)
+
 
 def explicit(q):
     return bool(_EXPLICIT.search(q.strip()) or re.search(r"\b(?:on the web|on the internet|search online)[?.! ]*$", q, re.I))
@@ -107,6 +115,8 @@ def public_kind(q, web):
     if web.MARKET_RE.search(s) or web._fx_like(s):
         return "markets"
     if _SPORT.search(s) and not re.search(r"\b(?:credit score|test scores?|exam score|game theory|video game)\b", s):
+        return "web"
+    if _VENUE.search(s):
         return "web"
     if web.NEWS_RE.search(s):
         return "news"

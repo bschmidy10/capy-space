@@ -14,7 +14,7 @@ import moduleparts
 
 web = moduleparts.owner(__name__)
 __all__ = ["WEATHER_INTENTS", "WEATHER_RE", "WMO", "_MONTH_DAY", "_US_REGIONS", "geocode", "weather", "weather_intent",
-           "weather_place"]
+           "place_reply", "weather_place"]
 
 
 # --------------------------------------------------------------------------- weather (Open-Meteo, no key)
@@ -62,6 +62,14 @@ def geocode(name: str) -> dict | None:
     parts = [p.strip() for p in name.split(",")]
     j = web.fetch("https://geocoding-api.open-meteo.com/v1/search", {"name": parts[0], "count": 5, "language": "en"}, timeout=4)
     res = j.get("results") or []
+    if not res and len(parts) == 1:  # "Dallas TX", "Paris France", "Albany New York": the region came without a comma
+        words = name.split()
+        for n in (1, 2):
+            if len(words) > n:
+                place = web.geocode(" ".join(words[:-n]) + ", " + " ".join(words[-n:]))
+                if place:
+                    return place
+        return None
     if len(parts) > 1:  # "Portland, Maine" / "Paris, TX"
         wants = {p.casefold() for p in parts[1:] if p}
         def matches_region(r):
@@ -69,6 +77,8 @@ def geocode(name: str) -> dict | None:
             if r.get("country_code") == "US":
                 labels.update(code.lower() for code, state in _US_REGIONS.items() if state.casefold() == str(r.get("admin1")).casefold())
                 labels.add("usa")
+            if r.get("country_code") == "GB":
+                labels.add("uk")
             return wants <= labels
         res = [r for r in res if matches_region(r)]
     if not res:
@@ -87,8 +97,39 @@ _MONTH_DAY = re.compile(
     r"(?:,?\s+(\d{4}))?\b", re.I)
 
 
+_NAME = r"[^\W\d_][\w.'’-]*(?:,? +[^\W\d_][\w.'’-]*){0,3}"
+_BESIDE = re.compile(rf"(?:.*\b(?:weather|forecast|temperature)\s+(?P<after>{_NAME})|(?P<before>{_NAME})\s+(?:weather|forecast|temperature)\b.*)", re.I)
+# Words that sit beside "weather" or answer "Which city?" without naming a place.
+_NOT_PLACE = frozenset("""a about advisory alert alerts all am an and any app are bad be bot call can cancel channel check city climate
+could cold color colour cool current currently daily data day days degrees did do does don't dry evening extended extreme feel
+feels fine for forget forecast from get getting give going good great guess has have hello help here hey hi high history hot
+hourly how how's humid i i'm in inside is it it's its just later let like live local look looking low map maybe me mind month
+morning my near need never next nice night no none nope not nothing now of ok okay on or our out outdoor outside please
+probably radar rain rainy real really report right room sales same severe should show sky skip snow so somewhere station stop
+storm sunny sure temp temperature tell terrible thank thanks that that's the there these think this time to today tomorrow
+tonight tv unknown up update us vs wait warm warning warnings was wear week weekend were wet what whats what's when where
+wherever which who why widget will wind windy with work would write yeah year yes yesterday you your""".split())
+
+
+def _names_place(name: str) -> bool:
+    return not any(w.strip(",.'’").replace("’", "'") in _NOT_PLACE for w in name.lower().split())
+
+
+def place_reply(q: str) -> str | None:
+    """The place in a short reply to "Which city?": "Dallas", "in dallas tx", "I'm in Austin, Texas", "75201"."""
+    s = re.sub(r"^(?:(?:i'?m|i am|i live|we'?re|it'?s|try|use|check|for|in|at|near)\s+)+|\s+please$", "", q.strip(" .?!").replace("’", "'"), flags=re.I)
+    if re.fullmatch(r"\d{5}", s):
+        return s
+    if len(s) < 2 or len(s) > 60 or not re.fullmatch(_NAME, s) or not _names_place(s):
+        return None
+    return s.title() if s.islower() else s
+
+
 def weather_place(q: str) -> str | None:
     q = web.WEATHER_PERIOD_RE.sub(" ", _MONTH_DAY.sub(" ", q)).strip()
+    code = re.search(r"\b(?:in|at|for|near|around)\s+(\d{5})\b", q, re.I)
+    if code:
+        return code[1]
     qualified = re.search(r"\b(?:in|at|for|near|around)\s+([\w.' -]+?,\s*[\w.' -]+(?:,\s*[\w.' -]+)?)"
                           r"(?=[?!]|$)", q, re.I)
     if qualified:
@@ -100,6 +141,13 @@ def weather_place(q: str) -> str | None:
     m = re.search(r"\b(?:in|for|at)\s+([a-z][a-z .'-]{2,30}?)(?:\s+(?:today|tonight|tomorrow|this|next|right|now|on|over)\b|[?!.,]|$)", q.lower())
     if m and m.group(1).split()[0] not in ("the", "a", "my", "an"):
         return m.group(1).strip().title()
+    # "weather dallas", "Dallas weather tomorrow", "what's the Austin forecast"
+    s = re.sub(r"\b(?:right now|now|tonight|please|this (?:morning|afternoon|evening)|like)\b", " ", q, flags=re.I)
+    s = re.sub(r"^(?:(?:hey|ok|capy|show|me|give|get|check|tell|what(?:['’]?s| is)|how(?:['’]?s| is)|the|current|local)\b[, ]*)+", "", s.strip(" ?!.,"), flags=re.I)
+    m = _BESIDE.fullmatch(re.sub(r"\s+", " ", s))
+    name = m and (m["after"] or m["before"])
+    if name and _names_place(name):
+        return name.title() if name.islower() else name
     return None
 
 
@@ -110,12 +158,12 @@ def weather(q: str, home: str = "", units: str = "us") -> dict | None:
                 "reason": "absent_evidence"}
     name = web.weather_place(q) or home
     if not name and web.publicweb.active():
-        return {"need": "Which city should I check? Shield keeps your saved location private."}
+        return {"need": "Which city should I check? You can reply with just its name. Shield keeps your saved city private.", "ask": "place"}
     if not name:
-        return {"cards": [], "text": "", "need": "Which city? (Tip: set your home city in Preferences → Web answers.)"}
+        return {"cards": [], "text": "", "need": "Which city? (Tip: set your home city in Preferences → Web answers.)", "ask": "place"}
     place = web.geocode(name)
     if not place:
-        return {"cards": [], "text": "", "need": f"I couldn't find a place called {name}."}
+        return {"cards": [], "text": "", "need": f"I couldn't find a place called {name}. Which city should I check?", "ask": "place"}
     f = units != "metric"
     j = web.fetch("https://api.open-meteo.com/v1/forecast",
               {"latitude": place["lat"], "longitude": place["lon"], "timezone": "auto", "forecast_days": 6,
