@@ -127,12 +127,12 @@ def _planner_history(messages, steps):
     return [first, *messages[start:]]
 
 
-def _bad_url(url: str, *, resolve: bool = True) -> str | None:
+def _bad_url(url: str, *, resolve: bool = True, reading: bool = False) -> str | None:
     """Only public http(s) sites: never this PC, the router, or anything else on the local network."""
     import ipaddress
     import socket
     from urllib.parse import urlparse
-    if shieldpolicy.enabled():
+    if shieldpolicy.enabled() and not reading:  # reading a page has its own checks (websearch.agent_read)
         return "Capy Shield blocks external links."
     u = urlparse(url)
     if u.scheme not in ("http", "https") or not u.hostname:

@@ -178,19 +178,28 @@ answer. Nothing is uploaded anywhere else, and there is no telemetry. **Settings
 dashboard** shows what's being recorded, what's excluded, how much disk each part uses, and every web request Capy
 Shield allowed since Capy started.
 
-**Capy Shield is on after a fresh install.** Public web searches are off by default while Shield is on.
-Use the globe immediately left of **Add current window** in Ask Capy to allow them or turn them off.
-The same permission appears in **Settings → Web answers**. To search only when asked, turn off
-**Go online for live questions** and start a question with “Search the web for”. Try “Is GitHub down?”,
-“What time is it in Tokyo?” or “What's the weather in Chicago?”.
+**Capy Shield is on after a fresh install.** Web answers work the same with Shield on or off. Shield's job is to keep
+private details out of what is sent. Use the globe immediately left of **Add current window** in Ask Capy, or
+**Settings → Web answers → Go online for live questions**, to turn automatic searches off. You can still start a question
+with “Search the web for”. Try “Is GitHub down?”, “What time is it in Tokyo?” or “What's the weather in Chicago?”.
 
-With this permission, Capy may send the question or lookup terms to Bing, DuckDuckGo, Wikipedia, Google News,
-Open-Meteo, Yahoo Finance, CoinGecko, Frankfurter, Apple Support or GitHub and Cloudflare
-status pages. Keep personal
-information out of search questions. Capy does not include your conversation, saved city, window contents or
-attachments in these requests. Temporary chat stays local. Search uses result excerpts and structured data.
-For a general search it also opens up to five of the top result pages (six for research) to read the answer. It does not follow links inside those pages, send browser cookies or enable network access for desktop tools.
-Shield continues to block general web requests and microphone or system-audio recording.
+With Shield on, before anything is sent:
+
+- Email addresses, phone numbers, street addresses, card, account and other long numbers, IP addresses, private links and
+  file paths, full names of people from your meetings and your **Always hide** list are removed from the question. Capy
+  searches with the rest and tells you it left something out.
+- A question with a password, key, card or ID number isn't sent at all. Neither is one that is only private details, or
+  one about your own things (“my inbox”, “this window”).
+- Capy doesn't send your conversation, saved city, window contents, attachments, cookies or Brave Search key. Temporary
+  chat stays local.
+- A name or detail Capy doesn't recognize can still be sent, so add words that must never leave to **Always hide**.
+
+The question or lookup terms can go to Bing, DuckDuckGo, Wikipedia, Wikidata, Google News, Open-Meteo, Yahoo Finance,
+CoinGecko, Frankfurter, Apple Support, or GitHub and Cloudflare status pages. For a general search Capy also opens up to
+five of the top result pages (six for research) to read the answer. It does not follow links inside those pages.
+**Do it for me** can search and read pages under the same rules. With Shield on, a source opens in your browser when you
+click it if it came from a search since Capy started, or if its address carries no extra data.
+Shield continues to block other outbound requests and microphone or system-audio recording.
 
 ### Let other AI apps search your memory
 

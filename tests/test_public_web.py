@@ -21,6 +21,7 @@ class PublicWebTests(unittest.TestCase):
         self.enterContext(patch.object(sys, "path", [str(APP), *sys.path]))
         import publicweb
         import shieldpolicy
+        import shieldredaction  # noqa: F401 - loaded before sys.modules is patched, because numpy loads only once
         self.pw = publicweb
         self.enterContext(patch.object(shieldpolicy, "_STATE_PATH", Path(root) / "policy.json"))
         shieldpolicy.install()
@@ -32,21 +33,20 @@ class PublicWebTests(unittest.TestCase):
         self.addCleanup(w.POOL.shutdown)
         self.enterContext(patch.object(w._S, "get", side_effect=AssertionError("Unprotected network")))
         self.enterContext(patch.object(w, "personalize", side_effect=AssertionError("Personal context")))
-        self.cfg = {"shield_web": True, "web_home_city": "Private", "web_brave_key": "private"}
+        self.cfg = {"web_home_city": "Private", "web_brave_key": "private"}
         self.status_url = "https://www.githubstatus.com/api/v2/status.json"
 
     def lookup(self, q, **kwargs):
         return self.web.grounded_lookup(self.web.resolve_request(q), self.cfg, **kwargs)
 
-    def test_strict_permission_and_automatic_switch(self):
+    def test_searches_with_shield_on_and_follows_the_one_switch(self):
         with patch.object(self.web, "fetch") as get:
-            for v in (False, None, "true", 1):
-                self.cfg["shield_web"] = v
-                self.assertEqual(self.lookup("Is GitHub down?")["outcome"], "source_disabled")
-            self.cfg.update(shield_web=True, web_auto=False)
+            get.return_value = {"status": {"indicator": "none", "description": "All Systems Operational"}}
+            self.assertIn("All Systems Operational", self.lookup("Is GitHub down?")["answer"])
+            get.reset_mock()
+            self.cfg["web_auto"] = False
             self.assertEqual(self.lookup("Is GitHub down?")["outcome"], "source_disabled")
             get.assert_not_called()
-            get.return_value = {"status": {"indicator": "none", "description": "All Systems Operational"}}
             answer = self.lookup("Search the web for Is GitHub down?")
             self.assertIn("All Systems Operational", answer["answer"])
             self.assertEqual(answer["sources"][0]["site"], "GitHub Status")
@@ -55,19 +55,87 @@ class PublicWebTests(unittest.TestCase):
         self.assertTrue(self.web.shieldpolicy.enabled())
         self.assertFalse(self.pw.active())
 
-    def test_private_creative_and_attached_requests_never_search(self):
+    def test_your_own_things_and_bare_details_never_search(self):
         with patch.object(self.web, "fetch", side_effect=AssertionError("Private query")) as get:
-            for q in ("Search the web for my last invoice", "Look up 127.0.0.1", "Google name@example.org",
-                      "Search the web for this window", "Search the web for /Users/test/Notes",
-                      "Look up the latest messages", "Look up password: sample"):
+            for q in ("Search the web for my last invoice", "Look up what's in my inbox", "Look up 127.0.0.1",
+                      "Google name@example.org", "Search the web for this window", "Search the web for /Users/test/Notes",
+                      "Look up 214-555-0100", "Look up how do I share this file?"):
                 self.assertEqual(self.lookup(q)["outcome"], "privacy_refusal", q)
+            with self.assertRaises(self.web.PrivacyError):
+                self.lookup("Look up password: sample")
             for q in ("Write a poem about snow tomorrow", "Explain photosynthesis", "Draft an email about today's outage",
-                      "What did I see on my screen yesterday?", "Why is my internet down?", "Review this attachment today"):
+                      "What did I see on my screen yesterday?", "Why is my internet down?", "Review this attachment today",
+                      "The client is cancelling today's meeting", "What stock did I buy yesterday?"):
                 self.assertIsNone(self.lookup(q), q)
             request = self.web.resolve_request("What time is it in Tokyo?", scope="private")
             self.assertIsNone(self.web.grounded_lookup(request, self.cfg, explicit=True))
             self.assertIn("Which city", self.lookup("Weather today?")["need"])
             get.assert_not_called()
+
+    def _sent(self, q, names=(), hide=()):
+        """Everything a lookup would send to a provider."""
+        import shieldlabels
+        sent = []
+        def provider(url, params=None, *args, **kwargs):
+            sent.append(str(params or ""))
+            return "" if "wikipedia" not in url and "wikidata" not in url else {}
+        with patch.object(self.web, "fetch", side_effect=provider), \
+             patch.object(self.pw.webprivacy, "NAMES", lambda: list(names)), \
+             patch.object(shieldlabels, "always_hide", return_value=list(hide)):
+            info = self.lookup(q)
+        return " ".join(sent), info
+
+    def test_private_details_are_removed_and_the_rest_is_searched(self):
+        names, hide = ["Sarah Chen", "Austin"], ["Project Bluebird"]
+        for q, gone, kept in (
+                ("Search the web for flight delays, my phone is 214-555-0100", "0100", "flight delays"),
+                ("Search the web for plumbers who take someone@example.org", "example.org", "plumbers"),
+                ("What time does the Apple store at 4512 Oak Lawn Avenue close?", "Oak Lawn", "Apple store"),
+                ("Search the web for the Acme press release by sarah chen", "chen", "Acme press release"),
+                ("Search the web for suppliers for project bluebird", "bluebird", "suppliers"),
+                ("Search the web for museum hours, my name is Alex Doe", "Doe", "museum hours"),
+                ("Search the web for parcel 940011189922385744 delivery times", "9400", "delivery times"),
+                ("Search the web for printer error on nas.local", "nas.local", "printer error")):
+            sent, info = self._sent(q, names, hide)
+            self.assertIn(kept.lower(), sent.lower(), q)
+            self.assertNotIn(gone.lower(), sent.lower(), q)
+            self.assertIn("private detail", info["note"], q)
+        for q in ("Best tacos in Austin", "What time does 5 Guys close?", "Things to do on 6th street in Austin this weekend"):
+            sent, info = self._sent(q, names, hide)
+            self.assertTrue(sent, q)
+            self.assertNotIn("note", info, q)
+
+    def test_nothing_is_sent_when_the_hide_list_cannot_be_read(self):
+        import shieldlabels
+        with patch.object(self.web, "fetch") as get, patch.object(shieldlabels, "always_hide", side_effect=ValueError("locked")):
+            self.assertEqual(self.lookup("Is GitHub down?")["outcome"], "privacy_refusal")
+            get.assert_not_called()
+
+    def test_same_questions_are_searched_with_shield_on_and_off(self):
+        w, questions = self.web, (
+            "What is the population of Texas?", "Who is the CEO of Nvidia?", "How much is a Tesla Model 3?",
+            "When does Costco open on Sunday?", "Who won the Cowboys game last night?", "iPhone 17 Pro specs",
+            "What did the latest Fed meeting decide?", "Best tacos in Dallas", "Explain photosynthesis", "Will I be late today?")
+        on = [bool(self.pw.public_kind(q, w)) for q in questions]
+        with patch.object(w.shieldpolicy, "enabled", return_value=False), patch.object(w, "personalize", side_effect=lambda q, prefs=None: q):
+            off = [bool(w.classify(q)) for q in questions]
+        self.assertEqual(on, off)
+        self.assertEqual(on, [True] * 8 + [False] * 2)
+
+    def test_agent_searches_and_reads_only_what_a_search_found(self):
+        w, page = self.web, {"title": "Hours", "text": "Open daily"}
+        found = "https://example.org/hours?store=7"
+        with patch.object(self.pw, "snippets", return_value={"sources": [{"title": "Hours", "url": found}], "context": "Open", "read": 1}) as search:
+            self.assertIn(found, w.agent_search("store hours for sarah@example.org", self.cfg))
+            self.assertNotIn("sarah", str(search.call_args))
+        with patch.object(self.pw, "open_page", return_value=page) as opened:
+            self.assertIn("Open daily", w.agent_read(found))
+            self.assertIn("Open daily", w.agent_read("https://example.org/about"))
+            opened.reset_mock()
+            for url in ("https://example.org/?note=private+words", "https://example.org/sarah@example.org", "http://example.org/",
+                        "https://192.168.1.1/", "https://example.org/214-555-0100"):
+                self.assertIn("Shield", w.agent_read(url), url)
+            opened.assert_not_called()
 
     GEO = {"name": "Dallas", "admin1": "Texas", "country": "United States", "country_code": "US",
            "latitude": 32.78, "longitude": -96.8, "timezone": "America/Chicago"}
@@ -168,10 +236,10 @@ class PublicWebTests(unittest.TestCase):
             self.assertEqual(answer["sources"][0]["site"], "Open-Meteo")
             self.assertEqual(get.call_args.args[1]["name"], "Tokyo")
 
-    def test_explicit_how_to_keeps_private_qualifiers_local(self):
+    def test_explicit_how_to_terms(self):
         self.assertEqual(self.pw.terms("Search the web for how can I change Safari settings?"),
                          "how to change Safari settings?")
-        self.assertTrue(self.pw.private("Search the web for how can I change my bank account?"))
+        self.assertFalse(self.pw.private("Search the web for how can I change my bank account?"))
         self.assertTrue(self.pw.private("Look up how do I share this file?"))
         self.assertFalse(self.pw.private("Search the web for how can I change Safari settings?"))
 
@@ -203,19 +271,6 @@ class PublicWebTests(unittest.TestCase):
                 self.assertFalse(result.get("freshness"))
                 self.assertFalse(result.get("answer"))
 
-    def test_locked_can_revoke_but_not_grant(self):
-        import controlroutes
-        app = Mock(SENSITIVE_PREFS=(), MASK="masked")
-        app.LOCK.locked.return_value = True
-        handler, route = Mock(), Mock(path="/api/prefs/all")
-        env = Mock(cfg={})
-        controlroutes.post(handler, None, route, {"shield_web": True}, env, app)
-        self.assertEqual(handler._json.call_args.args[1], 423)
-        app.set_prefs.assert_not_called()
-        env.cfg["shield_web"] = True
-        controlroutes.post(handler, None, route, {"shield_web": False}, env, app)
-        app.set_prefs.assert_called_once_with(env.cfg, {"shield_web": False})
-
     def test_transport_scope(self):
         with self.assertRaises(PermissionError):
             self.web.fetch(self.status_url)
@@ -227,7 +282,7 @@ class PublicWebTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 self.web.shieldpolicy.require_unprotected()
         with self.assertRaises(PermissionError), self.pw.authorized(self.cfg):
-            self.cfg["shield_web"] = False
+            self.cfg["web_auto"] = False
             self.web.fetch(self.status_url)
 
     def test_fixed_https_request_and_no_redirects(self):
@@ -332,7 +387,7 @@ class PublicWebTests(unittest.TestCase):
         _, raw = self._page_server([(200, {"Content-Type": "text/html"}, self.HOURS)])
         with self.assertRaises(PermissionError), self.pw.authorized(self.cfg):
             self.pw._active.get().pages.add("https://example.org/")
-            self.cfg["shield_web"] = False
+            self.cfg["web_auto"] = False
             self.pw.open_page(self.web, "https://example.org/")
         raw.sendall.assert_not_called()
 
@@ -386,7 +441,7 @@ class PublicWebTests(unittest.TestCase):
             with patch.object(w, "personalize", side_effect=lambda q, prefs=None: q):
                 self.assertEqual(w.classify(q), "web", q)
         for q in ("Where can I get pizza near me?", "Restaurants in Chicago with my client"):
-            self.assertTrue(self.pw.private(q), q)
+            self.assertIsNone(self.pw.public_kind(q, w), q)
         with patch.object(w, "fetch", return_value="") as fetch:
             self.assertTrue(self.lookup(questions[0])["need"])
         self.assertFalse([c.args[0] for c in fetch.call_args_list if "espn" in c.args[0]])

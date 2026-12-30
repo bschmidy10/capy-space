@@ -65,6 +65,7 @@ import shieldlocal
 import shieldpolicy
 import capyguide
 import publicweb
+import webprivacy
 import power
 import capyplatform
 import screenshots
@@ -164,7 +165,6 @@ DEFAULT_CONFIG = {
     "hub_style": "overlay",               # full-screen glass or classic window
     "density": "comfortable",             # "comfortable" or "compact" rows, toolbars and margins
     "text_size": "standard",              # answer text: "standard", "large" or "larger"
-    "shield_web": False,                 # Separate public-only search permission while Shield is on.
     "web_auto": True,                     # go online by itself for live questions (scores, news, weather, markets...)
     "web_home_city": "",                  # weather when no city is named
     "web_units": "us",                    # "us" (°F, mph) or "metric"
@@ -267,7 +267,7 @@ def load_config() -> dict:
         if not isinstance(saved, dict):
             raise ValueError("Settings must be an object")
         for key in ("exclude_private", "redact_secrets", "screen_aware", "fileindex", "screenshot_search", "clipboard_history",
-                    "wake_word", "activity_quiet_hours", "lock_with_hello", "shield_web"):
+                    "wake_word", "activity_quiet_hours", "lock_with_hello"):
             if key in saved and type(saved[key]) is not bool:
                 raise ValueError(f"Invalid privacy setting: {key}")
         for key in ("exclude_processes", "exclude_title_keywords", "exclude_sites", "files_roots"):
@@ -276,6 +276,7 @@ def load_config() -> dict:
                 if not isinstance(value, list) or any(not isinstance(entry, str) for entry in value):
                     raise ValueError(f"Invalid privacy setting: {key}")
         cfg.update(saved)
+        cfg.pop("shield_web", None)  # the separate search switch for Shield, removed
         if cfg.get("hub_style") == "active":  # the cursor companion, removed
             cfg["hub_style"] = "overlay"
         if sys.platform == "darwin":
@@ -2732,7 +2733,7 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "lock_with_hello": (bool, None, None), "lock_minutes": (int, 0, 240),
     "meetings_detect_browsers": (bool, None, None), "meetings_speakers": (bool, None, None), "meetings_calendar": (bool, None, None), "dnd": (bool, None, None), "theme": (str, None, None), "hub_style": (str, None, None),
     "density": (str, None, None), "text_size": (str, None, None),
-    "shield_web": (bool, None, None), "web_auto": (bool, None, None), "web_home_city": (str, None, None), "web_units": (str, None, None),
+    "web_auto": (bool, None, None), "web_home_city": (str, None, None), "web_units": (str, None, None),
     "web_topics": (list, None, None), "web_brave_key": (str, None, None),
     "capy_memory": (bool, None, None), "capy_learn": (bool, None, None),
     "briefing_auto": (bool, None, None), "briefing_time": (str, None, None), "recap_evening": (bool, None, None), "recap_time": (str, None, None), "nudges": (bool, None, None), "engine_watch": (bool, None, None),
@@ -2805,8 +2806,6 @@ def _apply_prefs(cfg, body):
         if k not in body:
             continue
         v = body[k]
-        if k == "shield_web" and type(v) is not bool:
-            continue
         if k == "lock_minutes" and (not re.fullmatch(r"[0-9]{1,3}", str(v)) or int(v) > 240):
             continue  # Only an explicit zero selects a session-length grant.
         if typ is int:
@@ -3593,6 +3592,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
     aiaccess.configure(DATA, encrypt, decrypt)
     import shieldlabels
     shieldlabels.configure(DATA, encrypt, decrypt)
+    webprivacy.NAMES = known_names
     import browserpages
     env.pages = browserpages.configure(DATA)
 

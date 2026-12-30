@@ -14,13 +14,14 @@ import re
 import secrets
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 import moduleparts
 import requests
 import publicweb
 import shieldpolicy
+import webprivacy
 
 web = moduleparts.owner(__name__)
 log = logging.getLogger("web")
@@ -93,7 +94,8 @@ def classify(q: str, explicit: bool = False) -> str | None:
     if _CREATIVE.match(q.strip()) and not explicit and not EXPLICIT_RE.search(q.lower()):
         return None
     history = web.historical_weather_route(q)
-    q = web.personalize(q) if not history else q
+    if not history and not shieldpolicy.enabled():
+        q = web.personalize(q)
     s = q.lower().strip()
     if history:
         return "weather" if history == "weather" else None
@@ -234,10 +236,10 @@ def lookup(q: str, prefs: dict | None = None, deep: bool = False, explicit: bool
             out["facts"] = {k: v for k, v in (r.get("facts") or {}).items() if v not in (None, "")}
             out["sources"] = r.get("sources", [])
             out["context"] = r.get("text", "").strip()
-        if (not r or (not out["context"] and not out["need"])) and not deep and kind == "web" and not protected:
+        if (not r or (not out["context"] and not out["need"])) and not deep and kind == "web":
             try:  # "who is the ceo of…", "population of…": a structured, current answer beats news snippets
                 f = web.wikidata_fact(q)
-            except requests.RequestException:
+            except (requests.RequestException, KeyError, ValueError, TypeError, IndexError, AttributeError):
                 f = None
             if f:
                 out.update(kind="web", answer=f["answer"], context=f["context"], sources=f["sources"], facts=f["facts"],
@@ -329,29 +331,10 @@ def _ground_result(answer="", need="", reason="", **data):
 def grounded_lookup(req, prefs, *, explicit=False, deep=False, llm=None):
     if req.scope != "public":
         return None
-    kind = web.live_public_kind(req.query) or publicweb.public_kind(req.query, web)
     requested = explicit or publicweb.explicit(req.query)
     if shieldpolicy.enabled():
-        if not (kind or requested or deep or req.detail or req.prior):
-            return None
-        if publicweb.private(req.query) or not publicweb.terms(req.query):
-            if not requested:
-                return None
-            return web._ground_result(need="I kept that request local. Ask a short public question without personal details.",
-                                      kind="web", reason="privacy_refusal", outcome="privacy_refusal", work=[], ms=0)
-        if prefs.get("shield_web") is not True or prefs.get("config_recovery_required"):
-            return web._ground_result(need="Shield is on. Turn on the globe beside Add current window to allow public web searches.",
-                                      kind=kind or "web", reason="source_disabled", outcome="source_disabled", work=[], ms=0)
-        if not requested and not prefs.get("web_auto", True):
-            return web._ground_result(need="Automatic web answers are off. Ask me to search the web for a public topic.",
-                                      kind=kind or "web", reason="source_disabled", outcome="source_disabled", work=[], ms=0)
-        web.guard(req.query)
-        try:
-            with publicweb.authorized(prefs):
-                return _answer(req, prefs, explicit=requested, deep=deep, llm=None)
-        except (PermissionError, requests.RequestException, KeyError, ValueError, TypeError, IndexError, OverflowError, AttributeError):
-            return web._ground_result(need="I couldn't verify that from a public source. Try again or narrow the question.",
-                                      kind=kind or "web", reason="absent_evidence", outcome="absent_evidence", work=[], ms=0)
+        return _shielded_lookup(req, prefs, requested, deep)
+    kind = web.live_public_kind(req.query) or publicweb.public_kind(req.query, web)
     web.guard(req.query)
     if not requested and not prefs.get("web_auto", True):
         if kind or req.detail or req.prior:
@@ -359,6 +342,39 @@ def grounded_lookup(req, prefs, *, explicit=False, deep=False, llm=None):
                                   reason="source_disabled", outcome="source_disabled", work=[], ms=0)
         return None
     return _answer(req, prefs, explicit=requested, deep=deep, llm=llm)
+
+
+def _shielded_lookup(req, prefs, requested, deep):
+    """The same search as with Shield off, without the private details in the question."""
+    def stay(need, reason="privacy_refusal", kind="web"):
+        return web._ground_result(need=need, kind=kind, reason=reason, outcome=reason, work=[], ms=0)
+    why = publicweb.stays_local(req.query, requested)
+    if why or not publicweb.terms(req.query):
+        return stay(why or "What should I search the web for?", "privacy_refusal" if why else "absent_evidence") if requested else None
+    kind = web.live_public_kind(req.query) or publicweb.public_kind(req.query, web)
+    if not (kind or requested or deep or req.detail or req.prior):
+        return None
+    if prefs.get("config_recovery_required"):
+        return stay("Capy is using recovered settings. Review them in Settings, then ask again.", "source_disabled", kind or "web")
+    if not requested and not prefs.get("web_auto", True):
+        return stay("Automatic web answers are off. Ask me to search the web for a public topic.", "source_disabled", kind or "web")
+    web.guard(req.query)
+    try:
+        query, hidden = webprivacy.withhold(req.query, web.STOP)
+    except ValueError as e:
+        return stay(str(e))
+    if not query and hidden:
+        return stay(webprivacy.NOTHING_LEFT)
+    try:
+        with publicweb.authorized(prefs):
+            info = _answer(replace(req, query=query), prefs, explicit=requested, deep=deep, llm=None)
+    except (PermissionError, requests.RequestException, KeyError, ValueError, TypeError, IndexError, OverflowError, AttributeError):
+        return stay("I couldn't verify that from a public source. Try again or narrow the question.", "absent_evidence", kind or "web")
+    if info:
+        webprivacy.remember(s["url"] for s in info.get("sources") or [])
+        if hidden:
+            info["note"] = f"Searched without {'a private detail' if hidden == 1 else f'{hidden} private details'} from your question."
+    return info
 
 
 def _answer(req, prefs, *, explicit, deep, llm):
@@ -446,7 +462,10 @@ def system_prompt(q: str, info: dict, voice: bool = False, deep: bool = False) -
 
 def agent_search(q: str, prefs: dict) -> str:
     try:
-        info = web.lookup(q, prefs, explicit=True)
+        if shieldpolicy.enabled():
+            info = _shielded_lookup(web.GroundedRequest(q.strip()[:1000]), prefs, True, False)
+        else:
+            info = web.lookup(q, prefs, explicit=True)
     except web.PrivacyError as e:
         return str(e)
     if not info:
@@ -456,17 +475,23 @@ def agent_search(q: str, prefs: dict) -> str:
 
 
 def agent_read(url: str) -> str:
-    if shieldpolicy.enabled():
-        return "Capy Shield blocks reading web pages."
-    if not re.match(r"^https?://", str(url)):
+    url = str(url)
+    if not re.match(r"^https?://", url):
         return "only http(s) pages can be read"
     import agent
-    why = agent._bad_url(str(url))
-    if why:
-        return why
     try:
-        p = web.read(url, 6)
-    except requests.RequestException as e:
+        if shieldpolicy.enabled():
+            if not webprivacy.may_open(url) or not publicweb.page_address(url):
+                return "Capy Shield only opens pages from a web search, or plain https addresses without private details."
+            with publicweb.authorized({}):
+                publicweb.allow_pages([url])
+                p = publicweb.open_page(web, url, 6)
+        else:
+            why = agent._bad_url(url)
+            if why:
+                return why
+            p = web.read(url, 6)
+    except (requests.RequestException, PermissionError) as e:
         return f"couldn't load the page: {e}"
     return f"{p['title']}\n{p['text'][:3500]}" if p else "that page has no readable text (it may need a browser or be a PDF/video)"
 

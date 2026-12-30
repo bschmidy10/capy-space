@@ -250,21 +250,6 @@
     "aiaccess.js"
    ]
   },
-  "Allow public searches with Shield on": {
-   "where": [
-    "settings.js"
-   ]
-  },
-  "Allow public web searches?": {
-   "where": [
-    "hub.js"
-   ]
-  },
-  "Allow searches": {
-   "where": [
-    "hub.js"
-   ]
-  },
   "Allow window context": {
    "where": [
     "settings.js"
@@ -678,6 +663,11 @@
     "hub.js"
    ]
   },
+  "Automatic web answers on · Shield removes private details": {
+   "where": [
+    "hub.js"
+   ]
+  },
   "Back to Ask Capy": {
    "where": [
     "hub.js"
@@ -964,14 +954,14 @@
     "settings.js"
    ]
   },
-  "Capy may send public questions or terms to approved search and data providers, and open the top pages a search finds. Leave private details out. Attachments and temporary chats stay local. The globe beside Add current window controls this permission.": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Capy needs its chat model": {
    "where": [
     "first-run.js"
+   ]
+  },
+  "Capy now searches the web with Shield on, too. It leaves private details out of the search. Turn off the globe in Ask Capy to stop automatic searches.": {
+   "where": [
+    "features.js"
    ]
   },
   "Capy returned an empty reply. Try again.": {
@@ -987,6 +977,11 @@
   "Capy saves one whenever your screen changes. Keep working and your day shows up here.": {
    "where": [
     "app.js"
+   ]
+  },
+  "Capy searches the web and reads the top pages it finds. With Shield on, it leaves out private details such as phone numbers, addresses, people from your meetings and your Always hide list. Attached windows and temporary chats stay on this device. The globe in Ask Capy is the same switch.": {
+   "where": [
+    "settings.js"
    ]
   },
   "Capy Shield": {
@@ -3106,7 +3101,7 @@
     "meetings.js"
    ]
   },
-  "For weather when you don't name a place": {
+  "For weather when you don't name a place. With Shield on, Capy asks for the city instead of sending this one.": {
    "where": [
     "settings.js"
    ]
@@ -4825,7 +4820,7 @@
     "settings.js"
    ]
   },
-  "Optional key for general web searches.": {
+  "Optional key for general web searches. Not used while Shield is on.": {
    "where": [
     "settings.js"
    ]
@@ -5456,21 +5451,6 @@
    ]
   },
   "Public web search": {
-   "where": [
-    "hub.js"
-   ]
-  },
-  "Public web search off · Turn on with Shield": {
-   "where": [
-    "hub.js"
-   ]
-  },
-  "Public web search on · Ask explicitly to search": {
-   "where": [
-    "hub.js"
-   ]
-  },
-  "Public web search on · Turn off": {
    "where": [
     "hub.js"
    ]
@@ -6727,11 +6707,6 @@
     "capyshield.js"
    ]
   },
-  "Shield stays on. For live questions and searches, Capy can send your question or search terms to approved search and data providers, and open the top pages a search finds. Leave private details out of your question. Attached windows, images and temporary chats stay local.": {
-   "where": [
-    "hub.js"
-   ]
-  },
   "Shield unverified": {
    "where": [
     "app-status.js"
@@ -7372,11 +7347,6 @@
   "The confirmed request is in progress. Preview your changes separately.": {
    "where": [
     "capyshield.js"
-   ]
-  },
-  "The globe in Ask Capy controls public web searches separately. Personal details are hidden from cloud models and connected AI apps, and nothing goes to a cloud model until you confirm it. Live translation and meeting transcription are paused.": {
-   "where": [
-    "app-status.js"
    ]
   },
   "The list is unavailable.": {
@@ -8188,6 +8158,11 @@
     "hub.js"
    ]
   },
+  "Web searches leave out your private details. Personal details are hidden from cloud models and connected AI apps, and nothing goes to a cloud model until you confirm it. Live translation and meeting transcription are paused.": {
+   "where": [
+    "app-status.js"
+   ]
+  },
   "Web source": {
    "where": [
     "hub-conversation.js"
@@ -8346,11 +8321,6 @@
   "When I type": {
    "where": [
     "snippets.js"
-   ]
-  },
-  "When Shield permits, Capy sends your question or lookup terms to a web service.": {
-   "where": [
-    "settings.js"
    ]
   },
   "When the end-of-day recap arrives, in 24-hour time.": {

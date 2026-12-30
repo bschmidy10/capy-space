@@ -191,6 +191,8 @@ def post(h, c, u, body, env, app):
                     write("I couldn't verify that from a public source.")
                 else:
                     emit({"grounding": {k: info.get(k) for k in ("turn", "outcome", "work", "ms")}})
+                    if info.get("note"):
+                        emit({"note": info["note"]})
                     if info.get("need") or info.get("answer"):
                         write(info.get("need") or info["answer"])
                     else:
@@ -353,6 +355,8 @@ def post(h, c, u, body, env, app):
                 emit({"web": {k: info.get(k) for k in
                       ("kind", "cards", "sources", "ms", "read", "turn", "q", "research", "outcome", "work", "freshness")} |
                       {"instant": bool(info.get("answer")) and not research}})
+                if info.get("note"):
+                    emit({"note": info["note"]})
                 if info.get("need"):
                     write(info["need"])
                     return

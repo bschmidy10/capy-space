@@ -1,4 +1,4 @@
-"""Routing and read-only transport for the separate public search opt-in.
+"""Routing and read-only transport for web searches while Shield is on.
 
 Only explicitly scoped answer lookups can reach these fixed endpoints, plus the few result pages
 that the same lookup's search returned (see open_page). Requests use fresh connections without
@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 import requests
 
 import shieldpolicy
+import webprivacy
 
 
 _STATUS = {"github": ("GitHub", "www.githubstatus.com"), "cloudflare": ("Cloudflare", "www.cloudflarestatus.com")}
@@ -29,8 +30,10 @@ _PATHS = {
     "www.bing.com": r"/search",
     "support.apple.com": r"/en-us/100100",
     "html.duckduckgo.com": r"/html/",
+    "api.duckduckgo.com": r"/",
     "news.google.com": r"/rss(?:/search)?",
     "en.wikipedia.org": r"/w/api\.php",
+    "www.wikidata.org": r"/w/api\.php|/wiki/Special:EntityData/Q\d{1,12}\.json",
     "geocoding-api.open-meteo.com": r"/v1/search",
     "api.open-meteo.com": r"/v1/forecast",
     "api.coingecko.com": r"/api/v3/simple/price",
@@ -43,17 +46,6 @@ _EXPLICIT = re.compile(r"^(?:(?:hey[, ]+)?capy[, ]+)?(?:(?:can|could|would|will)
                        r"(?:search (?:the )?(?:web|internet|online)|web search|look (?:it |this |that )?up|"
                        r"check (?:the )?(?:web|internet)|google|browse (?:the )?(?:web|internet)|"
                        r"(?:deep )?research|find (?:on the web|online))\b", re.I)
-_PRIVATE = re.compile(
-    r"\b(?:my|mine|our|ours|we|i|myself|inbox|clipboard|screenshots?|myrecall|pass(?:word|code)s?|secrets?|"
-    r"api[ _-]?keys?|access[ _-]?tokens?|private|confidential|internal|localhost|file://|browsing history|"
-    r"screen history|(?:current|this|attached|selected|active) (?:page|window|document|file|screen|selection|image)|"
-    r"meetings?|transcripts?|invoices?|bank account|social security|messages?|e-?mails?|calendar|"
-    r"clients?|customers?|coworker|colleague|support ticket|ticket #|saved (?:chats?|notes?|files?)|(?:this|that|the) (?:attachment|file|chat|conversation)|"
-    r"home address|phone number|near me|account number)\b|/(?:users|home)/"
-    r"|@|\\|://|(?:\d{1,3}\.){3}\d{1,3}|\b[\w-]+\.(?:local|internal|lan)\b|(?:\d[\s.()\-]*){9,}|[\r\n]", re.I)
-_LOCAL = re.compile(r"^(?:(?:can|could|would) you )?(?:please )?(?:draft|write|rewrite|rephrase|edit|translate|"
-                    r"compose|summari[sz]e|remember|forget|respond to|reply to|send|create|make|open|turn (?:on|off))\b"
-                    r"|\b(?:without (?:searching|browsing|the web)|(?:do not|don't|never) (?:search|browse|go online|use the web)|offline only)\b", re.I)
 _CHANGES = re.compile(r"\b(?:outages?|downtime|service status|service disruptions?|experiencing (?:issues|problems)|"
                       r"having (?:issues|problems)|new version|new release|still supported|end of (?:life|support)|"
                       r"in stock|live updates?|breaking news|next game|trading at|(?:is|are) .+ (?:working|online|offline|down))\b", re.I)
@@ -84,10 +76,18 @@ def terms(q):
     return re.sub(r"^for\s+|\s+(?:for me|please|on the web|on the internet)[?.! ]*$", "", s, flags=re.I).strip()
 
 
+def stays_local(q, requested=False):
+    """Why a question isn't searched, or None. Private details in a public question are removed, not refused."""
+    return webprivacy.local(q, terms(q), requested or explicit(q))
+
+
 def private(q):
-    query = terms(q)
-    return (len(q) > 320 or _PRIVATE.search(query) is not None or _LOCAL.search(q.strip()) is not None
-            or re.search(r"\b(?:[Mm]e|us)\b", query) is not None)
+    return stays_local(q) is not None
+
+
+def _about_you(q, web):
+    """A question about you ("will I be late today") starts a search only when you ask for one, as with Shield off."""
+    return not explicit(q) and web.PERSONAL_RE.search(re.sub(r"\bUS\b", "", terms(q)).lower()) is not None
 
 
 def status_service(q):
@@ -114,23 +114,29 @@ def public_kind(q, web):
             return "weather"
     if web.MARKET_RE.search(s) or web._fx_like(s):
         return "markets"
+    if web.NEWS_RE.search(s):
+        return "news"
+    if _about_you(q, web):
+        return None
     if _SPORT.search(s) and not re.search(r"\b(?:credit score|test scores?|exam score|game theory|video game)\b", s):
         return "web"
     if _VENUE.search(s):
         return "web"
-    if web.NEWS_RE.search(s):
-        return "news"
     if (explicit(q) or web.RESEARCH_RE.search(q) or _CHANGES.search(s) or web.LIVE_RE.search(s)
             or web.FACT_RE.search(s) or web.live_public_kind(text)):
         return "web"
-    return None
+    return web.classify(text)
 
 
 def preferred_route(q):
     """Explicit public lookups and dated public questions take priority over broad local keyword shortcuts."""
     if private(q):
         return False
-    return bool(explicit(q) or _CLOCK.fullmatch(terms(q)) or _CHANGES.search(q)
+    if explicit(q):
+        return True
+    if re.search(r"\b(?:i|i'm|i've|my|mine|we|our)\b", terms(q), re.I):
+        return False
+    return bool(_CLOCK.fullmatch(terms(q)) or _CHANGES.search(q)
                 or re.search(r"\b(?:stock|shares?|trading at|exchange rate|headlines?|service status)\b", q, re.I)
                 or re.search(r"\b(?:latest|current|newest|new) (?:version|release|release notes|prices?|specs?)\b", q, re.I))
 
@@ -162,12 +168,14 @@ def active():
 def authorized(prefs):
     shieldpolicy.install()
     revision = shieldpolicy.revision()
+    automatic = prefs.get("web_auto", True)
     closed = Event()
-    deadline = time.monotonic() + 15
+    deadline = time.monotonic() + 20
     def check():
         state = shieldpolicy.status()
         if (closed.is_set() or not state["enabled"] or not state["healthy"] or shieldpolicy.revision() != revision
-                or prefs.get("shield_web") is not True or prefs.get("config_recovery_required")
+                or prefs.get("config_recovery_required")
+                or prefs.get("web_auto", True) != automatic
                 or time.monotonic() >= deadline):
             raise PermissionError("Public search permission expired or was turned off.")
     check.pages = set()  # the result pages this lookup may open
@@ -179,6 +187,11 @@ def authorized(prefs):
     finally:
         closed.set()
         _active.reset(token)
+
+
+def allow_pages(urls):
+    """Let the current lookup open these pages."""
+    _active.get().pages.update(urls)
 
 
 class _Read(shieldpolicy._Provider):
@@ -196,7 +209,7 @@ class _Read(shieldpolicy._Provider):
 
 
 def fetch(url, params, as_json, timeout):
-    """Authorize one fixed GET. Revalidate opt-in, Shield revision, DNS and TLS peer when sending."""
+    """Authorize one fixed GET. Revalidate the Shield revision, DNS and TLS peer when sending."""
     check = _active.get()
     u = urlsplit(url)
     if (not check or u.scheme != "https" or not re.fullmatch(_PATHS.get(u.netloc, r"(?!)"), u.path)
@@ -211,7 +224,7 @@ def fetch(url, params, as_json, timeout):
     tls = ssl.create_default_context(cafile=certifi.where())
     conn = http.client.HTTPSConnection(u.netloc, timeout=min(timeout, 6), context=tls)
     agent = ("CapySpace/1.0 (https://github.com/bschmidy10/capy-space; public search)"
-             if u.netloc == "en.wikipedia.org" else "CapySpace/1.0 (public search)")
+             if u.netloc in ("en.wikipedia.org", "www.wikidata.org") else "CapySpace/1.0 (public search)")
     headers = {"Host": u.netloc, "Accept-Encoding": "identity", "User-Agent": agent,
                "Accept": "application/json" if as_json else "text/html, application/rss+xml, application/xml", "Connection": "close"}
     payload = ("GET " + target + " HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in headers.items()) + "\r\n").encode("ascii")
@@ -396,7 +409,7 @@ def _duck(web, q):
 
 
 _REPHRASE = [(re.compile(p + r"[?!. ]*$", re.I), r) for p, r in (
-    (r"^who (?:won|win|is winning) (?:the )?(.{2,50}?) (?:game|match)( last night| yesterday| today| tonight)?", r"\1 game final score\2"),
+    (r"^who (?:won|win|is winning) (?:the )?(?:last )?(.{2,50}?) (?:game|match)( last night| yesterday| today| tonight)?", r"\1 game final score\2"),
     (r"^did (?:the )?(.{2,50}?) (?:win|lose)( last night| yesterday| today| tonight)?", r"\1 game final score\2"),
     (r"^(?:when|who|what time) (?:do|does|are|is) (?:the )?(.{2,50}?) play(?:ing)?(?: next| today| tonight| tomorrow)?", r"\1 schedule next game"),
     (r"^(?:what time|when) (?:do|does|will|is) (?:the )?(.{2,50}?) (?:open|close)s?( today| tonight| tomorrow| (?:on|in) [\w'’., ]{3,40})?", r"\1 hours\2"),
@@ -421,7 +434,7 @@ def _add_pages(web, query, sources, blocks, deep):
               and not web.SKIP_SITES.search(s["url"]) and page_address(s["url"])][:6 if deep else 5]
     if not check or not wanted:
         return 0
-    check.pages.update(sources[i]["url"] for i in wanted)
+    allow_pages(sources[i]["url"] for i in wanted)
     jobs = {web.POOL.submit(open_page, web, sources[i]["url"], 5.0 if deep else 3.0): i for i in wanted}
     done, pending = wait(jobs, timeout=5.5 if deep else 3.3)
     for job in pending:
@@ -433,45 +446,41 @@ def _add_pages(web, query, sources, blocks, deep):
     return len(read)
 
 
+def _search(web, query, deep):
+    """The engines used with Shield off, plus DuckDuckGo's result page and, when it differs, Bing in result-page words."""
+    from concurrent.futures import wait
+    words = engine_terms(query)
+    extra = [(words, web.POOL.submit(web.bing, words))] if words != query else []
+    extra.append((words, web.POOL.submit(_duck, web, words)))
+    hits = web.search_all(query, "", deep)
+    wait([job for _, job in extra], timeout=1.5)
+    found = [[h for h in job.result() or [] if web.relevant(h, q)] if job.done() and not job.exception() else [] for q, job in extra]
+    return (found[0][:5] if len(found) > 1 else []) + hits + found[-1]
+
+
 def snippets(web, q, deep):
     """Parallel, keyless public searches, then the passages of the top pages that match the question."""
-    from concurrent.futures import wait
     query = web.search_terms(terms(q))
-    fresh = web._needs_fresh_page(query) or bool(_CHANGES.search(query))
-    query = engine_terms(query)
-    jobs = [web.POOL.submit(web.bing, query), web.POOL.submit(_duck, web, query)]
-    if fresh or deep:
-        jobs.append(web.POOL.submit(web.news_results, query + (" when:2d" if fresh else ""), 4))
-    if not fresh:
-        jobs.append(web.POOL.submit(web.wiki_pages, query, 2))
-    done, pending = wait(jobs, timeout=6 if deep else 4.5)
-    for job in pending:
-        job.cancel()
+    limit = 10 if deep else 6
     sources, blocks, seen = [], [], set()
-    for job in jobs:
-        if job not in done or job.exception():
-            continue
-        for hit in job.result() or []:
-            try:
-                url = hit["url"]
-                u = urlsplit(url)
-                if u.scheme != "https" or not u.hostname or u.username or u.password or url in seen or len(url) > 2048:
-                    continue
-                snippet = (hit.get("_page") or {}).get("text") or hit.get("snippet") or ""
-                title = " ".join(hit["title"].split())[:200]
-                if (not title or not snippet or not web.relevant(dict(hit, snippet=snippet[:900]), query)
-                        or (hit.get("_noread") and fresh and not re.search(r"\b(?:just now|\d+\s*(?:m|h|min|hour)s? ago|1\s*d ago)\b", snippet, re.I))):
-                    continue
-                seen.add(url)
-                n = len(sources) + 1
-                sources.append(dict(_source(u.hostname.removeprefix("www."), url, title), n=n))
-                blocks.append(f"[{n}] {title} ({u.hostname})\n" + " ".join(snippet.split())[:750])
-                if n >= (10 if deep else 5):
-                    break
-            except (ValueError, TypeError, AttributeError, KeyError):
+    for hit in _search(web, query, deep):
+        try:
+            url = hit["url"]
+            u = urlsplit(url)
+            if u.scheme != "https" or not u.hostname or u.username or u.password or url in seen or len(url) > 2048:
                 continue
-        if len(sources) >= (10 if deep else 5):
-            break
+            snippet = (hit.get("_page") or {}).get("text") or hit.get("snippet") or ""
+            title = " ".join(hit["title"].split())[:200]
+            if not title or not snippet:
+                continue
+            seen.add(url)
+            n = len(sources) + 1
+            sources.append(dict(_source(u.hostname.removeprefix("www."), url, title), n=n))
+            blocks.append(f"[{n}] {title} ({u.hostname})\n" + " ".join(snippet.split())[:750])
+            if n >= limit:
+                break
+        except (ValueError, TypeError, AttributeError, KeyError):
+            continue
     read = _add_pages(web, query, sources, blocks, deep)
     return {"sources": sources, "context": "\n\n".join(blocks), "read": read}
 

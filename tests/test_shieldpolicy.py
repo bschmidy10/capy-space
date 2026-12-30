@@ -267,7 +267,8 @@ class PolicyTests(unittest.TestCase):
             self.assertIsNone(run._blocked("open_url", {"url": "https://fixture.invalid"}))
             self.policy.set_enabled(True)
             self.assertTrue(agent._bad_url("https://fixture.invalid"))
-            for tool in agent.EXTERNAL_ACTIONS:
+            # Web search and page reading are allowed: websearch removes private details (tests/test_public_web.py).
+            for tool in agent.EXTERNAL_ACTIONS - agent.OUTBOUND:
                 self.assertTrue(run._blocked(tool, {}))
                 with self.assertRaises(PermissionError):
                     run._execute(tool, {}, None)

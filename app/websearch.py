@@ -155,7 +155,7 @@ def fetch(url: str, params: dict | None = None, ttl: float = 0, as_json: bool = 
 
 def guard(q: str):
     import redact
-    if redact.find(q):
+    if any(kind != "app name" for _, _, kind in redact.find(q)):
         raise PrivacyError("That question contains something that looks private (a card number, key or password), "
                            "so I didn't send it to the web.")
 

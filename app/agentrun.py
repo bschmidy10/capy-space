@@ -373,7 +373,7 @@ class AgentRun:
         # Writes with no independent postcondition (click, keys, cursor typing,
         # open_app and open_url) only report dispatch. Read-only discovery tools
         # provide context, never a completion receipt by themselves.
-        if tool in self._external_actions:
+        if tool in self._external_actions - agent.OUTBOUND:
             shieldpolicy.require_unprotected()
         if move:
             shieldpolicy.require_local_path(move.source)
@@ -441,12 +441,13 @@ class AgentRun:
     # ------------------------------------------------------------------ safety
     def _blocked(self, tool, args) -> str | None:
         import redact
-        if tool in self._external_actions and shieldpolicy.enabled():
+        # Searching the web is allowed: websearch keeps private details out of what is sent.
+        if tool in self._external_actions - agent.OUTBOUND and shieldpolicy.enabled():
             return "Capy Shield blocks this outbound or desktop action."
         if tool not in agent.SAFE and tool not in agent.CHANGES:
             return f"there is no tool called {tool}"
         if tool in ("read_page", "open_url"):
-            why = agent._bad_url(str(args.get("url", "")), resolve=False)
+            why = agent._bad_url(str(args.get("url", "")), resolve=False, reading=tool == "read_page")
             if why:
                 return why
         if tool == "open_app" and not re.fullmatch(r"[\w .+&()'-]{1,60}", str(args.get("name", ""))):
