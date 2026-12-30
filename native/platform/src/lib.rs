@@ -15,7 +15,7 @@ pub enum Command {
 
 /// Views accepted by the desktop launcher and the WebView overlay handoff.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum View { Home, Prefs, Meetings, Files, Clipboard, Shield, Send, Find, Agent, Tools }
+pub enum View { Home, Prefs, Meetings, Files, Clipboard, Shield, Find, Agent, Tools }
 
 impl View {
     pub fn parse(name: &str) -> Option<Self> {
@@ -28,7 +28,6 @@ impl View {
             "files" => Self::Files,
             "clipboard" => Self::Clipboard,
             "capyshield" => Self::Shield,
-            "capysend" => Self::Send,
             "capyfind" => Self::Find,
             _ => return None,
         })
@@ -52,7 +51,6 @@ impl Command {
             Self::Show(Files) => "show files",
             Self::Show(Clipboard) => "show clipboard",
             Self::Show(Shield) => "show capyshield",
-            Self::Show(Send) => "show capysend",
             Self::Show(Find) => "show capyfind",
         }
     }
@@ -108,7 +106,7 @@ mod tests {
     fn launcher_views_use_the_host_vocabulary() {
         assert_eq!(Command::Hide.wire(), "hide");
         assert_eq!(Command::Show(View::Home).wire(), "show");
-        for name in ["prefs", "meetings", "files", "clipboard", "capyshield", "capysend", "capyfind"] {
+        for name in ["prefs", "meetings", "files", "clipboard", "capyshield", "capyfind"] {
             assert_eq!(Command::Show(View::parse(name).unwrap()).wire(), format!("show {name}"));
         }
         for invalid in ["", "Prefs", "capy:question", "https://example.invalid", "prefs#x", "quit", "files\0hide"] {

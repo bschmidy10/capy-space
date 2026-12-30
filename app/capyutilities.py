@@ -4,12 +4,11 @@ import json
 import re
 import threading
 
-ROUTE = re.compile(r"/api/utilities/(send|find|shield)/([a-z][a-z0-9-]{0,40})\Z")
-MODULES = {"send": "capysend", "find": "capyfind", "shield": "capyshield"}
-ASSETS = frozenset({"/capysend.js", "/capyfind.js", "/capyshield.js", "/shieldclient.js", "/aiaccess.js", "/shieldimage.js",
+ROUTE = re.compile(r"/api/utilities/(find|shield)/([a-z][a-z0-9-]{0,40})\Z")
+MODULES = {"find": "capyfind", "shield": "capyshield"}
+ASSETS = frozenset({"/capyfind.js", "/capyshield.js", "/shieldclient.js", "/aiaccess.js", "/shieldimage.js",
                     "/filefix.js"})
-VIEW_IDS = ("capysend", "capyfind", "capyshield", "filefix")
-_picker = threading.Lock()
+VIEW_IDS = ("capyfind", "capyshield", "filefix")
 MAX_JSON = 128 * 1024
 MAX_IMAGE = 8 * 1024 * 1024
 
@@ -80,13 +79,6 @@ def _handle(handler, path, ctx):
                 if not ctx["unlocked"]():
                     raise PermissionError("Unlock Capy before changing Shield.")
                 result = shieldpolicy.set_enabled(body["enabled"])
-            elif tool == "send" and action == "pick-file":
-                if body or not _picker.acquire(blocking=False):
-                    raise ValueError("Close the current picker and try again with no parameters.")
-                try:
-                    result = {"path": ctx["pick_file"]()}
-                finally:
-                    _picker.release()
             elif tool == "shield" and action == "custom-redact":
                 from shieldredaction import draft
                 result = draft(body, ctx)

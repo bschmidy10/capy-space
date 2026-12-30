@@ -42,7 +42,7 @@ _INSTALL = Path(__file__).resolve().parents[1]
 RUST_EXE = _INSTALL / "overlay" / "rust" / _BUNDLE / "capy-overlay.exe"
 RUST_CLASS = "CapySpace.RustOverlay.1"
 _RUST_CALL = threading.Lock()
-_VIEWS = frozenset("home tools agent prefs meetings files clipboard capysend capyfind capyshield".split())
+_VIEWS = frozenset("home tools agent prefs meetings files clipboard capyfind capyshield".split())
 
 
 def rust_selected():

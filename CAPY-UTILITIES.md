@@ -1,17 +1,6 @@
-# Capy Send, Find and Shield
+# Capy Find and Shield
 
-Press the Copilot key to ask Capy. Open **Tools** to find Capy Find or Capy Send. Manage protection in **Settings → Capy Shield**.
-
-## Capy Send
-
-Capy Shield pauses nearby transfers and discovery while protection is on.
-
-1. On the receiving computer, open **Capy Send**, select its Wi-Fi or Ethernet address, then choose **Start listening**. The default port is 53317. LocalSend peers need encrypted v2 transfers enabled.
-2. On the sending computer, connect to the receiver’s private IPv4 address and port. For discovery between two Capy devices, start the listener on each and choose **Discover devices for 30 seconds** on both.
-3. Choose **Browse file**, **Review file**, and check the destination, certificate fingerprint, filename and size. Compare the fingerprint on the receiving device before trusting a new peer. **Send this file** offers it to the recipient, who can accept or decline.
-4. The receiver displays the save location. On this installation it is `%LOCALAPPDATA%\MyRecall\data\capysend\Received`. An existing filename is preserved. Use **Stop Capy Send** to end listening and discovery.
-
-Send offers one regular file at a time and accepts up to 32 files per offer. The total offer limit is 256 MiB and the inbox limit is 1 GiB. Folders, PIN transfers and browser downloads are outside this version’s protocol coverage. [LocalSend protocol](https://github.com/localsend/protocol)
+Press the Copilot key to ask Capy. Open **Tools** to find Capy Find. Manage protection in **Settings → Capy Shield**.
 
 ## Capy Find
 
@@ -25,7 +14,7 @@ Filename and full-path searches work as you type. For example, `ext:pdf invoice 
 
 Open **Settings → Capy Shield**, or click the small lock in the header. Set **Protect outgoing data**, then press **Apply**. The lock shows the last status verified by Capy. If verification fails, it shows **Shield unverified**.
 
-With protection on, private questions and images stay local. **Public request library** (under **Advanced request review**) can send fixed public prompts to supported providers after you review the destination and exact request and approve it. Capy can use the public response with your private information locally. General web lookups, nearby file transfers, live translation and meeting transcription pause under protection. The setting governs Capy’s own features. Other apps have their own network access.
+With protection on, private questions and images stay local. **Public request library** (under **Advanced request review**) can send fixed public prompts to supported providers after you review the destination and exact request and approve it. Capy can use the public response with your private information locally. General web lookups, live translation and meeting transcription pause under protection. The setting governs Capy’s own features. Other apps have their own network access.
 
 ### Review a custom question or image
 

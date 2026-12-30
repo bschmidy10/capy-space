@@ -129,7 +129,7 @@ function showFileQuestions(draft) {
   return showHome(null, true, draft);
 }
 
-const CAPY_UTILITY_VIEWS = {capysend: () => showCapySend(), files: q => showCapyFind(q), askfiles: showFileQuestions, capyshield: (text, image) => showCapyShield(text, image), filefix: () => showFileFix()};
+const CAPY_UTILITY_VIEWS = {files: q => showCapyFind(q), askfiles: showFileQuestions, capyshield: (text, image) => showCapyShield(text, image), filefix: () => showFileFix()};
 function utilityLockScreen(id, draft = "") {
   if (main.querySelector("[data-utility-locked]")) return;
   if (id === "files") {

@@ -82,12 +82,6 @@ DRIVER = r"""
     if (bridge !== EXPECT_NATIVE) throw Error("Unexpected browser host");
     if (EXPECT_NATIVE) await wait(() => hostShown, "native show message");
     await wait(() => el("#hubq") && el("#shieldIndicator")?.dataset.state === "on", "protected Home");
-    pickTool("capysend", "nearby   transfer");
-    await wait(() => el("#capy-send [data-action=browse]"), "send screen");
-    click("#capy-send [data-action=browse]");
-    await wait(() => el("#capy-send [data-path]")?.value.endsWith("demo-document.pdf"), "choose file");
-    reports.push("Send file selection without transfer");
-    click("#homeBtn");
     pickTool("capyfind", "filename");
     await wait(() => el("#findRoots") && !el("#findRoots").disabled, "Find ready");
     if (!el("#findScope").open) click("#findScope summary");
@@ -276,7 +270,6 @@ def run(*, headless=False):
         sys.path.insert(0, str(native.APP))
         import myrecall as mr
         import capyfind
-        import capysend
         import shieldfaces
         import shieldpolicy
         root = Path(env["MYRECALL_ROOT"]).resolve()
@@ -297,7 +290,6 @@ def run(*, headless=False):
                          .replace(b"</body>", b'<script src="/_fixture/driver.js"></script></body>'))
         stack.enter_context(patch.object(mr, "WEB_DIR", page))
         stack.enter_context(patch.object(mr, "db", side_effect=lambda: sqlite3.connect(":memory:")))
-        stack.enter_context(patch.object(mr, "pick_path", return_value=str(chosen)))
         stack.enter_context(patch.object(mr, "ocr_lines", return_value=[]))
         # The system temp directory lives under excluded AppData. Treat the
         # disposable folder as the volume boundary, retaining all descendant checks.
@@ -308,7 +300,6 @@ def run(*, headless=False):
             return [parent for parent in parents(path) if parent.is_relative_to(tmp)]
 
         stack.enter_context(patch.object(capyfind, "_ancestors", fixture_ancestors))
-        stack.callback(capysend.stop)
         if hasattr(capyfind, "stop"):
             stack.callback(capyfind.stop)
         locked, done, stop = threading.Event(), threading.Event(), threading.Event()
@@ -348,7 +339,7 @@ def run(*, headless=False):
         stack.enter_context(patch.object(mr.trustedlocal, "chat", return_value="[]"))
         posts = []
         allowed = {"/api/utilities/" + action for action in (
-            "send/status", "send/pick-file", "find/resume", "find/status", "find/apply", "find/search",
+            "find/resume", "find/status", "find/apply", "find/search",
             "shield/status", "shield/client-status", "shield/image-preview", "shield/redact", "shield/preview", "shield/discard",
             "shield/custom-redact", "shield/custom-preview", "shield/confirm", "shield/set-protection")}
         assets = {"/" + asset.name for asset in page.iterdir() if asset.is_file()} | {"/favicon.ico"}

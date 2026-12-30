@@ -965,12 +965,6 @@
     "app.js"
    ]
   },
-  "Capy Send": {
-   "where": [
-    "index.html",
-    "ui.js"
-   ]
-  },
   "Capy Shield": {
    "where": [
     "app-status.js",
@@ -7497,7 +7491,7 @@
     "settings.js"
    ]
   },
-  "The globe in Ask Capy controls public web searches separately. Shield’s request library sends only prompts you approve. Nearby transfers, live translation and meeting transcription are paused.": {
+  "The globe in Ask Capy controls public web searches separately. Shield’s request library sends only prompts you approve. Live translation and meeting transcription are paused.": {
    "where": [
     "app-status.js"
    ]
@@ -7743,11 +7737,6 @@
   "Transcript copied.": {
    "where": [
     "chat-history.js"
-   ]
-  },
-  "Transfer files to another device.": {
-   "where": [
-    "index.html"
    ]
   },
   "Transformed text copied to the clipboard.": {
@@ -8295,7 +8284,7 @@
     "settings.js"
    ]
   },
-  "Web lookups and nearby transfers are available. To send a custom question or image to a cloud model, review the exact request and approve it.": {
+  "Web lookups are available. To send a custom question or image to a cloud model, review the exact request and approve it.": {
    "where": [
     "app-status.js"
    ]

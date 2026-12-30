@@ -137,7 +137,6 @@ const JS: &str="text/javascript; charset=utf-8";
         "/settings.js"=>("settings.js",JS), "/ui.js"=>("ui.js",JS), "/i18n.js"=>("i18n.js",JS),
         "/translations.js"=>("translations.js",JS), "/features.js"=>("features.js",JS),
         "/toolsview.js"=>("toolsview.js",JS), "/capyfind.js"=>("capyfind.js",JS),
-        "/capysend.js"=>("capysend.js",JS),
         "/capyshield.js"=>("capyshield.js",JS), "/devicechecks.js"=>("devicechecks.js",JS),
         "/meetings.js"=>("meetings.js",JS),
         "/shieldclient.js"=>("shieldclient.js",JS), "/shieldimage.js"=>("shieldimage.js",JS),

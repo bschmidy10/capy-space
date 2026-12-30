@@ -40,27 +40,25 @@ const documentHTML = '<!doctype html><html data-theme="dark"><head><style>' + cf
     const sheet = page.waitForResponse(origin + '/liquid.css');
     await page.goto(origin);
     assert.match((await sheet).headers()['content-type'], /^text\/css/);
-    await page.addScriptTag({content:web('capysend.js')});
+    for (const script of ['i18n.js','filefix.js']) await page.addScriptTag({content:web(script)});
     await page.evaluate(async () => {
       window.main = document.querySelector('main');
       window.esc = String;
       window.setNav = () => {};
-      const peer = {alias:'Fixture receiver',key:'fixture',fingerprint:'00:FF'};
-      window.capyToolRequest = async (tool, action) => {
-        if (tool === 'send' && action === 'status') return {running:false,interfaces:['192.0.2.10'],peers:[peer]};
-        if (tool === 'send' && action === 'preview') return {selection:'fixture',size:24,peer};
-        throw Error('Unexpected utility operation');
+      window._fetch = async url => {
+        if (url === '/api/filefix/capabilities') return Response.json({});
+        throw Error('Unexpected file fix request');
       };
-      await showCapySend();
+      await showFileFix();
     });
-    assert.equal(await page.locator('[data-review]').isVisible(),false);
-    await page.locator('[data-path]').fill('C:\\Fixture\\Note.txt');
-    await page.locator('[data-action=preview]').click();
-    await page.getByRole('button', {name:'Send this file'}).waitFor();
+    await page.locator('#file-fix summary').click();
+    await page.locator('[data-paste]').fill('C:\\Fixture\\Note.txt');
+    await page.locator('[data-action=add]').click();
+    await page.locator('.fix-file').waitFor();
     for (const reduced of [false,true]) {
       const actual = await page.evaluate(reduced => {
         if (reduced) document.documentElement.dataset.transparency = 'reduced';
-        return ['.glass-surface','.glass-inset','[data-review]'].map((sel,i) => {
+        return ['.glass-surface','.glass-inset','.fix-file'].map((sel,i) => {
           const style = getComputedStyle(document.querySelector(sel));
           const probe = document.createElement('span');
           probe.style.backgroundColor = 'var(--space-' + ['glass','inset','glass-raised'][i] + ')';
@@ -75,8 +73,6 @@ const documentHTML = '<!doctype html><html data-theme="dark"><head><style>' + cf
       assert.equal(actual[2].sheen === 'none',reduced);
     }
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
-    await page.locator('[data-path]').fill('');
-    assert.equal(await page.locator('[data-review]').isVisible(),false);
     assert.deepEqual(unexpected,[]);
     assert.deepEqual(errors,[]);
   } finally { await browser.close(); }
@@ -85,7 +81,7 @@ const documentHTML = '<!doctype html><html data-theme="dark"><head><style>' + cf
 
 
 class UtilityMaterialTests(unittest.TestCase):
-    def test_transfer_review_uses_linked_theme(self):
+    def test_file_fixes_use_linked_theme(self):
         browser = browser_fixture.BrowserFixture
         browser.setUpClass()
         config = dict(browser.config, web=str(browser_fixture.WEB))
