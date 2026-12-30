@@ -820,13 +820,15 @@ async function showAgent(task = "") {
 }
 
 // ---------------------------------------------------------------- onboarding tour + what's new
-const UPDATE_KEY = "first-launch-refresh";
+const UPDATE_KEY = "release-0.1.47";
 const RECENT_UPDATES = [
-  [T("Getting started"), [T("While the chat model downloads, Ask Capy shows its progress and questions Capy can already answer."),
-    T("The morning briefing waits until you have finished setting up.")]],
-  [T("Ask Capy"), [T("Suggested questions match the window you have open, including Windows apps, email and spreadsheets."),
-    T("Everyday questions, such as “What is a W-2?”, get an answer instead of a search of your files or a settings page.")]],
-  [T("Search and tips"), [T("Tips use the right names for your computer, such as Finder on a Mac and File Explorer on Windows.")]],
+  [T("Ask Capy"), [T("Answers from the model on your computer start sooner. On a Mac, a small one-time download also makes them about twice as fast."),
+    T("Capy uses a built-in calculator for sums and dates, so it gets more of them right.")]],
+  ["Capy Shield", [T("Ask a cloud AI with Shield on. Capy replaces the personal details it finds with labels, and shows you the exact request before you send it.")]],
+  [T("Screenshots and snippets"), [T("On a Mac, click a window or drag an area to capture it. Then copy the picture, or change any mark you made."),
+    T("The Snippets page is simpler and suggests triggers. On a Mac, type ;; to search your snippets from any app.")]],
+  [T("A smaller Capy"), [T("Plugins, Capy Send, People, promise tracking, sports scores and the cursor companion are gone."),
+    T("On a Mac, so are Uninstall apps, window snapping and the ⌥Tab window switcher.")]],
 ];
 const TOUR = [
   [T("Navigate Capy Space"), T("Use the sidebar or open Go to to find a page or tool."), null],
