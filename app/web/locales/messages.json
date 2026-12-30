@@ -3648,11 +3648,6 @@
     "ui.js"
    ]
   },
-  "Live scores · ESPN": {
-   "where": [
-    "hub-web.js"
-   ]
-  },
   "Loading chats…": {
    "where": [
     "chat-history.js"
@@ -4484,7 +4479,7 @@
     "alerts.js"
    ]
   },
-  "Nothing yet. Try telling Capy “remember that I prefer metric units” or “my team is the Lakers”.": {
+  "Nothing yet. Try telling Capy “remember that I prefer metric units” or “I live in Denver”.": {
    "where": [
     "settings.js"
    ]
@@ -7247,11 +7242,6 @@
   "Taking meeting notes.": {
    "where": [
     "meetings.js"
-   ]
-  },
-  "Teams you follow": {
-   "where": [
-    "settings.js"
    ]
   },
   "Tell me when": {

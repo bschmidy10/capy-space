@@ -1,6 +1,5 @@
 """Offline M4 entry-point, evidence, capability and privacy regressions."""
 from contextlib import nullcontext
-import copy
 import hashlib
 import io
 import json
@@ -219,35 +218,13 @@ class Grounding(unittest.TestCase):
             with self.subTest(q=q):
                 self.assertEqual(actual, expected)
 
-    def test_dated_score_queries_the_requested_schedule_with_resolved_ids(self):
-        teams = {"blue": [{"id": "7", "league": "baseball"}], "gold": [{"id": "8", "league": "baseball"}]}
-        game = {"id":"event", "league":"baseball", "date":"2025-05-09T19:00:00Z",
-                "state":"post", "completed":True,
-                "home":{"id":"8","full":"Golden Cranes","score":"2"},
-                "away":{"id":"7","full":"Blue Jays","score":"5"}}
-        with patch.object(web, "team_index", return_value=teams), patch.object(web, "scoreboard", return_value=[game]) as get:
-            info = web.dated_score_evidence("Fixture final score", ["Blue","Gold"], "2025-05-09")
-            league, date = get.call_args.args
-            self.assertEqual((league,date.date().isoformat()), ("baseball","2025-05-09"))
-            receipt = agent._score_receipt(["Blue","Gold"],"2025-05-09", info)
-            self.assertEqual(receipt["event_id"], "event")
-            self.assertIsNone(agent._score_receipt(["Blue","Gold"],"2025-05-08", info))
-            teams["blue"].append({"id":"6","league":"baseball"})
-            self.assertEqual(web.dated_score_evidence("Fixture final score", ["Blue","Gold"],"2025-05-09")["cards"], [])
-            self.assertEqual(get.call_count, 1)
-            self.assertNotIn("requested_alias", game["away"])
-
     def setUp(self):
         self.cfg = dict(mr.DEFAULT_CONFIG, capy_memory=False, capy_learn=False, screen_aware=False, llm_autostart=False)
         self.lock = self.enterContext(patch.object(mr.LOCK, "locked", return_value=False))
         for obj, method in ((web._S, "get"), (mr, "ensure_llm"), (mr, "ensure_deep")):
             self.enterContext(patch.object(obj, method, side_effect=AssertionError("live dependency")))
-        self.team = {"id": "11", "name": "River Otters", "league": "nba"}
-        self.game = {"id": "77", "league": "nba", "date": "2020-04-10T20:00:00Z", "completed": True,
-                     "state": "post", "home": {"id": "11", "score": "72", "winner": True, "postgame_record": "8-4"},
-                     "away": {"id": "22", "score": "69", "winner": False}}
         self.turn = "a" * 32
-        web.STORE.put("turn:" + self.turn, {"kind": "sports", "team": self.team, "event": self.game})
+        web.STORE.put("turn:" + self.turn, {"kind": "weather", "q": "Weather today in Harbor City"})
         self.work = []
         self.ps = [{"name": "Gallery.txt", "text": "The exhibit sponsor is Alder."},
                    {"name": "Gallery.txt", "text": "The exhibit opens on May 14."}]
@@ -269,7 +246,7 @@ class Grounding(unittest.TestCase):
         sources = [{"title": "Cedar Works - Wikidata", "url": "https://example.invalid/cedar", "site": "example.invalid"}]
         fact = {"answer": "Cedar Works' CEO is Dana Vale (since 2024). [1]", "context": "Cedar Works CEO: Dana Vale.",
                 "sources": sources, "facts": {"entity":"Cedar Works","role":"CEO","who":"Dana Vale","since":"2024"}}
-        with patch.object(web, "find_teams", return_value=[]), patch.object(web, "wikidata_fact", return_value=fact) as fetch:
+        with patch.object(web, "wikidata_fact", return_value=fact) as fetch:
             status, raw, _ = self.http("/api/webchat", {"messages":[{"role":"user","content":"Who is the CEO of Cedar Works?"}]})
             self.assertEqual(status, 200)
             rows = [json.loads(line) for line in raw.splitlines()]
@@ -286,56 +263,6 @@ class Grounding(unittest.TestCase):
                 meta = next(row.get("web") or row.get("grounding") for row in rows if "web" in row or "grounding" in row)
                 self.assertEqual(meta["turn"], turn)
             fetch.assert_called_once()
-
-    def test_general_web_chat_mini_voice_same_event_and_current_record(self):
-        previous = self.turn
-        with patch.object(web, "team_info", return_value={"record": "18-9"}) as current:
-            for path in ("/api/webchat", "/api/quick"):
-                for q, expected in [("What was their record afterward?", "8-4"), ("And their record now?", "18-9")]:
-                    body = {"q": q, "messages": [{"role": "user", "content": q}], "events": True, "previous_turn": previous}
-                    status, raw, _ = self.http(path, body)
-                    self.assertEqual(status, 200)
-                    events = [json.loads(line) for line in raw.splitlines()]
-                    self.assertIn(expected, "".join(e.get("t", "") for e in events))
-                    meta = next(e.get("grounding") or e.get("web") for e in events if "grounding" in e or "web" in e)
-                    self.assertEqual(meta["work"], [])
-                    previous = meta["turn"]
-            c = convo.Conversation()
-            c.previous_turn = self.turn
-            c.configure({"cfg": self.cfg, "route": mr.quick_route, "locked": lambda: False,
-                         "grounded_web": lambda q, prev, deep: mr.public_answer(self.cfg, q, prev, deep)})
-            c._say = lambda t: c.turns.append({"who": "ai", "text": t})
-            c._respond("What was their record afterward?")
-            self.assertIn("8-4", c.turns[-1]["text"])
-            self.assertEqual(current.call_count, 2)
-
-    def test_win_loss_tally_uses_date_without_inference(self):
-        decide = Mock(side_effect=AssertionError("An explicit statistic needs no model"))
-        with patch.object(web, "team_info", return_value={"record":"12-6"}) as current:
-            for question, record in [("Their win-loss tally afterward?", "8-4"), ("Their win loss tally now?", "12-6")]:
-                info = web.grounded_lookup(web.resolve_request(question, self.turn), self.cfg, decide=decide)
-                self.assertIn(record, info["answer"])
-                self.assertEqual(info["work"], [])
-            self.assertEqual(current.call_count, 1)
-            decide.assert_not_called()
-
-    def test_general_web_missing_record_second_source_must_match_event_and_team(self):
-        other = copy.deepcopy(self.game)
-        self.game["home"]["postgame_record"] = None
-        for key, wrong in [("id", "999"), ("date", "2019-04-10T20:00:00Z"), ("league", "mlb")]:
-            with self.subTest(key=key), patch.object(web, "scoreboard", return_value=[dict(other, **{key: wrong})]) as board:
-                info = mr.public_answer(self.cfg, "What was their record afterward?", self.turn)
-                self.assertEqual(info["outcome"], "absent_evidence")
-                board.assert_called_once()
-        with patch.object(web, "scoreboard", return_value=[other]) as board:
-            self.assertIn("8-4", mr.public_answer(self.cfg, "Their record afterward?", self.turn)["answer"])
-            board.assert_called_once()
-
-    def test_general_web_history_cannot_override_new_date_or_forge_evidence(self):
-        for question, prior in [("Their record after a different game?", self.turn), ("Their record now?", {"team": self.team}),
-                                ("What was their record afterward?", None)]:
-            self.assertEqual(mr.public_answer(self.cfg, question, prior)["outcome"], "ambiguous_identity")
-        self.assertEqual(mr.public_answer(dict(self.cfg, web_auto=False), "Their record now?", self.turn)["outcome"], "source_disabled")
 
     def test_paraphrase_and_multipart_keep_separate_citations(self):
         choose = lambda question, choices, work: choices[1]
@@ -449,29 +376,6 @@ class Grounding(unittest.TestCase):
             self.assertEqual(self.http("/api/agent/decide", {"approve": "false", "decision_id": "B:1"})[0], 400)
         with patch.object(agent, "CURRENT", None):
             self.assertEqual(self.http("/api/agent/stop", {"run_id": "A"})[0], 409)
-
-    def test_experimental_ambiguity_requires_observed_profile_on_every_attempt(self):
-        identity = {"model": "tiny-Q4.gguf", "artifact": "tiny-Q4.gguf", "backend": "llamacpp",
-                    "quantization": "Q4", "device": "CPU"}
-        endpoint = {"url": "http://127.0.0.1:9/v1", "attribution": identity, "model": "requested"}
-        with patch.object(mr, "decision_endpoint", return_value=endpoint) as prepare, \
-             patch.object(backend, "schema_supported", return_value=False), \
-             patch.object(backend, "_completion", return_value={"choice": 2}) as generate:
-            def answer(**prefs):
-                return mr.public_answer(dict(self.cfg, **prefs), "Their tally afterward?", self.turn)
-            self.assertEqual(answer()["outcome"], "ambiguous_identity")
-            prepare.assert_not_called()
-            for field in identity:
-                with self.subTest(field=field):
-                    self.assertEqual(answer(grounding_ambiguity_profiles=[dict(identity, **{field: "other"})])["outcome"], "ambiguous_identity")
-            generate.assert_not_called()
-            self.assertIn("8-4", answer(grounding_ambiguity_profiles=[identity])["answer"])
-            generate.assert_called_once()
-            generate.reset_mock()
-            generate.return_value = {"choice": -1}
-            prepare.side_effect = [endpoint, dict(endpoint, attribution=dict(identity, backend="geniex"))]
-            self.assertIn("Do you mean", answer(grounding_ambiguity_profiles=[identity])["need"])
-            generate.assert_called_once()
 
     def test_locked_conversation_start_stop_response_redaction(self):
         self.lock.return_value = True

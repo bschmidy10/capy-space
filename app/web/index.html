@@ -448,21 +448,9 @@
   .tile { border-radius: 16px; } .tile:hover { box-shadow: 0 0 0 1px var(--accent), var(--gshadow) !important; }
   .msg.me { color:var(--text); box-shadow:var(--ghi); }
   .nav button.on { background: var(--active-fill); }
-  /* ---------- live web answers: score / weather / news / market cards, sources, citations */
+  /* ---------- live web answers: weather / news / market cards, sources, citations */
   .wcard { border: 1px solid var(--gline, var(--line)); background: var(--glass2, var(--card)); border-radius: 14px; padding: 12px 14px; margin: 2px 0 10px; }
   .wcard .wh { font-weight: 600; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
-  .games { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
-  .game { border: 1px solid var(--gline, var(--line)); border-radius: 11px; padding: 8px 10px; background: var(--glass, transparent); }
-  .game.in { border-color: var(--recording-rim); box-shadow: 0 0 0 1px var(--recording-fill), 0 0 18px -8px var(--recording-rim); }
-  .game .gt { font-size: 11.5px; color: var(--muted); margin-bottom: 5px; }
-  .game .live { color: var(--recording-ink); font-weight: 700; animation: livepulse 1.6s ease-in-out infinite; }
-  @keyframes livepulse { 50% { opacity: .45; } }
-  .team { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
-  .team b { font-weight: 600; } .team .rec { font-size: 11px; color: var(--muted); }
-  .team .sc { margin-left: auto; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .team.lost { opacity: .6; } .team.won .sc { color: var(--text); }
-  .tlogo { width: 22px; height: 22px; object-fit: contain; flex: 0 0 22px; }
-  .gtv { font-size: 11px; color: var(--muted); margin-top: 4px; }
   .weather .wnow { display: flex; gap: 14px; align-items: center; }
   .weather .wic { font-size: 44px; line-height: 1; } .weather .wt { font-size: 32px; font-weight: 700; letter-spacing: -.5px; }
   .whours, .wdays { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 10px; text-align: center; font-size: 12px; }
@@ -520,7 +508,6 @@
   .capythink i:nth-of-type(2) { animation-delay: .2s; } .capythink i:nth-of-type(3) { animation-delay: .4s; }
   @keyframes capydot { 30% { opacity: 1; transform: translateY(-2px); } }
   .talk .orbcore .capy { filter: drop-shadow(0 8px 20px var(--media-veil)); }
-  .game.in .live, .brief .wh { }
   .briefhead { border-left: 3px solid var(--capy-orange); padding-left: 10px; }
   .seechip { border-left: 3px solid var(--capy-orange) !important; }
   .seechip { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 6px 10px 6px 6px; border-radius: 12px;

@@ -20,7 +20,6 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-import dining
 import shieldpolicy
 
 
@@ -32,14 +31,11 @@ _PATHS = {
     "html.duckduckgo.com": r"/html/",
     "news.google.com": r"/rss(?:/search)?",
     "en.wikipedia.org": r"/w/api\.php",
-    "en.wikivoyage.org": r"/(?:w/api\.php|wiki/[a-zA-Z0-9._%()'-]{2,160})",
     "geocoding-api.open-meteo.com": r"/v1/search",
     "api.open-meteo.com": r"/v1/forecast",
     "api.coingecko.com": r"/api/v3/simple/price",
     "api.frankfurter.app": r"/latest",
     "query1.finance.yahoo.com": r"/(?:v1/finance/search|v8/finance/chart/[\w^=.-]{1,25})",
-    "site.api.espn.com": r"/apis/site/v2/sports/[\w-]+/[\w.-]+/(?:teams(?:/\d+(?:/schedule)?)?|scoreboard|summary)",
-    "site.web.api.espn.com": r"/apis/common/v3/search",
 }
 _CLOCK = re.compile(r"(?:(?:what(?:'s| is) (?:the )?(?:local |current )?time(?: is it)?|what time is it|"
                     r"(?:local |current )?time) (?:in|at) )([\w.' ,\-]{2,64}?)(?: right now| now| today)?[?!.]*$", re.I)
@@ -82,8 +78,6 @@ def terms(q):
 
 def private(q):
     query = terms(q)
-    if dining.request(query):
-        query = re.sub(r"^where (?:can|should) (?:i|we) (?:get|eat|dine|find|go for) ", "", query, flags=re.I)
     return (len(q) > 320 or _PRIVATE.search(query) is not None or _LOCAL.search(q.strip()) is not None
             or re.search(r"\b(?:[Mm]e|us)\b", query) is not None)
 
@@ -96,14 +90,14 @@ def status_service(q):
 
 
 def public_kind(q, web):
-    """Classify without reading personal preferences, contacting providers or loading a team directory."""
+    """Classify without reading personal preferences or contacting providers."""
     if private(q) or web._CREATIVE.match(q.strip()):
         return None
     text = terms(q)
     s = text.lower()
     if not s:
         return None
-    if dining.request(text) or status_service(text) or _CLOCK.fullmatch(text) or _APPLE.fullmatch(text.replace("’", "'")):
+    if status_service(text) or _CLOCK.fullmatch(text) or _APPLE.fullmatch(text.replace("’", "'")):
         return "web"
     if web.historical_weather_route(text) == "recall":
         return None
@@ -113,7 +107,7 @@ def public_kind(q, web):
     if web.MARKET_RE.search(s) or web._fx_like(s):
         return "markets"
     if _SPORT.search(s) and not re.search(r"\b(?:credit score|test scores?|exam score|game theory|video game)\b", s):
-        return "sports"
+        return "web"
     if web.NEWS_RE.search(s):
         return "news"
     if (explicit(q) or web.RESEARCH_RE.search(q) or _CHANGES.search(s) or web.LIVE_RE.search(s)
@@ -126,7 +120,7 @@ def preferred_route(q):
     """Explicit public lookups and dated public questions take priority over broad local keyword shortcuts."""
     if private(q):
         return False
-    return bool(explicit(q) or dining.request(terms(q)) or _CLOCK.fullmatch(terms(q)) or _CHANGES.search(q)
+    return bool(explicit(q) or _CLOCK.fullmatch(terms(q)) or _CHANGES.search(q)
                 or re.search(r"\b(?:stock|shares?|trading at|exchange rate|headlines?|service status)\b", q, re.I)
                 or re.search(r"\b(?:latest|current|newest|new) (?:version|release|release notes|prices?|specs?)\b", q, re.I))
 
@@ -206,7 +200,7 @@ def fetch(url, params, as_json, timeout):
     tls = ssl.create_default_context(cafile=certifi.where())
     conn = http.client.HTTPSConnection(u.netloc, timeout=min(timeout, 6), context=tls)
     agent = ("CapySpace/1.0 (https://github.com/bschmidy10/capy-space; public search)"
-             if u.netloc in {"en.wikipedia.org", "en.wikivoyage.org"} else "CapySpace/1.0 (public search)")
+             if u.netloc == "en.wikipedia.org" else "CapySpace/1.0 (public search)")
     headers = {"Host": u.netloc, "Accept-Encoding": "identity", "User-Agent": agent,
                "Accept": "application/json" if as_json else "text/html, application/rss+xml, application/xml", "Connection": "close"}
     payload = ("GET " + target + " HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in headers.items()) + "\r\n").encode("ascii")
@@ -356,8 +350,6 @@ def add_sources(info):
         return
     if info["kind"] == "weather":
         info["sources"] = [_source("Open-Meteo", "https://open-meteo.com/", "Forecast and observations")]
-    if info["kind"] == "sports":
-        info["sources"] = [_source("ESPN", "https://www.espn.com/", "Scores and schedules")]
     if info["kind"] == "markets":
         if any("ECB reference rate" in i.get("note", "") for c in info.get("cards", []) for i in c.get("items", [])):
             info["sources"] = [_source("Frankfurter", "https://frankfurter.dev/")]

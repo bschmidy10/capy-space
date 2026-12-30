@@ -361,11 +361,10 @@ function mountChatDetails() {
       if (!hub.branches.length) branchSerial = 0;
       if (!conversationNames.has(hub.chat)) conversationNames.set(hub.chat, T("Original conversation"));
       hub.branches.push(hub.chat);
-      hub.chat = hub.chat.slice(0, hub.chat.indexOf(answer) + 1).map(message => ({...message, liveTimer:null}));
+      hub.chat = hub.chat.slice(0, hub.chat.indexOf(answer) + 1).map(message => ({...message}));
       conversationNames.set(hub.chat, T("Branch {number}", {number: ++branchSerial}));
       picker.value = "latest";
       renderConv();
-      hub.chat.forEach(watchLive);  // the copy's live scores keep refreshing too
       $("#hubq").focus({preventScroll:true});
       announcement.textContent = T("Branch started. Use the conversation selector to return to the original.");
     } else if (action === "copy-markdown" && answer.content && !answer.pending) {

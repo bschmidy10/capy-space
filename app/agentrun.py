@@ -236,8 +236,6 @@ class AgentRun:
                             move_parent_id = parent.st_dev, parent.st_ino
                             self.goal, self.subject = "move_file", self._move_literals
                             direct_call = {"tool": "move_file", "args": {"path": str(source), "to_folder": str(folder)}}
-            if self.goal == "score" and not self._model_planning:
-                direct_call = {"tool": "web_search", "args": {"q": self.task}}
             if self.goal in ("file_field", "file_answer") and not self._model_planning:
                 source = Path(self.subject[0] if self.goal == "file_answer" else self.subject[-1])
                 shieldpolicy.require_local_path(source)
@@ -245,12 +243,6 @@ class AgentRun:
                 if (local_root and source.is_absolute() and ".." not in source.parts
                         and source.resolve().is_relative_to(Path(os.environ["USERPROFILE"]).resolve())):
                     direct_call = {"tool": "read_file", "args": {"path": str(source)}}
-            if self.goal == "score" and "web_search" in self._external_actions and shieldpolicy.enabled():
-                self._finish("refused", "Capy Shield blocks web searches.")
-                return
-            if self.goal == "score" and not self.ctx.get("web_enabled", True):
-                self._finish("refused", "Web answers are off, so I couldn't verify that final score.")
-                return
             mem = self.ctx["memory"](self.task) if not direct_call and not self.goal and self.ctx.get("memory") else ""
             recipe = str(self.ctx.get("recipe") or "")
             self.read_private = bool(mem or recipe)
@@ -463,15 +455,6 @@ class AgentRun:
             summary = "Focused " + title + "."
             return summary, {"window": title, "summary": summary}, (
                 self.goal == tool and self.subject[0].casefold() == title.casefold())
-        if tool == "web_search" and self.goal == "score":
-            # Use the original question and the same privacy-guarded lookup used by
-            # web_search. Preserve the query shown on the outbound approval card.
-            if args.get("q") != self.task:
-                raise ValueError("Search using the exact requested matchup and date.")
-            receipt = agent._score_receipt(self.subject[:2], self.subject[2], self._score_evidence())
-            if not receipt:
-                raise ValueError("No unique final event matched both teams, date and requested score.")
-            return receipt["summary"], receipt, True
         result = self._run(tool, args)
         if tool == "read_file" and self.goal == "file_answer":
             path = Path(args["path"])
@@ -804,14 +787,6 @@ class AgentRun:
         if self.ctx["locked"]():
             return f"screen history is locked (the user must unlock Capy Space with {agent.UNLOCK})"
         return "\n".join(f"- {r['when']} {r['app']}: {r['text'][:200]}" for r in self.ctx["search_history"](q)[:8]) or "nothing found"
-
-    def _score_evidence(self):
-        shieldpolicy.require_unprotected()
-        lookup = self.ctx.get("event_lookup")
-        if lookup is not None:
-            return lookup(self.task)
-        import websearch
-        return websearch.dated_score_evidence(self.task, self.subject[:2], self.subject[2])
 
     def t_web_search(self, q):
         shieldpolicy.require_unprotected()

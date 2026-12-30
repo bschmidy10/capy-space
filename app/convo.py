@@ -248,7 +248,7 @@ class Conversation:
                 self._say(b["intro"])
                 return
             self._speak_stream(VOICE_STYLE + " Give the user their morning briefing out loud: start with a warm \"" + b["hello"] +
-                               "\", then the weather, their teams and the one or two most important headlines or reminders, in at "
+                               "\", then the weather and the one or two most important headlines or reminders, in at "
                                "most five short sentences. Use only these facts:\n" + b["text"],
                                [{"role": "user", "content": text}], False)
             return

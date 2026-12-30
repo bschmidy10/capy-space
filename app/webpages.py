@@ -222,20 +222,13 @@ SKIP_SITES = re.compile(r"(youtube\.com|youtu\.be|tiktok\.com|facebook\.com|inst
 
 
 EMBED = None  # set by Capy Space: texts -> unit vectors (the local nomic embedder), for meaning-based re-ranking
-PREFS = None  # set by Capy Space: -> current settings (followed teams, home city) for "my team" / "at home"
+PREFS = None  # set by Capy Space: -> current settings (home city) for "at home"
 
 
 def personalize(q: str, prefs: dict | None = None) -> str:
-    """'how did my team do?' -> 'how did Los Angeles Lakers do?'; 'weather at home' -> 'weather in Denver'. Only used to
-    pick league feeds / a forecast city - the rewritten question itself is never sent to a search engine."""
+    """'weather at home' -> 'weather in Denver'. Only used to pick a forecast city - the rewritten question itself is never sent to a search engine."""
     prefs = prefs if prefs is not None else (web.PREFS() if web.PREFS else {})
     s = q
-    teams = [t for t in (prefs.get("web_teams") or []) if t]
-    if teams:
-        s = re.sub(r"(?i)\bmy (?:favou?rite )?teams\b", " and ".join(teams[:2]), s)
-        s = re.sub(r"(?i)\bmy (?:favou?rite )?team\b", teams[0], s)
-        if re.search(r"(?i)\b(win|won|lose|lost|play|playing|score|game|doing|do|record|next|tonight)\b", s):
-            s = re.sub(r"(?i)\b(?:did|do|are|were) we\b", lambda m: m.group(0).split()[0] + " " + teams[0], s)
     city = prefs.get("web_home_city")
     if city and web.WEATHER_RE.search(s.lower()):
         s = re.sub(r"(?i)\b(at home|back home|where i live|my area|around here|here)\b", f"in {city}", s)

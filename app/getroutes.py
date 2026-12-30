@@ -117,28 +117,6 @@ def get(h, c, u, qs, env, app):
         if u.path == "/api/memory":  # Capy's memory (locked with the rest of your personal data)
             import capymem
             return h._json(capymem.public())
-        if u.path == "/api/web/live":  # live score cards refresh themselves with this
-            import websearch
-            qs = urllib.parse.parse_qs(u.query)
-            ids = [x for x in (qs.get("ids", [""])[0]).split(",") if x][:20]
-            try:
-                return h._json({"games": websearch.live_games(qs.get("league", [""])[0], ids)})
-            except Exception as e:
-                return h._json({"error": str(e)}, 502)
-        if u.path == "/api/web/img":  # team logos, fetched once and kept locally (the page never talks to ESPN)
-            import hashlib
-            src = urllib.parse.parse_qs(u.query).get("u", [""])[0]
-            if urllib.parse.urlparse(src).netloc not in ("a.espncdn.com", "secure.espncdn.com") or not src.startswith("https://"):
-                return h._send(404, b"", "text/plain")
-            p = app.DATA / "webimg" / (hashlib.sha256(src.encode()).hexdigest()[:24] + ".png")
-            if not p.exists():
-                import websearch
-                r = websearch._S.get(src, timeout=5)
-                if r.status_code != 200 or not r.headers.get("Content-Type", "").startswith("image/"):
-                    return h._send(404, b"", "text/plain")
-                p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_bytes(r.content[:400_000])
-            return h._send(200, p.read_bytes(), "image/png", {"Cache-Control": "max-age=604800"})
         if u.path == "/api/shield/status":
             return h._json(shieldpolicy.status())
         if u.path == "/api/captions/state" and sys.platform == "darwin":

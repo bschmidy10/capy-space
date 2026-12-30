@@ -118,7 +118,7 @@ class ForegroundTests(unittest.TestCase):
         self.assertEqual(self.http(path, token="wrong")[0], 403)
         self.assertEqual(json.loads(self.http(path)[1]), {"active": False, "idle_seconds": 1000.0})
         db.assert_not_called()
-        for url in ("/api/status", "/api/voice/status", "/api/hub/inbox", "/api/web/live", "/app.js"):
+        for url in ("/api/status", "/api/voice/status", "/api/hub/inbox", "/app.js"):
             self.assertEqual(self.http(url)[0], 200)
         self.assertEqual(self.http("/api/chat", "POST", token="wrong")[0], 403)
         self.assertEqual(self.http("/api/chat", "POST", csrf="")[0], 403)

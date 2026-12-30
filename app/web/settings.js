@@ -594,8 +594,6 @@ function renderMorePrefs(p, shortcuts) {
         <input id="pref-web_home_city" data-pk="web_home_city" class="hkrec" style="width:220px" placeholder="e.g. Chicago, IL" value="${esc(p.web_home_city || "")}"></div>
       <div class="pref"><div class="pref-copy"><label for="pref-web_units"><b>${TH("Units")}</b></label><span class="muted" style="flex:1">${TH("Weather temperature and wind")}</span></div>
         <select id="pref-web_units" data-pk="web_units" class="hkrec" style="width:200px">${[["us", "°F, mph"], ["metric", "°C, km/h"]].map(([v, l]) => `<option value="${v}" ${(p.web_units || "us") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-      <div class="pref" style="align-items:flex-start"><label for="pref-web_teams"><b>${TH("Teams you follow")}<br><span class="muted" style="font-weight:400">one per line, e.g. Lakers; kept fresh so answers are instant</span></b></label>
-        <textarea id="pref-web_teams" data-pk="web_teams" data-list="1" rows="3" class="hkrec" style="width:340px">${lines(p.web_teams)}</textarea></div>
       <div class="pref" style="align-items:flex-start"><label for="pref-web_topics"><b>${TH("News topics you follow")}<br><span class="muted" style="font-weight:400">one per line, e.g. NASA, AI chips</span></b></label>
         <textarea id="pref-web_topics" data-pk="web_topics" data-list="1" rows="3" class="hkrec" style="width:340px">${lines(p.web_topics)}</textarea></div>
       <div class="pref"><div class="pref-copy"><label for="pref-web_brave_key"><b>${TH("Brave Search API key")}</b></label><span class="muted" style="flex:1">${TH("Optional key for general web searches.")}</span></div>
@@ -616,14 +614,14 @@ function renderMorePrefs(p, shortcuts) {
     </details>
     <details class="pref-sub" id="prefs-briefings"><summary>${TH("Briefings & notifications")}</summary>
     <div class="prefs">
-      ${tog("briefing_auto", T("Brief me the first time I open Capy each morning"), "Weather, your teams, headlines on your topics, what you worked on yesterday and your reminders. Or just say “good morning” anytime")}
+      ${tog("briefing_auto", T("Brief me the first time I open Capy each morning"), "Weather, headlines on your topics, what you worked on yesterday and your reminders. Or just say “good morning” anytime")}
       <div class="pref"><div class="pref-copy"><label for="pref-briefing_time"><b>${TH("Briefing ready at")}</b></label><span class="muted" style="flex:1">${TH("A gentle notification at this time when you’re at your device. Leave blank to turn it off.")}</span></div>
         <input id="pref-briefing_time" data-pk="briefing_time" class="hkrec" style="width:120px" placeholder="07:30" value="${esc(p.briefing_time ?? "07:30")}"></div>
       ${tog("recap_evening", T("End-of-day recap"), T("A notification when your Day in review is ready: what you worked on, meetings and where the time went. Only on days you’re at your device"))}
       <div class="pref"><div class="pref-copy"><label for="pref-recap_time"><b>${TH("Recap ready at")}</b></label><span class="muted" style="flex:1">${TH("When the end-of-day recap arrives, in 24-hour time.")}</span></div>
         <input id="pref-recap_time" data-pk="recap_time" class="hkrec" style="width:120px" placeholder="18:00" value="${esc(p.recap_time ?? "18:00")}"></div>
       ${mac ? tog("activity_quiet_hours", T("Quiet hours"), T("Mute Capy’s notifications between 10 p.m. and 7 a.m. local time."))
-        : tog("nudges", "Nudges", "A toast when your team's game is about to start or ends, and when rain is coming at home. Quiet during Do not disturb, presentations and full screen")}
+        : tog("nudges", "Nudges", "A toast when rain is coming at home. Quiet during Do not disturb, presentations and full screen")}
     </div>
     <div class="prefs">
       ${tog("dnd", T("Do not disturb"), T("Mute Capy Space notifications."))}
@@ -1403,7 +1401,7 @@ async function renderMemory() {
     <div class="memlist">${s.items.map((i) => `<div class="memrow"><span>${esc(i.text)}</span>
       <span class="muted">${i.source === "learned" ? "noted from a chat" : "you told me"} · ${new Date(i.updated * 1000).toLocaleDateString()}</span>
       <button class="btn" type="button" data-memdel="${esc(i.id)}" title="${TH("Forget this")}">✕</button></div>`).join("") ||
-      `<div class="muted">${TH("Nothing yet. Try telling Capy “remember that I prefer metric units” or “my team is the Lakers”.")}</div>`}</div>
+      `<div class="muted">${TH("Nothing yet. Try telling Capy “remember that I prefer metric units” or “I live in Denver”.")}</div>`}</div>
     <div class="row" style="gap:6px;margin-top:8px"><input id="memadd" class="hkrec" style="flex:1" placeholder="${TH("Add something for Capy to remember…")}">
       <button class="btn" type="button" id="memaddbtn">${TH("Remember")}</button>
       <button class="btn danger" type="button" id="memclear" ${s.items.length || prof.length ? "" : "disabled"}>${TH("Forget everything")}</button></div>

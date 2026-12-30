@@ -39,7 +39,7 @@ public enum MacPermission: String, CaseIterable, Sendable {
         case .automation:
             "Skipping private browser windows and sites you excluded from history."
         case .notifications:
-            "Telling you when an image, a meeting summary or a final score is ready."
+            "Telling you when a meeting summary or an alert is ready."
         }
     }
 

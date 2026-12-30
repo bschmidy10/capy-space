@@ -45,7 +45,7 @@ class ActiveAgentTests(unittest.TestCase):
         def forbidden(*args, **kwargs):
             self.fail("Unscoped fixture access")
         self.forbidden = Mock(side_effect=forbidden)
-        for key in ("think", "memory", "search_files", "search_history", "event_lookup", "web_search", "read_page"):
+        for key in ("think", "memory", "search_files", "search_history", "web_search", "read_page"):
             self.ctx[key] = self.forbidden
         self.enterContext(patch.object(agent.AgentRun, "_execute", self.forbidden))
         self.enterContext(patch.object(agent.AgentRun, "_run", self.forbidden))
