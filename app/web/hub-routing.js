@@ -219,6 +219,9 @@ async function doChat(msg) {
         const work = ev.model_work || ev.grounding.work?.at(-1);
         if (workLabel(work)) msg.workLabel = workLabel(work);
         paint();
+      } else if (ev.working) {  // a sum or a date: the model thinks first, so the first word takes a few seconds
+        msg.html = thinking(T("Working it out…"));
+        paint();
       } else if (ev.note) {
         msg.note = ev.note;
       } else if (ev.screen) {  // 👀 Capy read the window you were using
@@ -477,7 +480,7 @@ document.addEventListener("click", event => {
 async function doRecallInline(q, msg) {
   const r = await api("/api/ask", { q });
   msg.content = r.answer;
-  msg.html = mdLite(r.answer).replace(/\[#(\d+)\]/g, (m, id) => `<a data-id="${id}">[#${id}]</a>`) +
+  msg.html = mdLite(r.answer).replace(/\[\\?#(\d+)\]/g, (m, id) => `<a data-id="${id}">[#${id}]</a>`) +
     (r.sources?.length ? `<div class="grid" style="margin-top:10px">${r.sources.slice(0, 4).map((f) => card(f)).join("")}</div>` : "");
   renderConv();
 }
