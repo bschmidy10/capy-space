@@ -46,6 +46,11 @@
     "settings.js"
    ]
   },
+  "A smaller Capy": {
+   "where": [
+    "features.js"
+   ]
+  },
   "Access changed. Unlock Capy and choose the item again.": {
    "where": [
     "hub.js"
@@ -390,6 +395,11 @@
     "first-run.js"
    ]
   },
+  "Answers from the model on your computer start sooner. On a Mac, a small one-time download also makes them about twice as fast.": {
+   "where": [
+    "features.js"
+   ]
+  },
   "Any app": {
    "where": [
     "app.js"
@@ -485,6 +495,11 @@
   "Ask a cloud AI safely": {
    "where": [
     "app-status.js"
+   ]
+  },
+  "Ask a cloud AI with Shield on. Capy replaces the personal details it finds with labels, and shows you the exact request before you send it.": {
+   "where": [
+    "features.js"
    ]
   },
   "Ask about a saved item": {
@@ -1033,6 +1048,11 @@
   "Capy suggested this. Change it to anything you like.": {
    "where": [
     "snippets.js"
+   ]
+  },
+  "Capy uses a built-in calculator for sums and dates, so it gets more of them right.": {
+   "where": [
+    "features.js"
    ]
   },
   "Capy watches a web page or an open window and tells you once when something happens. In Ask Capy, say “tell me when this page changes” or “let me know when the export finishes”.": {
@@ -2787,11 +2807,6 @@
     "settings.js"
    ]
   },
-  "Everyday questions, such as “What is a W-2?”, get an answer instead of a search of your files or a settings page.": {
-   "where": [
-    "features.js"
-   ]
-  },
   "Everything you can put in a snippet": {
    "where": [
     "snippets.js"
@@ -3154,11 +3169,6 @@
   "Get test builds before everyone else. Choose it from the Capy Space menu under Help.": {
    "where": [
     "settings.js"
-   ]
-  },
-  "Getting started": {
-   "where": [
-    "features.js"
    ]
   },
   "Go online for live questions": {
@@ -4539,6 +4549,16 @@
     "index.html"
    ]
   },
+  "On a Mac, click a window or drag an area to capture it. Then copy the picture, or change any mark you made.": {
+   "where": [
+    "features.js"
+   ]
+  },
+  "On a Mac, so are Uninstall apps, window snapping and the ⌥Tab window switcher.": {
+   "where": [
+    "features.js"
+   ]
+  },
   "On battery": {
    "where": [
     "settings.js",
@@ -5107,6 +5127,11 @@
    "where": [
     "settings.js",
     "workspace-tools.js"
+   ]
+  },
+  "Plugins, Capy Send, People, promise tracking, sports scores and the cursor companion are gone.": {
+   "where": [
+    "features.js"
    ]
   },
   "Port": {
@@ -6338,6 +6363,11 @@
     "organize.js"
    ]
   },
+  "Screenshots and snippets": {
+   "where": [
+    "features.js"
+   ]
+  },
   "Screenshots folder": {
    "where": [
     "settings.js"
@@ -6354,11 +6384,6 @@
    ]
   },
   "Search again or choose All clips.": {
-   "where": [
-    "features.js"
-   ]
-  },
-  "Search and tips": {
    "where": [
     "features.js"
    ]
@@ -7159,11 +7184,6 @@
     "overlay-home.js"
    ]
   },
-  "Suggested questions match the window you have open, including Windows apps, email and spreadsheets.": {
-   "where": [
-    "features.js"
-   ]
-  },
   "Summarize": {
    "where": [
     "hub.js"
@@ -7384,11 +7404,6 @@
     "capyshield.js"
    ]
   },
-  "The morning briefing waits until you have finished setting up.": {
-   "where": [
-    "features.js"
-   ]
-  },
   "The next copy will be skipped.": {
    "where": [
     "features.js"
@@ -7412,6 +7427,11 @@
   "The smarter model": {
    "where": [
     "settings.js"
+   ]
+  },
+  "The Snippets page is simpler and suggests triggers. On a Mac, type ;; to search your snippets from any app.": {
+   "where": [
+    "features.js"
    ]
   },
   "The source could not be opened.": {
@@ -7538,11 +7558,6 @@
   "Tip: right-click files in Finder, or shake while dragging to park them on the drop shelf.": {
    "where": [
     "filefix.js"
-   ]
-  },
-  "Tips use the right names for your computer, such as Finder on a Mac and File Explorer on Windows.": {
-   "where": [
-    "features.js"
    ]
   },
   "Title Case": {
@@ -8356,11 +8371,6 @@
   "Where the time went": {
    "where": [
     "organize.js"
-   ]
-  },
-  "While the chat model downloads, Ask Capy shows its progress and questions Capy can already answer.": {
-   "where": [
-    "features.js"
    ]
   },
   "Why it was allowed": {
