@@ -3884,11 +3884,6 @@
     "meetings.js"
    ]
   },
-  "Markets": {
-   "where": [
-    "hub-web.js"
-   ]
-  },
   "Mask a missed detail": {
    "where": [
     "capyshield.js"
@@ -7269,6 +7264,11 @@
     "settings.js"
    ]
   },
+  "Temperature and wind in weather answers and the morning briefing": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Temporary chat": {
    "where": [
     "hub.js"
@@ -8100,16 +8100,6 @@
   "Watching {title}.": {
    "where": [
     "alerts.js"
-   ]
-  },
-  "Weather temperature and wind": {
-   "where": [
-    "settings.js"
-   ]
-  },
-  "Weather · Open-Meteo": {
-   "where": [
-    "hub-web.js"
    ]
   },
   "Web": {

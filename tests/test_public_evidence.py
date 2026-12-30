@@ -87,10 +87,10 @@ class PublicEvidenceTests(unittest.TestCase):
     def test_historical_record_routes_by_subject(self):
         w = self.web
         q = "What was the record temperature in Harbor City yesterday?"
-        with patch.object(w, "weather", return_value={"need":"No historical observation in fixture."}) as forecast:
+        with patch.object(w, "gather", return_value={"sources": [], "context": "", "read": 0}) as search:
             info = w.grounded_lookup(w.resolve_request(q), {})
-        forecast.assert_called_once()
-        self.assertEqual(info["kind"], "weather")
+        search.assert_called_once()
+        self.assertEqual(info["outcome"], "absent_evidence")
 
     def test_no_cache_only_current_claim_or_unrelated_numeric_passage(self):
         w = self.web
@@ -142,7 +142,16 @@ class PublicEvidenceTests(unittest.TestCase):
             self.assertEqual(w.geocode("Portland, OR")["region"], "Oregon")
             self.assertEqual(w.weather_place("Will it rain in portland, maine tomorrow?").casefold(), "portland, maine")
 
-    def test_forecast_does_not_answer_yesterday_with_today_or_a_missing_day_with_today(self):
+    def test_weather_followup_preserves_snow_question(self):
+        w = self.web
+        token = "f"*32
+        w.STORE.put("turn:"+token, {"kind":"weather", "q":"Will it snow in Harbor City today?"})
+        req = w.resolve_request("What about tomorrow?", token)
+        self.assertEqual(req.query, "will it snow tomorrow in Harbor City")
+        prompt = w.system_prompt("What about tomorrow?", {"kind": "web", "context": "[1] Snow", "q": req.query})
+        self.assertIn(req.query, prompt)
+
+    def test_briefing_forecast_needs_a_current_observation(self):
         w = self.web
         now = datetime.now(timezone.utc)
         current = {"time":now.isoformat(),"temperature_2m":31,"apparent_temperature":30,"weather_code":0,
@@ -151,31 +160,27 @@ class PublicEvidenceTests(unittest.TestCase):
                  "weather_code":[0],"precipitation_probability_max":[0]}
         place = {"name":"Harbor City","region":"Maine","country":"US","lat":44,"lon":-70}
         with patch.object(w, "geocode", return_value=place), patch.object(w, "fetch", return_value={"current":current,"daily":daily}):
-            for period in ("yesterday", "tomorrow", "on April 27, 2016", (now + timedelta(days=3)).strftime("%A")):
-                with self.subTest(period=period):
-                    r = w.weather("What is the weather in Harbor City " + period + "?")
-                    self.assertTrue(r.get("need"))
-                    self.assertFalse(r.get("answer"))
-            self.assertIn("31", w.weather("Weather today in Harbor City")["answer"])
-            current["time"] = now.replace(tzinfo=None).isoformat()
-            self.assertEqual(w.weather("Weather right now in Harbor City")["reason"], "absent_evidence")
+            card = w.weather("Harbor City")
+            self.assertEqual((card["place"], card["temp"], card["days"][0]["hi"]), ("Harbor City, Maine", 31, 47))
+            for stale in (now.replace(tzinfo=None), now - timedelta(hours=4)):
+                current["time"] = stale.isoformat()
+                self.assertIsNone(w.weather("Harbor City"))
 
-    def test_weather_followup_preserves_snow_question_and_does_not_call_rain_snow(self):
+    def test_weather_and_prices_use_an_ordinary_search(self):
         w = self.web
-        token = "f"*32
-        w.STORE.put("turn:"+token, {"kind":"weather", "q":"Will it snow in Harbor City today?"})
-        req = w.resolve_request("What about tomorrow?", token)
-        self.assertIn("snow", req.query.lower())
-        now = datetime.now(timezone.utc)
-        current = {"time":now.isoformat(),"temperature_2m":56,"apparent_temperature":56,"weather_code":61,
-                   "wind_speed_10m":2,"relative_humidity_2m":58}
-        days = [now.date().isoformat(), (now+timedelta(days=1)).date().isoformat()]
-        daily = {"time":days,"temperature_2m_max":[60,62],"temperature_2m_min":[50,52],
-                 "weather_code":[61,61],"precipitation_probability_max":[80,85]}
-        place = {"name":"Harbor City","region":"Maine","country":"US","lat":44,"lon":-70}
-        with patch.object(w, "geocode", return_value=place), patch.object(w, "fetch", return_value={"current":current,"daily":daily}):
-            result = w.weather(req.query)
-            self.assertNotRegex(result["answer"].lower(), r"^yes|85% chance of snow")
-            self.assertIn("snow", result["answer"].lower())
-            daily["precipitation_probability_max"][1] = None
-            self.assertEqual(w.weather("Will it rain tomorrow in Harbor City?")["reason"], "absent_evidence")
+        found = {"sources": [{"n": 1, "title": "Result", "url": "https://example.org/", "site": "example.org"}],
+                 "context": "[1] Result", "read": 1}
+        for q, prefs, sent in (("What's the weather in Dallas tomorrow?", {}, "Dallas weather tomorrow"),
+                               ("What's the weather?", {"web_home_city": "Austin, TX"}, "Austin TX weather today"),
+                               ("Weather in Dallas", {"web_units": "metric"}, "Dallas weather today celsius"),
+                               ("Nvidia stock price", {}, "Nvidia stock price"), ("100 usd to eur", {}, "100 usd to eur"),
+                               ("bitcoin price today", {}, "bitcoin price today")):
+            with patch.object(w, "gather", return_value=found) as search, \
+                 patch.object(w, "fetch", side_effect=AssertionError("single-topic source")):
+                info = w.grounded_lookup(w.resolve_request(q), prefs)
+            self.assertTrue(search.call_args.args[0].startswith(sent), search.call_args)
+            self.assertEqual((info["kind"], info["cards"], info.get("answer")), ("web", [], None), q)
+        with patch.object(w, "gather", side_effect=AssertionError("needs a city")):
+            info = w.grounded_lookup(w.resolve_request("Will it rain tomorrow?"), {})
+            self.assertIn("Which city", info["need"])
+            self.assertTrue(info["turn"])

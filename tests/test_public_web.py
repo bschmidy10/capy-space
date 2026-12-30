@@ -140,40 +140,43 @@ class PublicWebTests(unittest.TestCase):
     GEO = {"name": "Dallas", "admin1": "Texas", "country": "United States", "country_code": "US",
            "latitude": 32.78, "longitude": -96.8, "timezone": "America/Chicago"}
 
-    def _weather_feed(self, asked):
-        """Open-Meteo for one known city. Records each name sent to the geocoder."""
-        from datetime import datetime, timedelta, timezone
-        now = datetime.now(timezone.utc)
-        days = [(now + timedelta(days=n)).date().isoformat() for n in range(6)]
-        def fetch(url, params=None, **_):
-            if "geocoding" in url:
-                asked.append(params["name"])
-                return {"results": [self.GEO] if params["name"].lower() in ("dallas", "75201") else []}
-            return {"utc_offset_seconds": 0,
-                    "current": {"time": now.strftime("%Y-%m-%dT%H:%M"), "temperature_2m": 61, "apparent_temperature": 54,
-                                "weather_code": 0, "wind_speed_10m": 5, "relative_humidity_2m": 40},
-                    "daily": {"time": days, "weather_code": [0] * 6, "temperature_2m_max": [63] * 6,
-                              "temperature_2m_min": [40] * 6, "precipitation_probability_max": [10] * 6}}
-        return fetch
+    def _searched(self):
+        """Ordinary web search, recording the questions it gets."""
+        asked = []
+        def search(web, q, deep, more=(), look_for=""):
+            asked.append(q)
+            return {"sources": [{"n": 1, "site": "example.org", "title": "Weather", "url": "https://example.org/"}],
+                    "context": "[1] Sunny", "read": 1}
+        return asked, patch.object(self.pw, "snippets", side_effect=search)
 
-    def test_reply_to_which_city_answers_the_weather_question(self):
-        for reply in ("Dallas", "dallas", "dallas tx", "Dallas, TX", "in Dallas", "I'm in Dallas, Texas", "75201"):
-            with patch.object(self.web, "fetch", side_effect=self._weather_feed([])):
+    def test_reply_to_which_city_searches_the_weather_question(self):
+        asked, search = self._searched()
+        with search, patch.object(self.web, "fetch", side_effect=AssertionError("single-topic source")):
+            for reply, place in (("Dallas", "Dallas"), ("dallas", "Dallas"), ("Dallas, TX", "Dallas, TX"), ("in Dallas", "Dallas"),
+                                 ("I'm in Dallas, Texas", "Dallas, Texas"), ("75201", "75201")):
                 first = self.lookup("what's the weather?")
                 self.assertIn("Which city", first["need"])
                 self.assertTrue(self.web.public_followup(reply, first["turn"]))
                 answer = self.web.grounded_lookup(self.web.resolve_request(reply, first["turn"]), self.cfg)
-                self.assertIn("in Dallas", answer["answer"], reply)
+                self.assertEqual(asked.pop(), f"{place.replace(',', '')} weather today")
+                self.assertEqual((answer["outcome"], answer["cards"]), ("synthesis", []))
 
-    def test_reply_keeps_the_day_and_can_correct_an_unknown_place(self):
-        with patch.object(self.web, "fetch", side_effect=self._weather_feed([])):
+    def test_reply_keeps_the_day_and_a_follow_up_keeps_the_city(self):
+        asked, search = self._searched()
+        with search:
             first = self.lookup("is it going to rain tomorrow?")
-            answer = self.web.grounded_lookup(self.web.resolve_request("Dallas", first["turn"]), self.cfg)
-            self.assertIn("Tomorrow", answer["answer"])
-            first = self.lookup("weather in Dalllas")
-            self.assertIn("couldn't find", first["need"])
-            answer = self.web.grounded_lookup(self.web.resolve_request("Dallas", first["turn"]), self.cfg)
-            self.assertIn("in Dallas", answer["answer"])
+            self.web.grounded_lookup(self.web.resolve_request("Dallas", first["turn"]), self.cfg)
+            self.assertEqual(asked.pop(), "Dallas weather tomorrow")
+            first = self.lookup("weather in Dallas today")
+            self.web.grounded_lookup(self.web.resolve_request("and tomorrow?", first["turn"]), self.cfg)
+            self.assertEqual(asked.pop(), "Dallas weather tomorrow")
+
+    def test_prices_are_ordinary_searches(self):
+        asked, search = self._searched()
+        with search, patch.object(self.web, "fetch", side_effect=AssertionError("single-topic source")):
+            for q in ("Nvidia stock price", "bitcoin price today", "100 usd to eur", "how is the stock market doing"):
+                self.assertEqual(self.lookup(q)["kind"], "web", q)
+                self.assertEqual(asked.pop(), q)
 
     def test_other_replies_to_which_city_are_not_sent_as_a_place(self):
         with patch.object(self.web, "fetch", side_effect=AssertionError("Not a place")):
@@ -196,11 +199,11 @@ class PublicWebTests(unittest.TestCase):
             self.assertIsNone(place(q), q)
 
     def test_region_without_a_comma(self):
-        asked = []
-        with patch.object(self.web, "fetch", side_effect=self._weather_feed(asked)):
-            for q in ("weather in dallas tx", "weather in Dallas Texas", "Dallas TX weather"):
-                self.assertIn("in Dallas", self.lookup(q)["answer"], q)
-            self.assertIn("couldn't find", self.lookup("weather in Dallas Maine")["need"])
+        fetch = lambda url, params=None, **_: {"results": [self.GEO] if params["name"].lower() == "dallas" else []}  # noqa: E731
+        with patch.object(self.web, "fetch", side_effect=fetch):
+            for name in ("dallas tx", "Dallas Texas"):
+                self.assertEqual(self.web.geocode(name)["name"], "Dallas", name)
+            self.assertIsNone(self.web.geocode("Dallas Maine"))
 
     def test_hours_and_places_to_go_search_the_web(self):
         kind = lambda q: self.pw.public_kind(q, self.web)  # noqa: E731

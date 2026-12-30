@@ -1,14 +1,13 @@
-"""Capy Space Web: a tiny local search service for live answers (news, weather, markets, facts, the web).
+"""Capy Space Web: a tiny local search service for live answers (news, facts, the web).
 
-* Fan-out, in parallel, to sources made for apps: Open-Meteo (weather), Google News RSS
-  (headlines), Yahoo Finance / CoinGecko / Frankfurter (markets), Wikipedia (facts) - and Bing's results page for
-  everything else. Result pages are fetched here and boiled down to their main text, then only the passages that
+* Fan-out, in parallel, to sources made for apps: Google News RSS (headlines), Wikipedia and
+  Wikidata (facts) - and Bing's results page for everything else, weather and prices included. Result pages are fetched here and boiled down to their main text, then only the passages that
   match the question go to the model (Gemma reads ~1,300 tokens/s on the NPU, so less text = a faster first word).
 * Everything fetched is kept locally: a memory cache for live data (seconds to minutes) and data\\web.db (SQLite,
   full-text indexed) for pages and places, so repeats and related questions don't wait on the network.
   Followed news topics are refreshed in the background, so their headlines are answered from disk.
-* Privacy: only what's needed leaves the PC - weather sends a
-  city, markets a ticker, news a topic, web search the question. Never history, files, screen or chat. A question
+* Privacy: only what's needed leaves the PC - news sends a
+  topic, web search the question. Never history, files, screen or chat. A question
   that contains anything that looks like a secret (card number, key, password...) is never sent anywhere.
 
 This file holds the local store, fetch and the privacy guard. The sources and routing are in webweather,

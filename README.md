@@ -173,7 +173,7 @@ on a Mac, and for your Windows account (DPAPI) on Windows. On macOS, screen text
 search indexes also use Keychain-backed encryption. Capy migrates existing indexes on first launch. Old backups and
 filesystem snapshots can still contain copies made before migration. On Windows, the search indexes rely on account
 file permissions and BitLocker when enabled. Capy requires the configured device unlock for protected searches.
-Web lookups send only the question (or a city for weather) to the sources shown in the
+Web lookups send only the question (or your home city for the briefing's weather) to the sources shown in the
 answer. Nothing is uploaded anywhere else, and there is no telemetry. **Settings › Privacy & recording › Privacy
 dashboard** shows what's being recorded, what's excluded, how much disk each part uses, and every web request Capy
 Shield allowed since Capy started.
@@ -194,8 +194,8 @@ With Shield on, before anything is sent:
   chat stays local.
 - A name or detail Capy doesn't recognize can still be sent, so add words that must never leave to **Always hide**.
 
-The question or lookup terms can go to Bing, DuckDuckGo, Wikipedia, Wikidata, Google News, Open-Meteo, Yahoo Finance,
-CoinGecko, Frankfurter, Apple Support, or GitHub and Cloudflare status pages. For a general search Capy also opens up to
+The question or lookup terms can go to Bing, DuckDuckGo, Wikipedia, Wikidata, Google News, Open-Meteo (time zones),
+Apple Support, or GitHub and Cloudflare status pages. Weather and prices come from ordinary web results. For a general search Capy also opens up to
 five of the top result pages (six for research) to read the answer. It does not follow links inside those pages.
 **Do it for me** can search and read pages under the same rules. With Shield on, a source opens in your browser when you
 click it if it came from a search since Capy started, or if its address carries no extra data.

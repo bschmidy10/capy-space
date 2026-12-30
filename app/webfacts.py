@@ -1,5 +1,4 @@
-"""News, markets and facts for websearch: Google News RSS, Yahoo Finance / CoinGecko / Frankfurter, Wikipedia
-and Wikidata.
+"""News and facts for websearch: Google News RSS, Wikipedia and Wikidata.
 
 This file is part of the websearch module (see moduleparts). Names shared with websearch are read through ``web``,
 the websearch module that loaded this file, so a patch or assignment on websearch reaches every caller, as when this
@@ -10,16 +9,15 @@ from __future__ import annotations
 
 import html as htmllib
 import re
-import time
 from datetime import datetime, timezone
 
 import moduleparts
 import requests
 
 web = moduleparts.owner(__name__)
-__all__ = ["BROAD_MARKET_RE", "COIN_SYMBOL", "CRYPTO", "CURRENCIES", "INDEXES", "MARKET_RE", "NEWS_RE",
-           "_FACT_PATTERNS", "_ROLES", "_ROLE_ALT", "_fx", "_quote", "_wd_current", "_wd_entity", "_wd_label",
-           "_wd_year", "fact_question", "markets", "news", "wiki", "wikidata_fact"]
+__all__ = ["CURRENCIES", "MARKET_RE", "NEWS_RE",
+           "_FACT_PATTERNS", "_ROLES", "_ROLE_ALT", "_wd_current", "_wd_entity", "_wd_label",
+           "_wd_year", "fact_question", "news", "wiki", "wikidata_fact"]
 
 
 # --------------------------------------------------------------------------- news (Google News RSS)
@@ -58,15 +56,8 @@ def news(q: str) -> dict:
             "sources": [{"n": n, "title": i["title"], "url": i["url"], "site": i["source"]} for n, i in enumerate(items[:8], 1)]}
 
 
-# --------------------------------------------------------------------------- markets (Yahoo Finance, CoinGecko, Frankfurter)
+# --------------------------------------------------------------------------- prices (recognized here, answered by an ordinary web search)
 
-CRYPTO = {"bitcoin": "bitcoin", "btc": "bitcoin", "ethereum": "ethereum", "ether": "ethereum", "eth": "ethereum",
-          "solana": "solana", "dogecoin": "dogecoin", "doge": "dogecoin", "xrp": "ripple", "ripple": "ripple",
-          "cardano": "cardano", "litecoin": "litecoin", "polkadot": "polkadot", "chainlink": "chainlink", "avalanche": "avalanche-2"}
-COIN_SYMBOL = {"bitcoin": "BTC", "ethereum": "ETH", "solana": "SOL", "dogecoin": "DOGE", "ripple": "XRP", "cardano": "ADA",
-               "litecoin": "LTC", "polkadot": "DOT", "chainlink": "LINK", "avalanche-2": "AVAX"}
-INDEXES = {"dow jones": "^DJI", "the dow": "^DJI", "dow": "^DJI", "s&p 500": "^GSPC", "s&p": "^GSPC", "sp500": "^GSPC",
-           "nasdaq": "^IXIC", "russell 2000": "^RUT", "vix": "^VIX", "ftse": "^FTSE", "nikkei": "^N225", "dax": "^GDAXI"}
 CURRENCIES = {"dollar": "USD", "dollars": "USD", "usd": "USD", "euro": "EUR", "euros": "EUR", "eur": "EUR", "pound": "GBP",
               "pounds": "GBP", "gbp": "GBP", "yen": "JPY", "jpy": "JPY", "yuan": "CNY", "cny": "CNY", "rupee": "INR", "rupees": "INR",
               "inr": "INR", "peso": "MXN", "pesos": "MXN", "mxn": "MXN", "cad": "CAD", "canadian dollars": "CAD", "aud": "AUD",
@@ -74,108 +65,6 @@ CURRENCIES = {"dollar": "USD", "dollars": "USD", "usd": "USD", "euro": "EUR", "e
 MARKET_RE = re.compile(r"\b(stocks?|shares|share price|stock price|trading at|market cap|ticker|"
                        r"exchange rate|crypto|bitcoin|btc|ethereum|dogecoin|xrp|solana|dow jones|the dow|s&p( 500)?|nasdaq|"
                        r"stock market|markets? (doing|today|up|down))\b|\$[A-Z]{1,5}\b")
-BROAD_MARKET_RE = re.compile(r"\b(stock market|the market|markets|wall street|stocks (doing|today|up|down))\b")
-
-
-def _fx(q: str) -> dict | None:
-    s = q.lower()
-    names = "|".join(sorted(map(re.escape, CURRENCIES), key=len, reverse=True))
-    m = re.search(rf"(\d[\d,.]*)?\s*({names})\s+(?:to|in|into)\s+({names})\b", s)
-    if not m:
-        return None
-    amt = float((m.group(1) or "1").replace(",", ""))
-    a, b = CURRENCIES[m.group(2)], CURRENCIES[m.group(3)]
-    if a == b:
-        return None
-    j = web.fetch("https://api.frankfurter.app/latest", {"from": a, "to": b}, ttl=1800, timeout=4)
-    rate = j["rates"][b]
-    item = {"name": f"{a} → {b}", "symbol": f"{a}{b}", "price": round(amt * rate, 4 if amt * rate < 10 else 2), "currency": b,
-            "note": f"{amt:g} {a} at {rate:.4f} (ECB reference rate, {j['date']})"}
-    return {"cards": [{"type": "quote", "items": [item]}], "answer": f"{amt:g} {a} is {item['price']:,} {b} (ECB reference rate {rate:.4f}, {j['date']}).",
-            "text": f"Exchange rate (ECB via Frankfurter, {j['date']}): {amt:g} {a} = {item['price']} {b} (rate {rate:.4f})."}
-
-
-def _quote(symbol: str) -> dict | None:
-    j = web.fetch(f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}", {"range": "1d", "interval": "15m"}, ttl=30,
-              headers=web.BROWSER, timeout=4)
-    m = j["chart"]["result"][0]["meta"]
-    price, prev = m.get("regularMarketPrice"), m.get("chartPreviousClose") or m.get("previousClose")
-    if price is None:
-        return None
-    ch = price - prev if prev else 0
-    t = datetime.fromtimestamp(m.get("regularMarketTime", time.time())).strftime("%b %d %I:%M %p").replace(" 0", " ")
-    return {"name": m.get("longName") or m.get("shortName") or symbol, "symbol": m.get("symbol", symbol), "price": round(price, 2),
-            "change": round(ch, 2), "pct": round(100 * ch / prev, 2) if prev else 0, "currency": m.get("currency", ""), "time": t,
-            "exchange": m.get("exchangeName", "")}
-
-
-def markets(q: str) -> dict | None:
-    s = q.lower()
-    fx = web._fx(q)
-    if fx:
-        return fx
-    items = []
-    coins = list(dict.fromkeys(CRYPTO[w] for w in re.findall(r"[a-z]+", s) if w in CRYPTO))
-    if coins:
-        j = web.fetch("https://api.coingecko.com/api/v3/simple/price", {"ids": ",".join(coins), "vs_currencies": "usd",
-                                                                     "include_24hr_change": "true"}, ttl=30, timeout=4)
-        for c in coins:
-            if c in j:
-                items.append({"name": c.replace("-2", "").title(), "symbol": COIN_SYMBOL.get(c, c.upper()[:5]), "price": j[c]["usd"], "currency": "USD",
-                              "pct": round(j[c].get("usd_24h_change") or 0, 2), "note": "24 h change"})
-    for name, sym in INDEXES.items():
-        if re.search(rf"(?<![\w&]){re.escape(name)}(?![\w&])", s) and all(i["symbol"] != sym for i in items):
-            items.append(web._quote(sym))
-            break
-    if not items and BROAD_MARKET_RE.search(s):  # "how's the stock market doing?" -> the big three indexes
-        items = list(web.POOL.map(web._quote, ("^GSPC", "^DJI", "^IXIC")))
-    if not items:
-        tick = re.findall(r"\$([A-Z]{1,5})\b", q) or re.findall(r"\b([A-Z]{2,5})\b(?=\s+(?:stock|shares|price))", q)
-        name = None
-        if not tick:
-            m = re.search(r"(?:price of|how much is|how's|how is|stock price (?:of|for)|shares of|market cap of)\s+([\w .&'-]+?)(?:\s+(?:stock|shares|today|now|trading|doing|worth)\b|[?!.]|$)", s) \
-                or re.search(r"([\w .&'-]+?)\s+(?:stock|shares|share price|stock price)\b", s)
-            name = m and m.group(1).strip()
-            name = name and re.sub(r"^(the|a|an|what is|what's|whats|how is|how's)\s+", "", name)
-        if name:
-            j = web.fetch("https://query1.finance.yahoo.com/v1/finance/search", {"q": name, "quotesCount": 3, "newsCount": 0}, ttl=86400,
-                      headers=web.BROWSER, timeout=4, disk=True)
-            tick = [x["symbol"] for x in j.get("quotes", []) if x.get("quoteType") in ("EQUITY", "ETF", "INDEX", "MUTUALFUND")][:1]
-        for t in tick[:3]:
-            try:
-                items.append(web._quote(t))
-            except Exception:
-                pass
-    items = [i for i in items if i]
-    if not items:
-        return None
-
-    def say(i):
-        p = f"{i['price']:,.2f}" if i["price"] >= 1 else f"{i['price']:.4f}"
-        if str(i.get("symbol", "")).startswith("^"):  # an index is in points, not dollars
-            pass
-        elif i.get("currency") == "USD":
-            p = f"${p}"
-        else:
-            p = f"{p} {i.get('currency', '')}".strip()
-        if "change" in i:
-            mv = f", {'up' if i['pct'] >= 0 else 'down'} {abs(i['pct'])}% today"
-        elif "pct" in i:
-            mv = f", {'up' if i['pct'] >= 0 else 'down'} {abs(i['pct'])}% in 24 hours"
-        else:
-            mv = ""
-        return f"{i['name']} is at {p}{mv}"
-    i0 = items[0]
-    facts = {"name": i0["name"], "symbol": i0.get("symbol"), "price": i0["price"], "currency": i0.get("currency"),
-             "pct": i0.get("pct"), "change": i0.get("change"), "direction": "up" if (i0.get("pct") or 0) >= 0 else "down",
-             "time": i0.get("time")}
-    answer = "; ".join(say(i) for i in items) + "." if len(items) <= 3 else ""
-    return {"cards": [{"type": "quote", "items": items}], "answer": answer, "facts": facts, "intent": "quote",
-            "text": "Market data (just now): " + "; ".join(
-                f"{i['name']} ({i['symbol']}): {i['price']} {i['currency']}" + (f", {i['change']:+} ({i['pct']:+}%) today" if 'change' in i
-                                                                                else f", {i['pct']:+}% in 24 h" if 'pct' in i else "") +
-                (f" as of {i['time']}" if i.get("time") else "") for i in items)}
-
 
 # --------------------------------------------------------------------------- Wikipedia, Bing, page reading
 

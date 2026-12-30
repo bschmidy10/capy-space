@@ -35,10 +35,6 @@ _PATHS = {
     "en.wikipedia.org": r"/w/api\.php",
     "www.wikidata.org": r"/w/api\.php|/wiki/Special:EntityData/Q\d{1,12}\.json",
     "geocoding-api.open-meteo.com": r"/v1/search",
-    "api.open-meteo.com": r"/v1/forecast",
-    "api.coingecko.com": r"/api/v3/simple/price",
-    "api.frankfurter.app": r"/latest",
-    "query1.finance.yahoo.com": r"/(?:v1/finance/search|v8/finance/chart/[\w^=.-]{1,25})",
 }
 _CLOCK = re.compile(r"(?:(?:what(?:'s| is) (?:the )?(?:local |current )?time(?: is it)?|what time is it|"
                     r"(?:local |current )?time) (?:in|at) )([\w.' ,\-]{2,64}?)(?: right now| now| today)?[?!.]*$", re.I)
@@ -458,12 +454,15 @@ def _search(web, query, deep):
     return (found[0][:5] if len(found) > 1 else []) + hits + found[-1]
 
 
-def snippets(web, q, deep):
+def snippets(web, q, deep, more=(), look_for=""):
     """Parallel, keyless public searches, then the passages of the top pages that match the question."""
     query = web.search_terms(terms(q))
     limit = 10 if deep else 6
     sources, blocks, seen = [], [], set()
-    for hit in _search(web, query, deep):
+    hits = _search(web, query, deep)
+    if more:
+        hits = web.forecasts_first(hits + web._wordings(more))
+    for hit in hits:
         try:
             url = hit["url"]
             u = urlsplit(url)
@@ -481,20 +480,5 @@ def snippets(web, q, deep):
                 break
         except (ValueError, TypeError, AttributeError, KeyError):
             continue
-    read = _add_pages(web, query, sources, blocks, deep)
+    read = _add_pages(web, f"{query} {look_for}".strip(), sources, blocks, deep)
     return {"sources": sources, "context": "\n\n".join(blocks), "read": read}
-
-
-def add_sources(info):
-    """Name structured feeds even when an answer was produced without a model."""
-    if info.get("need") or info.get("sources") or not (info.get("context") or info.get("answer")):
-        return
-    if info["kind"] == "weather":
-        info["sources"] = [_source("Open-Meteo", "https://open-meteo.com/", "Forecast and observations")]
-    if info["kind"] == "markets":
-        if any("ECB reference rate" in i.get("note", "") for c in info.get("cards", []) for i in c.get("items", [])):
-            info["sources"] = [_source("Frankfurter", "https://frankfurter.dev/")]
-        elif any("change" in i for c in info.get("cards", []) for i in c.get("items", [])):
-            info["sources"] = [_source("Yahoo Finance", "https://finance.yahoo.com/")]
-        else:
-            info["sources"] = [_source("CoinGecko", "https://www.coingecko.com/")]
