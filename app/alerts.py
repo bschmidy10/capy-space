@@ -327,6 +327,13 @@ def window_change(before: list[str], now: list[str]) -> str | None:
     return None
 
 
+def _with_title(want: dict, page: dict) -> list[str]:
+    """The page's lines, led by its title when the alert is about words on it. Not for "any change" or judged alerts:
+    titles carry unread counts and rotating slogans."""
+    title = page["title"] if page["title"] != urlsplit(page["url"]).hostname else ""  # no title: the address stands in
+    return [title, *page["blocks"]] if title and want["kind"] in ("text", "gone") else page["blocks"]
+
+
 def _find(needle: str, lines: list[str]) -> str | None:
     want = " ".join(re.findall(r"\w+", needle.casefold()))
     pattern = re.compile(r"(?<!\w)" + re.escape(want) + r"(?!\w)") if want else None
@@ -462,7 +469,7 @@ class Alerts:
             a, b = _plain(page["title"]), _plain(title)
             if not a or a not in b and b not in a and difflib.SequenceMatcher(None, a, b).ratio() < 0.7:
                 raise AlertError("Capy sees a different page there without your sign-in.")
-        want = self._first_look(want, page["blocks"], page["price"])
+        want = self._first_look(want, _with_title(want, page), page["price"])
         row = {"target": "page", "url": url, "label": page["title"], "condition": want, "price": page["price"], "text": _key(page["text"])}
         if want["kind"] == "change":
             row["base"] = baseline(page["blocks"], fetch_page(url)["blocks"])
@@ -475,7 +482,9 @@ class Alerts:
         lines = self.hooks["read"](window)
         if lines is None:
             raise AlertError("I couldn't read that window. Check that it's visible and try again.")
-        want = self._first_look(want, lines, shown_price("\n".join(lines)))
+        # Later looks read the title too (see _look), so words already in it count as already there.
+        seen = lines if window.get("url") else [window["title"], *lines]
+        want = self._first_look(want, seen, shown_price("\n".join(lines)))
         row = {"target": "window", "url": "", "label": mask(f"{re.sub(r'(?i)[.]exe$', '', window['app'])} · {window['title']}"), "condition": want,
                "window": {k: window.get(k) for k in ("hwnd", "pid", "app", "bundle", "title")}, "browser": bool(window.get("url")),
                "price": shown_price("\n".join(lines)), "text": _key("\n".join(map(_plain, lines)))}
@@ -542,7 +551,7 @@ class Alerts:
         """(lines, price), or a word for why not: "away" (try later) or "closed"."""
         if row["target"] == "page":
             page = fetch_page(row["url"])
-            return page["blocks"], page["price"]
+            return _with_title(row["condition"], page), page["price"]
         was = row["window"]
         window = self.hooks["window"](was["hwnd"])
         if window == "away":
@@ -667,7 +676,9 @@ def started_text(alert: dict) -> str:
     if alert["target"] == "page":
         how = f"I check every 15 minutes for up to 30 days, while this {computer} is awake."
     else:
-        how = "Keep it open and not minimized. Other windows can cover it. I'll stop after a day."
+        keep = "Keep it open, not minimized, and on the desktop you're using: I can't see it from another one." \
+            if sys.platform == "darwin" else "Keep it open and not minimized."
+        how = f"{keep} Other windows can cover it. I'll stop after a day."
     return f"I'll watch “{alert['label']}” and tell you when {alert['when']}.{now} {how}"
 
 
