@@ -1,5 +1,5 @@
-"""Projects, People and Day in review in the real page: navigation, a scoped question, adding items, a person's page,
-the recap and its evening switch, and Add to project from a screenshot."""
+"""Projects and Day in review in the real page: navigation, a scoped question, adding items, the recap
+and its evening switch, and Add to project from a screenshot."""
 import json
 import os
 import subprocess
@@ -25,15 +25,6 @@ const project = {id:'p'.repeat(12).replace(/p/g,'1'), name:'Q1 launch', created:
   counts:{chat:1, file:1, moment:1, clip:1, meeting:1}};
 const projectsList = [{...project, items:5}, {id:'2'.repeat(12), name:'Hiring', created:now-20*D, updated:now-4*D, items:2,
   counts:{chat:0, file:2, moment:0, clip:0, meeting:0}}];
-const peopleList = [{name:'Dana Lee', email:'dana@acme.com', meetings:6, last:now-D},
-  {name:'Sam Ortiz', email:'', meetings:3, last:now-4*D}, {name:'Priya Natarajan', email:'priya@acme.com', meetings:1, last:now-12*D}];
-const dana = {name:'Dana Lee', email:'dana@acme.com', last:now-D,
-  meetings:[{id:'b'.repeat(12), title:'Launch go/no-go', started:now-D, duration:1800, summary:'Agreed to ship Feb 3 if QA signs off.'},
-            {id:'c'.repeat(12), title:'1:1 with Dana', started:now-8*D, duration:1500, summary:'Talked through hiring.'}],
-  actions:[{task:'Send the QA sign-off', due:'Thursday', meeting:'b'.repeat(12), meeting_title:'Launch go/no-go', started:now-D}],
-  messages:[{id:5, ts:now-D, app:'Slack', title:'#launch', snippet:'[[Dana Lee]]: can you send the revised deck before Friday?'},
-            {id:6, ts:now-3*D, app:'Gmail', title:'Re: Launch plan', snippet:'From [[Dana Lee]] — looks good, one comment on pricing'}],
-  messages_available:true};
 function recapFor(day) {
   const isToday = day === today;
   return {date:day, today:isToday, previous:yesterday, next:isToday ? null : today, minutes:412, since:0, until:0,
@@ -73,8 +64,6 @@ function recapFor(day) {
         }
         if(p==='/api/projects') return route.fulfill({json:{projects:projectsList}});
         if(p===`/api/projects/${project.id}`) return route.fulfill({json:project});
-        if(p==='/api/people') return route.fulfill({json:{people:peopleList}});
-        if(p==='/api/people/person'){ asked.push(params.get('name')); return route.fulfill({json:dana}); }
         if(p==='/api/recap'){ asked.push('recap:'+(params.get('day')||'')); return route.fulfill({json:recapFor(params.get('day')||today)}); }
         if(p==='/api/chat-archive') return route.fulfill({json:[{id:'a'.repeat(32), title:'Pricing options for the Q1 launch', saved_at:now-H},
           {id:'c'.repeat(32), title:'Launch email draft', saved_at:now-D}]});
@@ -126,23 +115,6 @@ function recapFor(day) {
       if (cfg.shots) await shot('project-add');
       await get('.org-picker [data-close]').click();
 
-      // People: the list filters as you type, and a person's page.
-      await get('#appNav [data-nav=people]').click();
-      await get('.people-cards li').first().waitFor();
-      assert.equal(await get('.people-cards li').count(), 3);
-      await get('#peopleQuery').fill('pri');
-      assert.equal(await get('.people-cards li:not([hidden])').count(), 1);
-      await get('#peopleQuery').fill('');
-      await shot('people');
-      await get('.people-cards [data-person="Dana Lee"]').click();
-      await get('#ps-msg').waitFor();
-      assert.equal(asked.at(-1), 'Dana Lee');
-      assert.equal(await get('#personTitle').textContent(), 'Dana Lee');
-      assert.equal(await get('[data-meeting]').count(), 3);
-      assert.match(await get('#ps-their').textContent(), /Their action items/);
-      assert.equal(await get('.org-snippet mark').count(), 2);
-      await shot('person');
-
       // Day in review, from the tool list; the previous day, and the evening switch.
       await page.evaluate(()=>openShellDestination('recap'));
       await get('.recap .ts-total').waitFor();
@@ -177,7 +149,7 @@ function recapFor(day) {
 
 
 class OrganizeUI(unittest.TestCase):
-    def test_projects_people_and_day_in_review(self):
+    def test_projects_and_day_in_review(self):
         runtime = browser_fixture.BrowserFixture
         runtime.setUpClass()
         config = dict(runtime.config, web=str(browser_fixture.WEB), shots=os.getenv("CAPY_ORGANIZE_SHOTS"))

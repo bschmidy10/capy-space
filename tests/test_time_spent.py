@@ -1,4 +1,4 @@
-"""Where my time went: a week of active time per day, app and website, from a disposable History database."""
+"""Week in review: a week of active time per day, app and website, from a disposable History database."""
 from contextlib import closing
 from datetime import date, datetime
 import json

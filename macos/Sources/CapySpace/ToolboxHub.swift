@@ -5,7 +5,7 @@ import CapyCore
 ///
 /// A native tool attaches its handler once at launch, by tool id or "tool.shortcut":
 ///
-///     ToolboxHub.shared.handle("snap.left") { snapper.snap(.leftHalf) }
+///     ToolboxHub.shared.handle("screenshot") { screenshots.capture() }
 ///
 /// A press runs that handler on the main thread straight from the Carbon event, with no server round trip, so the
 /// tool can be on screen well inside the 100 ms target. A tool without a native handler opens its hub page, or asks

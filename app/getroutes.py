@@ -91,7 +91,7 @@ def get(h, c, u, qs, env, app):
                                "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:; "
                                "style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; "
                                "base-uri 'none'; frame-ancestors 'none'"})
-        if u.path.startswith(("/api/keepawake", "/api/appcleaner/")):  # toolbox: keep awake, app uninstaller
+        if u.path.startswith("/api/keepawake"):  # toolbox: keep awake
             import toolboxroutes
             routed = toolboxroutes.get(h, u, qs, env, app)
             if routed is not toolboxroutes.NOT_HANDLED:
@@ -106,7 +106,7 @@ def get(h, c, u, qs, env, app):
         if u.path == "/api/briefing":  # the morning briefing (yesterday + reminders only while unlocked)
             import briefing
             return h._json(briefing.build(env.cfg, app.briefing_ctx(env.cfg), intro=qs.get("intro", ["1"])[0] == "1"))
-        if u.path.startswith(("/api/projects", "/api/people", "/api/recap")):  # Projects, People, Day in review
+        if u.path.startswith(("/api/projects", "/api/recap")):  # Projects, Day in review
             import organizeroutes
             routed = organizeroutes.get(h, u, qs, env, app)
             if routed is not organizeroutes.NOT_HANDLED:
@@ -167,7 +167,7 @@ def get(h, c, u, qs, env, app):
                 "SELECT app FROM frames WHERE ts >= ? AND app != '' GROUP BY app COLLATE NOCASE "
                 "ORDER BY MAX(ts) DESC LIMIT 40", [time.time() - 30 * 86400])])
         if u.path == "/api/history/week":
-            # Where my time went: active minutes per day, app and website for one Monday-to-Sunday week.
+            # Week in review: active minutes per day, app and website for one Monday-to-Sunday week.
             import timereport
             raw = qs.get("week", [""])[0]
             try:
@@ -301,7 +301,7 @@ def get(h, c, u, qs, env, app):
                            {"Content-Disposition": f'attachment; filename="{toolboxsetup.filename()}"',
                             "Cache-Control": "no-store"})
         if u.path == "/api/hub/prefs" and sys.platform == "darwin":
-            return h._json({**app.mac_hotkey_report(env.cfg), **app.window_options(env.cfg),
+            return h._json({**app.mac_hotkey_report(env.cfg),
                             "web_auto": env.cfg.get("web_auto", True), "shield_web": env.cfg.get("shield_web") is True,
                             "briefing_auto": env.cfg.get("briefing_auto", True)})
         if u.path == "/api/hub/prefs":
@@ -359,7 +359,7 @@ def get(h, c, u, qs, env, app):
         if u.path in ("/app.js", "/app-images.js", "/app-status.js", "/settings.js", "/hub.js", "/hub-voice.js",
                      "/hub-conversation.js", "/hub-web.js", "/hub-routing.js", "/meetings.js", "/i18n.js", "/translations.js",
                      "/ui.js", "/features.js", "/toolsview.js", "/devicechecks.js", "/snippets.js", "/keepawake.js",
-                     "/appcleaner.js", "/toolbox.js", "/timespent.js", "/recentlydeleted.js", "/organize.js", "/alerts.js", "/markdown.js", "/workspace-tools.js", "/work-assist.js", "/home-layout.js", "/overlay-home.js", "/chat-history.js", "/keyboard.js", "/first-run.js") or u.path in capyutilities.ASSETS:
+                     "/toolbox.js", "/timespent.js", "/recentlydeleted.js", "/organize.js", "/alerts.js", "/markdown.js", "/workspace-tools.js", "/work-assist.js", "/home-layout.js", "/overlay-home.js", "/chat-history.js", "/keyboard.js", "/first-run.js") or u.path in capyutilities.ASSETS:
             return h._send(200, (app.WEB_DIR / u.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
         if u.path in ("/icon-192.png", "/favicon-32.png", "/favicon.ico"):
             p = app.WEB_DIR / ("favicon-32.png" if u.path == "/favicon.ico" else u.path[1:])

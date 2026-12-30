@@ -1,4 +1,4 @@
-"""Where my time went: active time per app and website for one week, from screen History.
+"""Week in review: active time per app and website for one week, from screen History.
 
 History saves a snapshot whenever the screen changes, so the time until the next snapshot is time spent in the
 snapshot's app (and website, for a browser). A gap longer than AWAY counts as AWAY at most: you were probably

@@ -271,7 +271,7 @@ function historyEmptyState() {
 async function timeline(append = false, selectedId = null) {
   if (!append) {
     setNav("timeline");
-    main.innerHTML = `<section class="history-page" aria-labelledby="historyTitle"><div class="history-head"><h1 id="historyTitle">${TH("Screen history")}</h1><button type="button" class="btn sm" id="historyWeek">${TH("Where my time went")}</button></div><details id="historyFilters"><summary>${TH("Filters and bookmarks")}</summary>
+    main.innerHTML = `<section class="history-page" aria-labelledby="historyTitle"><div class="history-head"><h1 id="historyTitle">${TH("Screen history")}</h1><button type="button" class="btn sm" id="historyWeek">${TH("Week in review")}</button></div><details id="historyFilters"><summary>${TH("Filters and bookmarks")}</summary>
       <form id="historyFilterForm" class="row">${historyFilterFields()}
       <button class="btn">${TH("Apply filter")}</button>${historyFiltered() ? '<button type="button" class="btn" data-filter-clear>Clear filter</button>' : ""}</form>
       <div class="row"><select class="hkrec" data-saved-options aria-label="${TH("Saved History filters")}"></select><button class="btn" data-filter-save>${TH("Save filter")}</button><button class="btn" data-filter-remove>${TH("Remove saved filter")}</button></div>
