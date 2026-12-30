@@ -3251,7 +3251,7 @@ def screen_reply(cfg, q: str, *, source=None, voice=False):
     if sc.get("image"):
         parts.append({"type": "image_url", "image_url": {"url": sc["image"]}})
     style = "Reply in one to three spoken sentences." if voice else "Be concise and direct."
-    messages = [{"role": "system", "content": CAPY_CORE + " " + style + " " + screenctx.SYSTEM_GUIDANCE},
+    messages = [{"role": "system", "content": CAPY_CORE + " " + style + " " + screenctx.guidance(q)},
                 {"role": "user", "content": parts}]
     try:
         reply = trustedlocal.chat(cfg, ROOT, ensure_llm, lambda: _llm_proc, authorized, messages,

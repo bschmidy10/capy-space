@@ -53,7 +53,7 @@ def request(case, variant, cases):
             msgs = [{"role": "user", "content": d}]
         elif kind == "window":
             question, (app, title, text) = d
-            system, limit = myrecall.CAPY_CORE + " Be concise and direct. " + screenctx.SYSTEM_GUIDANCE, 600
+            system, limit = myrecall.CAPY_CORE + " Be concise and direct. " + screenctx.guidance(question), 600
             msgs = [{"role": "user", "content": screenctx.evidence(
                 question, {"app": app, "title": title, "text": text, "how": "OCR"})}]
         elif kind == "choice":  # llmbackend.bounded_choice
