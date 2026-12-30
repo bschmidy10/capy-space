@@ -1,7 +1,8 @@
 "use strict";
-// Projects, People and Day in review (app/projects.py, app/people.py, app/recap.py; routes in organizeroutes.py).
+// Projects and Day in review (app/projects.py, app/recap.py; routes in organizeroutes.py).
 // Projects group saved chats, files, screenshots, clips and meetings, and answer questions from only what's in them.
-// People pages gather the meetings, action items and messages that involve one person. Day in review recaps one day.
+// Day in review recaps one day;
+// its Week view is in timespent.js.
 
 const ORG = {projectRequest: 0};
 const PROJECT_KINDS = {
@@ -17,7 +18,6 @@ const orgMinutes = minutes => {
   const h = Math.floor(minutes / 60), m = minutes % 60;
   return h ? (m ? `${h}h ${m}m` : `${h}h`) : `${m}m`;
 };
-const initials = name => (name.match(/\p{L}[\p{L}'-]*/gu) || ["?"]).slice(0, 2).map(w => w[0].toUpperCase()).join("");
 
 // A page section that failed to load: the server's message and a way to try again.
 function orgFailed(box, error, retry) {
@@ -343,97 +343,6 @@ async function addToProject(kind, ref, label, meta = {}) {
   } catch (error) { list.innerHTML = `<li role="alert">${esc(error.message)}</li>`; }
 }
 
-// ---------------------------------------------------------------- People
-
-function showPeople() {
-  setNav("people");
-  main.innerHTML = `<section class="hub organize people" aria-labelledby="peopleTitle">
-    <div class="org-head"><h1 id="peopleTitle" tabindex="-1">${TH("People")}</h1></div>
-    <p class="muted org-lede">${TH("Everyone from your meeting notes. Open someone to see your meetings with them, their action items and messages that mention them.")}</p>
-    <form class="org-new" id="peopleFind"><label class="sr-only" for="peopleQuery">${TH("Find a person")}</label>
-      <input id="peopleQuery" type="search" class="hkrec" maxlength="80" placeholder="${TH("Find or look up a person…")}" autocomplete="off">
-      <button class="btn" type="submit">${TH("Look up")}</button></form>
-    <div id="peopleList"><div class="empty"><span class="spinner"></span></div></div></section>`;
-  const input = $("#peopleQuery");
-  input.addEventListener("input", () => filterPeople(input.value));
-  $("#peopleFind").addEventListener("submit", event => {
-    event.preventDefault();
-    const name = input.value.trim();
-    if (name) showPerson(name);
-  });
-  return renderPeople();
-}
-
-async function renderPeople() {
-  const box = $("#peopleList"); if (!box) return;
-  let r;
-  try { r = await api("/api/people"); } catch (error) { return orgFailed(box, error, renderPeople); }
-  if (!box.isConnected) return;
-  if (!r.people.length) {
-    box.innerHTML = `<div class="empty org-empty"><p><b>${TH("No people yet")}</b></p>
-      <p class="muted">${TH("People appear here from the attendees and named speakers in your meeting notes. You can still look someone up by name above.")}</p>
-      <button type="button" class="btn">${TH("Open Meeting notes")}</button></div>`;
-    box.querySelector("button").onclick = () => showMeetings();
-    return;
-  }
-  box.innerHTML = `<ul class="org-cards people-cards" aria-label="${TH("People")}">${r.people.map(p => `<li data-key="${esc(p.name.toLowerCase())} ${esc((p.email || "").toLowerCase())}">
-    <button type="button" class="org-card" data-person="${esc(p.name)}"><span class="org-avatar" aria-hidden="true">${esc(initials(p.name))}</span>
-      <span class="org-card-text"><b>${esc(p.name)}</b><span class="muted">${esc(p.email || "")}</span></span>
-      <span class="muted org-card-when">${esc(Tn(p.meetings, "{count} meeting", "{count} meetings"))} · ${esc(T("last {date}", {date: orgWhen(p.last)}))}</span></button></li>`).join("")}</ul>
-    <p class="muted" id="peopleNone" role="status" hidden></p>`;
-  box.querySelectorAll("[data-person]").forEach(b => b.onclick = () => showPerson(b.dataset.person));
-  filterPeople($("#peopleQuery").value);
-}
-
-function filterPeople(q) {
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  let shown = 0;
-  document.querySelectorAll(".people-cards li").forEach(li => {
-    li.hidden = !words.every(w => li.dataset.key.includes(w));
-    if (!li.hidden) shown++;
-  });
-  const none = $("#peopleNone");
-  if (none) {
-    none.hidden = shown > 0 || !words.length;
-    none.textContent = T("No one by that name in your meetings. Press Look up to search your messages for “{name}”.", {name: q.trim()});
-  }
-}
-
-async function showPerson(name) {
-  setNav("people");
-  document.getElementById("workspaceTitle").textContent = name;
-  main.innerHTML = `<section class="hub organize person" aria-labelledby="personTitle">
-    <button type="button" class="btn sm org-back" data-back>‹ ${TH("People")}</button>
-    <div class="org-head person-head"><span class="org-avatar lg" aria-hidden="true">${esc(initials(name))}</span>
-      <div><h1 id="personTitle" tabindex="-1">${esc(name)}</h1><p class="muted" id="personMeta"></p></div></div>
-    <div id="personBody"><div class="empty"><span class="spinner"></span></div></div></section>`;
-  main.querySelector("[data-back]").onclick = () => showPeople();
-  const box = $("#personBody");
-  let p;
-  try { p = await api("/api/people/person?name=" + encodeURIComponent(name)); }
-  catch (error) { return orgFailed(box, error, () => showPerson(name)); }
-  if (!box.isConnected) return;
-  $("#personMeta").textContent = [p.email, p.last ? T("Last met {date}", {date: orgWhen(p.last)}) : ""].filter(Boolean).join(" · ");
-  const sections = [];
-  sections.push(`<section class="org-group" aria-labelledby="ps-meet"><h2 id="ps-meet">${icon("meetings")}${TH("Meetings")}</h2>
-    ${p.meetings.length ? `<ul class="org-rows">${p.meetings.map(m => `<li class="org-row"><button type="button" class="org-row-main" data-meeting="${esc(m.id)}">
-      <span class="org-row-title">${esc(m.title)}</span><span class="muted">${esc(fmtMeet(m.started))}${m.summary ? " · " + esc(m.summary.slice(0, 140)) : ""}</span></button></li>`).join("")}</ul>`
-      : `<p class="muted">${TH("No meeting notes with them yet.")}</p>`}</section>`);
-  sections.push(`<section class="org-group" aria-labelledby="ps-their"><h2 id="ps-their">${icon("agent")}${TH("Their action items")}</h2>
-    ${p.actions.length ? `<ul class="org-rows">${p.actions.map(a => `<li class="org-row"><button type="button" class="org-row-main" data-meeting="${esc(a.meeting)}">
-      <span class="org-row-title">${esc(a.task)}</span><span class="muted">${esc([a.due, a.meeting_title].filter(Boolean).join(" · "))}</span></button></li>`).join("")}</ul>`
-      : `<p class="muted">${TH("No action items for them in your meeting notes.")}</p>`}</section>`);
-  sections.push(`<section class="org-group" aria-labelledby="ps-msg"><h2 id="ps-msg">${icon("talk")}${TH("Messages that mention them")}</h2>
-    ${!p.messages_available ? `<p class="muted">${TH("Screen history couldn’t be searched just now.")}</p>`
-      : p.messages.length ? `<ul class="org-rows">${p.messages.map(x => `<li class="org-row"><button type="button" class="org-row-main" data-frame="${x.id}" data-ts="${x.ts}">
-      <span class="org-row-title">${esc(x.title || x.app)}</span><span class="muted">${esc(x.app)} · ${esc(fmtFull(x.ts))}</span>
-      <span class="org-snippet">${esc(x.snippet).replace(/\[\[(.*?)\]\]/g, "<mark>$1</mark>")}</span></button></li>`).join("")}</ul>`
-      : `<p class="muted">${TH("No mail or chat windows in the last 90 days of screen history mention them.")}</p>`}</section>`);
-  box.innerHTML = sections.join("");
-  box.querySelectorAll("[data-meeting]").forEach(b => b.onclick = () => showMeeting(b.dataset.meeting));
-  box.querySelectorAll("[data-frame]").forEach(b => b.onclick = () => openViewer(Number(b.dataset.frame), Number(b.dataset.ts)));
-}
-
 // ---------------------------------------------------------------- Day in review
 
 let recapDay = "";
@@ -441,13 +350,17 @@ function showRecap(day = "") {
   setNav("recap");
   recapDay = day;
   main.innerHTML = `<section class="hub organize recap timespent" aria-labelledby="recapTitle">
-    <div class="org-head"><h1 id="recapTitle" tabindex="-1">${TH("Day in review")}</h1></div>
+    <div class="org-head"><h1 id="recapTitle" tabindex="-1">${TH("Day in review")}</h1>${reviewViews(false)}</div>
     <div class="ts-week" role="group" aria-label="${TH("Day")}">
       <button type="button" class="btn sm" data-day="prev" aria-label="${TH("Previous day")}" title="${TH("Previous day")}">‹</button>
       <b id="recapDate" aria-live="polite"></b>
       <button type="button" class="btn sm" data-day="next" aria-label="${TH("Next day")}" title="${TH("Next day")}">›</button>
       <button type="button" class="btn sm" data-day="today" hidden>${TH("Today")}</button></div>
     <div id="recapBody"><div class="empty"><span class="spinner"></span></div></div></section>`;
+  main.querySelector('[data-review="week"]').onclick = () => {
+    showTimeSpent(recapDay);  // the week that holds this day
+    main.querySelector('[data-review="week"]').focus();
+  };
   return renderRecap();
 }
 

@@ -16,7 +16,7 @@ import windowlayouts as wl  # noqa: E402
 
 MAC, WIN = toolbox.MAC, toolbox.WIN
 
-# data/window-layouts.json as the Mac app writes it (Swift Codable: CGRect as [[x, y], [w, h]], ISO dates).
+# data/window-layouts.json as older Mac versions wrote it (Swift Codable: CGRect as [[x, y], [w, h]], ISO dates).
 MAC_LAYOUTS = {"layouts": [{
     "id": "A1", "name": "Built-in Display + Studio Display", "displays": ["laptop-uuid", "studio-uuid"],
     "saved": "2026-12-01T09:30:00Z",
@@ -49,9 +49,8 @@ class TranslateTests(unittest.TestCase):
 
     def test_apps_match_across_systems(self):
         self.assertEqual(ts.map_app("com.google.Chrome", MAC, WIN), "chrome.exe")
-        self.assertEqual(ts.map_app("Chrome.EXE", WIN, MAC), "com.google.Chrome")
         self.assertIsNone(ts.map_app("com.apple.Notes", MAC, WIN))
-        self.assertEqual(ts.map_app("com.apple.Notes", MAC, MAC), "com.apple.Notes")
+        self.assertEqual(ts.map_app("notepad.exe", WIN, WIN), "notepad.exe")
 
 
 class SetupTests(unittest.TestCase):
@@ -63,13 +62,12 @@ class SetupTests(unittest.TestCase):
 
     def mac_setup(self):
         cfg = {"mac_clipboard_hotkey": "ctrl+option+c",                       # a tool with its own config key
-               "toolbox": {"screenshot": {}, "keep-awake": {"on": True, "mac": "ctrl+option+k"},
-                           "snap": {"keys": {"left_half": {"mac": "ctrl+option+j"}}}},
+               "toolbox": {"keep-awake": {"on": True, "mac": "ctrl+option+k"},
+                           "screenshot": {}},
                "mac_captions_hotkey": "ctrl+option+t"}                        # one of Capy's own
         store = snippets.Store(self.mac)
         store.save({"trigger": ";addr", "name": "Address", "body": "1 Main St"})
         store.save({**next(s for s in store.load()["snippets"] if s["trigger"] == ";sig"), "body": "Cheers,\nBrendan"})
-        (self.mac / "window-layouts.json").write_text(json.dumps(MAC_LAYOUTS), encoding="utf-8")
         return cfg
 
     def test_export_holds_only_what_was_changed(self):
@@ -78,20 +76,19 @@ class SetupTests(unittest.TestCase):
         tools = doc["shortcuts"]["tools"]
         self.assertEqual(tools["clipboard"], {"on": True, "mac": "ctrl+option+c"})
         self.assertEqual(tools["keep-awake"], {"on": True, "mac": "ctrl+option+k"})
-        self.assertEqual(tools["snap"]["shortcuts"], {"left_half": {"mac": "ctrl+option+j"}})
         self.assertNotIn("window-layouts", tools)  # a Windows-only tool's switch means nothing on a Mac
         self.assertEqual(doc["shortcuts"]["core"], {MAC: {"mac_captions_hotkey": "ctrl+option+t"}})
         triggers = [s["trigger"] for s in doc["snippets"]["items"]]
         self.assertIn(";addr", triggers)
         self.assertNotIn("id", doc["snippets"]["items"][0])
-        layout = doc["layouts"][0]
-        self.assertEqual(layout["windows"][0]["frame"], [0, 0, 0.5, 1])
-        self.assertTrue(layout["windows"][1]["maximized"])
-        self.assertEqual(layout["windows"][0]["app_name"], "Google Chrome")
+        self.assertEqual(doc["layouts"], [])  # only Windows has saved layouts
         json.dumps(doc)  # the file is plain JSON
 
     def test_mac_setup_imports_on_a_pc(self):
         doc = json.loads(json.dumps(ts.export(self.mac_setup(), self.mac, MAC)))
+        # An older Mac version's file still holds layouts, and shortcuts of tools that are gone.
+        doc["layouts"] = MAC_LAYOUTS["layouts"]
+        doc["shortcuts"]["tools"]["snap"] = {"on": True, "shortcuts": {"left_half": {"mac": "ctrl+option+j"}}}
         cfg = {"toolbox": {"window-layouts": {"on": False}}}
         before = json.loads(json.dumps(cfg))
         preview = ts.preview(cfg, self.win, WIN, doc)
@@ -109,7 +106,7 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(ts.export(cfg, self.win, WIN)["shortcuts"]["tools"]["clipboard"],
                          {"on": True, "mac": "ctrl+option+c", "win": "ctrl+alt+c"})
         skipped = {s["id"]: s["reason"] for s in result["shortcuts"]["skipped"]}
-        self.assertEqual(skipped, {"snap": "not available on this computer"})
+        self.assertEqual(skipped, {"snap": "not in this version of Capy"})
 
         mine = {s["trigger"]: s for s in snippets.Store(self.win).load()["snippets"]}
         self.assertEqual(mine[";addr"]["body"], "1 Main St")
@@ -143,23 +140,10 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(toolbox.clashes(cfg, WIN), toolbox.clashes({}, WIN))  # nothing new
         self.assertIn("Skipped 2 shortcuts", result["message"])
 
-    def test_pc_layouts_are_written_the_way_the_mac_app_reads_them(self):
-        (self.win / "window-layouts.json").write_text(json.dumps({"layouts": [wl.capture(
-            [{"app": "msedge.exe", "app_name": "msedge", "title": "News", "frame": [0, 0, 960, 1040], "maximized": False},
-             {"app": "notepad.exe", "app_name": "notepad", "title": "x", "frame": [0, 0, 100, 100]}],
-            [{"id": "DISPLAY1", "name": "Dell", "work": [0, 0, 1920, 1040]}])]}), encoding="utf-8")
-        doc = ts.export({}, self.win, WIN)
-        (self.mac / "window-layouts.json").write_text(json.dumps(MAC_LAYOUTS), encoding="utf-8")
-        ts.apply({}, self.mac, MAC, doc, persist, parts=["layouts"])
-        saved = json.loads((self.mac / "window-layouts.json").read_text(encoding="utf-8"))["layouts"]
-        self.assertEqual(len(saved), 2)  # the Mac's own layout is kept
-        mine = next(x for x in saved if x["displays"] == ["DISPLAY1"])
-        self.assertEqual(mine["windows"], [{"app": "com.microsoft.edgemac", "appName": "msedge", "title": "News",
-                                            "display": "DISPLAY1", "frame": [[0.0, 0.0], [0.5, 1.0]]}])
-        self.assertRegex(mine["saved"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")  # Swift's .iso8601 strategy
-        self.assertEqual(set(mine), {"id", "name", "displays", "windows", "saved"})
-        kept = next(x for x in saved if x["id"] == "A1")
-        self.assertEqual(kept["windows"][0]["frame"], [[0, 0], [0.5, 1]])
+    def test_layouts_are_left_out_on_a_mac(self):
+        result = ts.apply({}, self.mac, MAC, {"format": ts.FORMAT, "version": 1, "from": MAC, **MAC_LAYOUTS}, persist)
+        self.assertEqual(result["layouts"]["added"], 0)
+        self.assertFalse((self.mac / "window-layouts.json").exists())
 
     def test_only_the_chosen_parts_are_imported(self):
         doc = ts.export(self.mac_setup(), self.mac, MAC)

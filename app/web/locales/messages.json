@@ -235,11 +235,6 @@
     "settings.js"
    ]
   },
-  "Allow Accessibility for Capy Space in System Settings so it can move windows.": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Allow once": {
    "where": [
     "aiaccess.js"
@@ -2234,7 +2229,8 @@
   },
   "Day": {
    "where": [
-    "organize.js"
+    "organize.js",
+    "timespent.js"
    ]
   },
   "Day in review": {
@@ -2597,11 +2593,6 @@
     "hub-conversation.js"
    ]
   },
-  "Drag a window by its title bar to an edge for a half, a corner for a quarter, the top to fill the screen.": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Duration": {
    "where": [
     "index.html"
@@ -2615,11 +2606,6 @@
   "e.g. Open TextEdit and write a shopping list: eggs, milk, bread · Rename my newest screenshots by what’s in them": {
    "where": [
     "features.js"
-   ]
-  },
-  "Each window’s picture instead of its app icon. Needs Screen Recording for Capy Space.": {
-   "where": [
-    "settings.js"
    ]
   },
   "Earlier": {
@@ -2765,11 +2751,6 @@
   "Everyday questions, such as “What is a W-2?”, get an answer instead of a search of your files or a settings page.": {
    "where": [
     "features.js"
-   ]
-  },
-  "Everyone from your meeting notes. Open someone to see your meetings with them, their action items and messages that mention them.": {
-   "where": [
-    "organize.js"
    ]
   },
   "Exact image prepared for this provider": {
@@ -2951,11 +2932,6 @@
     "index.html"
    ]
   },
-  "Find a person": {
-   "where": [
-    "organize.js"
-   ]
-  },
   "Find a quote": {
    "where": [
     "hub.js"
@@ -2984,11 +2960,6 @@
   "Find one short, relevant quote from this document.": {
    "where": [
     "hub.js"
-   ]
-  },
-  "Find or look up a person…": {
-   "where": [
-    "organize.js"
    ]
   },
   "Find, pin, and reuse copied items.": {
@@ -3261,11 +3232,6 @@
     "app-status.js"
    ]
   },
-  "Hold ⌥ and press Tab to see every window, then let go to switch. While it’s open, ⌥⇧← and ⌥⇧→ snap the chosen window to a half and ⌥S puts it beside the window you started from. Change the keys or turn it off in Toolbox.": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Home city": {
    "where": [
     "settings.js"
@@ -3373,11 +3339,6 @@
    "plural": "In {count} minutes"
   },
   "Include a verified window in a local answer. Recording exclusions apply.": {
-   "where": [
-    "settings.js"
-   ]
-  },
-  "Include minimized and hidden windows": {
    "where": [
     "settings.js"
    ]
@@ -3556,11 +3517,6 @@
     "settings.js"
    ]
   },
-  "Last met {date}": {
-   "where": [
-    "organize.js"
-   ]
-  },
   "Last month": {
    "where": [
     "app.js"
@@ -3569,11 +3525,6 @@
   "Last week": {
    "where": [
     "app.js"
-   ]
-  },
-  "last {date}": {
-   "where": [
-    "organize.js"
    ]
   },
   "Latest answer": {
@@ -3789,11 +3740,6 @@
     "settings.js"
    ]
   },
-  "Look up": {
-   "where": [
-    "organize.js"
-   ]
-  },
   "Low-power mode": {
    "where": [
     "settings.js"
@@ -3918,19 +3864,9 @@
     "toolsview.js"
    ]
   },
-  "Meetings, action items and messages that involve one person.": {
-   "where": [
-    "index.html"
-   ]
-  },
   "Memory limit": {
    "where": [
     "workspace-tools.js"
-   ]
-  },
-  "Messages that mention them": {
-   "where": [
-    "organize.js"
    ]
   },
   "Michael (US)": {
@@ -4180,11 +4116,6 @@
     "settings.js"
    ]
   },
-  "No action items for them in your meeting notes.": {
-   "where": [
-    "organize.js"
-   ]
-  },
   "No AI app has asked yet.": {
    "where": [
     "aiaccess.js",
@@ -4241,11 +4172,6 @@
     "organize.js"
    ]
   },
-  "No mail or chat windows in the last 90 days of screen history mention them.": {
-   "where": [
-    "organize.js"
-   ]
-  },
   "No matches": {
    "where": [
     "app.js"
@@ -4286,11 +4212,6 @@
     "organize.js"
    ]
   },
-  "No meeting notes with them yet.": {
-   "where": [
-    "organize.js"
-   ]
-  },
   "No meeting was being recorded.": {
    "where": [
     "meetings.js"
@@ -4304,16 +4225,6 @@
   "No meetings yet": {
    "where": [
     "meetings.js"
-   ]
-  },
-  "No one by that name in your meetings. Press Look up to search your messages for “{name}”.": {
-   "where": [
-    "organize.js"
-   ]
-  },
-  "No people yet": {
-   "where": [
-    "organize.js"
    ]
   },
   "No projects yet": {
@@ -4688,11 +4599,6 @@
     "hub-conversation.js"
    ]
   },
-  "Open Meeting notes": {
-   "where": [
-    "organize.js"
-   ]
-  },
   "Open navigation": {
    "where": [
     "index.html"
@@ -4993,18 +4899,6 @@
     "workspace-tools.js"
    ]
   },
-  "People": {
-   "where": [
-    "index.html",
-    "organize.js",
-    "ui.js"
-   ]
-  },
-  "People appear here from the attendees and named speakers in your meeting notes. You can still look someone up by name above.": {
-   "where": [
-    "organize.js"
-   ]
-  },
   "Period": {
    "where": [
     "app.js"
@@ -5203,11 +5097,6 @@
    ]
   },
   "Press keys…": {
-   "where": [
-    "settings.js"
-   ]
-  },
-  "Press ⌃⌥ with an arrow to snap the front window to half the screen. ⌃⌥U, I, J and K snap corners, ⌃⌥D, F and G snap thirds, ⌃⌥Return fills the screen, and ⌃⌥Delete puts it back. Change the keys in Toolbox.": {
    "where": [
     "settings.js"
    ]
@@ -5567,11 +5456,6 @@
     "organize.js"
    ]
   },
-  "Recap one day: what you worked on, meetings and where the time went.": {
-   "where": [
-    "index.html"
-   ]
-  },
   "Recap ready at": {
    "where": [
     "settings.js"
@@ -5702,11 +5586,6 @@
     "hub.js",
     "organize.js",
     "settings.js"
-   ]
-  },
-  "Remove an app and the files it left behind, with undo.": {
-   "where": [
-    "index.html"
    ]
   },
   "Remove Capy Space from this Mac": {
@@ -6290,11 +6169,6 @@
     "ui.js"
    ]
   },
-  "Screen history couldn’t be searched just now.": {
-   "where": [
-    "organize.js"
-   ]
-  },
   "Screen history is paused": {
    "where": [
     "app.js"
@@ -6576,7 +6450,7 @@
     "alerts.js"
    ]
   },
-  "See how much time you spent in each app and website this week.": {
+  "See what you worked on, your meetings and where the time went, for a day or a week.": {
    "where": [
     "index.html"
    ]
@@ -6762,7 +6636,8 @@
   "Show": {
    "where": [
     "recentlydeleted.js",
-    "settings.js"
+    "settings.js",
+    "timespent.js"
    ]
   },
   "Show a longer preview when hovering over a saved item.": {
@@ -6801,11 +6676,6 @@
   "Show or hide your past chats": {
    "where": [
     "hub.js"
-   ]
-  },
-  "Show window previews": {
-   "where": [
-    "settings.js"
    ]
   },
   "Show {name} in Screen history for this day": {
@@ -6871,11 +6741,6 @@
   "Smallest": {
    "where": [
     "filefix.js"
-   ]
-  },
-  "Snap by dragging to a screen edge": {
-   "where": [
-    "settings.js"
    ]
   },
   "Snapshot": {
@@ -7461,11 +7326,6 @@
     "alerts.js"
    ]
   },
-  "Their action items": {
-   "where": [
-    "organize.js"
-   ]
-  },
   "Theme": {
    "where": [
     "settings.js"
@@ -7484,11 +7344,6 @@
   "These work without it.": {
    "where": [
     "first-run.js"
-   ]
-  },
-  "They come after the windows on screen.": {
-   "where": [
-    "settings.js"
    ]
   },
   "This file may have changed since the passage was indexed.": {
@@ -7778,12 +7633,6 @@
   },
   "Undock the side panel": {
    "where": [
-    "ui.js"
-   ]
-  },
-  "Uninstall apps": {
-   "where": [
-    "index.html",
     "ui.js"
    ]
   },
@@ -8214,6 +8063,17 @@
     "settings.js"
    ]
   },
+  "Week": {
+   "where": [
+    "timespent.js"
+   ]
+  },
+  "Week in review": {
+   "where": [
+    "app.js",
+    "timespent.js"
+   ]
+  },
   "What are the key points here?": {
    "where": [
     "first-run.js"
@@ -8353,13 +8213,6 @@
     "settings.js"
    ]
   },
-  "Where my time went": {
-   "where": [
-    "app.js",
-    "index.html",
-    "ui.js"
-   ]
-  },
   "Where the time went": {
    "where": [
     "organize.js"
@@ -8400,19 +8253,9 @@
     "settings.js"
    ]
   },
-  "Window snapping": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Window source": {
    "where": [
     "hub-conversation.js"
-   ]
-  },
-  "Window switcher": {
-   "where": [
-    "settings.js"
    ]
   },
   "Window titles containing": {

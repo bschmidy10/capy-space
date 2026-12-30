@@ -16,7 +16,6 @@ const OVERLAY_TOOLS = [
   {id:"scrollshot", name:"Scrolling screenshot", icon:"scrollshot", toolbox:true, summary:"Capture a long page while it scrolls, as one tall image."},
   {id:"captions", name:"Live Captions", icon:"captions", summary:"Caption and translate any audio that's playing."},
   {id:"dropshelf", name:"Drop shelf", icon:"dropshelf", toolbox:true, summary:"Park files while you drag them, then drag them out anywhere."},
-  {id:"snap", name:"Window snapping", icon:"windows", toolbox:true, summary:"Snap windows to halves, thirds and corners."},
 ];
 const OVERLAY_TOOL_LIMIT = 5;
 
@@ -152,7 +151,7 @@ function mountOverlayDashboard(home, revision, signal) {
   const available = t => {
     if (t.id === "clicktodo") return mac || window.capyRuntimePlatform === "windows";
     if (!t.toolbox) return true;
-    if (!toolbox) return t.id !== "dropshelf" && t.id !== "snap";  // until /api/toolbox answers: the usual five
+    if (!toolbox) return t.id !== "dropshelf";  // until /api/toolbox answers
     const row = toolbox.find(r => r.id === t.id);
     return !!row && row.on !== false;
   };

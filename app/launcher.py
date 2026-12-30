@@ -492,7 +492,7 @@ class Sources:
     locked: bool = False
 
 
-# Short words that reach a tool whatever id it registered under ("win left" for window snapping).
+# Short words that reach a tool whatever id it registered under ("win save" for window layouts).
 TOOL_SCOPES = {"win": ("window", "windows", "snap", "snapping"), "window": ("windows", "snap", "snapping", "win"),
                "snip": ("snippet", "snippets", "expand", "expander", "textexpand", "text-expansion", "expansion")}
 

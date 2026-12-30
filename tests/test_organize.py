@@ -1,4 +1,4 @@
-"""Projects, People pages and Day in review: the stores, what each page computes, and their routes."""
+"""Projects, the names in meeting notes, and Day in review: the stores, what each page computes, and their routes."""
 import json
 import sqlite3
 import sys
@@ -152,28 +152,6 @@ class PeopleTests(Store):
         dana = d[0]
         self.assertEqual((dana["meetings"], dana["email"], dana["last"]), (2, "dana@x.com", T0))
 
-    def test_profile_collects_meetings_actions_and_messages(self):
-        c = history_db()
-        frame(c, T0 + 10, "Slack", "dana-lee (DM)", "Dana Lee: can you send the deck?")
-        frame(c, T0 + 20, "Slack", "dana-lee (DM)", "Dana Lee: thanks!")  # same window: listed once
-        frame(c, T0 + 30, "Code", "notes.md", "Dana Lee wrote this")  # not mail or chat
-        frame(c, T0 + 40, "Google Chrome", "Inbox", "From Dana Lee", site="mail.google.com")
-        p = people.profile("Dana Lee", self.meetings,
-                           lambda name: people.messages_from_history(c, name, None, historydb))
-        self.assertEqual([m["title"] for m in p["meetings"]], ["Pricing sync", "1:1"])
-        self.assertEqual([a["task"] for a in p["actions"]], ["Send the revised quote"])
-        self.assertEqual([(m["app"], m["title"]) for m in p["messages"]], [("Gmail", "Inbox"), ("Slack", "dana-lee (DM)")])
-        self.assertIn("[[Dana Lee]]", p["messages"][1]["snippet"])
-        self.assertEqual(p["email"], "dana@x.com")
-        none = people.profile("Nobody Here", self.meetings, None)
-        self.assertEqual((none["meetings"], none["messages_available"]), ([], False))
-
-    def test_names_are_checked(self):
-        for bad in ("", " ", "\x00", None, "-"):
-            with self.subTest(bad=bad), self.assertRaises(ValueError):
-                people.clean_name(bad)
-        self.assertEqual(people.fts_phrase('Dana "x" Lee'), '"Dana x Lee"')
-
 
 class RecapTests(Store):
     def test_day_in_review(self):
@@ -276,7 +254,7 @@ class RouteTests(Store):
         self.assertIs(organizeroutes.get(FakeHandler(), types.SimpleNamespace(path="/api/alerts"), {}, self.env, self.app),
                       organizeroutes.NOT_HANDLED)
         self.locked = True
-        for method, path in (("GET", "/api/projects"), ("GET", "/api/people"), ("GET", "/api/recap"),
+        for method, path in (("GET", "/api/projects"), ("GET", "/api/recap"),
                              ("POST", "/api/projects/create")):
             with self.subTest(path=path):
                 self.assertEqual(self.call(method, path)[0], 423)
@@ -314,17 +292,13 @@ class RouteTests(Store):
         self.assertEqual(self.call("POST", f"/api/projects/{p['id']}/delete")[0], 200)
         self.assertEqual(self.call("GET", "/api/projects")[1], {"projects": []})
 
-    def test_recap_and_person_routes(self):
+    def test_recap_routes(self):
         frame(self.c, datetime.now().replace(hour=0, minute=1).timestamp(), "Code", "today.py")
         code, r = self.call("GET", "/api/recap", qs={})
         self.assertEqual(code, 200)
         self.assertEqual(r["evening"], {"enabled": False, "time": "18:00"})
         self.assertEqual(self.call("GET", "/api/recap", qs={"day": ["2999-01-01"]})[0], 400)
         self.assertEqual(self.call("GET", "/api/recap", qs={"day": ["12/16/2026"]})[0], 400)
-        code, person = self.call("GET", "/api/people/person", qs={"name": ["Dana"]})
-        self.assertEqual((code, person["name"], person["messages"]), (200, "Dana", []))
-        self.assertEqual(self.call("GET", "/api/people/person", qs={"name": [""]})[0], 400)
-        self.assertEqual(self.call("GET", "/api/people")[1], {"people": []})
 
 
 class _Closing:
