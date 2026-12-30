@@ -101,7 +101,7 @@ function displayShield(policy) {
   $("#shieldPolicyHelp").textContent = confirmedShield === null
     ? T("Protection could not be verified. Check that Capy is running.")
     : confirmedShield
-      ? T("The globe in Ask Capy controls public web searches separately. Cloud plugins send only prompts you approve. Nearby transfers, live translation and meeting transcription are paused.")
+      ? T("The globe in Ask Capy controls public web searches separately. Shield’s request library sends only prompts you approve. Nearby transfers, live translation and meeting transcription are paused.")
       : T("Web lookups and nearby transfers are available. To send a custom question or image to a cloud model, review the exact request and approve it.");
 }
 
@@ -285,7 +285,7 @@ async function refreshStatus() {
     }
     // Capy Space was updated while this window stayed open: reload it, unless a conversation is in progress
     window._uiv = window._uiv || s.ui_version;
-    if (s.ui_version !== window._uiv && !(typeof hub !== "undefined" && hub.chat.length) && !document.querySelector("#localItemChip, #edstage, #cstatus .spinner, #shield-custom, #capy-plugins, #shieldSettings") && !$("#hubq")?.value) location.reload();
+    if (s.ui_version !== window._uiv && !(typeof hub !== "undefined" && hub.chat.length) && !document.querySelector("#localItemChip, #edstage, #cstatus .spinner, #shield-custom, #shieldSettings") && !$("#hubq")?.value) location.reload();
     displayHistoryStatus(s);
     $("#toggleLbl").textContent = s.paused ? T("Resume history") : T("Pause history");
     if ($("#toggle").dataset.paused !== (s.paused ? "1" : "") || !$("#toggle .tgl").innerHTML) $("#toggle .tgl").innerHTML = icon(s.paused ? "play" : "pause");
@@ -313,7 +313,7 @@ async function refreshStatus() {
       renderRecent();
     }
     const activeTool = document.querySelector(".nav [data-nav].on")?.dataset.nav;
-    if (lk.locked && !$("#shieldSettings") && ["capysend", "files", "capyshield", "capyplugins"].includes(activeTool) && typeof utilityLockScreen === "function")
+    if (lk.locked && !$("#shieldSettings") && ["capysend", "files", "capyshield"].includes(activeTool) && typeof utilityLockScreen === "function")
       utilityLockScreen(activeTool);
     $("#lockBtn").hidden = !(lk.required && !lk.locked);
     if (lk.required && !lk.locked) {

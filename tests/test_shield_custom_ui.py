@@ -515,7 +515,7 @@ const cfg = {browser: browserPath, assets:["i18n.js", "shieldimage.js", "capyshi
     await notifyHeader(protectedMode);
     assert.equal(await q("review").isVisible(), false);
     assert.deepEqual((await calls("discard")).at(-1), {token:staleToken});
-    assert.match(await policy.textContent(), /public plugin library/);
+    assert.match(await policy.textContent(), /public request library/);
     assert.equal(await q("text").inputValue(), "Keep this edited copy");
 
     await page.evaluate(() => { fixture.omitToken = true; fixture.sendAllowed = false; });

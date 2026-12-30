@@ -4,7 +4,7 @@ import os
 import subprocess
 import unittest
 
-import test_capyplugins_ui as browser_fixture
+import browser_fixture
 
 
 FIXTURE = r"""
@@ -258,7 +258,7 @@ FINISH = r"""
 
 class HistoryRewindUI(unittest.TestCase):
     def run_browser(self, checks, proof=None):
-        runtime = browser_fixture.PluginsBrowserTests
+        runtime = browser_fixture.BrowserFixture
         runtime.setUpClass()
         config = dict(runtime.config, web=str(browser_fixture.WEB),
                       proof=proof)

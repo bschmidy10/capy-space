@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-import test_capyplugins_ui as browser_fixture
+import browser_fixture
 
 APP = Path(__file__).resolve().parents[1] / "app"
 sys.path.insert(0, str(APP))
@@ -257,7 +257,7 @@ const cfg = JSON.parse(fs.readFileSync(0,"utf8"));
 
 class FilesWorkspaceBrowser(unittest.TestCase):
     def run_fixture(self, **options):
-        runtime = browser_fixture.PluginsBrowserTests
+        runtime = browser_fixture.BrowserFixture
         runtime.setUpClass()
         cfg = dict(runtime.config, web=str(APP / "web"), **options)
         run = subprocess.run([runtime.node, "-e", FIXTURE], env=runtime.env, input=json.dumps(cfg),

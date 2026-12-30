@@ -1,4 +1,4 @@
-"""In-process Rust helpers for fixed plugin request bytes and local Shield text review."""
+"""In-process Rust helpers for local Shield text review."""
 import ctypes
 from functools import lru_cache
 import json
@@ -8,7 +8,6 @@ import unicodedata
 
 
 _DLL = Path(__file__).resolve().parent.parent / "bin" / "capy_shield.dll"
-_LIMIT = 4096  # Only fixed worksheet identifiers, their catalog text, and the resulting JSON.
 
 
 class _NotStaged(Exception):
@@ -23,34 +22,6 @@ def _load(path):
         raise _NotStaged from None
     # Use only the absolute shipped DLL and its own directory / System32 for dependencies.
     return ctypes.CDLL(str(path), winmode=0x100 | 0x800)
-
-
-@lru_cache(maxsize=1)
-def _builder(path):
-    fn = _load(path).capy_plugin_wire_v1
-    fn.argtypes = (ctypes.c_char_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t)
-    fn.restype = ctypes.c_int32
-    return fn
-
-
-def try_plugin_wire(provider, model, plugin, request, expected_prompt):
-    """None means unstaged. An installed builder error stops preview before token issuance."""
-    if os.name != "nt":
-        return None
-    try:
-        build = _builder(_DLL)
-    except _NotStaged:
-        return None
-    except (OSError, AttributeError) as exc:
-        raise ValueError("The installed public worksheet builder is unavailable.") from exc
-    selection = json.dumps({"provider": provider, "model": model, "plugin": plugin,
-                            "request": request, "expected_prompt": expected_prompt},
-                           separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-    output = ctypes.create_string_buffer(_LIMIT)
-    count = build(selection, len(selection), output, len(output))
-    if not 0 < count <= len(output):
-        raise ValueError("The installed public worksheet builder could not verify this selection.")
-    return output.raw[:count]
 
 
 @lru_cache(maxsize=2)

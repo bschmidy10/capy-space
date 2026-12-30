@@ -717,7 +717,6 @@
   .shield-settings input:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
   .shield-settings .btn.go:disabled { background:var(--panel2)!important; box-shadow:none; color:var(--muted); cursor:default; }
   @media(forced-colors:active){ .shield-settings input[role="switch"] {appearance:auto;} .shield-settings input[role="switch"]::before {display:none;} }
-  .utility-mark.capyplugins { background:var(--utility-fill); }
   @media(max-width:850px) { .shield-indicator [data-shield-label]{display:none} }
   .nav-trigger { display:none; }
   .recent { grid-template-columns:repeat(auto-fit,minmax(min(100%,236px),1fr)); }
@@ -767,7 +766,6 @@
 <link rel="stylesheet" href="/tokens.css">
 <link rel="stylesheet" href="/liquid.css">
 <link rel="stylesheet" href="/tools-workspace.css">
-<link rel="stylesheet" href="/plugins-workspace.css">
 <link rel="stylesheet" href="/settings-workspace.css">
 <link rel="stylesheet" href="/clipboard-workspace.css">
 <link rel="stylesheet" href="/workspace.css">
@@ -873,7 +871,6 @@
     <button type="button" data-nav="files" data-icon="files">Files</button>
     <button type="button" data-nav="clipboard" data-icon="clipboard">Clipboard</button>
     <button type="button" data-nav="tools" data-icon="tools">Tools</button>
-    <button type="button" data-nav="capyplugins" data-icon="capyplugins">Plugins</button>
     <button type="button" data-nav="prefs" data-icon="prefs">Settings</button>
   </nav>
 </header>
@@ -906,7 +903,6 @@
     <button type="button" data-launch="recap" data-icon="recap" data-keywords="end of day recap summary review evening what did i do today">Day in review</button>
     <button type="button" data-launch="alerts" data-icon="alerts" data-keywords="tell me when notify watch monitor price drop page change">Alerts</button>
     <button type="button" data-launch="tools" data-icon="tools" data-quick data-keywords="list browse all tools">Tools</button>
-    <button type="button" data-launch="capyplugins" data-icon="capyplugins" data-keywords="extensions plugins">Plugins</button>
     <button type="button" data-launch="prefs" data-icon="prefs" data-quick data-keywords="preferences privacy settings">Settings</button>
     <button type="button" data-launch="capyshield" data-icon="capyshield" data-keywords="shield permissions privacy protection settings">Capy Shield</button>
   </div>
@@ -931,8 +927,7 @@
 <button data-description="Choose something on screen to act on." data-nav="clicktodo" data-icon="clicktodo" data-desktop-only hidden><span class="lbl">Click to Do</span></button>
 <button data-description="Find a Windows setting by describing it." data-keywords="change windows settings device" data-nav="settings" data-icon="settings" data-windows-only hidden><span class="lbl">Windows settings</span></button>
 <button data-description="Stop the computer sleeping for a while, or while you download, call or present." data-keywords="amphetamine caffeine caffeinate sleep awake insomnia presenting zoom download" data-nav="keepawake" data-icon="awake"><span class="lbl">Keep awake</span></button>
-<button data-description="Remove an app and the files it left behind, with undo." data-keywords="appcleaner uninstall remove delete leftovers cleanup" data-nav="appcleaner" data-icon="trash" data-mac-only hidden><span class="lbl">Uninstall apps</span></button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="capyplugins"></span>Extensions</summary><div class="nav">
-<button data-description="Browse optional tasks and integrations." data-nav="capyplugins" data-icon="capyplugins">Plugins</button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="chat"></span>Help and shortcuts</summary><div class="nav">
+<button data-description="Remove an app and the files it left behind, with undo." data-keywords="appcleaner uninstall remove delete leftovers cleanup" data-nav="appcleaner" data-icon="trash" data-mac-only hidden><span class="lbl">Uninstall apps</span></button></div></details><details class="tool-category" data-keywords=""><summary><span class="section-glyph" aria-hidden="true" data-icon="chat"></span>Help and shortcuts</summary><div class="nav">
 <button data-description="Read recent Capy Space changes." data-nav="whatsnew" id="wnBtn" data-icon="whatsnew"><span class="lbl">What's new</span></button>
 <button data-description="Save a report with recent logs." data-nav="report" id="rpBtn" data-icon="chat"><span class="lbl">Report a problem</span></button>
 <button data-description="Switch between the full window and side panel." id="dockBtn" data-tool-id="compact-panel" data-icon="sidepanel" data-desktop-only hidden>Compact side panel</button>
@@ -999,7 +994,6 @@
 <script src="/capyfind.js"></script>
 <script src="/filefix.js"></script>
 <script src="/capyshield.js"></script>
-<script src="/capyplugins.js"></script>
 <script src="/keepawake.js"></script>
 <script src="/appcleaner.js"></script>
 <script src="/toolsview.js"></script>

@@ -159,19 +159,6 @@ DRIVER = r"""
     await wait(() => el("#shield-image canvas") && el("#shield-client [data-create]"), "Shield components");
     reports.push("Image editor and local client controls mounted");
     const custom = name => el("#shield-custom-" + name);
-    // Exercise the public Plugins entry with Shield on. The reviewed prompt is fixed.
-    click("#homeBtn");
-    click('#appNav [data-nav="capyplugins"]');
-    await wait(() => el("#plugin-cloud")?.hidden === false, "Plugins catalog");
-    click("#plugin-cloud");
-    select("#plugin-provider", "claude");
-    click("#plugin-preview");
-    await wait(() => el("#plugin-confirm")?.disabled === false, "protected public plugin preview");
-    if (!el("#plugin-wire").textContent.includes(el("#plugin-prompt").textContent) ||
-        (await traffic()).outbound.length) throw Error("Unexpected plugin payload or send");
-    click("#plugin-dismiss");
-    reports.push("Protected Plugins entry previews and discards a fixed public prompt");
-
     // Opt out only in the fixture profile. The real policy and confirm gates remain active.
     await setProtection(false);
     click("#homeBtn");
@@ -363,8 +350,7 @@ def run(*, headless=False):
         allowed = {"/api/utilities/" + action for action in (
             "send/status", "send/pick-file", "find/resume", "find/status", "find/apply", "find/search",
             "shield/status", "shield/client-status", "shield/image-preview", "shield/redact", "shield/preview", "shield/discard",
-            "shield/custom-redact", "shield/custom-preview", "shield/confirm", "shield/set-protection",
-            "plugins/status", "plugins/preview", "plugins/discard")}
+            "shield/custom-redact", "shield/custom-preview", "shield/confirm", "shield/set-protection")}
         assets = {"/" + asset.name for asset in page.iterdir() if asset.is_file()} | {"/favicon.ico"}
         morning = threading.Event()
         driver = (f"const EXPECT_NATIVE={json.dumps(not headless)}, ROOT_PATH={json.dumps(str(fixture))};\n" + DRIVER)

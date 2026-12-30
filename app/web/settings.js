@@ -656,7 +656,7 @@ function renderMorePrefs(p, shortcuts) {
       ${tog("meetings_speakers", T("Tell speakers apart"), T("Labels each voice in the transcript (Speaker 1, Speaker 2…) and names them when the meeting makes it clear. Voice prints stay in memory during the meeting and are never saved"))}
     </div>
     </div></section>
-    <section class="pref-group" id="prefs-features" data-icon="capyplugins" aria-labelledby="prefs-features-title" hidden><h2 id="prefs-features-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("capyplugins")}</span>${TH("Features & power")}</h2>
+    <section class="pref-group" id="prefs-features" data-icon="plug" aria-labelledby="prefs-features-title" hidden><h2 id="prefs-features-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("plug")}</span>${TH("Features & power")}</h2>
     <div class="pref-body">
     <div class="prefs">
       ${windows ? tog("clicktodo", T("Click to Do"), T("Hotkey overlay to act on anything on screen")) : ""}

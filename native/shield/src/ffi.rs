@@ -1,39 +1,5 @@
-//! Versioned, pure JSON-body builder for the installed Python bridge.
+//! Versioned C ABI for the installed Python bridge.
 use std::{panic::catch_unwind, ptr, slice};
-
-/// Writes exactly the UTF-8 body, without a terminator, and returns its byte count.
-/// Returns -1 for invalid inputs or catalog mismatch, -2 for insufficient output
-/// space, and -3 for an internal failure. Errors leave the output untouched.
-///
-/// # Safety
-/// Input must address `input_len` readable bytes; output must address
-/// `output_capacity` writable bytes. The two ranges must not overlap.
-#[no_mangle]
-pub unsafe extern "C" fn capy_plugin_wire_v1(
-    input: *const u8,
-    input_len: usize,
-    output: *mut u8,
-    output_capacity: usize,
-) -> i32 {
-    if input.is_null() || output.is_null() || input_len == 0 || input_len > 4096 {
-        return -1;
-    }
-    let result = catch_unwind(|| {
-        let request = unsafe { slice::from_raw_parts(input, input_len) };
-        let wire = match crate::catalog::plugin_wire(request) {
-            Ok(wire) => wire,
-            Err(crate::Error::Unavailable) => return -3,
-            Err(_) => return -1,
-        };
-        if wire.len() > output_capacity {
-            return -2;
-        }
-        let Ok(length) = i32::try_from(wire.len()) else { return -3 };
-        unsafe { ptr::copy_nonoverlapping(wire.as_ptr(), output, wire.len()) };
-        length
-    });
-    result.unwrap_or(-3)
-}
 
 /// Redact validated UTF-8 with the five native structured rules plus the host's
 /// remaining rule spans. Extra pairs are Python/Unicode scalar offsets.
@@ -88,7 +54,6 @@ unsafe fn text_wire(input: *const u8, input_len: usize, pairs: *const u32, pair_
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn text_ffi_rejects_invalid_utf8_offsets_and_small_outputs_atomically() {
@@ -105,30 +70,4 @@ mod tests {
         assert_eq!(&out[..count as usize], br#"{"text":"x","count":0}"#);
     }
 
-    #[test]
-    fn ffi_rejects_drift_bad_envelopes_and_short_buffers_without_partial_output() {
-        let request = json!({
-            "provider": "openai", "model": "gpt-4.1-mini", "plugin": "decision-review",
-            "request": "checklist", "expected_prompt": "Give a short checklist for comparing options and documenting a decision."
-        });
-        let call = |input: &[u8], out: &mut [u8]| unsafe {
-            capy_plugin_wire_v1(input.as_ptr(), input.len(), out.as_mut_ptr(), out.len())
-        };
-        let valid = serde_json::to_vec(&request).unwrap();
-        let mut buffer = [0x55; 4096];
-        assert_eq!(call(&valid, &mut buffer[..8]), -2);
-        for (field, value) in [("expected_prompt", "different wording"), ("endpoint", "other"),
-                               ("provider", "local"), ("model", "grok-4.7"), ("plugin", "unknown")] {
-            let mut bad = request.clone();
-            bad[field] = json!(value);
-            assert_eq!(call(&serde_json::to_vec(&bad).unwrap(), &mut buffer), -1);
-        }
-        assert_eq!(call(b"[]", &mut buffer), -1);
-        assert_eq!(buffer, [0x55; 4096]);
-        let count = call(&valid, &mut buffer);
-        assert!(count > 0);
-        assert_eq!(buffer[count as usize], 0x55);
-        let body: serde_json::Value = serde_json::from_slice(&buffer[..count as usize]).unwrap();
-        assert_eq!(body["messages"][0]["content"], request["expected_prompt"]);
-    }
 }

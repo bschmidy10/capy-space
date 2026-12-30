@@ -14,7 +14,6 @@ from pathlib import Path
 from types import MappingProxyType
 from urllib.parse import urlsplit
 
-import nativeshield
 import redact
 import shieldpolicy
 
@@ -165,7 +164,7 @@ class Preview:
 
     @property
     def fixed_hosted(self):
-        return self.kind in ("library", "plugin") and self.provider_id in _HOSTED
+        return self.kind == "library" and self.provider_id in _HOSTED
 
 
 _pending: dict[str, Preview] = {}
@@ -417,12 +416,9 @@ def _custom_draft(body, ctx, model):
                                         "image_verification": prepared["verification"]}
 
 
-def _public_prompt(kind, body):
-    if kind == "plugin":
-        from capyplugins import request_text
-        return request_text(body["plugin"], body["request"])
+def _public_prompt(body):
     request = body["request"]
-    if kind != "library" or type(request) is not str or request not in _LIBRARY:
+    if type(request) is not str or request not in _LIBRARY:
         raise ValueError("Select a public library request.")
     return _LIBRARY[request][1]
 
@@ -437,18 +433,11 @@ def _preview(body, ctx, kind):
     else:
         if grant == b"protection-disabled":
             raise PermissionError("Unlock Capy to send a public provider request.")
-        if (kind == "plugin" or policy.enabled) and body["provider"] not in _HOSTED:
+        if policy.enabled and body["provider"] not in _HOSTED:
             raise ValueError("Select a listed cloud provider for this public request.")
-        prompt = _public_prompt(kind, body)
+        prompt = _public_prompt(body)
 
-    wire = None
-    if kind == "plugin":
-        wire = nativeshield.try_plugin_wire(body["provider"], model.id, body["plugin"], body["request"], prompt)
-    if wire is None:
-        payload = _payload(model, prompt, image)
-        if kind == "plugin":
-            payload.pop("tool_choice", None)
-        wire = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    wire = json.dumps(_payload(model, prompt, image), separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     if len(wire) > _MAX_WIRE_BYTES:
         raise ValueError("The prepared request exceeds the 6 MiB limit. Reduce the image and preview again.")
     require_unlocked(ctx)
@@ -469,14 +458,14 @@ def _preview(body, ctx, kind):
     return {**result, "token": _store_preview(item), "expires_in": _TTL, "confirmable": True}
 
 
-def _take_preview(body, ctx, *, plugins):
+def _take_preview(body, ctx):
     token = body["token"]
     if type(token) is not str or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
         raise ValueError(_INVALID)
     grant = _grant_id(ctx)
     with _mutex:
         item = _pending.get(token)
-        if item is None or item.installation != ctx["data"] or (item.kind == "plugin") != plugins:
+        if item is None or item.installation != ctx["data"]:
             return None
         del _pending[token]  # consume even if auth, connection or parsing subsequently fails
         _mutex.notify()
@@ -595,23 +584,6 @@ def _send(item, ctx):
     return {"text": answer}
 
 
-def provider_action(action, body, ctx, *, plugins):
-    """Shared by the unlocked Shield and Plugins routes. Tokens retain their issuing route."""
-    if action == "preview":
-        required = ("plugin", "request", "provider") if plugins else ("request", "provider")
-        check_fields(body, required, ("model",))
-        return _preview(body, ctx, "plugin" if plugins else "library")
-    if action in ("confirm", "discard"):
-        check_fields(body, ("token",))
-        item = _take_preview(body, ctx, plugins=plugins)
-        if action == "discard":
-            return {"discarded": item is not None}
-        if item is None:
-            raise ValueError(_INVALID)
-        return _send(item, ctx)
-    raise LookupError("Unknown provider action.")
-
-
 def dispatch(action, body, ctx):
     """Authenticated parent route supplies a local-only, inference-only local_llm."""
     require_unlocked(ctx)
@@ -630,4 +602,15 @@ def dispatch(action, body, ctx):
     if action == "custom-preview":
         check_fields(body, ("provider", "text"), ("model", "image"))
         return _preview(body, ctx, "custom")
-    return provider_action(action, body, ctx, plugins=False)
+    if action == "preview":
+        check_fields(body, ("request", "provider"), ("model",))
+        return _preview(body, ctx, "library")
+    if action in ("confirm", "discard"):
+        check_fields(body, ("token",))
+        item = _take_preview(body, ctx)
+        if action == "discard":
+            return {"discarded": item is not None}
+        if item is None:
+            raise ValueError(_INVALID)
+        return _send(item, ctx)
+    raise LookupError("Unknown provider action.")

@@ -1,6 +1,6 @@
 # Capy Send, Find and Shield
 
-Press the Copilot key to ask Capy. Open **Tools** to find Capy Find or Capy Send. Open **Plugins** for quote comparison. Manage protection in **Settings → Capy Shield**.
+Press the Copilot key to ask Capy. Open **Tools** to find Capy Find or Capy Send. Manage protection in **Settings → Capy Shield**.
 
 ## Capy Send
 
@@ -25,7 +25,7 @@ Filename and full-path searches work as you type. For example, `ext:pdf invoice 
 
 Open **Settings → Capy Shield**, or click the small lock in the header. Set **Protect outgoing data**, then press **Apply**. The lock shows the last status verified by Capy. If verification fails, it shows **Shield unverified**.
 
-With protection on, private questions and images stay local. **Plugins** can send fixed public prompts to supported providers after you review the destination and exact request and approve it. Capy can use the public response with your private information locally. General web lookups, nearby file transfers, live translation and meeting transcription pause under protection. The setting governs Capy’s own features. Other apps have their own network access.
+With protection on, private questions and images stay local. **Public request library** (under **Advanced request review**) can send fixed public prompts to supported providers after you review the destination and exact request and approve it. Capy can use the public response with your private information locally. General web lookups, nearby file transfers, live translation and meeting transcription pause under protection. The setting governs Capy’s own features. Other apps have their own network access.
 
 ### Review a custom question or image
 
@@ -36,7 +36,7 @@ In Shield settings, expand **Advanced request review** and open the inspector. A
 3. Select a provider and model, then **Preview exact request**. Check the destination, the outgoing text and the picture shown in the final review. This picture is rebuilt from the covered pixels, stripped of metadata and sized for transmission. Shield rechecks the text and image locally, masks detected faces and identifying OCR text, and reports unavailable scans. Names, handwriting, small faces, badges and backgrounds still warrant visual inspection. **Exact request JSON** shows the body that will be sent.
 4. With protection off, choose **Confirm and send once** to send the reviewed request and get an answer. An edit requires a fresh preview. An approval expires after 90 seconds and is bound to the unlock session that created it. The provider receives the reviewed text and pixels, along with ordinary connection and account information. Shield keeps your private draft, original attachment, filename and chat history out of the provider payload.
 
-The inspector’s **Public plugin library** offers 14 general questions for cases where you want external advice without including personal material. You can apply a provider’s general answer to your private text on-device using Gemma.
+The inspector’s **Public request library** offers 14 general questions for cases where you want external advice without including personal material. You can apply a provider’s general answer to your private text on-device using Gemma.
 
 The provider picker names the credential environment variable. With protection off, for LM Studio or a local OpenAI-compatible server, map `capyshield-public` to a text model or `capyshield-vision` to a vision model. Either server could forward a request, so both use the same explicit review and confirmation flow.
 

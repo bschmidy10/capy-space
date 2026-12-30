@@ -25,7 +25,7 @@ const PAGES = {
   "home": "home", "home-first-run": "home", "timeline": "timeline", "recall": "recall", "files": "files",
   "askfiles": "askfiles", "clipboard": "clipboard", "snippets": "snippets", "meetings": "meetings",
   "timespent": "timespent", "filefix": "filefix", "keepawake": "keepawake", "tools": "tools", "prefs": "prefs",
-  "capyplugins": "capyplugins", "capysend": "capysend", "capyshield": "capyshield",
+  "capysend": "capysend", "capyshield": "capyshield",
   "agent": "agent", "talk": "talk",
   "whatsnew": "whatsnew", "appcleaner": "appcleaner", "captions": "captions", "clicktodo": "clicktodo",
 };
@@ -43,8 +43,6 @@ const FIXTURES = {
     {id:3, kind:"text", text:"Quarterly review moved to Thursday 10:00", app:"Mail", ts:DAY - 120, pinned:true},
     {id:2, kind:"text", text:"https://example.com/roadmap", app:"Safari", ts:DAY - 900},
     {id:1, kind:"text", text:"npm run build -- --watch", app:"Terminal", ts:DAY - 3600}],
-  "/api/utilities/plugins/status": {plugins:[], providers:[], protection:{healthy:true, enabled:true},
-    local_plugins:[{id:"quote-compare", label:"Compare quotes", description:"Compare two quotes on this device."}]},
   "/api/meetings": [
     {id:"m1", title:"Design review", started:DAY - 7200, duration:1820, summary:"Agreed on the new home layout.", actions:2},
     {id:"m2", title:"Weekly planning", started:DAY - 90000, duration:2400, summary:"Sprint goals and owners.", actions:4}],
@@ -121,7 +119,6 @@ const STILL = `*, *::before, *::after { animation: none !important; transition: 
             if (destination !== "home") await page.evaluate(id => openShellDestination(id), destination);
             // These pages handle failures internally. A screenshot of their retry screen isn't a pass.
             if (destination === "clipboard") await page.locator(".cl-row[data-clip]").first().waitFor({state:"attached"});
-            if (destination === "capyplugins") await page.locator("#plugin-search").waitFor();
             await page.addStyleTag({content:STILL});
             await page.evaluate(() => document.activeElement?.blur?.());
             await page.waitForLoadState("networkidle").catch(() => {});

@@ -129,7 +129,7 @@ function showFileQuestions(draft) {
   return showHome(null, true, draft);
 }
 
-const CAPY_UTILITY_VIEWS = {capyplugins: () => showCapyPlugins(), capysend: () => showCapySend(), files: q => showCapyFind(q), askfiles: showFileQuestions, capyshield: (text, image) => showCapyShield(text, image), filefix: () => showFileFix()};
+const CAPY_UTILITY_VIEWS = {capysend: () => showCapySend(), files: q => showCapyFind(q), askfiles: showFileQuestions, capyshield: (text, image) => showCapyShield(text, image), filefix: () => showFileFix()};
 function utilityLockScreen(id, draft = "") {
   if (main.querySelector("[data-utility-locked]")) return;
   if (id === "files") {
@@ -164,7 +164,7 @@ async function openCapyUtility(id, query = "", image = null) {
     const files = id === "files" || id === "askfiles";
     const lock = files ? await api("/api/lock/status") : (await api("/api/status")).lock;
     if (revision !== navRevision || !opening.isConnected) return;
-    if (lock?.locked || ((files || id === "capyshield" || id === "capyplugins") && lock?.locked !== false))
+    if (lock?.locked || ((files || id === "capyshield") && lock?.locked !== false))
       return utilityLockScreen(id, id === "askfiles" ? query : "");
     const load = CAPY_UTILITY_VIEWS[id](query, image);
     revision = navRevision; // The utility selects its route synchronously.

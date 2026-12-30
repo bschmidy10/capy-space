@@ -809,11 +809,6 @@
     "settings.js"
    ]
   },
-  "Browse optional tasks and integrations.": {
-   "where": [
-    "index.html"
-   ]
-  },
   "Browser extension": {
    "where": [
     "settings.js"
@@ -2844,11 +2839,6 @@
     "meetings.js"
    ]
   },
-  "Extensions": {
-   "where": [
-    "index.html"
-   ]
-  },
   "Extra large": {
    "where": [
     "settings.js"
@@ -3791,7 +3781,7 @@
     "capyshield.js"
    ]
   },
-  "Local preview only. To send a fixed public request, use the public plugin library.": {
+  "Local preview only. To send a fixed public request, use the public request library.": {
    "where": [
     "capyshield.js"
    ]
@@ -4754,7 +4744,7 @@
     "index.html"
    ]
   },
-  "Open public plugin library": {
+  "Open public request library": {
    "where": [
     "capyshield.js"
    ]
@@ -5177,12 +5167,6 @@
     "workspace-tools.js"
    ]
   },
-  "Plugins": {
-   "where": [
-    "index.html",
-    "ui.js"
-   ]
-  },
   "Port": {
    "where": [
     "settings.js"
@@ -5500,12 +5484,12 @@
     "capyshield.js"
    ]
   },
-  "Public plugin library": {
+  "Public request": {
    "where": [
     "capyshield.js"
    ]
   },
-  "Public request": {
+  "Public request library": {
    "where": [
     "capyshield.js"
    ]
@@ -6812,7 +6796,7 @@
     "capyshield.js"
    ]
   },
-  "Shield protection is on. Custom requests are local previews. Use the public plugin library to send a fixed request.": {
+  "Shield protection is on. Custom requests are local previews. Use the public request library to send a fixed request.": {
    "where": [
     "capyshield.js"
    ]
@@ -7513,7 +7497,7 @@
     "settings.js"
    ]
   },
-  "The globe in Ask Capy controls public web searches separately. Cloud plugins send only prompts you approve. Nearby transfers, live translation and meeting transcription are paused.": {
+  "The globe in Ask Capy controls public web searches separately. Shield’s request library sends only prompts you approve. Nearby transfers, live translation and meeting transcription are paused.": {
    "where": [
     "app-status.js"
    ]

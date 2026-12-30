@@ -113,7 +113,7 @@ async function showCapyShield(initialText = "", initialImage = null) {
         <p class="muted" id="shield-custom-expiry"></p>
         <div class="row" style="margin-top:12px">
           <button class="btn" id="shield-custom-confirm" aria-describedby="shield-custom-final-provider shield-custom-final-model shield-custom-endpoint shield-custom-permission shield-custom-expiry" disabled>${TH("Confirm and send once")}</button>
-          <button class="btn" id="shield-custom-open-library" hidden>${TH("Open public plugin library")}</button>
+          <button class="btn" id="shield-custom-open-library" hidden>${TH("Open public request library")}</button>
           <button class="btn" id="shield-custom-dismiss">${TH("Dismiss preview")}</button>
         </div>
       </section>
@@ -129,7 +129,7 @@ async function showCapyShield(initialText = "", initialImage = null) {
         <button class="btn" id="shield-choose" hidden>${TH("Choose this question")}</button>
       </details>
       <details class="mtrans glass-surface" id="shield-library">
-        <summary>${TH("Public plugin library")}</summary>
+        <summary>${TH("Public request library")}</summary>
         <p>Choose a fixed request for a provider. You can inspect the exact JSON before sending it once.
           Sending a question reveals its topic to the provider. The provider also sees connection and authentication information.</p>
         <div class="row"><label for="shield-provider">${TH("Provider")}</label>
@@ -202,7 +202,7 @@ async function showCapyShield(initialText = "", initialImage = null) {
   function applyProtection(value) {
     const next = value?.healthy === true && typeof value.enabled === "boolean"
       ? (value.enabled ? "protected" : "unprotected") : "unavailable";
-    note("policy", next === "protected" ? T("Shield protection is on. Custom requests are local previews. Use the public plugin library to send a fixed request.") :
+    note("policy", next === "protected" ? T("Shield protection is on. Custom requests are local previews. Use the public request library to send a fixed request.") :
       next === "unprotected" ? T("Shield protection is off. Custom requests require an exact preview and your approval.") :
       T("Shield protection status is unavailable. You can preview locally. Sending is disabled."));
     el("status-retry").hidden = next !== "unavailable" && !!catalog;
@@ -759,7 +759,7 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
         T("Local preview only. The image could not be verified for sending. Mask the missed detail and recheck, or leave the image out.") :
         protection() === "unavailable" ?
         T("Local preview only. Sending is disabled while Shield status is unavailable.") :
-        T("Local preview only. To send a fixed public request, use the public plugin library.");
+        T("Local preview only. To send a fixed public request, use the public request library.");
       field("open-library").hidden = protection() !== "protected";
       field("review-title").focus();
       status.textContent = T("Review the recipient and outgoing content below.");

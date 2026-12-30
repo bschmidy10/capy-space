@@ -262,8 +262,8 @@ class ManifestTests(unittest.TestCase):
 
 class PageUiTests(unittest.TestCase):
     def test_hub_opens_the_page_and_asks_the_popup_question(self):
-        import test_capyplugins_ui as browser_fixture
-        runtime = browser_fixture.PluginsBrowserTests
+        import browser_fixture
+        runtime = browser_fixture.BrowserFixture
         runtime.setUpClass()
         driver = (ROOT / "tests" / "browser_page_ui_fixture.cjs")
         server = ThreadingHTTPServer(("127.0.0.1", 0), _static_handler())
