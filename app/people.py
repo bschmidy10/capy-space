@@ -6,8 +6,7 @@ is looked up online.
 
 What a person's page shows
   * Meetings they were in, newest first.
-  * Promises: what you said you'd do that involves them (from a meeting they were in, or naming them, "send Dana the
-    deck"), and the action items their meetings gave them.
+  * The action items their meetings gave them.
   * Messages: mail and chat windows in your screen history that mention their name.
 
 Everything here is computed when the page opens; nothing new is stored.
@@ -15,21 +14,20 @@ Everything here is computed when the page opens; nothing new is stored.
 from __future__ import annotations
 
 import re
-from datetime import datetime
-
-import promises
 
 GENERIC = re.compile(r"(?i)(?:speaker \d+|you|others|me|unknown|guest)")
 MAX_MESSAGES = 30
+COMM_APPS = ("slack", "teams", "ms-teams", "msteams", "outlook", "olk", "mail", "messages", "discord", "telegram",
+             "whatsapp", "signal", "thunderbird", "spark", "superhuman", "airmail", "mimestream", "webex", "skype",
+             "messenger", "beeper", "element", "zulip", "mattermost", "chat", "hey")
+COMM_SITES = ("mail.google.com", "outlook.live.com", "outlook.office.com", "outlook.office365.com", "app.slack.com",
+              "teams.microsoft.com", "teams.live.com", "chat.google.com", "web.whatsapp.com", "discord.com",
+              "messages.google.com", "web.telegram.org", "mail.yahoo.com", "app.fastmail.com", "mail.proton.me",
+              "app.hey.com", "linkedin.com", "messenger.com")
 
 
 def key(name: str) -> str:
     return " ".join(re.findall(r"\w+", (name or "").casefold()))
-
-
-def _first(name: str) -> str:
-    words = re.findall(r"\w+", name or "")
-    return words[0].casefold() if words else ""
 
 
 def clean_name(name) -> str:
@@ -96,17 +94,11 @@ def directory(meeting_list: list[dict]) -> list[dict]:
     return sorted(people.values(), key=lambda p: (-p["last"], p["name"].casefold()))
 
 
-def _mentions(text: str, name: str) -> bool:
-    first = _first(name)
-    return bool(first) and len(first) >= 3 and re.search(rf"(?i)\b{re.escape(first)}\b", text or "") is not None
-
-
-def profile(name: str, meeting_list: list[dict], promise_items: list[dict], messages=None,
-            now: datetime | None = None) -> dict:
+def profile(name: str, meeting_list: list[dict], messages=None) -> dict:
     """One person's page. messages(name) -> [{id, ts, app, title, snippet}] reads screen history (may be None)."""
     name = clean_name(name)
     theirs_meetings = []
-    owed_to_you = []
+    actions = []
     email = ""
     for m in meeting_list:
         present = next((p for p in in_meeting(m) if _same(p["name"], name)), None)
@@ -119,24 +111,38 @@ def profile(name: str, meeting_list: list[dict], promise_items: list[dict], mess
                                 "status": m.get("status")})
         for a in n.get("action_items") or []:
             if _same(str(a.get("owner") or ""), name):
-                owed_to_you.append({"task": str(a.get("task") or "")[:200], "due": str(a.get("due") or "")[:40],
-                                    "meeting": m["id"], "meeting_title": theirs_meetings[-1]["title"],
-                                    "started": m["started"]})
-    ids = {m["id"] for m in theirs_meetings}
-    yours = []
-    for item in promise_items:
-        src = item.get("source") or {}
-        if item.get("status") == "dismissed":
-            continue
-        if src.get("meeting") in ids or _mentions(item.get("task", "") + " " + item.get("quote", ""), name):
-            yours.append(promises.public(item, now))
-    yours.sort(key=lambda p: (p["status"] == "done", p.get("due") or "9999", -(p.get("found") or 0)))
+                actions.append({"task": str(a.get("task") or "")[:200], "due": str(a.get("due") or "")[:40],
+                                "meeting": m["id"], "meeting_title": theirs_meetings[-1]["title"],
+                                "started": m["started"]})
     theirs_meetings.sort(key=lambda m: -m["started"])
-    owed_to_you.sort(key=lambda a: -a["started"])
+    actions.sort(key=lambda a: -a["started"])
     found = messages(name) if messages else None
-    return {"name": name, "email": email, "meetings": theirs_meetings, "promises": yours, "their_promises": owed_to_you,
+    return {"name": name, "email": email, "meetings": theirs_meetings, "actions": actions,
             "messages": found, "messages_available": found is not None,
             "last": theirs_meetings[0]["started"] if theirs_meetings else None}
+
+
+def is_comm(fg: dict) -> bool:
+    """Is this window a mail or chat app (or a mail or chat site in a browser)?"""
+    site = str(fg.get("site") or "").lower()
+    if site and any(site == s or site.endswith("." + s) or site.startswith(s + "/") for s in COMM_SITES):
+        return True
+    app = re.sub(r"(?i)\.(exe|app)$", "", str(fg.get("app") or "")).lower()
+    words = set(re.findall(r"[a-z-]+", app))
+    return bool(words & set(COMM_APPS)) or app in COMM_APPS
+
+
+def app_label(fg: dict) -> str:
+    site = str(fg.get("site") or "")
+    if site and is_comm({"site": site}):
+        return {"mail.google.com": "Gmail", "app.slack.com": "Slack", "teams.microsoft.com": "Teams",
+                "teams.live.com": "Teams", "web.whatsapp.com": "WhatsApp", "chat.google.com": "Google Chat"}.get(
+            site.split("/")[0].lower(), site.split("/")[0])
+    try:
+        import briefing
+        return briefing.app_name(str(fg.get("app") or ""))
+    except Exception:
+        return str(fg.get("app") or "")
 
 
 def fts_phrase(name: str) -> str:
@@ -154,13 +160,13 @@ def messages_from_history(c, name: str, since: float | None, historydb) -> list[
         return []
     snippets = {fid: snip for fid, snip in hits}
     meta = historydb.by_ids(c, "filter_meta", snippets)
-    comm = [fid for fid, row in meta.items() if promises.is_comm({"app": row["app"], "site": row["site"]})]
+    comm = [fid for fid, row in meta.items() if is_comm({"app": row["app"], "site": row["site"]})]
     titles = historydb.by_ids(c, "search_meta", comm)
     out, seen = [], set()
     for fid in sorted(comm, key=lambda f: -meta[f]["ts"]):
         row = titles.get(fid) or {}
         title = (row.get("title") or "").strip()
-        where = promises.app_label({"app": meta[fid]["app"], "site": meta[fid]["site"]})
+        where = app_label({"app": meta[fid]["app"], "site": meta[fid]["site"]})
         dedupe = (where, title)
         if dedupe in seen:
             continue

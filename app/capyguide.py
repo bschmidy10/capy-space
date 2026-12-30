@@ -166,7 +166,7 @@ def about(question, cfg, *, temporary=False):
                     "or options to compare. I won't pull in saved memories or search the web in this chat.")
         return ("I'm Capy. I can help you make a decision, write a reply or pick up a task on your "
                 + platform_name() + ". Try “Turn this into a short client update” "
-                "with Add current window, or “What did I promise?” to review follow-ups.\n\n"
+                "with Add current window, or “What did I work on today?” to pick up where you left off.\n\n"
                 "For a desktop task, use Do it for me. I'll show you each proposed change for approval.")
     if re.fullmatch(r"(?:can you (?:see|read|look at) my screen(?: right now)?|are you (?:watching|looking at) my screen)", q):
         if temporary:

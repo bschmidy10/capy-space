@@ -98,18 +98,13 @@ class TodayStrip(unittest.TestCase):
         with patch.object(today.historydb, "timeline", return_value=old):
             self.assertEqual(today.moments(None, now), [])
 
-    def test_build_respects_the_calendar_and_promise_settings(self):
-        import promises
-        item = {"id": "a" * 12, "task": "Send the deck", "due_label": "due Friday", "overdue": False, "quote": "secret"}
+    def test_build_respects_the_calendar_setting(self):
         with patch.object(today.historydb, "timeline", return_value=[]), \
-             patch.object(promises, "for_briefing", return_value=[item]), \
              patch.object(meetingcalendar, "next_event", return_value={"title": "Sync"}) as meeting:
             got = today.build(None, {})
-            self.assertEqual(got["promises"], [{"id": "a" * 12, "task": "Send the deck", "due_label": "due Friday",
-                                                "overdue": False}])
             self.assertEqual(got["meeting"], {"title": "Sync"})
-            off = today.build(None, {"meetings_calendar": False, "promises": False})
-            self.assertEqual((off["meeting"], off["promises"]), (None, []))
+            off = today.build(None, {"meetings_calendar": False})
+            self.assertIsNone(off["meeting"])
             meeting.assert_called_once()
 
 

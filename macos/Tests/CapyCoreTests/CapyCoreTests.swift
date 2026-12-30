@@ -140,8 +140,8 @@ final class HotkeySpecTests: XCTestCase {
         XCTAssertEqual(OverlayCommand("show prefs\n"), OverlayCommand(verb: .show, view: "prefs"))
         XCTAssertEqual(OverlayCommand("toggle clipboard"), OverlayCommand(verb: .toggle, view: "clipboard"))
         XCTAssertEqual(OverlayCommand("captions")?.verb, .captions)
-        XCTAssertEqual(OverlayCommand("promise-found")?.verb, .promiseFound)
-        XCTAssertNil(OverlayCommand("promise-found Send the deck"))
+        XCTAssertNil(OverlayCommand("promise-found"))  // removed with promise tracking
+        XCTAssertNil(OverlayCommand("recap-ready Send the deck"))
         XCTAssertEqual(OverlayCommand("recap-ready")?.verb, .recapReady)
         XCTAssertEqual(OverlayCommand("alert-ready")?.verb, .alertReady)
         XCTAssertEqual(OverlayCommand("show alerts")?.view, "alerts")

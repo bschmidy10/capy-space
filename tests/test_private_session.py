@@ -86,8 +86,7 @@ class PrivacySessionTests(unittest.TestCase):
             c.execute("INSERT INTO frames(ts,app,title,path,width,height,text) VALUES (?,?,?,?,?,?,?)",
                       (now-300, "Example", "Title", "fixture", 10, 10, "Demo"))
         for store, rows in ((recent.capymem, [{"source": "learned", "updated": now-35, "id": "a"},
-                                            {"source": "you", "updated": now-15, "id": "b"}]),
-                            (recent.promises, [{"source": {"kind": "screen"}, "found": now-20, "id": "c"}])):
+                                            {"source": "you", "updated": now-15, "id": "b"}]),):
             data = {"items": rows}
             self.enterContext(patch.object(store, "load", return_value=data))
             self.enterContext(patch.object(store, "save", side_effect=data.update))
@@ -95,7 +94,7 @@ class PrivacySessionTests(unittest.TestCase):
         self.enterContext(patch.object(recent.sim, "traces", return_value=logs))
         prune = self.enterContext(patch.object(recent.sim, "prune_traces", side_effect=lambda *a, **k: logs.clear()))
         plan = recent.preview(c)
-        self.assertEqual(plan["counts"], dict(moments=1, bin=0, copies=1, memories=1, promises=1, traces=1))
+        self.assertEqual(plan["counts"], dict(moments=1, bin=0, copies=1, memories=1, traces=1))
         with self.assertRaises(recent.Expired):
             recent.confirm(c, app, "unreviewed")
         clipstore.record(c, "text", "Later", None, now+5, "Fixture", "", bytes)
@@ -104,7 +103,6 @@ class PrivacySessionTests(unittest.TestCase):
         self.assertEqual(c.execute("SELECT count(*) FROM clips_fts WHERE clips_fts MATCH 'Recent'").fetchone()[0], 0)
         self.assertEqual(c.execute("SELECT count(*) FROM frames").fetchone()[0], 0)
         self.assertEqual([r["id"] for r in recent.capymem.load()["items"]], ["b"])
-        self.assertFalse(recent.promises.load()["items"])
         prune.assert_called_once_with(None, remove_ids=("demo",))
         with self.assertRaises(recent.Expired):
             recent.confirm(c, app, plan["token"])

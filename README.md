@@ -19,9 +19,6 @@ with a Snapdragon X Elite. Reports from other machines are welcome.
   screenshots on the device and leaves recognized secrets out of what it stores. On by default on Windows; on a Mac,
   turn it on in Settings › Features & power (macOS asks once to let Capy read the Desktop)
 - **Meetings and captions**: local transcription and notes, with a "Take meeting notes?" prompt when a call starts
-- **Promises**: when you say "I'll send the deck Friday" on a call, or write it in a mail or chat window, Capy notices,
-  lists it in your morning briefing and under "what did I promise?", and offers to add it to Reminders (Mac) or To Do
-  (Windows). Nothing is added until you press Add
 - **Tell me when**: "tell me when this drops below $200", "let me know when the export finishes". Capy checks a public web
   page every 15 minutes for up to 30 days, or an open window every 30 seconds for up to a day, and notifies you once.
   Pages are opened without your sign-ins and pause while Capy Shield is on; window text stays on your computer. See and

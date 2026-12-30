@@ -616,18 +616,14 @@ function renderMorePrefs(p, shortcuts) {
     </details>
     <details class="pref-sub" id="prefs-briefings"><summary>${TH("Briefings & notifications")}</summary>
     <div class="prefs">
-      ${tog("briefing_auto", T("Brief me the first time I open Capy each morning"), "Weather, your teams, headlines on your topics, what you worked on yesterday, your reminders and promises. Or just say “good morning” anytime")}
+      ${tog("briefing_auto", T("Brief me the first time I open Capy each morning"), "Weather, your teams, headlines on your topics, what you worked on yesterday and your reminders. Or just say “good morning” anytime")}
       <div class="pref"><div class="pref-copy"><label for="pref-briefing_time"><b>${TH("Briefing ready at")}</b></label><span class="muted" style="flex:1">${TH("A gentle notification at this time when you’re at your device. Leave blank to turn it off.")}</span></div>
         <input id="pref-briefing_time" data-pk="briefing_time" class="hkrec" style="width:120px" placeholder="07:30" value="${esc(p.briefing_time ?? "07:30")}"></div>
-      ${tog("recap_evening", T("End-of-day recap"), T("A notification when your Day in review is ready: what you worked on, meetings, promises and where the time went. Only on days you’re at your device"))}
+      ${tog("recap_evening", T("End-of-day recap"), T("A notification when your Day in review is ready: what you worked on, meetings and where the time went. Only on days you’re at your device"))}
       <div class="pref"><div class="pref-copy"><label for="pref-recap_time"><b>${TH("Recap ready at")}</b></label><span class="muted" style="flex:1">${TH("When the end-of-day recap arrives, in 24-hour time.")}</span></div>
         <input id="pref-recap_time" data-pk="recap_time" class="hkrec" style="width:120px" placeholder="18:00" value="${esc(p.recap_time ?? "18:00")}"></div>
       ${mac ? tog("activity_quiet_hours", T("Quiet hours"), T("Mute Capy’s notifications between 10 p.m. and 7 a.m. local time."))
         : tog("nudges", "Nudges", "A toast when your team's game is about to start or ends, and when rain is coming at home. Quiet during Do not disturb, presentations and full screen")}
-      ${tog("promises", T("Keep track of my promises"), `When you say “I’ll send the deck Friday”, Capy offers to add it to ${mac ? "Reminders" : T("To Do")} and lists it in your briefing. Ask “what did I promise?” anytime. Nothing is added until you press Add`)}
-      ${tog("promises_meetings", "…from meetings", T("Your own lines and the action items assigned to you in meeting notes"))}
-      ${tog("promises_screen", "…from mail and chat on screen", T("Lines like “I’ll get back to you tomorrow” that Capy reads in mail and chat windows saved to your history. Capy can’t always tell who wrote them, so it only offers"))}
-      ${tog("promises_notify", "…and tell me when one turns up", T("At most one notification every 20 minutes"))}
     </div>
     <div class="prefs">
       ${tog("dnd", T("Do not disturb"), T("Mute Capy Space notifications."))}
@@ -1329,7 +1325,7 @@ async function renderBackup() {
   const busy = j.state === "running";
   const mb = (b) => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : (b / 1e6).toFixed(1) + " MB";
   el.innerHTML = `<div class="pref" style="display:block">
-    <div class="muted" style="margin-bottom:10px">Saves screen history, meeting notes, settings, chats, projects, promises, snippets and recipes in one encrypted file. Capy verifies it after writing.
+    <div class="muted" style="margin-bottom:10px">Saves screen history, meeting notes, settings, chats, projects, snippets and recipes in one encrypted file. Capy verifies it after writing.
       Restore fills missing libraries and chats. Existing libraries stay in place. Project links to files and clips are device-specific and omitted on restore.
       The workspace limit is 64 MB or 5 MB compressed.
       You can restore it after reinstalling Capy Space or moving to a new device. Keep the passphrase safe: without it the backup can't be opened by anyone, including you.</div>

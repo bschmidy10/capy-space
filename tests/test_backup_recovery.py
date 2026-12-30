@@ -76,13 +76,16 @@ class BackupRecovery(unittest.TestCase):
         (root / "snippets.json").write_bytes(b'{"snippets":[]}')
         (root / "recipes.bin").write_bytes(b'[]')
         (target / "recipes.bin").write_bytes(b'["keep this"]')
-        path = self.create()
+        from unittest.mock import patch
+        with patch.object(backup_workspace, "STORES", (*backup_workspace.STORES, "promises.dat")):
+            path = self.create()  # as an older version wrote it, with a store this one no longer has
         self.assertTrue(backup.JOB["verified"])
         self.assertNotIn(b"Test plan", path.read_bytes())
         self.assertEqual(self.merge(path)["state"], "done")
         self.assertEqual((target / "recipes.bin").read_bytes(), b'["keep this"]')
         self.assertEqual(json.loads(base64.b64decode((target / "projects.dat").read_bytes()))["projects"][0]["name"], "Launch")
         self.assertTrue((target / "snippets.json").is_file())
+        self.assertFalse((target / "promises.dat").exists())
         self.assertEqual(len(list((target / "saved-chats").glob("*.chat"))), 1)
         self.assertEqual(self.merge(path)["added"], 0)
         self.assertNotIn("workspace_v1", self.dst["CONFIG_PATH"].read_text())

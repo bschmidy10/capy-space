@@ -22,7 +22,6 @@ import meetingroutes
 import moment
 import alertroutes
 import organizeroutes
-import promiseroutes
 import privacy_session
 import recentlydeleted
 import os
@@ -370,9 +369,6 @@ def post(h, c, u, env, app):
             return routed
         routed = meetingroutes.post(h, c, u, body, env, app)
         if routed is not meetingroutes.NOT_HANDLED:
-            return routed
-        routed = promiseroutes.post(h, u, body, env, app)
-        if routed is not promiseroutes.NOT_HANDLED:
             return routed
         routed = alertroutes.post(h, u, body, env, app)
         if routed is not alertroutes.NOT_HANDLED:

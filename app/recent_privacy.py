@@ -6,7 +6,6 @@ import time
 import capymem
 import clipprivacy
 import history
-import promises
 import recentlydeleted
 import sim
 
@@ -35,7 +34,6 @@ def _items(c, start, end):
         "bin": tuple(c.execute("SELECT id FROM recently_deleted WHERE kind IN ('clip','moment') "
                                "AND item_ts BETWEEN ? AND ? ORDER BY id", (start, end))),
         "memories": collect(capymem, "updated", lambda r: r.get("source") == "learned"),
-        "promises": collect(promises, "found", lambda r: r.get("source", {}).get("kind") == "screen"),
         "traces": tuple(t["id"] for t in sim.traces(None) if isinstance(t, dict) and t.get("id")
                         and isinstance(t.get("t"), (int, float)) and start <= t["t"] <= end),
     }
@@ -71,15 +69,13 @@ def confirm(c, app, token):
     app.delete_frames(c, "ts BETWEEN ? AND ?", bounds)
     history.check()
     recentlydeleted._purge_rows(c, app.FRAMES, "kind IN ('clip','moment') AND item_ts BETWEEN ? AND ?", bounds)
-    for store, name, field in ((capymem, "memories", "updated"), (promises, "promises", "found")):
-        history.check()
-        if not items[name]:
-            continue
-        with store._lock:
-            data = store.load()
-            removed = set(items[name])
-            kept = [r for r in data["items"] if (r["id"], r.get(field)) not in removed]
-            store.save({**data, "items": kept})
+    history.check()
+    if items["memories"]:
+        with capymem._lock:
+            data = capymem.load()
+            removed = set(items["memories"])
+            kept = [r for r in data["items"] if (r["id"], r.get("updated")) not in removed]
+            capymem.save({**data, "items": kept})
     history.check()
     if items["traces"]:
         sim.prune_traces(None, remove_ids=items["traces"])

@@ -1,7 +1,7 @@
 "use strict";
 
 // The full-screen overlay's Ask Capy page, under the composer and at its width:
-//   Today          questions to ask about the window behind Capy, the next meeting, open promises and the last few
+//   Today          questions to ask about the window behind Capy, the next meeting and the last few
 //                  moments from screen history (GET /api/today, only while Capy is unlocked)
 //   Tools          up to five tools that aren't already in the sidebar, as round tiles like the menu-bar hub's
 //   Recent copies  the newest clipboard items, images included; a click copies one again (like Maccy)
@@ -94,7 +94,7 @@ function mountOverlayDashboard(home, revision, signal) {
   function drawToday() {
     const d = todayData;
     if (d?.locked) {
-      day.innerHTML = `<p class="ov-empty">${TH("Unlock Capy to see your meetings, promises and recent moments.")}
+      day.innerHTML = `<p class="ov-empty">${TH("Unlock Capy to see your meetings and recent moments.")}
         <button type="button" class="ov-link" data-ov-unlock>${TH("Unlock")}</button></p>`;
       return;
     }
@@ -109,13 +109,6 @@ function mountOverlayDashboard(home, revision, signal) {
         ${icon("meetings")}<span class="ov-today-text"><span class="ov-today-main">${esc(m.title)}</span>
         <span class="ov-today-meta">${esc([end, who].filter(Boolean).join(" · "))}</span></span></button>`));
     }
-    if (d.promises?.length) {
-      parts.push(block(TH("Open promises"), `<button type="button" class="ov-link" data-ov-promises>${TH("See all")}</button>`,
-        `<ul>${d.promises.map(p => `<li><button type="button" class="ov-today-item" data-ov-promises>
-          <span class="ov-today-dot${p.overdue ? " overdue" : ""}" aria-hidden="true"></span>
-          <span class="ov-today-text"><span class="ov-today-main">${esc(p.task)}</span>
-          ${p.due_label ? `<span class="ov-today-meta">${esc(p.due_label)}</span>` : ""}</span></button></li>`).join("")}</ul>`));
-    }
     if (d.moments?.length) {
       parts.push(block(TH("Recent moments"), `<button type="button" class="ov-link" data-ov-link="timeline">${TH("Screen history")}</button>`,
         `<ul>${d.moments.map(m => `<li><button type="button" class="ov-today-item" data-ov-moment="${esc(m.id)}">
@@ -123,7 +116,7 @@ function mountOverlayDashboard(home, revision, signal) {
           <span class="ov-today-meta">${esc([m.title ? m.app : "", ago(m.ts)].filter(Boolean).join(" · "))}</span></span></button></li>`).join("")}</ul>`));
     }
     day.innerHTML = parts.length ? parts.join("") :
-      `<p class="ov-empty">${TH("Nothing coming up. Meetings, promises and what you worked on show up here.")}</p>`;
+      `<p class="ov-empty">${TH("Nothing coming up. Meetings and what you worked on show up here.")}</p>`;
   }
   async function loadToday(request) {
     let data = null;
@@ -151,12 +144,6 @@ function mountOverlayDashboard(home, revision, signal) {
     if (event.target.closest("[data-ov-meeting]")) { openShellDestination("meetings"); return; }
     const moment = event.target.closest("[data-ov-moment]");
     if (moment) { openShellDestination("timeline", {selected:Number(moment.dataset.ovMoment)}); return; }
-    if (event.target.closest("[data-ov-promises]")) {
-      const q = $("#hubq");
-      if (!q || q.value.trim()) { say(T("Send or clear your draft first.")); q?.focus(); return; }
-      hub.draft = q.value = T("What did I promise?");
-      q.form.requestSubmit();
-    }
   });
 
   // ---- Tools
@@ -345,7 +332,6 @@ function overlaySuggestions(win, today) {
       [T("Summarize this window"), T("What should I know about this window?")];
     out.push(...pick.map(text => ({text, window:true})));
   }
-  if (today?.promises?.length) out.push({text:T("What did I promise?"), icon:"chat"});
-  else if (today?.moments?.length) out.push({text:T("What did I work on today?"), icon:"timeline"});  // not on an empty history
+  if (today?.moments?.length) out.push({text:T("What did I work on today?"), icon:"timeline"});  // not on an empty history
   return out;
 }

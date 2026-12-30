@@ -1,4 +1,4 @@
-"""Fixed-name macOS activity notifications (promises found, recap ready), muted by Do not disturb and quiet hours."""
+"""Fixed-name macOS activity notifications (recap ready, alert ready), muted by Do not disturb and quiet hours."""
 from __future__ import annotations
 
 from datetime import datetime

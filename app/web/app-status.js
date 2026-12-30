@@ -440,7 +440,7 @@ $("#forgetHour")?.addEventListener("click", async () => {
   try {
     const {counts:c, token, end} = await api("/api/privacy/preview", {});
     const names = {moments:"Screen snapshots", copies:"Unpinned copies", bin:"Recently deleted snapshots and clips",
-      memories:"Automatically learned memories", promises:"Promises from screen history", traces:"Answer logs and linked feedback"};
+      memories:"Automatically learned memories", traces:"Answer logs and linked feedback"};
     if (!Object.values(c).some(Boolean)) { feedback.textContent = T("Nothing to forget in the last hour."); return; }
     const rows = Object.entries(names).map(([k, label]) => T(label) + " · " + c[k]).join("\n");
     const period = [end - 3600, end].map(t => new Date(t * 1000).toLocaleTimeString()).join(" – ");

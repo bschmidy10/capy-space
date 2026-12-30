@@ -114,9 +114,6 @@ def get(h, c, u, qs, env, app):
         if u.path == "/api/alerts":  # "tell me when…"
             import alertroutes
             return alertroutes.get(h, u, env, app)
-        if u.path == "/api/promises":  # "I'll send the deck Friday": promises from meetings and the screen
-            import promiseroutes
-            return promiseroutes.get(h, u, env, app)
         if u.path == "/api/memory":  # Capy's memory (locked with the rest of your personal data)
             import capymem
             return h._json(capymem.public())
@@ -189,7 +186,7 @@ def get(h, c, u, qs, env, app):
             if any(v is not None for v in narrow.values()):
                 return h._json(historydb.filtered(c, before, limit=limit, **narrow))
             return h._json(historydb.timeline(c, before, limit, before_id))
-        if u.path == "/api/today":  # Ask Capy's Today strip: next meeting, open promises, recent moments
+        if u.path == "/api/today":  # Ask Capy's Today strip: next meeting, recent moments
             import today
             return h._json(today.build(c, env.cfg))
         if u.path == "/api/history/apps":

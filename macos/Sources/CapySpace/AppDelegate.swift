@@ -321,9 +321,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         case .prep: break
         case .captions: captions?.toggle()
         case .companion: companion?.refresh()
-        case .promiseFound:
-            postActivity("Capy noticed something you promised to do. Ask “what did I promise?” to add it to Reminders.",
-                         view: "home")
         case .recapReady: postActivity("Your day in review is ready.", view: "recap")
         case .alertReady:
             let plain = "Something you asked Capy to watch for just happened."
