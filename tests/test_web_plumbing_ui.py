@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import unittest
 
-import test_capyplugins_ui as browser_fixture
+import browser_fixture
 
 
 WEB = Path(__file__).resolve().parents[1] / "app" / "web"
@@ -308,7 +308,7 @@ class NavigationTargetTests(unittest.TestCase):
 class WebPlumbingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.runtime = browser_fixture.PluginsBrowserTests
+        cls.runtime = browser_fixture.BrowserFixture
         cls.runtime.setUpClass()
 
     def exercise(self, case):

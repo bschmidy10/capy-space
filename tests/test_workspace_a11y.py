@@ -4,11 +4,11 @@ from pathlib import Path
 import subprocess
 import unittest
 
-import test_capyplugins_ui as browser_fixture
+import browser_fixture
 
 
 WEB = Path(__file__).resolve().parents[1] / "app" / "web"
-VIEWS = ("home", "timeline", "files", "clipboard", "tools", "meetings", "prefs", "capyplugins", "capyshield", "capysend", "alerts")
+VIEWS = ("home", "timeline", "files", "clipboard", "tools", "meetings", "prefs", "capyshield", "capysend", "alerts")
 
 DRIVER = r"""
 const assert = require("node:assert/strict");
@@ -76,8 +76,7 @@ function stop() {
                                   frames:0, power:{}});
           const replies = {"/api/shield/status":shield, "/api/rewind":{frames:[]}, "/api/hub/inbox":[],
             "/api/hub/prefs":{briefing_auto:false}, "/api/alerts":{alerts:[], max:20}, "/api/meetings":[], "/api/create/recent":[], "/api/clips":[],
-            "/api/create/info":{engines:{best:true}, fast_supported:false},
-            "/api/utilities/plugins/status":{plugins:[], local_plugins:[], providers:[], protection:shield}};
+            "/api/create/info":{engines:{best:true}, fast_supported:false}};
           return Response.json(replies[pathname] || {});
         };
       });
@@ -116,7 +115,7 @@ function stop() {
 class WorkspaceAccessibility(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.runtime = browser_fixture.PluginsBrowserTests
+        cls.runtime = browser_fixture.BrowserFixture
         cls.runtime.setUpClass()
 
     def test_every_page_in_both_themes(self):

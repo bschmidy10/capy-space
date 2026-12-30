@@ -382,7 +382,7 @@ def get(h, c, u, qs, env, app):
         if m:
             b = app.file_thumb(int(m.group(1)))
             return h._send(200, b, "image/webp") if b else h._send(404, b"", "text/plain")
-        if u.path in ("/liquid.css", "/tools-workspace.css", "/plugins-workspace.css", "/settings-workspace.css", "/clipboard-workspace.css", "/workspace.css", "/navigation.css", "/overlay-home.css", "/organize.css", "/chat-history.css", "/theme.css", "/tokens.css"):
+        if u.path in ("/liquid.css", "/tools-workspace.css", "/settings-workspace.css", "/clipboard-workspace.css", "/workspace.css", "/navigation.css", "/overlay-home.css", "/organize.css", "/chat-history.css", "/theme.css", "/tokens.css"):
             return h._send(200, (app.WEB_DIR / u.path[1:]).read_bytes(), "text/css; charset=utf-8")
         if u.path in ("/app.js", "/app-images.js", "/app-status.js", "/settings.js", "/hub.js", "/hub-voice.js",
                      "/hub-conversation.js", "/hub-web.js", "/hub-routing.js", "/meetings.js", "/i18n.js", "/translations.js",

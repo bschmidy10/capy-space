@@ -1,10 +1,9 @@
 """Exercise the linked material stylesheet on actual utility DOM in an offline browser."""
 import json
-from pathlib import Path
 import subprocess
 import unittest
 
-import test_capyplugins_ui as plugins_ui
+import browser_fixture
 
 
 CHECK = r"""
@@ -87,9 +86,9 @@ const documentHTML = '<!doctype html><html data-theme="dark"><head><style>' + cf
 
 class UtilityMaterialTests(unittest.TestCase):
     def test_transfer_review_uses_linked_theme(self):
-        browser = plugins_ui.PluginsBrowserTests
+        browser = browser_fixture.BrowserFixture
         browser.setUpClass()
-        config = dict(browser.config, web=str(Path(browser.config["script"]).parent))
+        config = dict(browser.config, web=str(browser_fixture.WEB))
         result = subprocess.run([browser.node, "-e", CHECK], env=browser.env, text=True,
                                 input=json.dumps(config), capture_output=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)

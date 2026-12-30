@@ -11,7 +11,7 @@ import unittest
 
 from PIL import Image
 
-import test_capyplugins_ui as browser_fixture
+import browser_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class PageScreenshots(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.runtime = browser_fixture.PluginsBrowserTests
+        cls.runtime = browser_fixture.BrowserFixture
         cls.runtime.setUpClass()
 
     def test_every_page_renders_in_both_themes(self):

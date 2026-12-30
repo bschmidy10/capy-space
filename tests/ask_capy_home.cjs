@@ -26,8 +26,6 @@ function transport({today, windowSource}) {
     const locked = () => Response.json({locked:true}, {status:423});
     if (method !== "GET") {
       if (p === "/api/llm/prepare" || p === "/api/context/prefetch") return Response.json({started:true});
-      if (p === "/api/utilities/plugins/status") return Response.json({plugins:[], providers:[], local_plugins:[],
-        protection:{enabled:true, healthy:true}});
       const body = JSON.parse(init.body);
       fixture.writes.push([p, body.action || null]);
       if (p === "/api/prefs/all") {
@@ -352,7 +350,7 @@ const cases = {
     await page.evaluate(async () => { for (let i = 0; i < 12; ++i) await showHome(null, true); });
     assert.equal(await count(), initial, "Leaving Home must detach the previous outside-click listener");
     await session.detach();
-    for (const [view, field] of [["meetings","msearch"], ["snippets","snipSearch"], ["capyplugins","plugin-search"]]) {
+    for (const [view, field] of [["meetings","msearch"], ["snippets","snipSearch"]]) {
       await page.evaluate(id => openShellDestination(id), view);
       await page.locator("#" + field).waitFor();
       await page.locator("#commandTrigger").focus();

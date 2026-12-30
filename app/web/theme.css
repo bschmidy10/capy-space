@@ -483,7 +483,7 @@ body.overlay.mac-side-panel :is(#appNav, .content > header) {
 .tools-chevron { color: var(--muted); font-size: 17px; }
 #quickAccessDialog { border-color: var(--hairline); box-shadow: var(--shadow-pop); }
 
-/* Utility pages (Plugins, Capy Send, Find, Shield): the title tile matches the tool rows' tinted icon instead of a solid block. */
+/* Utility pages (Capy Send, Find, Shield): the title tile matches the tool rows' tinted icon instead of a solid block. */
 #main .utility-heading { gap: 12px; }
 #main .utility-mark {
   width: 36px; height: 36px; border-radius: 10px; color: var(--capy-accent-ink) !important;
@@ -491,28 +491,6 @@ body.overlay.mac-side-panel :is(#appNav, .content > header) {
 }
 #main .utility-mark .ico { width: 20px; height: 20px; }
 
-/* Plugins: quiet header button, the same search field as Tools, and cards that lift on hover. */
-#capy-plugins #plugin-access { border-color: transparent !important; background: transparent; color: var(--text2); }
-#capy-plugins #plugin-access:hover { background: var(--hover); color: var(--text); }
-#capy-plugins #plugin-search {
-  height: var(--field-height, 40px); border: 1px solid var(--hairline); background: var(--panel); box-shadow: none;
-}
-#capy-plugins #plugin-search:focus-visible {
-  border-color: color-mix(in srgb, var(--capy-accent) 50%, transparent); box-shadow: 0 0 0 3px var(--workspace-accent-bg);
-}
-#capy-plugins .plugin-card {
-  min-height: 72px; border-color: var(--hairline); border-radius: 12px; background: var(--panel); box-shadow: var(--shadow-float);
-  transition: box-shadow .15s ease, transform .15s ease;
-}
-#capy-plugins .plugin-card:hover { border-color: var(--hairline); box-shadow: var(--shadow-pop); transform: translateY(-1px); }
-#capy-plugins .plugin-glyph {
-  width: 36px; height: 36px; border: 0; border-radius: 10px; color: var(--capy-accent-ink);
-  background: color-mix(in srgb, var(--capy-accent) 13%, transparent);
-}
-#capy-plugins .plugin-card-copy strong { font-size: 15px; font-weight: 620; }
-#capy-plugins .plugin-card-copy .muted { font-size: 13px; color: var(--text2); }
-#capy-plugins .plugin-stage { border-color: var(--hairline); box-shadow: var(--shadow-float); }
-@media (prefers-reduced-motion: reduce) { #capy-plugins .plugin-card:hover { transform: none; } }
 
 /* Settings › Screen history: per-app and per-website rules as rows. */
 #preferences .app-rules-pref { flex-direction: column; align-items: stretch; gap: 10px; }
@@ -755,10 +733,10 @@ body.overlay.mac-side-panel :is(#appNav, .content > header) {
    where state still changes at once. */
 @media (prefers-reduced-motion: no-preference) {
   #conv .msg.ai.reply-enter { animation: reply-enter 240ms var(--ease-out); }
-  #main :is(.history-list .card, .mitem, .tile, .tools-feature, .plugin-card, .wcard[role="button"], .empty-try) {
+  #main :is(.history-list .card, .mitem, .tile, .tools-feature, .wcard[role="button"], .empty-try) {
     transition: scale var(--control-settle) var(--ease-out);
   }
-  #main :is(.history-list .card, .mitem, .tile, .tools-feature, .plugin-card, .wcard[role="button"]):active:not(:disabled, [aria-disabled="true"]) {
+  #main :is(.history-list .card, .mitem, .tile, .tools-feature, .wcard[role="button"]):active:not(:disabled, [aria-disabled="true"]) {
     scale: .985; transition-duration: var(--press-in);
   }
   #main .empty-state { animation: page-enter var(--surface-enter) var(--ease-out); }

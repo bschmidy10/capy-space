@@ -5,7 +5,7 @@ import os
 import subprocess
 import unittest
 
-import test_capyplugins_ui as browser_fixture
+import browser_fixture
 
 SCRIPT = r"""
 const {chromium} = require('playwright'), assert = require('node:assert/strict');
@@ -178,7 +178,7 @@ function recapFor(day) {
 
 class OrganizeUI(unittest.TestCase):
     def test_projects_people_and_day_in_review(self):
-        runtime = browser_fixture.PluginsBrowserTests
+        runtime = browser_fixture.BrowserFixture
         runtime.setUpClass()
         config = dict(runtime.config, web=str(browser_fixture.WEB), shots=os.getenv("CAPY_ORGANIZE_SHOTS"))
         result = subprocess.run([runtime.node, "-e", SCRIPT], input=json.dumps(config), text=True,

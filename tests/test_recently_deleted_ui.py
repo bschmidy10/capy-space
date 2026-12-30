@@ -5,7 +5,7 @@ import os
 import subprocess
 import unittest
 
-import test_capyplugins_ui as browser_fixture
+import browser_fixture
 
 SCRIPT = r"""
 const {chromium} = require('playwright'), assert = require('node:assert/strict');
@@ -124,7 +124,7 @@ async function audit(page, label) {
 
 class RecentlyDeletedUI(unittest.TestCase):
     def test_restore_purge_and_recipes(self):
-        runtime = browser_fixture.PluginsBrowserTests
+        runtime = browser_fixture.BrowserFixture
         runtime.setUpClass()
         config = dict(runtime.config, web=str(browser_fixture.WEB), shots=os.getenv("CAPY_RECENTLY_DELETED_SHOTS"))
         result = subprocess.run([runtime.node, "-e", SCRIPT], input=json.dumps(config), text=True,

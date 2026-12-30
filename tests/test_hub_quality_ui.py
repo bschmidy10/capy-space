@@ -4,17 +4,17 @@ from pathlib import Path
 import subprocess
 import unittest
 
-import test_capyplugins_ui as plugins_ui
+import browser_fixture
 
 
 class HubQualityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.runtime = plugins_ui.PluginsBrowserTests
+        cls.runtime = browser_fixture.BrowserFixture
         cls.runtime.setUpClass()
 
     def exercise(self, case):
-        config = dict(self.runtime.config, web=str(plugins_ui.WEB), case=case)
+        config = dict(self.runtime.config, web=str(browser_fixture.WEB), case=case)
         result = subprocess.run(
             [self.runtime.node, str(Path(__file__).with_name("hub_quality.cjs"))],
             input=json.dumps(config), env=self.runtime.env, capture_output=True, text=True, timeout=60,

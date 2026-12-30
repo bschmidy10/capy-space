@@ -451,8 +451,8 @@ class AttachmentTests(unittest.TestCase):
         self.assertEqual(sum(len(r["text"]) for r in sources),attachments.LIMIT)
 
     def test_files_workspace_real_search_multiselect_to_model(self):
-        import test_capyplugins_ui as browser_fixture
-        runtime = browser_fixture.PluginsBrowserTests
+        import browser_fixture
+        runtime = browser_fixture.BrowserFixture
         runtime.setUpClass()
         expected = []
         for name,value in [("Scope-A.txt","2"),("Scope-B.txt","99999"),("Scope-C.txt","7")]:

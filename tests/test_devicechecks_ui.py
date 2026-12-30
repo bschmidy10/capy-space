@@ -3,7 +3,7 @@ import json
 import subprocess
 import unittest
 
-import test_capyplugins_ui as browser_fixture
+import browser_fixture
 
 
 BROWSER = r"""
@@ -130,7 +130,7 @@ const cfg = JSON.parse(fs.readFileSync(0, "utf8"));
 
 class DeviceChecksBrowser(unittest.TestCase):
     def test_keyboard_meter_results_retry_and_late_responses(self):
-        runtime = browser_fixture.PluginsBrowserTests
+        runtime = browser_fixture.BrowserFixture
         runtime.setUpClass()
         config = dict(runtime.config, script=str(browser_fixture.WEB / "devicechecks.js"))
         result = subprocess.run([runtime.node, "-e", BROWSER], input=json.dumps(config),

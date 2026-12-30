@@ -1,10 +1,9 @@
 """Keyboard, reflow and recovery checks on the installed utility views, using in-memory responses."""
 import json
-from pathlib import Path
 import subprocess
 import unittest
 
-import test_capyplugins_ui as plugins_ui
+import browser_fixture
 
 
 DRIVER = r"""
@@ -24,7 +23,7 @@ async function exercise(browser) {
   await page.setContent('<html data-theme="dark"><body><main id="main" tabindex="-1"></main></body></html>');
   await page.addStyleTag({content:cfg.css});
   await page.addStyleTag({path:path.join(cfg.web,'liquid.css')});
-  for (const script of ['i18n','capyfind','capysend','capyplugins','shieldimage','capyshield'])
+  for (const script of ['i18n','capyfind','capysend','shieldimage','capyshield'])
     await page.addScriptTag({path:path.join(cfg.web,script + '.js')});
   await page.clock.install();
   await page.evaluate(() => {
@@ -33,7 +32,6 @@ async function exercise(browser) {
     window.setNav = () => { ++navRevision; };
     window.mountWorkspaceFilters = () => {};  // saved filters live in app.js, which this fixture doesn't load
     window.esc = s => String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-    window.openCapyUtility = id => { if (id !== 'capyplugins') throw Error(id); return showCapyPlugins(); };
     window.mountShieldClient = () => {};
     window.f = {calls:[], unexpected:[], fail:'', hold:'', root:'C:\\Synthetic', long:'Q'.repeat(150),
       peer:{key:'192.0.2.21:53317',alias:'Fixture receiver',fingerprint:'AA'.repeat(32)}};
@@ -59,9 +57,6 @@ async function exercise(browser) {
             interfaces:['192.0.2.10'],peers:[structuredClone(f.peer)],offer:structuredClone(f.offer ?? null)};
         case 'send/preview':
           return {selection:'fixture-only',peer:structuredClone(f.peer),size:1234};
-        case 'plugins/status':
-          return {local_plugins:[],
-            plugins:[{id:'plan',label:'Meeting',requests:[{id:'agenda',label:'Agenda',request:'Prepare an agenda.'}]}],providers:[]};
         case 'shield/status': return {protection:{enabled:true,healthy:true},providers:[{id:'fixture',label:'Fixture',
           credential_env:'FIXTURE_CREDENTIAL',model:'demo',models:[{id:'demo',images:false}]}],library:[{id:'agenda',label:'Agenda',request:'Prepare an agenda.'}]};
         case 'shield/preview': return {provider:'Fixture',model:'demo',endpoint:'https://fixture.invalid/'+f.long,
@@ -201,20 +196,6 @@ async function exercise(browser) {
   await page.clock.runFor(4000);
   assert.equal(await page.evaluate(() => f.calls.length),before);
 
-  await set('fail','plugins/status');
-  await page.evaluate(() => showCapyPlugins());
-  assert.match(await l('#plugin-status').innerText(),/failed/);
-  await set('fail',''); await key('#plugin-retry');
-  await focused('#plugin-title');
-  assert.ok(await l('#plugin-title').evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineWidth === '2px'));
-  assert.ok(await l('#plugin-provider').isHidden());
-  await key('#plugin-cloud');
-  assert.match(await l('#plugin-status').innerText(),/No cloud providers/);
-  assert.ok(await l('#plugin-preview').isDisabled());
-  await fit('Plugin selection');
-  await key('#plugin-back');
-  await focused('#plugin-cloud');
-
   await set('fail','shield/status');
   await page.evaluate(() => showCapyShield());
   assert.match(await l('#shield-policy').innerText(),/unavailable/);
@@ -261,12 +242,12 @@ async function exercise(browser) {
 class UtilityWorkflowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.runtime = plugins_ui.PluginsBrowserTests
+        cls.runtime = browser_fixture.BrowserFixture
         cls.runtime.setUpClass()
 
     def exercise(self, width, forced=False):
         config = dict(self.runtime.config, width=width, forced=forced,
-                      web=str(Path(self.runtime.config["script"]).parent))
+                      web=str(browser_fixture.WEB))
         result = subprocess.run([self.runtime.node, "-e", DRIVER], env=self.runtime.env, text=True,
                                 input=json.dumps(config), capture_output=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
