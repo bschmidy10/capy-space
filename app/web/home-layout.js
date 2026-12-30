@@ -5,7 +5,7 @@ window.capyLayout = (() => {
   const sections = {today:"Today", tools:"Tools", clips:"Recent copies", favorites:"Favorites"};
   const links = {clicktodo:"Click to Do", keepawake:"Keep awake", timeline:"Screen history", files:"Files", clipboard:"Clipboard", projects:"Projects",
     snippets:"Snippets", meetings:"Meeting notes", recap:"Day in review", alerts:"Alerts", filefix:"Quick file fixes",
-    timespent:"Where my time went", capyshield:"Capy Shield"};
+    capyshield:"Capy Shield"};
   const primary = ["timeline","files","clipboard","projects"], secondary = ["snippets","meetings"];
   function load() {
     try {

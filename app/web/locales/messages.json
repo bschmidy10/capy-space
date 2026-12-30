@@ -2209,7 +2209,8 @@
   },
   "Day": {
    "where": [
-    "organize.js"
+    "organize.js",
+    "timespent.js"
    ]
   },
   "Day in review": {
@@ -5449,11 +5450,6 @@
     "organize.js"
    ]
   },
-  "Recap one day: what you worked on, meetings and where the time went.": {
-   "where": [
-    "index.html"
-   ]
-  },
   "Recap ready at": {
    "where": [
     "settings.js"
@@ -6448,7 +6444,7 @@
     "alerts.js"
    ]
   },
-  "See how much time you spent in each app and website this week.": {
+  "See what you worked on, your meetings and where the time went, for a day or a week.": {
    "where": [
     "index.html"
    ]
@@ -6634,7 +6630,8 @@
   "Show": {
    "where": [
     "recentlydeleted.js",
-    "settings.js"
+    "settings.js",
+    "timespent.js"
    ]
   },
   "Show a longer preview when hovering over a saved item.": {
@@ -8071,6 +8068,17 @@
     "settings.js"
    ]
   },
+  "Week": {
+   "where": [
+    "timespent.js"
+   ]
+  },
+  "Week in review": {
+   "where": [
+    "app.js",
+    "timespent.js"
+   ]
+  },
   "What are the key points here?": {
    "where": [
     "first-run.js"
@@ -8203,13 +8211,6 @@
   "When you plug in a set of displays with a saved layout, its windows go back where they were.": {
    "where": [
     "settings.js"
-   ]
-  },
-  "Where my time went": {
-   "where": [
-    "app.js",
-    "index.html",
-    "ui.js"
    ]
   },
   "Where the time went": {

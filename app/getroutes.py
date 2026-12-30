@@ -167,7 +167,7 @@ def get(h, c, u, qs, env, app):
                 "SELECT app FROM frames WHERE ts >= ? AND app != '' GROUP BY app COLLATE NOCASE "
                 "ORDER BY MAX(ts) DESC LIMIT 40", [time.time() - 30 * 86400])])
         if u.path == "/api/history/week":
-            # Where my time went: active minutes per day, app and website for one Monday-to-Sunday week.
+            # Week in review: active minutes per day, app and website for one Monday-to-Sunday week.
             import timereport
             raw = qs.get("week", [""])[0]
             try:

@@ -1,4 +1,4 @@
-"""Where my time went, in the real page: opened from Screen history, week paging, and opening History for an app."""
+"""Week in review, in the real page: opened from Screen history, week paging, and opening History for an app."""
 import json
 import os
 import subprocess
@@ -33,7 +33,7 @@ function week(start, thisWeek) {
     for (const scheme of cfg.shots ? ['light','dark'] : ['light']) {
       const page = await browser.newPage({viewport:{width:1150,height:cfg.shots?900:760},colorScheme:scheme,serviceWorkers:'block',
                                           deviceScaleFactor: cfg.shots ? 2 : 1});
-      const get = s => page.locator(s), errors = [], weeks = [], timelines = [], files = new Set(fs.readdirSync(cfg.web));
+      const get = s => page.locator(s), errors = [], weeks = [], days = [], timelines = [], files = new Set(fs.readdirSync(cfg.web));
       page.on('pageerror',e=>errors.push(String(e)));
       await page.addInitScript(()=>{ localStorage.mrBriefed=new Date().toLocaleDateString(); });
       await page.route('**/*', async route=>{
@@ -44,6 +44,12 @@ function week(start, thisWeek) {
           weeks.push(params.get('week'));
           const now = monday(new Date()), asked = params.get('week') ? monday(new Date(params.get('week')+'T12:00')) : now;
           return route.fulfill({json: week(asked, asked.getTime()===now.getTime())});
+        }
+        if(p==='/api/recap'){
+          const day = params.get('day') || iso(new Date());
+          days.push(params.get('day'));
+          return route.fulfill({json:{date:day, today:day===iso(new Date()), previous:day, next:null, minutes:0, first:null, last:null,
+            apps:[], other_apps_minutes:0, sites:[], worked_on:[], meetings:[], evening:{enabled:false, time:'18:00'}}});
         }
         if(p==='/api/timeline'){timelines.push(Object.fromEntries(params));return route.fulfill({json:[]});}
         if(p==='/api/status')return route.fulfill({json:{ui_version:1,shield:{enabled:true,healthy:true},lock:{locked:false},power:{},frames:10}});
@@ -73,6 +79,19 @@ function week(start, thisWeek) {
       assert.ok(!(await get('[data-week="1"]').isDisabled()));
       await get('[data-week="0"]').click();
       await page.waitForFunction(()=>/This week/.test(document.querySelector('#tsRange')?.textContent||''));
+      // The switch shows one day, and Week goes back; a day's bar opens that day.
+      await get('[data-review=day]').click();
+      await get('#recapTitle').waitFor();
+      assert.equal(await get('#workspaceTitle').textContent(), 'Day in review');
+      await get('[data-review=week]').click();
+      await get('.ts-day').first().waitFor();
+      assert.equal(await get('#workspaceTitle').textContent(), 'Week in review');
+      await get('.ts-day').first().click();
+      await get('#recapTitle').waitFor();
+      assert.equal(days.at(-1), iso(monday(new Date())));
+      await get('[data-review=week]').click();
+      await get('.ts-total').waitFor();
+      assert.equal(weeks.at(-1), iso(monday(new Date())));
       // An app opens Screen history filtered to that app for the week.
       await get('[data-kind=apps] .ts-row').nth(1).click();
       await get('#historyTitle').waitFor();
@@ -81,8 +100,9 @@ function week(start, thisWeek) {
       assert.equal(asked.app, 'Code');
       assert.equal(Number(asked.since), start.getTime()/1000);
       assert.equal(Number(asked.until), plus(start,7).getTime()/1000);
-      // Tools lists it too.
-      assert.equal(await get('#toolGroups [data-nav=timespent]').count(), 1);
+      // Tools lists one page for both views.
+      assert.equal(await get('#toolGroups [data-nav=timespent]').count(), 0);
+      assert.equal(await get('#toolGroups [data-nav=recap]').count(), 1);
       assert.deepEqual(errors, []);
       await page.close();
     }

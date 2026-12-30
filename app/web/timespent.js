@@ -1,6 +1,6 @@
 "use strict";
-// Where my time went: active time per day, app and website for one week, from screen history.
-// Opened from Screen history and from Tools. Clicking an app or website opens History filtered to it for that week.
+// Week in review: the week view of Day in review (organize.js showRecap), with active time per day, app and website
+// from screen history. Clicking a day opens that day; an app or website opens History filtered to it for that week.
 
 let timeSpentWeek = "";  // the Monday shown ("2026-12-14"); empty means this week
 
@@ -28,11 +28,17 @@ function comparedWithLastWeek(r) {
   return `${fmtSpent(Math.abs(diff))} ${diff > 0 ? "more" : "less"} than the week before.`;
 }
 
+// The switch between the page's two views.
+const reviewViews = (week) => `<div class="seg" role="group" aria-label="${TH("Show")}">
+  <button type="button" class="btn sm" data-review="day" aria-pressed="${!week}">${TH("Day")}</button>
+  <button type="button" class="btn sm" data-review="week" aria-pressed="${week}">${TH("Week")}</button></div>`;
+
 function showTimeSpent(week = timeSpentWeek) {
-  setNav("timespent");
+  setNav("recap");
+  document.getElementById("workspaceTitle").textContent = T("Week in review");
   timeSpentWeek = week;
-  main.innerHTML = `<section class="hub capytools timespent" aria-labelledby="tsTitle">
-    <h1 id="tsTitle" tabindex="-1">Where my time went</h1>
+  main.innerHTML = `<section class="hub organize timespent" aria-labelledby="tsTitle">
+    <div class="org-head"><h1 id="tsTitle" tabindex="-1">${TH("Week in review")}</h1>${reviewViews(true)}</div>
     <div class="ts-week" role="group" aria-label="Week">
       <button type="button" class="btn sm" data-week="-1" aria-label="Previous week" title="Previous week">‹</button>
       <b id="tsRange" aria-live="polite"></b>
@@ -40,6 +46,10 @@ function showTimeSpent(week = timeSpentWeek) {
       <button type="button" class="btn sm" data-week="0" hidden>This week</button>
     </div>
     <div id="tsBody"><div class="empty"><span class="spinner"></span></div></div></section>`;
+  main.querySelector('[data-review="day"]').onclick = () => {
+    showRecap("");
+    main.querySelector('[data-review="day"]').focus();
+  };
   return renderTimeSpent();
 }
 
@@ -73,10 +83,11 @@ async function renderTimeSpent() {
     const name = localDay(d.date).toLocaleDateString([], {weekday: "short"});
     const full = localDay(d.date).toLocaleDateString([], {weekday: "long", month: "long", day: "numeric"});
     const label = d.minutes ? fmtSpent(d.minutes) : (d.date > today ? "\u00a0" : "–");
-    return `<li class="ts-day${d.date === today ? " today" : ""}" title="${esc(full)}: ${esc(d.minutes ? fmtSpent(d.minutes) : "no activity")}">
-      <span class="ts-day-value">${esc(label)}</span>
+    return `<li><button type="button" class="ts-day${d.date === today ? " today" : ""}" data-date="${esc(d.date)}" ${d.date > today ? "disabled" : ""}
+      title="${esc(full)}: ${esc(d.minutes ? fmtSpent(d.minutes) : "no activity")}">
+      <span class="ts-day-value" aria-hidden="true">${esc(label)}</span>
       <span class="ts-day-track"><span class="ts-day-bar" style="height:${(d.minutes / peak * 100).toFixed(1)}%"></span></span>
-      <span class="ts-day-name">${esc(name)}</span><span class="sr-only">${esc(full)}: ${esc(d.minutes ? fmtSpent(d.minutes) : "no activity")}</span></li>`;
+      <span class="ts-day-name" aria-hidden="true">${esc(name)}</span><span class="sr-only">${esc(full)}: ${esc(d.minutes ? fmtSpent(d.minutes) : "no activity")}</span></button></li>`;
   }).join("");
   const rows = (items, total, label, open) => {
     const top = Math.max(...items.map(i => i.minutes), 1);
@@ -104,6 +115,7 @@ async function renderTimeSpent() {
     historyFilter = {...NO_HISTORY_FILTER, from: r.start, to: r.end, ...filter};
     timeline();
   };
+  body.querySelectorAll("[data-date]").forEach(b => b.onclick = () => showRecap(b.dataset.date));
   body.querySelectorAll('[data-kind="apps"] [data-open]').forEach(b => b.onclick = () => openHistory({app: r.apps[b.dataset.open].app}));
   body.querySelectorAll('[data-kind="sites"] [data-open]').forEach(b => b.onclick = () => openHistory({site: r.sites[b.dataset.open].site}));
 }

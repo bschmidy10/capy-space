@@ -90,15 +90,19 @@
   .workspace-nav button[aria-current="page"] { border:1px solid Highlight; }
 }
 
-/* Where my time went (timespent.js): one series in the accent ink, thin bars with rounded ends. */
+/* Week in review (timespent.js): one series in the accent ink, thin bars with rounded ends. */
 .timespent { max-width: 920px; }
+.timespent .seg .btn { border-radius: 999px; }
 .timespent .ts-week { display:flex; align-items:center; gap:8px; margin:0 0 18px; }
 .timespent .ts-week b { min-width: 13ch; text-align:center; font-variant-numeric: tabular-nums; }
 .timespent .ts-total b { font-size: 2rem; font-weight: 680; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
 .timespent .ts-total span { color: var(--muted); }
 .timespent .ts-total p { margin: 2px 0 0; }
 .timespent .ts-days { list-style:none; padding:0; margin:18px 0 26px; display:grid; grid-template-columns:repeat(7, 1fr); gap:10px; }
-.timespent .ts-day { display:flex; flex-direction:column; align-items:center; gap:6px; }
+.timespent .ts-day { all:unset; box-sizing:border-box; width:100%; cursor:pointer; padding:4px 0; border-radius:8px; display:flex; flex-direction:column; align-items:center; gap:6px; }
+.timespent .ts-day:hover:not(:disabled) { background: var(--hover); }
+.timespent .ts-day:focus-visible { outline: 2px solid var(--workspace-focus); outline-offset: 1px; }
+.timespent .ts-day:disabled { cursor:default; }
 .timespent .ts-day-value { font-size: var(--type-label); color: var(--muted); font-variant-numeric: tabular-nums; min-height: 1.2em; }
 .timespent .ts-day-track { display:flex; align-items:flex-end; justify-content:center; width:100%; height:120px;
   border-bottom: 1px solid var(--hairline); }
@@ -123,7 +127,7 @@
 .recently-deleted { max-width: 920px; }
 .recently-deleted .rd-bar { justify-content: space-between; flex-wrap: wrap; gap: 10px; margin: 14px 0 4px; }
 .recently-deleted .seg { display: flex; gap: 6px; flex-wrap: wrap; }
-.recently-deleted .seg .btn[aria-pressed="true"] { background: var(--workspace-primary, var(--accent2)); color: var(--workspace-on-primary, var(--on-primary)); border-color: transparent; }
-@media (forced-colors: active) { .recently-deleted .seg .btn[aria-pressed="true"] { border: 2px solid Highlight; } }
+:is(.recently-deleted, .timespent) .seg .btn[aria-pressed="true"] { background: var(--workspace-primary, var(--accent2)); color: var(--workspace-on-primary, var(--on-primary)); border-color: transparent; }
+@media (forced-colors: active) { :is(.recently-deleted, .timespent) .seg .btn[aria-pressed="true"] { border: 2px solid Highlight; } }
 .recently-deleted .doc .row, .recipes .doc .row { flex-wrap: nowrap; gap: 6px; align-self: center; }
 .recently-deleted .empty .icon svg { width: 28px; height: 28px; opacity: .6; }

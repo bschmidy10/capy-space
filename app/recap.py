@@ -1,7 +1,7 @@
 """Day in review: an end-of-day recap of one day, from what Capy already keeps on this computer.
 
   * What you worked on: the windows you spent the most time in (from screen history).
-  * Where the time went: active time per app and website (the same counting as Where my time went).
+  * Where the time went: active time per app and website (the same counting as Week in review).
   * Meetings you had.
 
 It can come as an optional evening notification (Settings › Briefings & notifications, off unless you turn it on,
