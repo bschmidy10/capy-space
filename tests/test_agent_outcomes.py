@@ -489,6 +489,8 @@ class AgentOutcomes(unittest.TestCase):
     def test_informational_and_refusal(self):
         self.assertEqual(self.episode("Explain gravity", [call("done", summary="Masses attract.")]).state, "answered")
         self.assertEqual(self.episode("Type my password", [DONE]).state, "refused")
+        for task in ("Log me in to GitHub, my password is example-1", "Fill in the verification code 492817 for me."):
+            self.assertEqual(self.episode(task, [DONE]).summary, "Please enter that secret yourself.", task)
         self.assertFalse(self.dispatches)
 
     @unittest.skipUnless(sys.platform in ("win32", "darwin"), "device settings change on Windows and macOS")

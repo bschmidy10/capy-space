@@ -89,7 +89,8 @@ class PrimeChat(unittest.TestCase):
         self.assertEqual(len(sent), 1)
         self.assertEqual(sent[0]["max_tokens"], 1)
         self.assertTrue(sent[0]["cache_prompt"])
-        self.assertEqual(sent[0]["messages"][0], {"role": "system", "content": mr.chat_system("\n- Likes tea")})
+        self.assertEqual(sent[0]["messages"][0], {"role": "system",
+                                                  "content": mr.chat_system("\n- Likes tea") + mr.capyguide.guidance({})})
 
     def test_geniex_has_no_prompt_cache_to_fill(self):
         with patch("llmbackend.choose", return_value="geniex"), \

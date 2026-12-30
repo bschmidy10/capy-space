@@ -215,6 +215,8 @@ def _body(port, raw):
     effort = source.get("chat_template_kwargs", {}).get("reasoning_effort")
     if port == DEEP and effort in ("low", "medium", "high"):
         body["chat_template_kwargs"] = {"reasoning_effort": effort}
+    elif port != DEEP and source.get("chat_template_kwargs", {}).get("enable_thinking") is True:
+        body["chat_template_kwargs"] = {"enable_thinking": True}
     if "response_format" in source:
         # The grounded decider only needs a bounded integer choice. Construct a
         # closed schema here so no schema URI or engine extension is forwarded.

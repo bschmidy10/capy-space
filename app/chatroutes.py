@@ -16,14 +16,15 @@ NOT_HANDLED = object()
 
 class WithoutMarkers:
     """Pass streamed text on without its [#123] snapshot markers, which mean nothing where there are no links.
-    A marker can arrive in pieces, so text from an open bracket on waits until it is clear what it is."""
-    _PARTIAL = re.compile(r"\s*\[(?:#\d*)?$|\s+$")
+    The model often writes them as [\\#123]. A marker can arrive in pieces, so text from an open bracket on waits until
+    it is clear what it is."""
+    _PARTIAL = re.compile(r"\s*\[(?:\\|\\?#\d*)?$|\s+$")
 
     def __init__(self, write):
         self.write, self.held, self.used = write, "", False
 
     def __call__(self, text):
-        self.held = re.sub(r"\s*\[#\d+\]", "", self.held + text)
+        self.held = re.sub(r"\s*\[\\?#\d+\]", "", self.held + text)
         if not self.used:
             self.held = self.held.lstrip()
         waiting = self._PARTIAL.search(self.held)
@@ -52,6 +53,19 @@ def writing_guidance(cfg, question):
              (16, "Use lists where helpful", "Prefer prose")]
     return "\nWriting preferences unless the user requests otherwise: " + ". ".join(
         yes if (style - 1) & flag else no for flag, yes, no in rules) + "."
+
+
+def turn_rules(cfg, question, notes=""):
+    """Everything only this question needs, kept out of the system prompt so the chat stays cached."""
+    return (capyguide.turn_rules(question) + writing_guidance(cfg, question) + notes).strip()
+
+
+def working(cfg, question, app, emit):
+    """True, after telling the page, when the model should work this question out before it answers."""
+    if not app.can_work_out(cfg, question):
+        return False
+    emit({"working": True})
+    return True
 
 
 def adaptive_reasoning(cfg, question, available):
@@ -196,8 +210,9 @@ def post(h, c, u, body, env, app):
                     write(b["intro"] + ("\n\n" + b["text"] if b["text"] else ""))
                 else:
                     answer(env.cfg, [{"role": "user", "content": q}], write,
-                                system=app.chat_system(app.memory_block(env.cfg, q)) + capyguide.guidance(q, False, env.cfg)
-                                + writing_guidance(env.cfg, q))
+                                system=app.chat_system(app.memory_block(env.cfg, "")) + capyguide.guidance(env.cfg),
+                                rules=turn_rules(env.cfg, q, app.memory_notes(env.cfg, q)),
+                                work_out=not deep and working(env.cfg, q, app, emit))
         except Exception as e:
             write(f"\n[error: {e}]")
         return
@@ -277,8 +292,10 @@ def post(h, c, u, body, env, app):
                     return
             if temporary:
                 work = app.stream_chat(env.cfg, msgs, write, deep=deep, ordinary_chat=True, notice=lambda text: emit({"note": text}),
-                                       system=app.chat_system() + capyguide.guidance(q, len(msgs) > 1, env.cfg)
-                                       + "\nTemporary chat uses only the current conversation. No saved memory or web lookups.")
+                                       system=app.chat_system() + capyguide.guidance(env.cfg)
+                                       + "\nTemporary chat uses only the current conversation. No saved memory or web lookups.",
+                                       rules=turn_rules(env.cfg, q),
+                                       work_out=not deep and not has_image and working(env.cfg, q, app, emit))
                 if work:
                     emit({"model_work": work})
                 return
@@ -346,12 +363,13 @@ def post(h, c, u, body, env, app):
                 if not deep and env.cfg.get("llm_adaptive") and adaptive_reasoning(env.cfg, q, app.review_model_available):
                     deep = True
                     emit({"auto_deep": True})
-                memory = app.memory_block(env.cfg, q)
-                if memory:
+                memory, notes = app.memory_block(env.cfg, ""), app.memory_notes(env.cfg, q)
+                if memory or notes:
                     emit({"private_context": True})
                 work = app.stream_chat(env.cfg, msgs, write, deep=deep, ordinary_chat=True, notice=lambda text: emit({"note": text}),
-                                   system=app.chat_system(memory) + capyguide.guidance(q, len(msgs) > 1, env.cfg)
-                                   + writing_guidance(env.cfg, q))
+                                   system=app.chat_system(memory) + capyguide.guidance(env.cfg),
+                                   rules=turn_rules(env.cfg, q, notes),
+                                   work_out=not deep and not has_image and working(env.cfg, q, app, emit))
             if work:
                 emit({"model_work": work})
         except (ConnectionError, OSError):

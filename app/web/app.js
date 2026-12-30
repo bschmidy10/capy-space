@@ -514,7 +514,7 @@ async function doAsk(q) {
   main.innerHTML = `<div class="answer"><span class="spinner"></span>${TH("Searching saved history…")}</div>`;
   const pending = main.firstElementChild;
   try {
-    const linked = text => esc(text).replace(/\[#(\d+)\]/g, (m, id) => `<a data-id="${id}">[#${id}]</a>`);
+    const linked = text => esc(text).replace(/\[\\?#(\d+)\]/g, (m, id) => `<a data-id="${id}">[#${id}]</a>`);
     const response = await fetch("/api/ask", {method:"POST", headers:{"Content-Type":"application/json", "X-MyRecall":"1"},
       body:JSON.stringify({q, stream:true})});
     if (!response.ok) throw apiError(response.status, await response.text().catch(() => ""));

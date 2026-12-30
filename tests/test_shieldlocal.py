@@ -228,6 +228,29 @@ class Inference(unittest.TestCase):
                     self.assertEqual(body["chat_template_kwargs"], {"reasoning_effort": "medium"})
         self.assertIsNone(mr._llm_engine[0])
 
+    def test_working_a_sum_out_falls_back_to_a_plain_answer(self):
+        def packet(delta):
+            return b"data: "+json.dumps({"choices": [{"delta": delta}]}).encode()+b"\n\n"
+        done, output = b"data: [DONE]\n\n", []
+        self.reply(packet({"reasoning_content": "12 + 30"})+packet({"content": "42"})+done)
+        mr.stream_chat(self.cfg, [{"role": "user", "content": "sum"}], output.append, system="real", work_out=True)
+        body = self.wires[-1].body()
+        self.assertEqual(["42"], output)  # what it thought is never shown
+        self.assertEqual({"enable_thinking": True}, body["chat_template_kwargs"])
+        self.assertEqual(900 + mr.WORKING_TOKENS, body["max_tokens"])
+        sent = []
+
+        def ran_out(req, write, timings, _started):  # the first time it only thinks
+            sent.append(json.loads(req.data))
+            if len(sent) == 2:
+                write("43")
+                timings["first"] = 0.1
+        output.clear()
+        with patch.object(mr, "_stream_body", ran_out):
+            mr.stream_chat(self.cfg, [{"role": "user", "content": "sum"}], output.append, system="real", work_out=True)
+        self.assertEqual(["43"], output)
+        self.assertEqual([True, False], ["chat_template_kwargs" in body for body in sent])
+
     def test_helper_payload_rebuilt_without_tool_or_remote_media(self):
         req = self.req(tools=[{"type": "function"}], proxy="http://fixture.invalid", messages=[
             {"role": "tool", "content": "private-tool"}, {"role": "assistant", "tool_calls": [], "content": [
@@ -330,7 +353,8 @@ class HistoryAnswerStream(unittest.TestCase):
     def test_markers_are_removed_even_when_they_arrive_in_pieces(self):
         import chatroutes
         for pieces in (["You saw it ", "[#1", "23]", " on Monday", ". [#4]"], ["You saw it [#123] on Monday. [#4]"],
-                       list("You saw it [#123] on Monday. [#4]")):
+                       list("You saw it [#123] on Monday. [#4]"), list("You saw it [\\#123] on Monday. [\\#4]"),
+                       ["You saw it [\\", "#123] on Monday. [\\#4", "]"]):
             out = []
             clean = chatroutes.WithoutMarkers(out.append)
             for piece in pieces:
