@@ -313,11 +313,30 @@ def _duck(web, q):
     return results
 
 
+_REPHRASE = [(re.compile(p + r"[?!. ]*$", re.I), r) for p, r in (
+    (r"^who (?:won|win|is winning) (?:the )?(.{2,50}?) (?:game|match)( last night| yesterday| today| tonight)?", r"\1 game final score\2"),
+    (r"^did (?:the )?(.{2,50}?) (?:win|lose)( last night| yesterday| today| tonight)?", r"\1 game final score\2"),
+    (r"^(?:when|who|what time) (?:do|does|are|is) (?:the )?(.{2,50}?) play(?:ing)?(?: next| today| tonight| tomorrow)?", r"\1 schedule next game"),
+    (r"^what time (?:do|does|will|is) (?:the )?(.{2,50}?) (?:open|close)s?( today| tonight| tomorrow)?", r"\1 hours\2"),
+    (r"^how much (?:is|does|do|are) (?:an? |the )?(.{2,60}?)(?: cost)?", r"\1 price"),
+)]
+
+
+def engine_terms(q):
+    """Common questions as the words result pages use. Bing reads "who won the Cowboys game" as the Korean won."""
+    for pattern, words in _REPHRASE:
+        m = pattern.match(q)
+        if m:
+            return " ".join(m.expand(words).split())
+    return q
+
+
 def snippets(web, q, deep):
     """Parallel, keyless public searches. Only snippets with evidence are shown to the model."""
     from concurrent.futures import wait
     query = web.search_terms(terms(q))
     fresh = web._needs_fresh_page(query) or bool(_CHANGES.search(query))
+    query = engine_terms(query)
     jobs = [web.POOL.submit(web.bing, query), web.POOL.submit(_duck, web, query)]
     if fresh or deep:
         jobs.append(web.POOL.submit(web.news_results, query + (" when:2d" if fresh else ""), 4))

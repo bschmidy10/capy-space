@@ -62,7 +62,7 @@ def bing(q: str, n: int = 8) -> list[dict]:
     return out
 
 
-_LOOSE = frozenset("last night tonight yesterday tomorrow week weekend win won lose lost beat play plays playing played game score".split())
+_LOOSE = frozenset("last next night tonight yesterday tomorrow week weekend win won lose lost beat play plays playing played game final score schedule".split())
 
 
 def relevant(r: dict, q: str) -> bool:

@@ -143,6 +143,15 @@ class PublicWebTests(unittest.TestCase):
                   "what time does my meeting close", "how do I open a jar"):
             self.assertIsNone(kind(q), q)
 
+    def test_questions_are_searched_in_the_words_pages_use(self):
+        for q, words in (("who won the cowboys game", "cowboys game final score"),
+                         ("did the Cowboys win last night?", "Cowboys game final score last night"),
+                         ("when do the chiefs play next", "chiefs schedule next game"),
+                         ("what time does costco close", "costco hours"),
+                         ("how much is a tesla model 3?", "tesla model 3 price"),
+                         ("who is the president of france", "who is the president of france")):
+            self.assertEqual(self.pw.engine_terms(q), words)
+
     def test_score_headlines_count_as_evidence(self):
         ok = self.web.relevant
         self.assertTrue(ok({"title": "Cowboys beat Giants 24-17", "snippet": ""}, "did the cowboys win last night"))
