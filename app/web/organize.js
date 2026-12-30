@@ -1,7 +1,8 @@
 "use strict";
 // Projects and Day in review (app/projects.py, app/recap.py; routes in organizeroutes.py).
 // Projects group saved chats, files, screenshots, clips and meetings, and answer questions from only what's in them.
-// Day in review recaps one day.
+// Day in review recaps one day;
+// its Week view is in timespent.js.
 
 const ORG = {projectRequest: 0};
 const PROJECT_KINDS = {
@@ -349,13 +350,17 @@ function showRecap(day = "") {
   setNav("recap");
   recapDay = day;
   main.innerHTML = `<section class="hub organize recap timespent" aria-labelledby="recapTitle">
-    <div class="org-head"><h1 id="recapTitle" tabindex="-1">${TH("Day in review")}</h1></div>
+    <div class="org-head"><h1 id="recapTitle" tabindex="-1">${TH("Day in review")}</h1>${reviewViews(false)}</div>
     <div class="ts-week" role="group" aria-label="${TH("Day")}">
       <button type="button" class="btn sm" data-day="prev" aria-label="${TH("Previous day")}" title="${TH("Previous day")}">‹</button>
       <b id="recapDate" aria-live="polite"></b>
       <button type="button" class="btn sm" data-day="next" aria-label="${TH("Next day")}" title="${TH("Next day")}">›</button>
       <button type="button" class="btn sm" data-day="today" hidden>${TH("Today")}</button></div>
     <div id="recapBody"><div class="empty"><span class="spinner"></span></div></div></section>`;
+  main.querySelector('[data-review="week"]').onclick = () => {
+    showTimeSpent(recapDay);  // the week that holds this day
+    main.querySelector('[data-review="week"]').focus();
+  };
   return renderRecap();
 }
 
