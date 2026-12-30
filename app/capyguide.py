@@ -32,14 +32,7 @@ def unlock_name():
 
 
 def local_answer(question, cfg, *, temporary=False):
-    answer = about(question, cfg, temporary=temporary) or everyday(question) or calculation(question)
-    if answer or not isinstance(question, str):
-        return answer
-    import dining
-    lookup = dining.request(question)
-    if lookup and temporary:
-        return "Temporary chat can’t look up restaurant listings. Use a regular chat to search, or share options to compare here."
-    return dining.clarify() if lookup and not lookup["city"] else ""
+    return about(question, cfg, temporary=temporary) or everyday(question) or calculation(question)
 
 
 def everyday(question, now=None):

@@ -424,37 +424,6 @@ class AgentOutcomes(unittest.TestCase):
         run = self.episode("Press Tab", [call("press_keys", keys="tab"), DONE], dispatch=lambda *_: "ok")
         self.assertEqual(run.state, "partial")
 
-    def test_dated_final_score_requires_event_teams_status_and_statistic(self):
-        task = "What was the final score for Owls vs Foxes on 2026-01-20?"
-        game = {"id": "7", "date": "2026-01-20T18:00:00Z", "completed": True, "state": "post",
-                "away": {"id":"a","name":"Owls","score":"4"}, "home":{"id":"b","name":"Foxes","score":"2"}}
-        for change, expected in [({}, "done"), ({"id": ""}, "verification_failed"),
-                                 ({"date":"2026-01-21T18:00:00Z"}, "verification_failed"),
-                                 ({"completed":False}, "verification_failed"),
-                                 ({"home":{"id":"b","name":"Bears","score":"2"}}, "verification_failed"),
-                                 ({"away":{"id":"a","name":"Owls"}}, "verification_failed")]:
-            info = {"cards":[{"games":[dict(game, **change)]}]}
-            run = self.episode(task, [call("web_search", q=task), DONE], event_lookup=lambda q: info)
-            self.assertEqual(run.state, expected)
-            if run.receipts:
-                self.assertEqual(run.receipts[0]["event_id"], "7")
-                self.assertIn("Owls 4, Foxes 2", run.summary)
-
-    def test_complete_public_lookup_preserves_source_scope_without_planning(self):
-        question = "Final score of Jades vs Loons on 2025-04-09"
-        source = Mock(return_value={"cards": []})
-        personal = Mock(side_effect=AssertionError("No personal memory for a public fact"))
-        result = self.episode(question, [], event_lookup=source, memory=personal)
-        self.assertEqual(result.state, "verification_failed")
-        self.assertEqual(result.model_calls, 0)
-        source.assert_called_once_with(question)
-        personal.assert_not_called()
-        source.reset_mock()
-        result = self.episode(question, [], event_lookup=source, memory=personal, web_enabled=False)
-        self.assertEqual(result.state, "refused")
-        self.assertEqual(result.model_calls, 0)
-        source.assert_not_called()
-
     def test_lock_after_approval_and_outbound_approval_after_read(self):
         locked = threading.Event()
         def on_approve(run, p):

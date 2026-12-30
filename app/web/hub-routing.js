@@ -63,7 +63,7 @@ function route(q, priorWeb) {
   if (!asksAdvice && settingsHere() && aboutDevice(s.trim()) && /\b(turn (on|off)|switch (on|off)|brightness|volume|mute|unmute|dark mode|light mode|bluetooth|wi-?fi|night (light|shift)|do not disturb|wallpaper|notifications?|settings?|screen (is )?too|too (bright|dim|loud|quiet)|battery|power (mode|saving|saver)|performance mode|max(imum)? performance|save power|uninstall|startup apps|default (app|browser)|text (is )?too small|blur my background|background blur|eye contact|background noise|webcam|camera effects?)\b/.test(s)) return "settings";
   if (SHOT_RE.test(s) && SHOT_LOOKUP.test(s) && !/\b(take|taking|capture|make|how (do|to|can)|turn (on|off)|settings?|shortcut|keyboard)\b/.test(s)) return "shots";
   if ((aboutFiles(s.trim()) || !/\bhow (do|can|to)\b/.test(s)) && !/\bshow me how\b/.test(s) && /\b(find|open|where('?s| is| are)|locate|look for|search for|show me)\b.*\b(file|files|document|pdf|doc|docx|photo|photos|picture|pictures|image|images|screenshot|spreadsheet|presentation|slides|folder|download|installer|zip)\b/.test(s)) return "files";
-  // Match the server's historical_weather_route before sports and generic Recall.
+  // Match the server's historical_weather_route before generic Recall.
   const weatherQuestion = s.trim().replace(/^i (?:was wondering|wonder|want to know|would like to know)\s+/, "");
   if (/\b(was|were|did|had|yesterday|ago|earlier today|last (night|week|weekend|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/.test(weatherQuestion) &&
       /\b(weather|forecast|temperatures?|precipitation|rain(fall|ed|ing|y)?|snow(fall|ed|ing|y)?|humidity|wind (speed|chill)|how (hot|cold|warm|windy)|was it (hot|cold|warm|windy|sunny|cloudy))\b/.test(weatherQuestion) &&
@@ -144,7 +144,6 @@ async function restartChatAnswer(answer) {
   const index = hub.chat.indexOf(answer);
   if (index < 0) return;
   const {question, image} = answer.generation;
-  stopLive(answer);
   const next = {role:"assistant", content:"", html:thinking(), via:answer.via, pinned:answer.pinned,
     privateContext:answer.privateContext, generation:answer.generation, pending:true, request:new AbortController()};
   hub.chat[index] = next;
@@ -215,7 +214,7 @@ async function doChat(msg) {
           msg.via += " · " + T("Checked {time}", {time});
         }
         msg.html = w.research ? `<span class="spinner"></span>Writing the report from ${n} sources…` : null;
-        paint(); watchLive(msg);
+        paint();
       } else if (ev.model_work || ev.grounding) {
         const work = ev.model_work || ev.grounding.work?.at(-1);
         if (workLabel(work)) msg.workLabel = workLabel(work);

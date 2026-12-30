@@ -112,7 +112,7 @@ def native_fingerprint(directory):
 STARTUP_NATIVE_FILES = native_fingerprint(bin_dir(ROOT))
 # Only execution settings are fingerprinted. Personal preferences and credentials stay outside the release record.
 POLICY_KEYS = ("llm_model", "llm_spec", "grounding_profiles",
-               "grounding_ambiguity_profiles", "lock_with_hello", "lock_minutes", "web_auto")
+               "lock_with_hello", "lock_minutes", "web_auto")
 
 
 def policy_fingerprint(cfg):
@@ -169,10 +169,8 @@ DEFAULT_CONFIG = {
     "web_auto": True,                     # go online by itself for live questions (scores, news, weather, markets...)
     "web_home_city": "",                  # weather when no city is named
     "web_units": "us",                    # "us" (°F, mph) or "metric"
-    "web_teams": [],                      # followed teams: kept fresh in the background for instant answers
     "web_topics": [],                     # followed news topics
     "web_brave_key": "",                  # optional Brave Search API key (better general web results)
-    "grounding_ambiguity_profiles": [],     # experimental sports interpretation requires an exact observed runtime match
     "capy_memory": True,                  # Capy remembers what you tell it ("remember that…", "my team is…") - encrypted, on this PC
     "capy_learn": True,                   # …and notes durable things you mention in chats (always shown, with Undo)
     "briefing_auto": True,                # first time you open Capy Space in the morning: show the briefing
@@ -1747,8 +1745,8 @@ def quick_route(q: str, previous=None, allow_web=True) -> str:
     weather = websearch.historical_weather_route(q)
     if weather:
         return "web" if weather == "weather" else "recall"
-    if (websearch._REFERRED_RECORD.match(q) or (previous and websearch.public_followup(q)) or
-            (websearch.SPORTY.search(s) and not websearch.PERSONAL_RE.search(s) and re.search(r"\b(game|score|record|win|won)\b", s))):
+    if ((previous and websearch.public_followup(q)) or
+            (not websearch.PERSONAL_RE.search(s) and re.search(r"\b(game|score|record|win|won)\b", s))):
         return "web"
     general_news = re.search(r"\bnews\b", s) and not re.search(r"\b(i|my|we|our|screen)\b", s)
     if not general_news and questionscope.looks_back(s) and re.search(r"\b(what was|what did i|when did i|did i see|i saw|earlier today|yesterday|last week|on my screen|remind me what)\b", s):
@@ -1757,7 +1755,7 @@ def quick_route(q: str, previous=None, allow_web=True) -> str:
         import websearch
         if shieldpolicy.enabled():
             return "web" if websearch.live_public_kind(q) or publicweb.public_kind(q, websearch) else "chat"
-        if allow_web and websearch.classify(q):  # scores, weather, news, markets, anything live: answered from the web
+        if allow_web and websearch.classify(q):  # weather, news, markets, anything live: answered from the web
             return "web"
     except Exception:
         log.exception("web route")
@@ -2372,25 +2370,10 @@ def decision_endpoint(cfg, attempt, deep):
             "attribution": llmbackend.runtime_profile(proc, url)}
 
 
-def local_decider(cfg, deep, *, experimental=False):
+def local_decider(cfg, deep):
     import llmbackend
-    allowed = cfg.get("grounding_ambiguity_profiles") or []
-    if experimental and not allowed:
-        return None  # default to clarification without probing or loading a model
-
-    def endpoint_for(attempt):
-        endpoint = decision_endpoint(cfg, attempt, deep)
-        if not experimental or not endpoint:
-            return endpoint
-        identity = endpoint["attribution"]
-        fields = ("model", "artifact", "quantization", "backend", "device")
-        if all(identity.get(k) and identity[k] != "unknown" for k in fields) and any(
-                isinstance(profile, dict) and all(profile.get(k) == identity[k] for k in fields) for profile in allowed):
-            return endpoint
-        return None
-
     def decide(q, choices, work):
-        return llmbackend.bounded_choice(q, choices, endpoint_for, work,
+        return llmbackend.bounded_choice(q, choices, lambda attempt: decision_endpoint(cfg, attempt, deep), work,
                                          cfg.get("grounding_profiles"))
     return decide
 
@@ -2402,7 +2385,7 @@ def public_answer(cfg, q, previous=None, deep=False, force=False):
     req = websearch.resolve_request(q, previous)
     research = bool(websearch.RESEARCH_RE.search(q)) or (deep and force)
     try:
-        info = websearch.grounded_lookup(req, cfg, explicit=force, deep=research, decide=local_decider(cfg, deep, experimental=True))
+        info = websearch.grounded_lookup(req, cfg, explicit=force, deep=research)
     except websearch.PrivacyError as e:
         info = {"kind": "web", "need": str(e), "outcome": "privacy_refusal", "ms": 0, "work": []}
     if info:
@@ -2748,7 +2731,7 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "meetings_detect_browsers": (bool, None, None), "meetings_speakers": (bool, None, None), "meetings_calendar": (bool, None, None), "dnd": (bool, None, None), "theme": (str, None, None), "hub_style": (str, None, None),
     "density": (str, None, None), "text_size": (str, None, None),
     "shield_web": (bool, None, None), "web_auto": (bool, None, None), "web_home_city": (str, None, None), "web_units": (str, None, None),
-    "web_teams": (list, None, None), "web_topics": (list, None, None), "web_brave_key": (str, None, None),
+    "web_topics": (list, None, None), "web_brave_key": (str, None, None),
     "capy_memory": (bool, None, None), "capy_learn": (bool, None, None),
     "briefing_auto": (bool, None, None), "briefing_time": (str, None, None), "recap_evening": (bool, None, None), "recap_time": (str, None, None), "nudges": (bool, None, None), "engine_watch": (bool, None, None),
     "screen_aware": (bool, None, None),
@@ -3359,7 +3342,6 @@ def memory_command(cfg, q: str) -> dict | None:
     if not cfg.get("capy_memory", True):
         return None
     import capymem
-    import websearch
     c = capymem.command(q)
     if not c:
         return None
@@ -3372,34 +3354,17 @@ def memory_command(cfg, q: str) -> dict | None:
                 ([f"Teams: {', '.join(p['teams'])}"] if p.get("teams") else []) + [i["text"].rstrip(".") for i in items[:15]]
         if not lines:
             return {"reply": "I don't remember anything about you yet. Tell me things like “remember that I prefer metric units” "
-                             "or “my team is the Lakers”, and I'll keep them here on this " + ("Mac." if sys.platform == "darwin" else "PC.")}
+                             "or “I live in Denver”, and I'll keep them here on this " + ("Mac." if sys.platform == "darwin" else "PC.")}
         return {"reply": "Here's what I remember (you can change it in Preferences → Capy's memory):\n" + "\n".join(f"- {x}" for x in lines),
                 "private_context": True}
     if c["action"] == "forget":
         gone = capymem.forget_matching(c["what"])
-        said = c["what"].lower()
-        teams = [t for t in (cfg.get("web_teams") or []) if t.lower().split()[-1] not in said]  # "forget my team is the Lakers"
-        if teams != (cfg.get("web_teams") or []):
-            set_prefs(cfg, {"web_teams": teams})
-            gone = gone or [f"you follow {t}" for t in (cfg.get("web_teams") or []) if t not in teams]
         return {"reply": ("Done - I've forgotten: " + "; ".join(g.rstrip(".") for g in gone) + ".") if gone else
                 "I couldn't find a memory about that. Say “what do you remember about me?” to see what I have.", "forgot": gone}
     text, extra, kind = c["text"], [], "note"
     if c.get("teams"):
-        found = []
-        for t in c["teams"]:
-            try:
-                cands = websearch.find_teams(f"{t} game")
-                if cands:
-                    found.append(websearch._closest(cands[0], None)["name"])
-            except Exception:
-                pass
-        if found:
-            p = capymem.profile()
-            capymem.set_profile(teams=list(dict.fromkeys((p.get("teams") or []) + found)))
-            set_prefs(cfg, {"web_teams": list(dict.fromkeys((cfg.get("web_teams") or []) + found))})
-            text, kind = f"Follows {', '.join(found)}", "profile"
-            extra.append("I'll keep their scores fresh, so “how did my team do?” is instant")
+        capymem.set_profile(teams=list(dict.fromkeys((capymem.profile().get("teams") or []) + c["teams"])))
+        kind = "profile"
     if c.get("city"):
         capymem.set_profile(city=c["city"])
         set_prefs(cfg, {"web_home_city": c["city"]})

@@ -1,9 +1,9 @@
 "use strict";
-// Capy Space hub, part 4 of 5: live web answers: cards, sources, citations and refreshing scores.
+// Capy Space hub, part 4 of 5: live web answers: cards, sources, and citations.
 // Loaded after hub-conversation.js.
 
-// ---------------------------------------------------------------- live web answers: cards, sources, refreshing scores
-const WEB_LABEL = { sports: T("Live scores · ESPN"), weather: T("Weather · Open-Meteo"), news: T("News · Google News"), markets: T("Markets"), web: T("Web") };
+// ---------------------------------------------------------------- live web answers: cards, sources
+const WEB_LABEL = { weather: T("Weather · Open-Meteo"), news: T("News · Google News"), markets: T("Markets"), web: T("Web") };
 // Keep destinations inert until a user click clears the server-side policy.
 const sourceLink = url => /^https?:\/\//i.test(url || "")
   ? `href="#" data-source-url="${esc(url)}"` : `aria-disabled="true"`;
@@ -17,24 +17,8 @@ main.addEventListener("click", async event => {
     if (!r.ok) throw new Error((await r.json()).error || T("The source could not be opened."));
   } catch (err) { alert(err.message); }
 });
-const logo = (u) => u ? `<img class="tlogo" src="/api/web/img?u=${encodeURIComponent(u)}" alt="" loading="lazy">` : `<span class="tlogo"></span>`;
-
-function gameStatus(g) {
-  if (g.state === "in") return `<span class="live">● LIVE</span> ${esc(g.detail)}`;
-  if (g.state === "post") return esc(g.detail || "Final");
-  const d = new Date(g.date), today = new Date();
-  const day = d.toDateString() === today.toDateString() ? "Today" : d.toDateString() === new Date(Date.now() + 864e5).toDateString() ? "Tomorrow"
-    : d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
-  return `${day} ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
-}
-
 function webCards(cards) {
   return (cards || []).map((c) => {
-    if (c.type === "scores") return `<div class="wcard"><div class="wh">${esc(c.title)}</div><div class="games">${c.games.map((g) => {
-      const side = (t) => t ? `<div class="team ${g.state === "post" && t.winner ? "won" : ""} ${g.state === "post" && t.winner === false ? "lost" : ""}">${logo(t.logo)}
-        <b>${esc(t.name || "")}</b><span class="rec">${esc(t.record || "")}</span><span class="sc">${g.state === "pre" ? "" : esc(t.score ?? "")}</span></div>` : "";
-      return `<div class="game ${g.state}" data-gid="${esc(g.id)}"><div class="gt">${esc(g.label)} · ${gameStatus(g)}</div>${side(g.away)}${side(g.home)}
-        ${g.tv && g.state !== "post" ? `<div class="gtv">📺 ${esc(g.tv)}</div>` : ""}</div>`; }).join("")}</div></div>`;
     if (c.type === "weather") return `<div class="wcard weather"><div class="wnow"><span class="wic">${c.icon}</span><div>
         <div class="wt">${c.temp}${esc(c.deg)}</div><div>${esc(c.cond)} · feels ${c.feels}${esc(c.deg)}</div>
         <div class="muted">${esc(c.place)} · wind ${c.wind} ${esc(c.windu)} · humidity ${c.humidity}%${c.uv != null ? ` · UV ${Math.round(c.uv)}` : ""}</div></div></div>
@@ -77,21 +61,4 @@ function outsideCode(html, change) {
     if (tag) { skip = Math.max(0, skip + (tag[1] ? -1 : 1)); return part; }
     return part.startsWith("<") || skip ? part : change(part);
   }).join("");
-}
-
-// Live games refresh themselves every 30 s while their answer is on screen. The poll pauses while Capy is hidden and
-// while the answer sits in another branch or off the page, and it ends once the answer is gone from every branch.
-function stopLive(msg) { msg?.liveTimer?.stop?.(); if (msg) msg.liveTimer = null; }
-function watchLive(msg) {
-  const card = (msg.web?.cards || []).find((c) => c.type === "scores" && c.live && c.live.ids.length);
-  if (!card || msg.liveTimer) return;
-  msg.liveTimer = schedulePoll(async () => {
-    // A turn in another branch keeps its poll and refreshes again when it's back on screen.
-    if (!hub.chat.includes(msg) && !hub.branches.some((branch) => branch.includes(msg))) { msg.liveTimer = null; return false; }
-    if (!conversationRows.get(msg)?.row.isConnected) return;  // another branch or page: wait
-    const r = await api(`/api/web/live?league=${encodeURIComponent(card.live.league)}&ids=${card.live.ids.join(",")}`);
-    (r.games || []).forEach((g) => { const i = card.games.findIndex((x) => x.id === g.id); if (i >= 0) card.games[i] = g; });
-    if (hub.chat.includes(msg)) renderConv(msg);
-    if (!card.games.some((g) => g.state === "in" || g.state === "pre")) { msg.liveTimer = null; return false; }
-  }, 30000);
 }

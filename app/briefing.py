@@ -1,14 +1,12 @@
 """Capy's morning briefing and nudges.
 
 Briefing ("good morning", "brief me", "what's my day", "Hey Capy, good morning", or by itself the first time you open
-Capy Space in the morning): your weather, your teams (last night's result, today's game), headlines on your topics,
-what you worked on yesterday (from screen history - only while unlocked), your reminders, and a short warm intro
+Capy Space in the morning): your weather, headlines on your topics, what you worked on yesterday (from screen history - only while unlocked), your reminders, and a short warm intro
 from Capy (Gemma on the NPU). Live data is fetched in parallel; the intro is the only model call.
 
-Nudges (a toast from the tray, muted by Do not disturb / presenting / full screen): your team's game is about to
-start, a final score, rain coming at home in the next few hours, and - if you set a time - "your briefing is ready".
-Only for things you chose to follow (teams, home city). Nothing here sends anything about you anywhere: league feeds
-and a forecast city are all that's fetched.
+Nudges (a toast from the tray, muted by Do not disturb / presenting / full screen): rain coming at home in the
+next few hours, and - if you set a time - "your briefing is ready".
+Nothing here sends anything about you anywhere: a forecast city is all that's fetched.
 """
 from __future__ import annotations
 
@@ -64,23 +62,10 @@ def _save(s: dict):
 def nudge(title: str, text: str, kind: str = ""):
     _nid[0] += 1
     NUDGES.append({"id": _nid[0], "title": title, "text": text, "kind": kind, "t": time.time()})
-    log.info("nudge: %s", kind or "note")  # not the text: it can hold your name, city or teams
+    log.info("nudge: %s", kind or "note")  # not the text: it can hold your name or city
 
 
 # --------------------------------------------------------------------------- the briefing
-
-def _teams(cfg) -> list[dict]:
-    import websearch as w
-    out = []
-    for name in (cfg.get("web_teams") or [])[:4]:
-        try:
-            cands = w.find_teams(f"{name} game")
-            if cands:
-                out.append(w._closest(cands[0], None))
-        except Exception as e:
-            log.info("team %s: %s", name, e)
-    return out
-
 
 def build(cfg: dict, ctx: dict, intro: bool = True) -> dict:
     """ctx: unlocked() -> bool, day_summary() -> dict | None, reminders() -> [ {id,text} ], llm(prompt) -> str, name() -> str."""
@@ -106,7 +91,7 @@ def build(cfg: dict, ctx: dict, intro: bool = True) -> dict:
     # Saved reminders, the profile, or yesterday's records can change within the cache lifetime.
     locked_at_lookup = not unlocked
     key = (now.strftime("%Y-%m-%d %H"), locked_at_lookup, intro, protected, name, city, cfg.get("web_units", "us"),
-           tuple(cfg.get("web_teams") or ()), tuple(cfg.get("web_topics") or ()), yesterday, reminders)
+           tuple(cfg.get("web_topics") or ()), yesterday, reminders)
     hit = _cache.get("v")
     if hit and hit[0] == key and time.time() - hit[1] < 600 and (not unlocked or ctx["unlocked"]()):
         return hit[2]
@@ -116,23 +101,6 @@ def build(cfg: dict, ctx: dict, intro: bool = True) -> dict:
         if not city:
             return None
         return w.weather(f"weather in {city}", city, cfg.get("web_units", "us"))
-
-    def teams():
-        games, tl = [], []
-        for t in _teams(cfg):
-            g = w.team_games(t)
-            soon = datetime.now().astimezone() + timedelta(hours=30)
-            recent = datetime.now().astimezone() - timedelta(hours=36)
-            if "live" in g:
-                games.append(g["live"])
-                tl.append(w._live_line(t, g["live"]))
-            elif "last" in g and w._local(g["last"]["date"]) > recent:
-                games.append(g["last"])
-                tl.append(w._result_line(t, g["last"], False))
-            if "next" in g and w._local(g["next"]["date"]) < soon:
-                games.append(g["next"])
-                tl.append(w._next_line(t, g["next"], ""))
-        return games, tl
 
     def headlines():
         topics = (cfg.get("web_topics") or [])[:3]
@@ -149,7 +117,7 @@ def build(cfg: dict, ctx: dict, intro: bool = True) -> dict:
             except Exception:
                 pass
         return items[:6]
-    feeds = () if protected else (("weather", weather), ("teams", teams), ("news", headlines))
+    feeds = () if protected else (("weather", weather), ("news", headlines))
     jobs = {k: w.POOL.submit(f) for k, f in feeds}
     res = {}
     for k, f in jobs.items():
@@ -165,10 +133,6 @@ def build(cfg: dict, ctx: dict, intro: bool = True) -> dict:
         t = c["days"][0] if c.get("days") else {}
         lines.append(f"Weather in {c['place']}: {c['temp']}{c['deg']} and {c['cond'].lower()} now; today high {t.get('hi')}{c['deg']}, "
                      f"low {t.get('lo')}{c['deg']}, {t.get('rain')}% chance of rain.")
-    games, tl = res.get("teams") or ([], [])
-    if games:
-        cards.append({"type": "scores", "title": "Your teams", "games": list({g["id"]: g for g in games}.values()), "live": None})
-        lines += [x[:1].upper() + x[1:] for x in tl]
     news = res.get("news") or []
     if news:
         cards.append({"type": "news", "title": "Your topics" if cfg.get("web_topics") else "Top headlines", "items": news})
@@ -187,8 +151,7 @@ def build(cfg: dict, ctx: dict, intro: bool = True) -> dict:
         yesterday, reminders = None, []
     hello = ("Good morning" if now.hour < 12 else "Good afternoon" if now.hour < 18 else "Good evening") + (f", {name}" if name else "")
     out = {"hello": hello, "date": f"{now:%A, %B} {now.day}", "cards": cards, "yesterday": yesterday, "reminders": reminders,
-           "locked": not unlocked, "setup": [x for x, ok in (("home city", city), ("teams", cfg.get("web_teams")),
-                                                                      ("news topics", cfg.get("web_topics"))) if not ok],
+           "locked": not unlocked, "setup": [x for x, ok in (("home city", city), ("news topics", cfg.get("web_topics"))) if not ok],
            "text": "\n".join(lines)}
     out["intro"] = ""
     personal = [x for x in lines if not x.startswith("General news")]
@@ -215,16 +178,12 @@ def build(cfg: dict, ctx: dict, intro: bool = True) -> dict:
 
 
 def headline(b: dict) -> str:
-    """One line for a toast: weather · first game · reminders."""
+    """One line for a toast: weather · reminders."""
     parts = []
     for c in b["cards"]:
         if c["type"] == "weather":
             d = (c.get("days") or [{}])[0]
             parts.append(f"{c['temp']}{c['deg']} {c['cond'].lower()}, high {d.get('hi')}")
-        elif c["type"] == "scores" and c["games"]:
-            g = c["games"][0]
-            parts.append(f"{(g['away'] or {}).get('name')} at {(g['home'] or {}).get('name')}" if g["state"] == "pre" else
-                         f"{(g['away'] or {}).get('name')} {(g['away'] or {}).get('score')}, {(g['home'] or {}).get('name')} {(g['home'] or {}).get('score')}")
     if b.get("reminders"):
         parts.append(f"{len(b['reminders'])} reminder{'s' if len(b['reminders']) > 1 else ''}")
     return " · ".join(parts) or "Open Capy Space for your day at a glance."
@@ -321,35 +280,15 @@ def evening_recap(cfg, ctx) -> bool:
 
 
 def nudge_loop(get_cfg, make_ctx, idle_seconds, stop: threading.Event):
-    """Every few minutes: game starting / final for followed teams, rain coming at home, and the briefing toast."""
+    """Every few minutes: rain coming at home, and the briefing toast."""
     import websearch as w
     stop.wait(60)
     st = _load()
-    st.setdefault("games", [])
-    first = True
     while not stop.is_set():
         try:
             cfg = get_cfg()
             if cfg.get("nudges", True):
                 now = datetime.now().astimezone()
-                for t in ([] if shieldpolicy.enabled() else _teams(cfg)):
-                    g = w.team_games(t)
-                    if first and "last" in g:  # don't announce old finals right after starting up
-                        st["games"].append(f"final:{g['last']['id']}")
-                    nx = g.get("live") or g.get("next")
-                    if nx and f"start:{nx['id']}" not in st["games"]:
-                        start = w._local(nx["date"])
-                        if nx["state"] == "in" or timedelta(0) <= start - now <= timedelta(minutes=15):
-                            us, them = w._sides(nx, t["id"])
-                            nudge(f"{t.get('short') or t['name']} {'are on now' if nx['state'] == 'in' else 'start soon'}",
-                                  f"{w._nm(t)[:1].upper()}{w._nm(t)[1:]} {'vs' if (nx['home'] or {}).get('id') == t['id'] else 'at'} "
-                                  f"{w._vs(t, them)} - {nx['detail'] if nx['state'] == 'in' else start.strftime('%I:%M %p').lstrip('0')}"
-                                  + (f" on {nx['tv']}" if nx.get("tv") else ""), "game")
-                            st["games"].append(f"start:{nx['id']}")
-                    if "last" in g and f"final:{g['last']['id']}" not in st["games"] and \
-                            now - w._local(g["last"]["date"]) < timedelta(hours=6):
-                        nudge(f"Final: {t.get('short') or t['name']}", w._result_line(t, g["last"], False), "game")
-                        st["games"].append(f"final:{g['last']['id']}")
                 city = cfg.get("web_home_city")
                 today = now.strftime("%Y-%m-%d")
                 if city and not shieldpolicy.enabled() and st.get("rain") != today and 6 <= now.hour <= 20:
@@ -397,9 +336,7 @@ def nudge_loop(get_cfg, make_ctx, idle_seconds, stop: threading.Event):
                             st["update_told"] = u.get("changes")
                     except Exception as ex:
                         log.info("update check failed: %s", type(ex).__name__)
-                st["games"] = st["games"][-200:]
                 _save(st)
-            first = False
         except Exception:
             log.exception("nudges")
         stop.wait(240)

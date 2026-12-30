@@ -13,10 +13,27 @@ from datetime import datetime, timedelta, timezone
 import moduleparts
 
 web = moduleparts.owner(__name__)
-__all__ = ["WEATHER_RE", "WMO", "_MONTH_DAY", "_US_REGIONS", "geocode", "weather", "weather_place"]
+__all__ = ["WEATHER_INTENTS", "WEATHER_RE", "WMO", "_MONTH_DAY", "_US_REGIONS", "geocode", "weather", "weather_intent",
+           "weather_place"]
 
 
 # --------------------------------------------------------------------------- weather (Open-Meteo, no key)
+
+WEATHER_INTENTS = [
+    {"name": "advice", "mode": "llm", "pattern": r"\b(should|need|wear|umbrella|jacket|coat|good (day|time)|can i|ok to|safe|walk|run|bike|golf|beach|plan)\b"},
+    {"name": "tomorrow", "mode": "template", "pattern": r"\btomorrow\b"},
+    {"name": "weekend", "mode": "template", "pattern": r"\b(weekend|saturday|sunday)\b"},
+    {"name": "week", "mode": "template", "pattern": r"\b(week|next few days|forecast)\b"},
+]
+
+
+def weather_intent(q: str) -> dict:
+    s = q.lower()
+    for it in WEATHER_INTENTS:
+        if re.search(it["pattern"], s):
+            return it
+    return {"name": "now", "mode": "template"}
+
 
 WMO = {0: ("Clear", "☀️"), 1: ("Mostly clear", "🌤️"), 2: ("Partly cloudy", "⛅"), 3: ("Cloudy", "☁️"), 45: ("Fog", "🌫️"),
        48: ("Freezing fog", "🌫️"), 51: ("Light drizzle", "🌦️"), 53: ("Drizzle", "🌦️"), 55: ("Heavy drizzle", "🌧️"),

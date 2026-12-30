@@ -352,7 +352,6 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   });
   $("#chatNew").onclick = () => {
     if (hub.branches.length && !confirm(T("Start a new chat and close the current branches?"))) return;
-    hub.branches.forEach(branch => branch.forEach(stopLive));
     hub.branches = [];
     discardChatFrom(0);
     q.focus({preventScroll:true});
@@ -714,15 +713,13 @@ function stopReply() {
   if (!message) return false;
   const index = hub.chat.indexOf(message);
   message.request.abort();
-  clearInterval(message.liveTimer);
-  const stopped = {...message, pending:false, request:null, liveTimer:null, stopped:true,
+  const stopped = {...message, pending:false, request:null, stopped:true,
     content:String(message.content || "").replace(/\u2063/g, ""), html:settledHtml(message.html)};
   stopped.spoken = stopped.content;
   hub.chat[index] = stopped;
   const entry = conversationRows.get(message);
   if (entry) conversationRows.set(stopped, entry);
   renderConv(stopped);
-  if (typeof watchLive === "function") watchLive(stopped);
   if ($("#chatAnnouncement")) $("#chatAnnouncement").textContent = T("Reply stopped.");
   $("#hubq")?.focus({preventScroll:true});
   return true;
@@ -770,7 +767,6 @@ function discardChatFrom(index) {
   if (index === 0 && typeof chatIds !== "undefined") chatIds.delete(hub.chat);  // what follows is a new chat
   for (const message of hub.chat.splice(index)) {
     message.request?.abort();
-    stopLive(message);
   }
   renderConv();
 }
@@ -789,7 +785,6 @@ window.syncCapyChatAccess = (unlocked, force = false) => {
   window.dispatchEvent(new Event("capy-window-context-revoked"));
   $("#capySourcePassage")?.close();
   window.clearCapyWorkspaceFilters?.();
-  hub.branches.forEach(branch => branch.forEach(stopLive));
   hub.branches = [];
   if (hub.image) setImage(null);
   const first = hub.chat.findIndex(message => message.privateContext || message.pending);
