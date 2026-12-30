@@ -31,6 +31,14 @@ B64 = re.compile(r"[A-Za-z0-9+/]+={0,2}")
 MAX_IMAGE_B64 = 12 * 1024 * 1024
 
 
+# llama-server's two refusals of a text with too many tokens: over the batch size (HTTP 500), over the context (400).
+TOO_LONG = re.compile(rb'exceed_context_size_error|tokens\) is (?:too large to process|larger than the max context size)')
+
+
+class TooLong(ValueError):
+    """The local model refused a text because it has more tokens than fit."""
+
+
 def endpoint(url):
     match = BASE.fullmatch(url) if isinstance(url, str) else None
     if not match or int(match[1]) not in ENGINES:
@@ -269,6 +277,9 @@ def open_model(req, timeout):
     try:
         with response:
             if response.status != 200:
+                # The reply is only matched, never repeated in the error: errors are logged.
+                if response.status in (400, 500) and TOO_LONG.search(response.read(65536)):
+                    raise TooLong("The text is too long for the local model.")
                 raise ValueError(f"Local model returned HTTP {response.status}.")
             yield response
     finally:

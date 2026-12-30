@@ -264,16 +264,19 @@ class ModelUnavailable(OSError):
 
 def embed_texts(cfg, texts: list[str]) -> np.ndarray:
     import embedfmt
-    body = json.dumps({"input": embedfmt.adapt(texts, cfg.get("embed_model", ""))}).encode()
-    req = urllib.request.Request(f"http://127.0.0.1:{cfg['embed_port']}/v1/embeddings", body,
-                                 {"Content-Type": "application/json"})
-    try:
+
+    def post(part):
+        body = json.dumps({"input": embedfmt.adapt(part, cfg.get("embed_model", ""))}).encode()
+        req = urllib.request.Request(f"http://127.0.0.1:{cfg['embed_port']}/v1/embeddings", body,
+                                     {"Content-Type": "application/json"})
         with shieldlocal.open_model(req, timeout=300) as r:
             data = json.loads(r.read())["data"]
+        return [d["embedding"] for d in sorted(data, key=lambda d: d["index"])]
+
+    try:
+        return embedfmt.vectors(texts, post)
     except OSError as e:  # PermissionError (unverified engine), URLError, ConnectionError, TimeoutError
         raise ModelUnavailable(str(e) or e.__class__.__name__) from e
-    v = np.array([d["embedding"] for d in sorted(data, key=lambda d: d["index"])], dtype=np.float32)
-    return v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-6)
 
 
 class VisionEmbedder:
