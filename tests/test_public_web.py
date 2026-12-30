@@ -69,6 +69,95 @@ class PublicWebTests(unittest.TestCase):
             self.assertIn("Which city", self.lookup("Weather today?")["need"])
             get.assert_not_called()
 
+    GEO = {"name": "Dallas", "admin1": "Texas", "country": "United States", "country_code": "US",
+           "latitude": 32.78, "longitude": -96.8, "timezone": "America/Chicago"}
+
+    def _weather_feed(self, asked):
+        """Open-Meteo for one known city. Records each name sent to the geocoder."""
+        from datetime import datetime, timedelta, timezone
+        now = datetime.now(timezone.utc)
+        days = [(now + timedelta(days=n)).date().isoformat() for n in range(6)]
+        def fetch(url, params=None, **_):
+            if "geocoding" in url:
+                asked.append(params["name"])
+                return {"results": [self.GEO] if params["name"].lower() in ("dallas", "75201") else []}
+            return {"utc_offset_seconds": 0,
+                    "current": {"time": now.strftime("%Y-%m-%dT%H:%M"), "temperature_2m": 61, "apparent_temperature": 54,
+                                "weather_code": 0, "wind_speed_10m": 5, "relative_humidity_2m": 40},
+                    "daily": {"time": days, "weather_code": [0] * 6, "temperature_2m_max": [63] * 6,
+                              "temperature_2m_min": [40] * 6, "precipitation_probability_max": [10] * 6}}
+        return fetch
+
+    def test_reply_to_which_city_answers_the_weather_question(self):
+        for reply in ("Dallas", "dallas", "dallas tx", "Dallas, TX", "in Dallas", "I'm in Dallas, Texas", "75201"):
+            with patch.object(self.web, "fetch", side_effect=self._weather_feed([])):
+                first = self.lookup("what's the weather?")
+                self.assertIn("Which city", first["need"])
+                self.assertTrue(self.web.public_followup(reply, first["turn"]))
+                answer = self.web.grounded_lookup(self.web.resolve_request(reply, first["turn"]), self.cfg)
+                self.assertIn("in Dallas", answer["answer"], reply)
+
+    def test_reply_keeps_the_day_and_can_correct_an_unknown_place(self):
+        with patch.object(self.web, "fetch", side_effect=self._weather_feed([])):
+            first = self.lookup("is it going to rain tomorrow?")
+            answer = self.web.grounded_lookup(self.web.resolve_request("Dallas", first["turn"]), self.cfg)
+            self.assertIn("Tomorrow", answer["answer"])
+            first = self.lookup("weather in Dalllas")
+            self.assertIn("couldn't find", first["need"])
+            answer = self.web.grounded_lookup(self.web.resolve_request("Dallas", first["turn"]), self.cfg)
+            self.assertIn("in Dallas", answer["answer"])
+
+    def test_other_replies_to_which_city_are_not_sent_as_a_place(self):
+        with patch.object(self.web, "fetch", side_effect=AssertionError("Not a place")):
+            turn = self.lookup("weather today")["turn"]
+            for reply in ("never mind", "thanks", "no", "here", "why do you need that?", "write me a poem", "what can you do",
+                          "tell me about yourself"):
+                self.assertFalse(self.web.public_followup(reply, turn), reply)
+                self.assertEqual(self.web.resolve_request(reply, turn).query, reply)
+            self.assertFalse(self.web.public_followup("Dallas"))  # only as a reply
+
+    def test_places_named_beside_the_word_weather(self):
+        place = self.web.weather_place
+        for q in ("weather dallas", "Dallas weather", "dallas weather tomorrow", "what's the dallas forecast", "forecast Dallas this weekend",
+                  "what's the weather in dallas right now", "how's the weather in Dallas", "Dallas weather right now?"):
+            self.assertEqual(place(q), "Dallas", q)
+        self.assertEqual(place("new york weather"), "New York")
+        for q in ("what's the weather", "weather", "weather like today", "how's the weather looking", "weather radar", "hourly weather",
+                  "is the weather nice", "weather this week", "will it be cold tomorrow", "current temperature",
+                  "what will the weather be like tomorrow", "weather report please", "tell me the weather"):
+            self.assertIsNone(place(q), q)
+
+    def test_region_without_a_comma(self):
+        asked = []
+        with patch.object(self.web, "fetch", side_effect=self._weather_feed(asked)):
+            for q in ("weather in dallas tx", "weather in Dallas Texas", "Dallas TX weather"):
+                self.assertIn("in Dallas", self.lookup(q)["answer"], q)
+            self.assertIn("couldn't find", self.lookup("weather in Dallas Maine")["need"])
+
+    def test_hours_and_places_to_go_search_the_web(self):
+        kind = lambda q: self.pw.public_kind(q, self.web)  # noqa: E731
+        for q in ("what time does costco close", "best pizza in dallas", "is Target open on New Year's Day", "best things to do in Austin",
+                  "when does the DMV open", "good coffee shops near Union Station"):
+            self.assertEqual(kind(q), "web", q)
+        for q in ("best pizza near me", "how do I make good pizza in the oven", "best way to write a loop in python",
+                  "what time does my meeting close", "how do I open a jar"):
+            self.assertIsNone(kind(q), q)
+
+    def test_questions_are_searched_in_the_words_pages_use(self):
+        for q, words in (("who won the cowboys game", "cowboys game final score"),
+                         ("did the Cowboys win last night?", "Cowboys game final score last night"),
+                         ("when do the chiefs play next", "chiefs schedule next game"),
+                         ("what time does costco close", "costco hours"),
+                         ("how much is a tesla model 3?", "tesla model 3 price"),
+                         ("who is the president of france", "who is the president of france")):
+            self.assertEqual(self.pw.engine_terms(q), words)
+
+    def test_score_headlines_count_as_evidence(self):
+        ok = self.web.relevant
+        self.assertTrue(ok({"title": "Cowboys beat Giants 24-17", "snippet": ""}, "did the cowboys win last night"))
+        self.assertFalse(ok({"title": "Lakers beat Suns", "snippet": ""}, "did the cowboys win last night"))
+        self.assertTrue(ok({"title": "Last night's results", "snippet": ""}, "last night"))
+
     def test_world_clock_uses_public_timezone(self):
         with patch.object(self.web, "fetch", return_value={"results": [
                 {"name": "Tokyo", "country": "Japan", "latitude": 35.68, "longitude": 139.69, "timezone": "Asia/Tokyo"}]}) as get:

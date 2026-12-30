@@ -1751,7 +1751,7 @@ def quick_route(q: str, previous=None, allow_web=True) -> str:
     weather = websearch.historical_weather_route(q)
     if weather:
         return "web" if weather == "weather" else "recall"
-    if ((previous and websearch.public_followup(q)) or
+    if ((previous and websearch.public_followup(q, previous)) or
             (not websearch.PERSONAL_RE.search(s) and re.search(r"\b(game|score|record|win|won)\b", s))):
         return "web"
     general_news = re.search(r"\bnews\b", s) and not re.search(r"\b(i|my|we|our|screen)\b", s)

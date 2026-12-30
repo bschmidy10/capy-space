@@ -113,7 +113,7 @@ def classify(q: str, explicit: bool = False) -> str | None:
             return kind
     if explicit or EXPLICIT_RE.search(s) or RESEARCH_RE.search(s):
         return "web"
-    if (LIVE_RE.search(s) or FACT_RE.search(s) or publicweb._SPORT.search(s) or web.fact_question(s)) and not PERSONAL_RE.search(s):
+    if (LIVE_RE.search(s) or FACT_RE.search(s) or publicweb._SPORT.search(s) or publicweb._VENUE.search(s) or web.fact_question(s)) and not PERSONAL_RE.search(s):
         return "web"
     return None
 
@@ -229,8 +229,7 @@ def lookup(q: str, prefs: dict | None = None, deep: bool = False, explicit: bool
         if r:
             out["cards"], out["need"] = r.get("cards", []), r.get("need")
             out["answer"] = r.get("answer", "")
-            if "reason" in r:
-                out["reason"] = r["reason"]
+            out.update({k: r[k] for k in ("reason", "ask") if k in r})
             out["intent"] = r.get("intent")
             out["facts"] = {k: v for k, v in (r.get("facts") or {}).items() if v not in (None, "")}
             out["sources"] = r.get("sources", [])
@@ -288,8 +287,13 @@ _turn_lock = threading.Lock()
 _TENURE_FOLLOWUP = re.compile(r"(?:and\s+)?when did (?:he|she|they) (?:start|take office|take over|start (?:the|that) job)[?!. ]*", re.I)
 
 
-def public_followup(q):
-    return bool(_TENURE_FOLLOWUP.fullmatch(q.strip()) or WEATHER_FOLLOWUP_RE.fullmatch(q))
+def _place_for(q, prior):
+    """The city in this turn, when the turn before it asked "Which city?"."""
+    return web.place_reply(q) if prior.get("ask") == "place" else None
+
+
+def public_followup(q, token=None):
+    return bool(_place_for(q, web.prior_turn(token)) or _TENURE_FOLLOWUP.fullmatch(q.strip()) or WEATHER_FOLLOWUP_RE.fullmatch(q))
 
 
 def resolve_request(q, token=None, scope="public"):
@@ -302,6 +306,14 @@ def resolve_request(q, token=None, scope="public"):
         if prior.get("kind") == "office":
             req.prior = prior
             req.prior_token = token
+        return req
+    place = _place_for(req.query, prior)
+    if place:
+        req.prior = prior
+        asked = prior["q"].strip(" ?!.")
+        # Keep the whole question unless it already named a place that couldn't be found.
+        req.query = (web.weather_followup({"place": "in " + place, "place_only": None}, "", asked)
+                     if web.weather_place(asked) else f"{asked} in {place}")
         return req
     if WEATHER_FOLLOWUP_RE.fullmatch(q) and prior.get("kind") == "weather":
         req.prior = prior
@@ -379,7 +391,7 @@ def _answer(req, prefs, *, explicit, deep, llm):
     if info.get("intent") == "fact" and info.get("facts", {}).get("who") and info["facts"].get("role") not in ("founder", "owner"):
         turn = {"kind": "office", "facts": info["facts"], "sources": info["sources"]}
     elif info["kind"] == "weather":
-        turn = {"kind": "weather", "q": req.query}
+        turn = {"kind": "weather", "q": req.query, "ask": info.get("ask")}
     if turn:
         token = secrets.token_hex(16)
         with _turn_lock:
