@@ -24,6 +24,7 @@ import shutil
 import sys
 import threading
 import time
+import unicodedata
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -255,22 +256,42 @@ def configure(data, encrypt=lambda b: b, decrypt=lambda b: b) -> Broker:
 # ---------------------------------------------------------------------- redaction of what leaves
 
 
-def scrub(text: str) -> str:
-    """Hide card numbers, IBANs, ID numbers, keys and passwords before results go to another app."""
-    if not text:
-        return ""
+_OWN_FIELDS = frozenset({"time", "modified", "page", "app"})  # Capy's own facts, not text it read somewhere
+
+
+def hide_personal(results: list[dict], query: str, names=(), *, protected=True) -> list[dict]:
+    """Swap personal details for labels: the app that asked usually passes results on to a cloud model.
+
+    With Shield off, only card numbers, IBANs, ID numbers, keys, passwords and your Always hide list are covered. A person named in the search stays visible: the app already has that name, and hiding it would hide the answer.
+    """
     import redact
-    spans = sorted(((s, e, kind) for s, e, kind in redact.find(text) if kind != "app name"), reverse=True)
-    for start, end, kind in spans:
-        text = text[:start] + f"[{kind} hidden]" + text[end:]
-    return text
+    import shieldlabels
+    import shieldredaction
+    asked = {word.casefold() for word in re.findall(r"[^\W_]{3,}", query)}
+    labeler = shieldlabels.Labeler(json.dumps(results, ensure_ascii=False), (
+        name for name in names if not asked & {word.casefold() for word in re.findall(r"[^\W_]+", name)}))
+
+    def clean(value, field=None):
+        if isinstance(value, str) and field not in _OWN_FIELDS:
+            value = unicodedata.normalize("NFC", value)
+            if protected:
+                return shieldredaction.hide(value, labeler, app_name=False)[0]
+            secrets_found = [span for span in redact.find(value) if span[2] != "app name"]
+            return labeler.mask(value, secrets_found + shieldlabels.always_hide_spans(value))[0]
+        if isinstance(value, list):
+            return [clean(item) for item in value]
+        if isinstance(value, dict):
+            return {key: clean(item, key) for key, item in value.items()}
+        return value
+    return clean(results)
 
 
 # ---------------------------------------------------------------------- the local HTTP endpoint
 
 
 def handle(handler, method, ctx):
-    """/shield/mcp/v1/* on Capy's local service. ctx: show_prompt(), grant_id(), run(tool, args, grant), stop."""
+    """/shield/mcp/v1/* on Capy's local service. ctx: show_prompt(), grant_id(), run(tool, args, grant), protected(),
+    known_names(), stop."""
     broker = BROKER
 
     def fail(code, message):
@@ -330,6 +351,8 @@ def handle(handler, method, ctx):
         return fail(423, "Capy locked before the search ran. Nothing was shared.")
     try:
         results = ctx["run"](tool, args, grant)
+        protected = ctx["protected"]()
+        results = hide_personal(results, args["query"], ctx["known_names"]() if protected else (), protected=protected)
     except PermissionError:
         broker.record(client, tool, args, "locked")
         return fail(423, "Capy locked during the search. Nothing was shared.")
@@ -339,10 +362,6 @@ def handle(handler, method, ctx):
     if ctx["grant_id"]() != grant:
         broker.record(client, tool, args, "locked")
         return fail(423, "Capy locked during the search. Nothing was shared.")
-    for row in results:
-        for key in ("title", "text", "label", "name"):
-            if isinstance(row.get(key), str):
-                row[key] = scrub(row[key])
     broker.record(client, tool, args, "allowed", len(results))
     return handler._json({"tool": tool, "results": results})
 

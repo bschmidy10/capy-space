@@ -83,14 +83,15 @@ const cfg = {browser: browserPath, assets:["i18n.js", "shieldimage.js", "capyshi
           protection, providers: ["alpha", "beta"].map(id => ({id, label: id, model: "m1",
             models: [{id: "m1", images: true}, {id: "m2", images: true}, {id: "text-only", images: false}]})),
           library: [{id: "agenda", label: "Agenda", request: "fixture preset"}]};
-        if (action === "custom-redact") return {text: "Synthetic [redacted]", count: 1, method: "rules",
+        if (action === "custom-redact") return {text: "Synthetic [NAME_1]", count: 1, method: "rules", replaced: {"[NAME_1]": "Mira <b>Vale</b>"},
           notice: body.smart ? "On-device review unavailable. Local rules applied." : ""};
         if (action === "preview") return {endpoint:"https://destination.invalid/fixed", provider:"Fixture provider",
           model:"m1", token:"fixed-token", body:'{"input":"fixture preset"}', expires_in:90};
         if (action === "discard") return {discarded: true};
+        if (action === "always-hide") return {terms: f.terms = body.terms || ["Project Heron"]};
         if (action === "confirm") {
           if (f.failSend) throw Error("Synthetic transport failure.");
-          return {text: "<img src=x> synthetic reply"};
+          return {text: f.reply || "<img src=x> synthetic reply"};
         }
         if (action !== "custom-preview") throw Error("unexpected action");
         const content = [{type: "text", text: f.outgoing}];
@@ -119,7 +120,8 @@ const cfg = {browser: browserPath, assets:["i18n.js", "shieldimage.js", "capyshi
         f.token = "fixture-token-" + ++f.next;
         return {body: f.wire, token: f.omitToken ? null : f.token, expires_in: f.omitToken ? 0 : f.ttl,
           image_verification: body.image ? f.verification : undefined, send_allowed: f.sendAllowed, provider: "Fixture provider", model: "Returned model",
-          endpoint: "https://destination.invalid/review", image_notice: f.notice, face_count: 2};
+          endpoint: "https://destination.invalid/review", image_notice: f.notice, face_count: 2,
+          held: f.held, replaced: {"[EMAIL_1]": "mira@example.invalid"}};
       };
       await showCapyShield(f.source, f.original);
     });
@@ -389,7 +391,10 @@ const cfg = {browser: browserPath, assets:["i18n.js", "shieldimage.js", "capyshi
     await q("include-image").uncheck();
     await q("model").selectOption("m1");
     await q("prepare").click();
-    assert.equal(await q("text").inputValue(), "Synthetic [redacted]");
+    assert.equal(await q("text").inputValue(), "Synthetic [NAME_1]");
+    await q("labels").locator("summary").click();
+    assert.equal(await q("label-list").innerText(), "[NAME_1]\nMira <b>Vale</b>");
+    assert.equal(await q("copy").isVisible(), true);
     assert.match(await q("prep-status").textContent(), /On-device review unavailable/);
     assert.deepEqual((await calls("custom-redact")).at(-1), {
       text:"Synthetic private address person@example.invalid", smart:true});
@@ -515,7 +520,7 @@ const cfg = {browser: browserPath, assets:["i18n.js", "shieldimage.js", "capyshi
     await notifyHeader(protectedMode);
     assert.equal(await q("review").isVisible(), false);
     assert.deepEqual((await calls("discard")).at(-1), {token:staleToken});
-    assert.match(await policy.textContent(), /public request library/);
+    assert.match(await policy.textContent(), /swapped for labels/);
     assert.equal(await q("text").inputValue(), "Keep this edited copy");
 
     await page.evaluate(() => { fixture.omitToken = true; fixture.sendAllowed = false; });
@@ -535,9 +540,16 @@ const cfg = {browser: browserPath, assets:["i18n.js", "shieldimage.js", "capyshi
     assert.equal(await page.locator("#shield-confirm").isEnabled(), true);
     assert.deepEqual((await calls("preview")).at(-1), {provider:"alpha", request:"agenda"});
 
-    // Snapshot permission alone cannot override protected, unhealthy, or missing status.
-    await page.evaluate(() => { fixture.omitToken = false; fixture.sendAllowed = true; });
-    for (const flags of [protectedMode, {enabled:false, healthy:false}, {}, null]) {
+    // Shield explains why it kept a request.
+    for (const [held, reason] of [["image", /Pictures stay/], ["destination", /listed cloud providers/], ["text", /check for names/]]) {
+      await page.evaluate(value => { fixture.held = value; }, held);
+      await call("preview");
+      assert.match(await q("permission").textContent(), reason);
+      assert.equal(await q("confirm").isDisabled(), true);
+    }
+    // Snapshot permission alone cannot override unhealthy or missing status.
+    await page.evaluate(() => { fixture.held = ""; fixture.omitToken = false; fixture.sendAllowed = true; });
+    for (const flags of [{enabled:false, healthy:false}, {}, null]) {
       await notifyHeader(flags);
       await call("preview");
       assert.equal(await q("review").isVisible(), true);
@@ -581,14 +593,33 @@ const cfg = {browser: browserPath, assets:["i18n.js", "shieldimage.js", "capyshi
     await notifyHeader(protectedMode);
     await page.evaluate(async () => { fixture.release(); await new Promise(resolve => setTimeout(resolve, 0)); });
     assert.deepEqual(await page.evaluate(() => fixture.headerUpdates.at(-1)), protectedMode);
-    await call("preview"); assert.equal(await q("confirm").isDisabled(), true);
+
+    // With Shield on, a checked question can be sent. Its labels turn back into the real words in the reply only.
+    await call("prepare"); await call("preview");
+    assert.equal(await q("confirm").isEnabled(), true);
+    assert.equal(await q("open-library").isVisible(), false);
+    await page.evaluate(() => { fixture.reply = "Dear [NAME_1], use [EMAIL_1] or [NAME_9]."; });
+    await call("confirm");
+    assert.deepEqual((await calls("confirm")).at(-1), {token:await page.evaluate(() => fixture.token)});
+    assert.equal(await q("answer").textContent(), "Dear Mira <b>Vale</b>, use mira@example.invalid or [NAME_9].");
+
+    // Saving the Always hide list retires a copy prepared without it.
+    await page.locator("#shield-hide > summary").click();
+    await page.waitForFunction(() => document.querySelector("#shield-hide-terms").value === "Project Heron");
+    await page.locator("#shield-hide-terms").fill("Project Heron\nMira Vale");
+    await page.locator("#shield-hide-save").click();
+    await page.waitForFunction(() => document.querySelector("#shield-hide-status").textContent === "List saved.");
+    assert.deepEqual(await page.evaluate(() => fixture.terms), ["Project Heron", "Mira Vale"]);
+    assert.equal(await q("text").inputValue(), "");
+    assert.equal(await q("labels").isVisible(), false);
+    await page.locator("#shield-text").fill("Another synthetic question"); await call("prepare");
     await page.evaluate(() => { fixture.failStatus = true; window.dispatchEvent(new Event("focus")); });
     await page.waitForFunction(() => fixture.headerUpdates.at(-1)?.healthy === false);
     assert.match(await policy.textContent(), /unavailable/);
     await call("preview"); await call("confirm");
     assert.equal(await q("review").isVisible(), true);
     assert.equal(await q("confirm").isDisabled(), true);
-    assert.equal((await calls("confirm")).length, 2);
+    assert.equal((await calls("confirm")).length, 3);
     assert.deepEqual(network, []);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }

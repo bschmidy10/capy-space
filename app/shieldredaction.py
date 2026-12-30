@@ -2,11 +2,14 @@
 import base64
 import binascii
 from bisect import bisect_left, bisect_right
+from collections import deque
+import hashlib
 from io import BytesIO
 import ipaddress
 import json
 import re
 import threading
+import unicodedata
 from urllib.parse import urlsplit
 
 from PIL import Image, ImageDraw
@@ -14,6 +17,7 @@ from PIL import Image, ImageDraw
 import nativeshield
 import redact
 import shieldimage
+import shieldlabels
 
 
 MAX_TEXT = 12000
@@ -36,6 +40,7 @@ _QUESTION = (
     "substrings that should be hidden before sharing this passage externally, such as people's full names, "
     "street addresses, personal identifiers, client names and confidential project identifiers. "
     "Copy identifying phrases character-for-character. Preserve the user's task and technical terms. "
+    "Labels in brackets such as [NAME_1] are already hidden; leave them out. "
     "Use [] when there is nothing additional to hide. Do not give an answer or rewrite the passage.\nPassage: "
 )
 
@@ -185,9 +190,14 @@ def _mask(text, spans):
     return {"text": "".join(parts) + text[pos:], "count": len(merged)}
 
 
-def sanitize_text(text):
+def _plain(text):
     if not isinstance(text, str) or len(text) > MAX_TEXT or _INVALID_TEXT.search(text) or _DATA.search(text):
         raise ValueError("Use plain text up to 12,000 characters. Add images through the image editor.")
+    return text
+
+
+def sanitize_text(text):
+    _plain(text)
     complete = nativeshield.typed_text_redactor(complete=True)
     if complete is not None:
         return complete(text, ())
@@ -199,7 +209,7 @@ def sanitize_text(text):
     return _mask(text, spans)
 
 
-def _literals(raw, passage):
+def _phrases(raw):
     if not isinstance(raw, str) or len(raw) > 16000:
         raise ValueError
     raw = raw.strip()
@@ -210,9 +220,28 @@ def _literals(raw, passage):
     if not isinstance(values, list) or len(values) > 100:
         raise ValueError
     for val in values:
-        if not isinstance(val, str) or not val.strip() or len(val) > 512 or val not in passage:
+        if not isinstance(val, str) or not val.strip() or len(val) > 512:
             raise ValueError
+    return values
+
+
+def _literals(raw, passage):
+    values = _phrases(raw)
+    if any(val not in passage for val in values):
+        raise ValueError
     return {val for val in values if _MARK not in val}
+
+
+def _grounded(raw, passage, text):
+    """Spans of the phrases a small model listed, allowing for its changes to case and line breaks. A phrase that
+    isn't in the passage at all may be a reworded private detail, so the scan doesn't count as finished."""
+    for phrase in set(_phrases(raw)):
+        words = r"\s+".join(map(re.escape, phrase.split()))
+        loose = re.compile((r"(?<!\w)" if phrase.strip()[0].isalnum() else "") + words
+                           + (r"(?!\w)" if phrase.strip()[-1].isalnum() else ""), re.I)
+        if not loose.search(passage):
+            raise ValueError
+        yield from (m.span() for m in loose.finditer(text))
 
 
 def _passages(text):
@@ -223,41 +252,75 @@ def _passages(text):
             break
 
 
+def hide(text, labeler, *, app_name=True):
+    """Everything the rules, the people Capy knows and your Always hide list find: (labelled text, count)."""
+    spans = [span for span in redact.find(text) if app_name or span[2] != "app name"]
+    spans.extend(_patterns(text))
+    spans.extend(labeler.name_spans(text))
+    spans.extend(shieldlabels.always_hide_spans(text))
+    return labeler.mask(text, spans)
+
+
+_reviewed: deque[bytes] = deque(maxlen=32)  # digests of labelled text the on-device model already finished checking
+
+
+def _model_spans(text, ctx):
+    """(spans the on-device model wants hidden, "") or (what it found before failing, why it didn't finish)."""
+    if not _SMART_SLOT.acquire(blocking=False):
+        return [], "The local model is busy. Only the rule-based scan was applied."
+    spans, notice = [], ""
+    try:
+        for passage in _passages(text):
+            if not ctx["unlocked"]():
+                raise PermissionError("Unlock Capy to review this question.")
+            reply = ctx["local_llm"](_QUESTION + json.dumps(passage, ensure_ascii=False))
+            spans.extend(_grounded(reply, passage, text))
+    except PermissionError:
+        if not ctx["unlocked"]():
+            raise
+        notice = "The verified local model is unavailable. Review the rule-based redactions."
+    except (ValueError, OSError, RuntimeError, KeyError, TypeError, IndexError, RecursionError):
+        notice = "The local model could not finish its scan. Review the redactions before sending."
+    finally:
+        _SMART_SLOT.release()
+    if not ctx["unlocked"]():
+        raise PermissionError("Unlock Capy to review this question.")
+    return spans, notice
+
+
+def prepare_text(text, ctx, *, smart=True):
+    """Label the personal details in a question for a cloud model.
+
+    "checked" is True only when the on-device model finished reading exactly this text and the rules find nothing
+    left in it. Shield requires that before anything you wrote can be sent.
+    """
+    text = unicodedata.normalize("NFC", _plain(text))
+    names = ctx.get("known_names")
+    labeler = shieldlabels.Labeler(text, names() if names else ())
+    text, count = hide(text, labeler)
+    notice, checked = "", not text.strip()
+    if smart and text.strip():
+        digest = hashlib.sha256(text.encode()).digest()
+        checked = digest in _reviewed
+        if not checked:
+            spans, notice = _model_spans(text, ctx)
+            text, more = labeler.mask(text, spans)
+            count += more
+            checked = not notice and hide(text, labeler)[1] == 0
+            if checked:
+                _reviewed.append(hashlib.sha256(text.encode()).digest())
+    return {"text": text, "count": count, "notice": notice, "checked": checked, "replaced": labeler.replaced}
+
+
 def draft(body, ctx):
     if not isinstance(body, dict) or "text" not in body or set(body) - {"text", "smart"}:
         raise ValueError("Provide the text for local redaction.")
     smart = body.get("smart", True)
     if type(smart) is not bool:
         raise ValueError("Choose quick or model-assisted redaction.")
-    out = sanitize_text(body["text"])
-    out.update(method="rules", notice="")
-    if not smart or not out["text"].strip():
-        return out
-    if not _SMART_SLOT.acquire(blocking=False):
-        out["notice"] = "The local model is busy. Only the rule-based scan was applied."
-        return out
-    spans = []
-    try:
-        for passage in _passages(out["text"]):
-            if not ctx["unlocked"]():
-                raise PermissionError("Unlock Capy to review this question.")
-            reply = ctx["local_llm"](_QUESTION + json.dumps(passage, ensure_ascii=False))
-            for phrase in _literals(reply, passage):
-                spans.extend(m.span() for m in re.finditer(re.escape(phrase), out["text"]))
-        out["method"] = "rules+local-model"
-    except PermissionError:
-        if not ctx["unlocked"]():
-            raise
-        out["notice"] = "The verified local model is unavailable. Review the rule-based redactions."
-    except (ValueError, OSError, RuntimeError, KeyError, TypeError, IndexError, RecursionError):
-        out["notice"] = "The local model could not finish its scan. Review the redactions before sending."
-    finally:
-        _SMART_SLOT.release()
-    if not ctx["unlocked"]():
-        raise PermissionError("Unlock Capy to review this question.")
-    masked = _mask(out["text"], set(spans))
-    out["text"] = masked["text"]
-    out["count"] += masked["count"]
+    out = prepare_text(body["text"], ctx, smart=smart)
+    out["method"] = "rules+local-model" if smart and out.pop("checked") and out["text"].strip() else "rules"
+    out.pop("checked", None)
     return out
 
 
@@ -299,6 +362,7 @@ def _mask_document(image, lines, local_llm, unlocked):
     spans = [(a,b) for a,b,kind in redact.find(passage)
              if kind != "password" or a not in version_headings]
     spans.extend(_patterns(passage))
+    spans.extend(span[:2] for span in shieldlabels.always_hide_spans(passage))
     for start,end in spans:
         paint(start,end)
     sample = _mask(passage, spans)["text"][:2200]

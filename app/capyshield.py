@@ -1,4 +1,4 @@
-"""Preview and confirm fixed provider requests from library questions or reviewed drafts."""
+"""Preview and confirm fixed provider requests from library questions or your own questions with personal details labelled."""
 from __future__ import annotations
 
 import http.client
@@ -161,6 +161,7 @@ class Preview:
     model: Model
     payload: bytes = field(repr=False)
     expires: float
+    reviewed: bool = False  # your own question, with its personal details labelled and checked on this computer
 
     @property
     def fixed_hosted(self):
@@ -215,8 +216,8 @@ def _authorize_send(item, ctx):
     current = _policy_stamp(ctx)
     if not current.healthy or current != item.policy or item.expires <= time.monotonic():
         raise ValueError(_INVALID)
-    if current.enabled and not item.fixed_hosted:
-        raise PermissionError("Protection allows only fixed public requests to listed cloud providers.")
+    if current.enabled and not (item.fixed_hosted or item.reviewed):
+        raise PermissionError("With Shield on, only checked questions and public requests can go to a listed cloud provider.")
 
 
 def check_fields(body, required=(), optional=()):
@@ -392,18 +393,20 @@ def _store_preview(item):
     return token
 
 
-def _custom_draft(body, ctx, model):
+def _custom_draft(body, ctx, model, protected):
     import shieldredaction
 
     has_image = "image" in body
     if has_image and not model.images:
         raise ValueError("This model accepts text only. Remove the image and preview the text again.")
-    prompt = shieldredaction.sanitize_text(body["text"])["text"]
+    text = shieldredaction.prepare_text(body["text"], ctx, smart=protected and not has_image)
+    prompt = text["text"]
+    metadata = {"replaced": text["replaced"], "text_checked": text["checked"], "text_notice": text["notice"]}
     if has_image and not prompt.strip():
         prompt = _IMAGE_QUESTION
     prompt = _text(prompt)
     if not has_image:
-        return prompt, None, {}
+        return prompt, None, metadata
 
     prepared = shieldredaction.prepare_image(body["image"], ctx["ocr_lines"],
                                             local_llm=ctx.get("local_llm"), unlocked=ctx.get("unlocked"))
@@ -412,7 +415,7 @@ def _custom_draft(body, ctx, model):
         raise ValueError("Grok requires at least 8 pixels per side and 512 pixels total. "
                          "Choose a larger image or preview text only.")
     notice = " ".join(filter(None, (prepared["notice"], _IMAGE_REVIEW)))
-    return prompt, prepared["png_b64"], {"image_notice": notice, "face_count": prepared["face_count"],
+    return prompt, prepared["png_b64"], {**metadata, "image_notice": notice, "face_count": prepared["face_count"],
                                         "image_verification": prepared["verification"]}
 
 
@@ -429,7 +432,7 @@ def _preview(body, ctx, kind):
     grant = _grant_id(ctx)
     image, metadata = None, {}
     if kind == "custom":
-        prompt, image, metadata = _custom_draft(body, ctx, model)
+        prompt, image, metadata = _custom_draft(body, ctx, model, policy.enabled)
     else:
         if grant == b"protection-disabled":
             raise PermissionError("Unlock Capy to send a public provider request.")
@@ -448,13 +451,20 @@ def _preview(body, ctx, kind):
               "body": wire.decode("utf-8"), **metadata}
     if kind == "custom":
         image_checked = image is None or metadata.get("image_verification") == "checked"
-        send_allowed = image_checked and policy == current and current.healthy and not current.enabled
-        result["send_allowed"] = send_allowed
+        # With Shield on, a question goes out only once the rules and the on-device model have cleared it. Pictures
+        # and self-hosted servers (which may forward a request) stay local previews.
+        held = ""
+        if current.enabled:
+            held = ("destination" if body["provider"] not in _HOSTED else "image" if image is not None
+                    else "" if metadata["text_checked"] else "text")
+        send_allowed = image_checked and policy == current and current.healthy and not held
+        result.update(send_allowed=send_allowed, held=held)
         if not send_allowed:
             return {**result, "token": None, "expires_in": 0, "confirmable": False}
     if not current.healthy or policy != current:
         raise ValueError(_INVALID)
-    item = Preview(ctx["data"], grant, kind, policy, body["provider"], model, wire, time.monotonic() + _TTL)
+    item = Preview(ctx["data"], grant, kind, policy, body["provider"], model, wire, time.monotonic() + _TTL,
+                   reviewed=kind == "custom" and policy.enabled)
     return {**result, "token": _store_preview(item), "expires_in": _TTL, "confirmable": True}
 
 
@@ -552,7 +562,7 @@ def _send(item, ctx):
     try:
         conn = _connection(endpoint)
         conn.set_debuglevel(0)
-        guard = (shieldpolicy.approved_provider(conn, check) if item.fixed_hosted
+        guard = (shieldpolicy.approved_provider(conn, check) if item.fixed_hosted or item.reviewed
                  else shieldpolicy.unprotected_operation(check=check))
         with guard:
             conn.connect()
@@ -599,6 +609,10 @@ def dispatch(action, body, ctx):
     if action == "suggest":
         check_fields(body, ("text",))
         return _suggest(_text(body["text"]), ctx)
+    if action == "always-hide":
+        import shieldlabels
+        check_fields(body, (), ("terms",))
+        return {"terms": shieldlabels.save_always_hide(body["terms"]) if "terms" in body else shieldlabels.always_hide()}
     if action == "custom-preview":
         check_fields(body, ("provider", "text"), ("model", "image"))
         return _preview(body, ctx, "custom")
