@@ -19,7 +19,7 @@ const INVALID_PARAMETER: u32 = 87;
 const GEN_FAILURE: u32 = 31;
 
 /// Returns a Windows error code, or zero on success. Profile 1 is history, 2 is
-/// memory/SIM. Operation 0 decrypts and 1 encrypts. Input data is never retained.
+/// memory. Operation 0 decrypts and 1 encrypts. Input data is never retained.
 ///
 /// # Safety
 /// The caller supplies a writable, zero-initialized output descriptor and a valid

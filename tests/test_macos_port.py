@@ -1026,14 +1026,13 @@ import briefing
 import capymem
 import powermodes
 import settings_agent
-import sim
 import websearch
 
 root = Path(os.environ["MYRECALL_ROOT"])
 assert capymem.PATH == root / "data/capy_memory.dat"
 assert briefing.STATE == root / "data/nudges.json"
 assert powermodes.STATE == root / "data/power_modes.json"
-assert settings_agent.ROOT == sim.ROOT == websearch.ROOT == root
+assert settings_agent.ROOT == websearch.ROOT == root
 """
             result = subprocess.run([sys.executable, "-B", "-c", probe], cwd=APP, env=env,
                                     capture_output=True, text=True, timeout=30)

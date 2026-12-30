@@ -20,7 +20,7 @@ SAMPLE = b"Capy DPAPI fixture\0\xff"
 def dpapi_definitions(profile, helpers=()):
     # Compile the production definitions by name. Importing the whole server would
     # initialize unrelated facilities and point module globals at an installed profile.
-    path = APP / {"history":"myrecall.py", "memory":"capymem.py", "sim":"sim.py"}[profile]
+    path = APP / {"history":"myrecall.py", "memory":"capymem.py"}[profile]
     selected = []
     for node in ast.parse(path.read_text(encoding="utf-8-sig")).body:
         if isinstance(node, (ast.ClassDef, ast.FunctionDef)) and node.name in ("_BLOB", "_dpapi", "_python_dpapi", "encrypt", "decrypt", *helpers):
@@ -185,7 +185,7 @@ def bridge_test(path):
     with patch.object(native, "_installed", return_value=None):
         assert native.try_dpapi(SAMPLE, True) is None
         assert entry["decrypt"](entry["encrypt"](SAMPLE)) == SAMPLE
-    for name in ("memory", "sim"):
+    for name in ("memory",):
         entry = dpapi_definitions(name)
         python = entry["_python_dpapi"]
         with patch.object(native, "_installed", return_value=dll), patch.dict(entry, _python_dpapi=forbid_fallback):
@@ -202,7 +202,7 @@ def bridge_test(path):
             assert entry["_dpapi"](entry["_dpapi"](SAMPLE, True), False) == SAMPLE
     with tempfile.TemporaryDirectory(prefix="capy-native-profiles-") as folder:
         check_profile_files(Path(folder), dll, native)
-    return b"Python/DLL history, memory and SIM parity, persisted files, release and concurrency passed\n"
+    return b"Python/DLL history and memory parity, persisted files, release and concurrency passed\n"
 
 
 def check_profile_files(root, dll, native):
@@ -213,31 +213,19 @@ def check_profile_files(root, dll, native):
     from unittest.mock import patch
 
     sample = {"items": [{"text": "generated fixture"}], "profile": {}}
-    for profile in ("memory", "sim"):
-        memory = profile == "memory"
-        scope = dpapi_definitions(profile, ("load", "save") if memory else ("_read", "_write"))
-        path = root / ("memory.dat" if memory else "transfer_receipts.json")
-        scope.update(base64=base64, os=os, copy=copy, json=json, _lock=threading.RLock(),
-                     _cache={}, DIR=root, PATH=path, SECURE={path.name})
+    scope = dpapi_definitions("memory", ("load", "save"))
+    path = root / "memory.dat"
+    scope.update(base64=base64, os=os, copy=copy, json=json, _lock=threading.RLock(), _cache={}, PATH=path)
 
-        def read():
-            scope["_cache"].clear()
-            return scope["load"]() if memory else scope["_read"](path, {}, strict=True)
-
-        def write():
-            if memory:
-                scope["save"](sample)
-            else:
-                scope["_write"](path, sample)
-
-        # Preserve each helper's existing JSON/base64 envelope and strict SIM receipt read.
-        for writer, reader in ((dll, None), (None, dll)):
-            with patch.object(native, "_installed", return_value=writer):
-                write()
-            sealed = base64.b64decode(path.read_bytes(), validate=True)
-            assert json.loads(scope["_python_dpapi"](sealed, False)) == sample
-            with patch.object(native, "_installed", return_value=reader):
-                assert read() == sample
+    # Preserve the helper's existing JSON/base64 envelope.
+    for writer, reader in ((dll, None), (None, dll)):
+        with patch.object(native, "_installed", return_value=writer):
+            scope["save"](sample)
+        sealed = base64.b64decode(path.read_bytes(), validate=True)
+        assert json.loads(scope["_python_dpapi"](sealed, False)) == sample
+        scope["_cache"].clear()
+        with patch.object(native, "_installed", return_value=reader):
+            assert scope["load"]() == sample
 
 
 def main(mode):

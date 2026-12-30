@@ -222,8 +222,6 @@ async function doChat(msg) {
         paint();
       } else if (ev.note) {
         msg.note = ev.note;
-      } else if (ev.trace) {
-        msg.trace = ev.trace;
       } else if (ev.screen) {  // 👀 Capy read the window you were using
         msg.screen = ev.screen;
         const asked = hub.chat[hub.chat.indexOf(msg) - 1];

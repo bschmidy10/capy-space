@@ -127,7 +127,7 @@ async function exercise(page) {
     };
     window._fetch = async (path, options) => {
       if (path.startsWith("/api/device-checks/")) deviceRequests.push(path);
-      if (options.method || !["/api/memory","/api/sim/status"].includes(path)) throw Error(path);
+      if (options.method || path !== "/api/memory") throw Error(path);
       reads.push(path);
       return new Response(null, {status:423});
     };
@@ -209,7 +209,7 @@ async function exercise(page) {
     assert.deepEqual(await page.evaluate(() => writes.at(-1)), {action:"options", mac_window_drag_snap:false});
     assert.equal(await page.evaluate(() => hostMessages.at(-1)), "reload-shortcuts");
     assert.equal(await drag.isChecked(), false);
-    for (const id of ["prefs-power", "pref-voice_name", "pref-sim_proposer", "psave"])
+    for (const id of ["prefs-power", "pref-voice_name", "psave"])
       assert.equal(await get(id).count(), 0, id);
     assert.doesNotMatch(await get("preferences").textContent(), /Copilot key|Windows Hello|Kokoro|Gemma|Inkling/);
     assert.deepEqual(errors, []);
@@ -425,11 +425,10 @@ async function exercise(page) {
     await toggle("selfcheck"); await get("scrun").waitFor();
     assert.deepEqual(await reads(), ["/api/prefs/all","/api/hub/prefs","/api/health",
       "/api/selfcheck","/api/prefs/all"]);
-    await toggle("sim"); await get("simunlock").waitFor();
     await select("answers"); await toggle("memory"); await get("memunlock").waitFor();
     await select("privacy"); await toggle("backup"); await get("bkgo").waitFor();
     await select("features"); await toggle("power"); await get("pwapply").waitFor();
-    assert.deepEqual((await reads()).slice(5), ["/api/sim/status","/api/memory",
+    assert.deepEqual((await reads()).slice(5), ["/api/memory",
       "/api/backup/status","/api/power"]);
   } else {
     const groups = page.locator("#prefSections > button");

@@ -105,7 +105,7 @@ Capy downloads (the disk was too full for both).
 **Media setup… › Download deep think** (or `install-mac.sh --deep-model-only`) installs Inkling 2 Mini as Unsloth's
 UD-Q4_K_XL GGUF (17.6 GB), its F16 vision projector and its DSpark draft model (about 18.8 GB in all, Apache-2.0,
 pinned to one revision and checked by SHA-256) into `models/inkling2-mini/`, on Apple silicon with 36 GB or more. It
-loads only when asked ("think hard", Deep Think in the agent, the SIM reviewer) and unloads after 15 idle minutes, as
+loads only when asked ("think hard", Deep Think in the agent) and unloads after 15 idle minutes, as
 on Windows. On a Mac every layer of the model and its drafter runs on the GPU through Metal (`-ngl 99`,
 `--n-gpu-layers-draft 99`); Windows keeps the CPU. Macs with less than 48 GB get a 16K context instead of 32K so the
 weights, the cache and the chat model stay inside the memory Metal may use. `llmbackend.DEEP` names the files, so a
@@ -211,14 +211,14 @@ also tests the bundled runtime and packages the disk image.
 
 ## Portable already
 
-Python server and web UI (`myrecall.py` HTTP + `app/web`), web answers (`websearch.py`), SIM (`sim.py`), Capy's memory
+Python server and web UI (`myrecall.py` HTTP + `app/web`), web answers (`websearch.py`), Capy's memory
 logic (`capymem.py`, except encryption), briefing logic, file text extraction and search index, embeddings
 (llama.cpp `llama-server`), Kokoro TTS, Whisper ASR (onnx/ctranslate2).
 
 ## The platform layer (macOS started)
 
 `app/capyplatform.py` defines one interface for the OS services the server needs; `capyplatform.current()` loads
-`app/platform_windows.py` or `app/platform_macos.py`. `myrecall.py`, `capymem.py` and `sim.py` no longer call
+`app/platform_windows.py` or `app/platform_macos.py`. `myrecall.py` and `capymem.py` no longer call
 Win32, DPAPI, Windows OCR or Windows Hello directly.
 
 | Service | Interface | Windows | macOS |
@@ -238,7 +238,7 @@ Done on macOS since: data paths (`osenv`), bundle-id exclusions, private-browsin
 |---|---|---|---|---|---|
 | Screen capture (`myrecall.py`) | DXGI/GDI via mss + window titles | same | ScreenCaptureKit | X11: same; Wayland: xdg portal (asks each session) | MediaProjection (persistent notification) |
 | Screen text (`screenctx.py`, `myrecall.ocr`) | UI Automation TextPattern, Windows OCR | same | Accessibility API (AXUIElement), Vision OCR | AT-SPI, Tesseract/PaddleOCR | AccessibilityService, ML Kit |
-| Encryption at rest (`capymem.py`, `backup.py`, `sim.py`: DPAPI) | DPAPI (entropy `b"MyRecall-v1"`, keep as is) | same | Keychain-wrapped key + AES-GCM | libsecret-wrapped key | Android Keystore |
+| Encryption at rest (`capymem.py`, `backup.py`: DPAPI) | DPAPI (entropy `b"MyRecall-v1"`, keep as is) | same | Keychain-wrapped key + AES-GCM | libsecret-wrapped key | Android Keystore |
 | Unlock (`hello.ps1`, `HelloLock`) | Windows Hello | same | Touch ID (LocalAuthentication) | polkit / password | BiometricPrompt |
 | Overlay window (`overlay/` .NET WinForms + WebView2) | WebView2, DWM cloak, capture exclusion | rebuild for x64 (`-p:Platform=x64`) | Swift + WKWebView menu-bar app (`macos/`) | Tauri / GTK WebKit | the app itself |
 | Tray, hotkeys, Copilot key (`tray.py`, `hubwin.py`, `clicktodo.py`) | Win32 | same | menu-bar app + Carbon hotkey (`macos/`) | AppIndicator, global shortcuts portal | quick-settings tile |

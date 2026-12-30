@@ -20,6 +20,7 @@ import math  # noqa: F401  (the route modules use these through myrecall)
 import os
 import re
 import secrets
+import shutil
 import socket
 import stat
 import sqlite3
@@ -110,7 +111,7 @@ def native_fingerprint(directory):
 
 STARTUP_NATIVE_FILES = native_fingerprint(bin_dir(ROOT))
 # Only execution settings are fingerprinted. Personal preferences and credentials stay outside the release record.
-POLICY_KEYS = ("llm_model", "llm_spec", "sim_auto", "sim_mode", "sim_proposer", "grounding_profiles",
+POLICY_KEYS = ("llm_model", "llm_spec", "grounding_profiles",
                "grounding_ambiguity_profiles", "lock_with_hello", "lock_minutes", "web_auto")
 
 
@@ -171,11 +172,7 @@ DEFAULT_CONFIG = {
     "web_teams": [],                      # followed teams: kept fresh in the background for instant answers
     "web_topics": [],                     # followed news topics
     "web_brave_key": "",                  # optional Brave Search API key (better general web results)
-    "sim_auto": True,                     # self-improvement rounds (SIM) by themselves: plugged in, idle, at most daily
-    "sim_proposer": "hybrid",             # who proposes harness fixes: "hybrid" (Gemma drafts on the NPU, Inkling reviews),
-                                          # "gemma" (fastest) or "inkling" (Inkling alone, slowest)
     "grounding_ambiguity_profiles": [],     # experimental sports interpretation requires an exact observed runtime match
-    "sim_mode": "suggest",                   # "auto" keeps proven fixes; "suggest" waits for your approval
     "capy_memory": True,                  # Capy remembers what you tell it ("remember that…", "my team is…") - encrypted, on this PC
     "capy_learn": True,                   # …and notes durable things you mention in chats (always shown, with Undo)
     "briefing_auto": True,                # first time you open Capy Space in the morning: show the briefing
@@ -1145,6 +1142,16 @@ def vacuum_if_bloated(c: sqlite3.Connection) -> bool:
     return True
 
 
+def expire_question_log(cfg) -> None:
+    """Self-improvement is gone, but data/sim may still hold questions an older version logged. They leave after
+    the same time as the rest of the history."""
+    folder = DATA / "sim"
+    if folder.is_dir():
+        newest = max((p.stat().st_mtime for p in folder.rglob("*") if p.is_file()), default=0)
+        if newest < time.time() - cfg["retention_days"] * 86400:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
 def retention_loop(cfg, stop: threading.Event):
     last_vacuum = 0.0
     with closing(db()) as c:
@@ -1154,6 +1161,7 @@ def retention_loop(cfg, stop: threading.Event):
                 if n:
                     log.info("retention: deleted %d frames", n)
                 clipstore.expire(c, time.time() - cfg["retention_days"] * 86400)
+                expire_question_log(cfg)
                 recentlydeleted.expire(c, FRAMES)  # Recently deleted keeps items for 7 days
                 n = enforce_history_cap(c, cfg)
                 if n:
@@ -1342,10 +1350,8 @@ def _ensure_llm_locked(cfg) -> str | None:
             shieldlocal.model_file(cmd[cmd.index(flag) + 1])
     if not Path(cmd[0]).exists():
         return f"The local LLM at {cfg['llm_url']} is not running ({Path(cmd[0]).name} is not installed)."
-    files = llmbackend.launch_files(cmd)
     started = time.monotonic()
     _llm_proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)
-    _llm_proc.launch_files = files
     wait = 30 if llmbackend.choose(cfg) == "geniex" else 120  # llama.cpp loads the whole GGUF first
     for _ in range(wait):
         time.sleep(1)
@@ -1624,13 +1630,13 @@ def quiet(cfg) -> str | None:
 LOCK = HelloLock()
 # also behind the lock: anything that erases or rewrites your data, and the live meeting transcript
 LOCKED_EXTRA = re.compile(r"^/api/(privacy/(preview|forget|resume)|history/delete_all|delete|clips/clear|clips/\d+/delete|meetings/[0-9a-f]{12}/(delete|rename|renotes|segment|action)|"
-                          r"memory/(add|delete)|sim/(approve|reject|revert|feedback|feedback/remove|run)|meetings/live)$")
+                          r"memory/(add|delete)|meetings/live)$")
 # preferences that weaken privacy: changing them needs Capy Space unlocked (and turning the lock off needs Hello again)
 SENSITIVE_PREFS = ("lock_with_hello", "lock_minutes", "exclude_processes", "exclude_title_keywords", "exclude_sites", "app_history_rules",
                    "exclude_private", "redact_secrets", "retention_days", "web_brave_key", "screen_aware", "clipboard_history", "clipboard_media", "clipboard_images", "clipboard_skip_types", "hub_style", "fileindex", "files_roots", "screenshot_search")
 MASK = "••••••••"
 LOCKED_PATHS = re.compile(r"^/(api/(timeline|today|history/(apps|sites|week)|search|frame/\d+(?:/question)?|ask|files|files/passages|files/answer|files/thumb/\d+|screenshots|screenshots/thumb/\d+|screenshots/open|"
-                          r"backup/create|backup/restore|backup/schedule|files/similar|clips|clips/(manager|clear)|clips/\d+/(action|delete|copy|copy-result|manage-pin|copy-ocr|pin|image)|life/sources|life/answer|rewind|agent/start|recipes(?:/(?:save|run|rename|delete))?|recently-deleted(?:/(?:restore|delete|empty))?|sim/status|memory|memory/clear|"
+                          r"backup/create|backup/restore|backup/schedule|files/similar|clips|clips/(manager|clear)|clips/\d+/(action|delete|copy|copy-result|manage-pin|copy-ocr|pin|image)|life/sources|life/answer|rewind|agent/start|recipes(?:/(?:save|run|rename|delete))?|recently-deleted(?:/(?:restore|delete|empty))?|memory|memory/clear|"
                           r"meetings(/[0-9a-f]{12}(\.md|/ask)?)?)|img/\d+(_t)?)$")
 
 
@@ -1963,7 +1969,7 @@ def life_sources(c, embedder: Embedder, q: str) -> list[dict]:
         if r:
             out.append({"type": "screen", "id": r["id"], "ts": r["ts"], "label": f"{r['app']} · {r['title']}"[:90],
                         "app": (r["app"] or "")[:60], "text": (r["text"] or "")[:900]})
-    for p in files_passages(embedder, q, k=3):
+    for p in files_passages(embedder, q):
         out.append({"type": "file", "id": p["file_id"], "ts": p["mtime"], "page": p.get("page"), "kind": p.get("kind"),
                     "label": p["name"] + (f", page {p['page']}" if p.get("page") else ""), "text": p["text"][:900]})
     for m in [m for m in meetings.search(q, limit=2) if m.get("status") == "done" and m.get("score", 0) > 1]:
@@ -1993,7 +1999,7 @@ def ai_search(embedder: Embedder, tool: str, args: dict, grant_id, grant) -> lis
                      "text": (r["text"] or "")[:900]} for r in (evidence.get(h["id"]) for h in hits) if r]
         if tool == "search_files":
             return [{"name": p["name"], "page": p.get("page"), "modified": _local_time(p.get("mtime")),
-                     "text": p["text"][:1200]} for p in files_passages(embedder, q, k=max(limit, 3))[:limit]]
+                     "text": p["text"][:1200]} for p in files_passages(embedder, q, k=max(limit, 8))[:limit]]
         if tool == "search_meetings":
             out = []
             for m in meetings.search(q, limit=limit * 2):
@@ -2123,10 +2129,7 @@ def ensure_deep() -> str | None:
         cmd = _llmbackend.deep_command(DEEP_DIR, DEEP_PORT, _CFG, total_ram())
         shieldlocal.engine(cmd[0], DEEP_PORT)
         logf = open(DATA / "deepthink.log", "ab")
-        import llmbackend
-        files = llmbackend.launch_files(cmd)
         _deep["proc"] = subprocess.Popen(cmd, stdout=logf, stderr=subprocess.STDOUT, creationflags=0x08000000 | 0x00004000)
-        _deep["proc"].launch_files = files
         for _ in range(240):
             time.sleep(1)
             if _deep["proc"].poll() is not None:
@@ -2568,17 +2571,7 @@ def files_answer_prompt(q: str, passages: list[dict], budget_chars: int = 15000)
             "matter (at most about 150 words, unless the user asks for a full list). If excerpts disagree or are from "
             "different versions or dates, prefer the newest and say so briefly. If the excerpts don't contain the answer, "
             "say plainly that you couldn't find it in their files, in one sentence. "
-            f"Today is {datetime.now():%A %B %d, %Y}.\n" + _learned_rules("files") + "\n" + "\n\n".join(parts))
-
-
-def _learned_rules(kind: str) -> str:
-    """Rules SIM learned for a part of the harness (data\\sim\\harness.json)."""
-    try:
-        import sim
-        rules = [r for r in (sim.harness().get("prompt_rules") or {}).get(kind, []) if isinstance(r, str)]
-    except Exception:
-        return ""
-    return "".join(f"- {r}\n" for r in rules[:12])
+            f"Today is {datetime.now():%A %B %d, %Y}.\n" + "\n" + "\n\n".join(parts))
 
 
 # --------------------------------------------------------------------------- hub: helpers, triggers, chat
@@ -2756,7 +2749,6 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "density": (str, None, None), "text_size": (str, None, None),
     "shield_web": (bool, None, None), "web_auto": (bool, None, None), "web_home_city": (str, None, None), "web_units": (str, None, None),
     "web_teams": (list, None, None), "web_topics": (list, None, None), "web_brave_key": (str, None, None),
-    "sim_auto": (bool, None, None), "sim_proposer": (str, None, None), "sim_mode": (str, None, None),
     "capy_memory": (bool, None, None), "capy_learn": (bool, None, None),
     "briefing_auto": (bool, None, None), "briefing_time": (str, None, None), "recap_evening": (bool, None, None), "recap_time": (str, None, None), "nudges": (bool, None, None), "engine_watch": (bool, None, None),
     "screen_aware": (bool, None, None),
@@ -2770,8 +2762,7 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
 PREF_CHOICES = {"capy_personality": ("partner", "companion", "operator"),
                 "low_power": ("auto", "on", "off"), "meetings_detect": ("ask", "auto", "off"), "captions_source": ("system", "mic"), "theme": ("auto", "dark", "light"),
                 "density": ("comfortable", "compact"), "text_size": ("standard", "large", "larger"),
-                "hub_style": ("overlay", "active", "window"), "web_units": ("us", "metric"), "sim_proposer": ("hybrid", "gemma", "inkling"),
-                "sim_mode": ("auto", "suggest")}
+                "hub_style": ("overlay", "active", "window"), "web_units": ("us", "metric")}
 if not (IS_WINDOWS or sys.platform == "darwin"):  # the companion is pythonw.exe on Windows, the menu-bar app on a Mac
     PREF_CHOICES["hub_style"] = ("overlay", "window")
 
@@ -3428,82 +3419,6 @@ def memory_command(cfg, q: str) -> dict | None:
     reply = (f"Nice to meet you, {c['name']}! I'll remember that." if c.get("name") else "Got it - I'll remember that.") + \
         (" " + "; ".join(extra) + "." if extra else "")
     return {"reply": reply, "saved": {"id": it["id"], "text": it["text"]}}
-
-
-def sim_ctx(cfg, embedder=None) -> dict:
-    """What a SIM round needs. Policy = Gemma on the NPU (fixed). Proposer: Gemma drafts on the NPU, Inkling reviews
-    (hybrid), or either alone. Plus a short-answer judge, the agent planner and Ask-my-files hooks."""
-    import llmbackend
-    import powermodes
-    def power_profile():
-        status = power.status()
-        return {"supply": "AC" if status.get("ac") else "battery", "saver": status.get("saver"),
-                "mode": powermodes.effective_mode(powermodes.load())}
-
-    runtime = llmbackend.runtime_profile(_llm_proc, cfg["llm_url"])
-    runtime.update(llmbackend.sim_identity(_llm_proc))
-    runtime["backend"] = runtime.get("backend") or "unknown"
-    runtime["model"] = runtime.get("model") or "unknown"
-    runtime["power"] = power_profile()
-    runtime["grounding_profiles"] = cfg.get("grounding_profiles", {})
-    runtime["grounding_ambiguity_profiles"] = cfg.get("grounding_ambiguity_profiles", [])
-    def observe(work, reviewing=False):
-        if work:
-            target = runtime.setdefault("reviewer", {}) if reviewing else runtime
-            target.update({k: work[k] for k in ("model", "artifact", "quantization", "backend", "device", "context", "settings") if k in work})
-            target.update(llmbackend.sim_identity(_deep["proc"] if reviewing else _llm_proc))
-            target["backend"] = target.get("backend") or "unknown"
-            target["model"] = target.get("model") or "unknown"
-            target["power"] = power_profile()
-
-    def collect(system, messages, max_tokens, limit=6000):
-        out: list[str] = []
-        observe(stream_chat(cfg, messages, out.append, system=system, limit=limit, max_tokens=max_tokens))
-        return "".join(out).replace("⁣", "")
-
-    def policy(system, question):
-        return collect(system, [{"role": "user", "content": question}], 260, 4000)
-
-    def draft(system, prompt):  # Gemma: fast, on the NPU
-        return collect(system, [{"role": "user", "content": prompt}], 1800, 80000)
-
-    def review(system, prompt):  # Inkling: slower, reasons first (CPU). Hybrid only needs a review -> lighter reasoning
-        out: list[str] = []
-        observe(stream_deep([{"role": "user", "content": prompt}], out.append, system, 80000,
-                            effort="low" if cfg.get("sim_proposer", "hybrid") == "hybrid" else "medium"), reviewing=True)
-        return "".join(out)
-
-    def judge(prompt):
-        return collect("Answer exactly in the requested format, briefly.", [{"role": "user", "content": prompt}], 160, 8000)
-
-    def agent_think(system, messages):
-        return collect(system, messages, 300, 6000)
-
-    def files_answer(q):
-        ps = files_passages(embedder, q) if embedder and not LOCK.locked(cfg) else []
-        if not ps:
-            return "I couldn't find that in your indexed files.", []
-        answer = file_answer(cfg, q, ps)["answer"]
-        return answer, [p["name"] for p in ps]
-
-    def files_sample(n):
-        if LOCK.locked(cfg) or not (DATA / "files.db").exists():
-            return []
-        fc = files_db()
-        try:
-            rows = fc.execute("SELECT f.name, c.text FROM chunks c JOIN files f ON f.id = c.file_id WHERE c.idx >= 0 AND "
-                              "(c.space IS NULL OR c.space != 'image') AND length(c.text) > 400 ORDER BY random() LIMIT ?", (n,)).fetchall()
-            return [(r["name"], r["text"]) for r in rows]
-        finally:
-            fc.close()
-    want = cfg.get("sim_proposer", "hybrid")
-    has_deep = deep_available()
-    mode = want if (want == "gemma" or has_deep) else "gemma"
-    return {"llm": policy, "draft": draft, "review": review if has_deep else None, "mode": mode, "judge": judge,
-            "agent_think": agent_think, "files_answer": files_answer if embedder else None,
-            "files_sample": files_sample if embedder else None, "locked": lambda: LOCK.locked(cfg),
-            "sim_profile": runtime, "power_profile": runtime["power"],
-            "policy": runtime.get("model") or "unknown", "proposer": mode}
 
 
 def llm_once(cfg, prompt: str) -> str:
@@ -4251,13 +4166,6 @@ def main():
         threading.Thread(target=WAKE.run, args=(cfg, stop, on_wake, grant), name="wakeword", daemon=True).start()
     import websearch
     threading.Thread(target=websearch.keep_fresh, args=(lambda: cfg, stop), name="web-fresh", daemon=True).start()
-    try:  # SIM's background rounds are an extra: a missing or broken sim.py must not stop Capy Space from starting
-        import sim
-    except Exception:
-        log.exception("SIM is unavailable; Capy Space runs without self-improvement rounds")
-    else:
-        threading.Thread(target=sim.auto_loop, args=(lambda: cfg, lambda: sim_ctx(cfg, embedder), idle_seconds, lambda: power.status()["ac"], stop),
-                         name="sim-auto", daemon=True).start()
     websearch.EMBED = lambda texts: embedder.embed(texts)  # meaning-based ranking of web passages (local nomic embedder)
     websearch.PREFS = lambda: cfg                          # "my team", "at home" -> your followed teams / home city
     import capymem

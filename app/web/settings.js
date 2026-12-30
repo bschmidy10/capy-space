@@ -723,16 +723,6 @@ function renderMorePrefs(p, shortcuts) {
         <input id="pref-llm_threads" data-pk="llm_threads" type="number" min="0" max="128" value="${p.llm_threads ?? 0}" class="hkrec"></div>
       <p class="muted">${TH("Use 0 for automatic CPU threads. Changes take effect after the Capy service restarts.")}</p>
     </div></details>
-    <details class="pref-sub" id="prefs-sim"><summary>Self-improvement (SIM)</summary>
-    <div class="prefs">
-      ${tog("sim_auto", T("Improve answers by itself"), T("While plugged in and idle, Capy tests changes that could improve its answers."))}
-      ${p.review_model_available !== false ? `<div class="pref"><label for="pref-sim_proposer"><b>${TH("Review method")}</b></label>
-        <select id="pref-sim_proposer" data-pk="sim_proposer" class="hkrec" style="width:230px">${[["hybrid", T("Draft and review")], ["gemma", T("Chat model")], ["inkling", T("Review model")]].map(([v, l]) => `<option value="${v}" ${(p.sim_proposer || "hybrid") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>` : ""}
-      <div class="pref"><div class="pref-copy"><label for="pref-sim_mode"><b>${TH("Keeping fixes")}</b></label><span class="muted" style="flex:1">${TH("Automatic applies fixes that pass quality and privacy checks. Suggest only waits for your approval.")}</span></div>
-        <select id="pref-sim_mode" data-pk="sim_mode" class="hkrec" style="width:230px">${[["auto", "Automatic"], ["suggest", T("Suggest only (I approve)")]].map(([v, l]) => `<option value="${v}" ${(p.sim_mode || "suggest") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-      <div class="pref" style="display:block" id="simbox"><span class="spinner"></span></div>
-    </div>
-    </details>
     </div></section>
     <section id="prefResults" aria-labelledby="prefResultTitle" hidden>
       <div class="pref-results-heading"><h2 id="prefResultTitle">${TH("Search results")}</h2><span role="status"></span></div>
@@ -767,7 +757,7 @@ function renderMorePrefs(p, shortcuts) {
   const loaders = [
     ["prefs-backup", "bkbox", renderBackup], ["prefs-memory", "membox", renderMemory], ["prefs-browser", "browserbox", renderBrowserExtension],
     ["prefs-power", "pwrbox", renderPower], ["prefs-keepawake", "kabox", () => renderKeepAwake()], ["prefs-health", "prefsHealth", renderPrefsHealth],
-    ["prefs-selfcheck", "scbox", renderSelfcheck], ["prefs-sim", "simbox", renderSim],
+    ["prefs-selfcheck", "scbox", renderSelfcheck],
     ["prefs-dashboard", "privacyDash", renderPrivacyDashboard]
   ];
   box.querySelector("#prefPermissions")?.addEventListener("click", () => window.chrome.webview.postMessage("permissions-checkup"));
@@ -1484,67 +1474,6 @@ async function renderBrowserExtension(shown = null) {
     catch { $("#browserkey").select(); }
   });
 }
-
-// ---------------------------------------------------------------- Self-Improvement Memory (Preferences)
-async function renderSim() {
-  const box = $("#simbox"); if (!box) return;
-  let s;
-  const r = await _fetch("/api/sim/status", { headers: { "X-MyRecall": "1" } }).catch(() => null);  // raw fetch: no unlock prompt just for opening Preferences
-  if (!box.isConnected) return;
-  if (r && r.status === 423) {
-    box.innerHTML = `<span class="muted">${TH("The self-improvement record includes your questions, so it's locked.")}</span>
-      <button class="btn" type="button" id="simunlock" style="margin-left:8px">${TH("Unlock to view")}</button>`;
-    $("#simunlock").addEventListener("click", async () => { await requireUnlock().catch(() => {}); renderSim(); });
-    return;
-  }
-  try { s = await r.json(); } catch (e) { box.innerHTML = `<span class="muted">Couldn't load: ${esc(String(e.message || e))}</span>`; return; }
-  const last = s.rounds.filter((r) => r.round).slice(-1)[0];
-  if (!box.isConnected) return;
-  box.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
-      <span>${TH("Harness")} <b>v${s.version}</b> · ${s.rounds.filter((r) => r.round).length} round(s)${last ? ` · last ${esc(last.date)}: evolve ${esc(last.base)}${last.heldout ? `, held-out ${esc(last.heldout)}` : ""}` : ""}
-        · ${s.pending_reports} 👎 waiting · ${s.user_tests} test(s) made from your 👎 · ${esc(s.suite)}</span>
-      <span class="row" style="gap:6px"><button class="btn go" type="button" id="simrun" ${s.running ? "disabled" : ""}>${s.running ? "Running…" : T("Run a round now")}</button>
-        <button class="btn" type="button" id="simrevert" ${s.version ? "" : "disabled"}>${TH("Undo last change")}</button></span></div>
-    ${s.running ? `<div class="muted" style="margin-top:6px"><span class="spinner"></span>${esc(s.phase)}</div>` : ""}
-    ${s.error ? `<div class="muted" style="margin-top:6px;color:var(--rec)">Last round failed: ${esc(s.error)}</div>` : ""}
-    ${s.pending ? `<div class="simpend"><b>${TH("A fix is waiting for your approval")}</b> (round ${s.pending.round}, evolve ${esc(s.pending.base)} → ${esc(s.pending.entry.passed)}, held-out ${esc(s.pending.heldout || "")})
-      <div>${esc(s.pending.entry.what)}</div><code>${esc(JSON.stringify(s.pending.entry.edits))}</code>
-      <div class="row" style="gap:6px;margin-top:6px"><button class="btn go" type="button" id="simapprove">${TH("Approve")}</button><button class="btn" type="button" id="simreject">${TH("Reject")}</button></div></div>` : ""}
-    ${s.reports?.length ? `<details style="margin-top:8px"><summary>${TH("Recent feedback")}</summary>
-      ${s.reports.filter(x => x.source_id || x.id).map(x => `<div class="pref"><span>${esc((x.q || x.note || "Feedback").slice(0, 140))}</span>
-        <button type="button" class="btn" data-drop-report="${esc(x.source_id || x.id)}">${TH("Remove from learning")}</button></div>`).join("")}
-      <span class="muted" role="status" id="reportStatus"></span></details>` : ""}
-    <details style="margin-top:8px" ${s.problems.length ? "open" : ""}><summary class="muted">Memory: ${s.problems.length} problem(s) diagnosed</summary>
-      ${s.problems.map((p) => `<div class="simp"><b>${esc(p.id)}</b> ${esc(p.name)} <span class="muted">(opened round ${p.opened_round})</span>
-        ${p.attempts.map((a) => `<div class="sima">round ${a.round} · ${esc(a.policy)} · ${esc(a.what)}<br>
-          <span class="muted">predicted ${a.predicted.length}: fixed ${esc(a.fixed.join(", ") || "none")}${a.missed.length ? ` · missed ${esc(a.missed.join(", "))}` : ""} · evolve ${a.passed}/${a.total}</span></div>`).join("")}</div>`).join("") || `<div class="muted">${TH("Empty until the first round finds something to fix.")}</div>`}</details>
-    <details style="margin-top:6px"><summary class="muted">${TH("Rounds")}</summary>${s.rounds.slice().reverse().map((r) => `<div class="sima">${esc(r.date)} · ${r.round ? `round ${r.round}: evolve ${esc(r.base || "")} → ` : ""}${esc(r.event || r.selected_what || "no candidate beat the current harness")}
-      ${(r.candidates || []).length ? `<br><span class="muted">${r.candidates.map((c) => `${esc(c.sample || "")} ${esc(c.problem)} = ${esc(String(c.passed))}${c.screen ? ` (${esc(c.screen)})` : ""}${c.gates_ok === false ? " (broke a privacy gate)" : ""}`).join(" · ")}</span>` : ""}</div>`).join("") || `<div class="muted">${TH("None yet.")}</div>`}</details>`;
-  box.querySelectorAll("[data-drop-report]").forEach(b => b.addEventListener("click", async () => {
-    if (!confirm(T("Remove this answer and its feedback from Capy’s learning data?"))) return;
-    b.disabled = true;
-    try {
-      const r = await api("/api/sim/feedback/remove", {trace: b.dataset.dropReport});
-      if (!r.ok) throw Error(r.error || T("The feedback could not be removed."));
-      hub.chat.filter(m => m.trace === b.dataset.dropReport).forEach(m => { m.trace = null; m.fb = null; });
-      await renderSim();
-    } catch (e) {
-      $("#reportStatus").textContent = e.message || String(e);
-      b.disabled = false;
-    }
-  }));
-  const simAction = async (button, path, body, after = renderSim) => {
-    button.disabled = true;
-    try { await api(path, body); after(); }
-    catch (error) { button.disabled = false; showActionError(button, error, T("That didn’t work. Try again.")); }
-  };
-  $("#simapprove")?.addEventListener("click", (e) => simAction(e.currentTarget, "/api/sim/approve", {}));
-  $("#simreject")?.addEventListener("click", (e) => { const note = prompt(T("Why not? (optional - SIM remembers this)")); if (note === null) return; simAction(e.currentTarget, "/api/sim/reject", { note }); });
-  $("#simrun")?.addEventListener("click", (e) => simAction(e.currentTarget, "/api/sim/run", {}, () => setTimeout(renderSim, 800)));
-  $("#simrevert")?.addEventListener("click", (e) => { if (confirm(T("Undo the last harness change? (Its record stays in the memory.)"))) simAction(e.currentTarget, "/api/sim/revert", {}); });
-  if (s.running) setTimeout(() => { if (document.body.contains(box)) renderSim(); }, 3000);
-}
-
 
 // Per-app and per-website rules as rows (name, days kept, optional check interval).
 // The hidden textarea stays the saved value, "Name | seconds | days", with blank seconds for the usual interval.

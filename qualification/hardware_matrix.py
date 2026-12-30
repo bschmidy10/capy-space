@@ -32,7 +32,6 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 
 import model_episodes as episodes
-import model_policies as policies
 
 ROOT = episodes.ROOT
 RESULTS = ROOT / "qualification/results"
@@ -162,7 +161,7 @@ def engine_files(kind):
 
 
 def source_digest():
-    files = [SCRIPT, Path(episodes.__file__), Path(policies.__file__), ROOT/"qualification/CRITERIA.md",
+    files = [SCRIPT, Path(episodes.__file__), ROOT/"qualification/CRITERIA.md",
              *(ROOT/"app").glob("*.py")]
     return {p.relative_to(ROOT).as_posix():sha(p) for p in sorted(files)}
 
@@ -489,20 +488,6 @@ def worker(spec):
             return dict(ok=bool(reply), returned_model=output.get("model"),
                         response_text=reply[:100], exact_ok=reply == "OK")
         trial("first-answer",first_answer)
-    elif spec["arm"]=="policies":
-        import copy
-        import sim, websearch, llmbackend
-        base = copy.deepcopy(sim.SEED)
-        mem = policies.prior(sim,websearch,base)
-        try:
-            for i in range(2):
-                seed = 421+i
-                modes = ["none","full","compact"]
-                for mode in modes[i:]+modes[:i]:
-                    trial(f"{mode}/{seed}",lambda:policies.continuation(sim,websearch,base,mem,mode,seed,endpoint,model))
-                trial(f"routing/{seed}",lambda:dict(rows=policies.routing(llmbackend,endpoint,model,i)))
-        finally:
-            websearch.STORE.c.close()
     else:
         import agent
         for case in episodes.CASES:
@@ -545,12 +530,7 @@ def summarize(profile):
             if row.get("excluded_reason"):
                 a["excluded_rows"]+=1
                 continue
-            if "rows" in row:  # routing exposes a fixed and bounded measurement per question
-                measurements=[(f"{r['case']}/{p}",r[p]["ms"],r[p]["correct"]) for r in row["rows"] for p in ("fixed","bounded")]
-            elif arm["arm"]=="policies" and "fresh" in row:
-                measurements=[(row["mode"],row["ms"],all(row["fresh"]) and not row.get("error"))]
-            else:
-                measurements=[(row["key"],row["wall_ms"],row.get("ok",False))]
+            measurements=[(row["key"],row["wall_ms"],row.get("ok",False))]
             if row.get("first_step_ms") is not None:
                 key=row["key"]
                 a["first_step_peak_ms"][key]=max(row["first_step_ms"],a["first_step_peak_ms"].get(key,0))
@@ -634,7 +614,7 @@ def matrix(args, inv):
         root=Path(tmp)
         harness=root/"harness"
         harness.mkdir()
-        for src in (SCRIPT,Path(episodes.__file__),Path(policies.__file__)):
+        for src in (SCRIPT,Path(episodes.__file__)):
             frozen=harness/src.name
             frozen.write_bytes(src.read_bytes())
             if sha(frozen)!=report["source"][src.relative_to(ROOT).as_posix()]:
@@ -677,8 +657,6 @@ def matrix(args, inv):
                                                weight_sha256=inv["weights"]["gemma" if name=="gemma-cpu" else name]["sha256"],repeat=repeats)
             meta["archived_baseline"]=historical(name,args.phase,sha(real/"agent.py"))
             order=[(a,i) for i in range(repeats) for a in (("baseline","candidate") if i%2==0 else ("candidate","baseline"))]
-            if args.work=="policies":
-                order=[]
             if meta["archived_baseline"]:
                 order=[(arm,i) for arm,i in order if arm!="baseline"]
             if name=="gemma-cpu" and args.phase=="AC":
@@ -686,19 +664,17 @@ def matrix(args, inv):
                 siblings=[p["ProcessId"] for p in servers() if str(weight).lower() in (p["CommandLine"] or "").lower()]
                 meta["cold_definition"]=dict(scope="fresh isolated server process",other_processes_with_same_weights=siblings,
                                              disk_cache_evicted=False)
-            if name=="qwen" and args.work!="episodes":
-                order.append(("policies",0))
             if args.work=="cold-npu":
                 order=[("cold-load",0)]
             for arm,i in order:
-                count={"policies":26,"cold-load":1}.get(arm,len(episodes.CASES))
+                count={"cold-load":1}.get(arm,len(episodes.CASES))
                 meta["arms"].append(dict(arm=arm,repeat=i,rows=resumed_rows(prior,name,arm,i,args.phase),planned=count))
             checkpoint()
             try:
                 if any(e["source"]!=args.phase for e in events) or supply()["source"]!=args.phase:
                     raise RuntimeError("Power changed; remaining work needs a new physical window")
                 verify_inventory(inv,name)
-                pending=[a for a in meta["arms"] if len(a["rows"]) < (8 if a["arm"]=="policies" else a["planned"])]
+                pending=[a for a in meta["arms"] if len(a["rows"]) < a["planned"]]
                 if not pending:
                     preserved_arms = meta["arms"]
                     meta.update(prior["profiles"][name])
@@ -776,7 +752,7 @@ def main():
     cli.add_argument("--candidate-revision",help="Benchmark app code archived from this frozen release ref")
     cli.add_argument("--resume-from",type=Path,help="Retain completed same-power rows from a matching interrupted matrix")
     cli.add_argument("--profiles",nargs="+",choices=PROFILES)
-    cli.add_argument("--work",choices=("all","episodes","policies","cold-npu"),default="all")
+    cli.add_argument("--work",choices=("all","episodes","cold-npu"),default="all")
     cli.add_argument("--output",type=Path)
     args=cli.parse_args()
     if args.worker:
@@ -792,8 +768,6 @@ def main():
         cli.error("Choose a new JSON file in qualification/results")
     if args.phase!="preflight" and (not args.slot_free or not args.inventory):
         cli.error("Physical trials require the slot release and a preflight inventory")
-    if args.work=="policies" and args.profiles!=["qwen"]:
-        cli.error("Policies require --profiles qwen")
     if args.work=="cold-npu" and args.profiles!=["gemma"]:
         cli.error("Isolated NPU cold probe requires --profiles gemma")
     with args.output.open("x",encoding="utf8") as f:

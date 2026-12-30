@@ -35,9 +35,9 @@ def news(q: str) -> dict:
                       "updates", "anything", "going", "world", "me", "the", "whats", "what's", "on", "about", "latest"}).strip()
     if topic:
         x = web.fetch("https://news.google.com/rss/search", {"q": f"{topic} when:2d", "hl": "en-US", "gl": "US", "ceid": "US:en"},
-                  ttl=web._ttl("news", 300), as_json=False, headers=web.BROWSER, timeout=5)
+                  ttl=300, as_json=False, headers=web.BROWSER, timeout=5)
     else:
-        x = web.fetch("https://news.google.com/rss", {"hl": "en-US", "gl": "US", "ceid": "US:en"}, ttl=web._ttl("news", 300), as_json=False,
+        x = web.fetch("https://news.google.com/rss", {"hl": "en-US", "gl": "US", "ceid": "US:en"}, ttl=300, as_json=False,
                   headers=web.BROWSER, timeout=5)
     items = []
     for it in re.findall(r"<item>(.*?)</item>", x, re.S)[:10]:
@@ -169,7 +169,7 @@ def markets(q: str) -> dict | None:
     facts = {"name": i0["name"], "symbol": i0.get("symbol"), "price": i0["price"], "currency": i0.get("currency"),
              "pct": i0.get("pct"), "change": i0.get("change"), "direction": "up" if (i0.get("pct") or 0) >= 0 else "down",
              "time": i0.get("time")}
-    answer = web.templated("markets", "quote", facts) or (("; ".join(say(i) for i in items) + ".") if len(items) <= 3 else "")
+    answer = "; ".join(say(i) for i in items) + "." if len(items) <= 3 else ""
     return {"cards": [{"type": "quote", "items": items}], "answer": answer, "facts": facts, "intent": "quote",
             "text": "Market data (just now): " + "; ".join(
                 f"{i['name']} ({i['symbol']}): {i['price']} {i['currency']}" + (f", {i['change']:+} ({i['pct']:+}%) today" if 'change' in i

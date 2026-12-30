@@ -81,9 +81,6 @@ def main():
                 checks["activity_metadata_only"]=(set(activity)=={"active","idle_seconds"} and
                                                   isinstance(activity["active"],bool) and activity["idle_seconds"] >= 0)
                 checks["activity_requires_auth"]=request("/api/foreground",auth=False)[0]==403
-                if status.get("lock",{}).get("locked"):
-                    # Invalid trace IDs can never refer to an actual saved answer.
-                    checks["locked_feedback_refused"]=request("/api/sim/feedback/remove",{"trace":"invalid"})[0]==423
             if status.get("lock",{}).get("locked"):
                 checks["locked_files_refused"]=request("/api/files/answer",{"q":"qualification fixture"})[0]==423
         else:

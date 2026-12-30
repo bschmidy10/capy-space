@@ -220,11 +220,6 @@ def files_passages(embedder: Embedder, q: str, k: int = 8, per_file: int = 3) ->
     """Best-matching passages (not whole files) for a question: keyword (FTS5) + meaning (nomic), fused by rank."""
     if not (DATA / "files.db").exists():
         return []
-    try:
-        import sim
-        k = int(sim.harness().get("budget", {}).get("files_k", k))  # SIM-tunable
-    except Exception:
-        pass
     fc = files_db()
     try:
         terms = [t for t in re.findall(r"\w+", q.lower()) if len(t) >= 2 and t not in STOPWORDS and t not in QUESTION_WORDS]

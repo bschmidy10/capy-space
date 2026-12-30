@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 HISTORY = 1          # app/myrecall.py, entropy b"MyRecall-v1"
-MEMORY_AND_SIM = 2   # app/capymem.py and app/sim.py, no optional entropy
+MEMORY_AND_SIM = 2   # app/capymem.py, no optional entropy
 _MAX_BLOB = min(0xFFFFFFFF, sys.maxsize)
 
 

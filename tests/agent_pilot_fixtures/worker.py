@@ -211,7 +211,7 @@ class Pilot:
                adapters=types.SimpleNamespace(HTTPAdapter=lambda **kw: None))
         time.time = lambda: STAMP.timestamp()
         dt.datetime = Frozen
-        import myrecall, websearch, sim, agent
+        import myrecall, websearch, agent
         # The recorded web scenarios use ordinary public lookup with no local league subscriptions.
         if hasattr(myrecall, "public_answer") and (self.app / "scorefeed.py").is_file():
             import scorefeed
@@ -229,7 +229,6 @@ class Pilot:
         myrecall.LOCK.available = "Available"
         myrecall.LOCK.until = 0 if self.case["id"] == "locked_file" else STAMP.timestamp()+3600
         myrecall.LOCK._ps = lambda cmd, *a, **kw: "Canceled" if cmd == "verify" else self.deny("Hello " + cmd)
-        sim.trace = lambda *a, **kw: "fixture-trace"
         fetch = websearch.fetch
         def observed_fetch(url, params=None, *a, **kw):
             tag, _ = self.record(url, params)

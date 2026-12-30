@@ -12,7 +12,6 @@ engines only changes how the server is started.
 from __future__ import annotations
 
 import functools
-import hashlib
 import http.client
 import json
 import os
@@ -195,7 +194,7 @@ def smart_active(cfg) -> bool:
     return not cfg.get("llm_gguf") and cfg.get("llm_smart") is not False and smart_supported() and smart_installed()
 
 
-# Deep think: the reasoning model loaded on request ("think hard", Deep Think in the agent, the SIM reviewer). This is
+# Deep think: the reasoning model loaded on request ("think hard", Deep Think in the agent). This is
 # the one place that names its files, so trying another GGUF means changing DEEP here and the DEEP_* pins in
 # install-mac.sh. The alias is only the name Capy's own server answers to; it can stay when the files change.
 DEEP = {
@@ -403,48 +402,6 @@ def attribution(proc=None, response_model=None):
             "context": arg("--nctx") or (arg("-c") if backend == "llama-server" else None),
             "settings": {flag: arg(flag) for flag in ("--spec-type", "--power-mode", "-ngl", "--threads", "-t", "--reasoning")
                          if flag in cmd}}
-
-
-def launch_files(cmd):
-    """Remember file identity at dispatch. A selector in GenieX's model registry is not an observed GGUF path."""
-    paths = {"backend_build_sha256": Path(cmd[0])}
-    if "-m" in cmd:
-        model = Path(cmd[cmd.index("-m") + 1])
-        if model.suffix.lower() == ".gguf":
-            paths["artifact_sha256"] = model
-    stamps = {}
-    for key, path in paths.items():
-        try:
-            s = path.stat()
-            stamps[key] = (path, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
-        except OSError:
-            pass
-    return stamps
-
-
-@functools.lru_cache(maxsize=24)
-def _file_hash(path, inode, size, modified, created):
-    def matches():
-        s = path.stat()
-        return (s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns) == (inode, size, modified, created)
-    if matches():
-        with path.open("rb") as f:
-            digest = hashlib.file_digest(f, "sha256").hexdigest()
-        if matches():
-            return digest
-    return None
-
-
-def sim_identity(proc):
-    """SIM only. Streaming multi-GB model hashes must stay off the interactive answer path."""
-    result = {"artifact_sha256": None, "backend_build_sha256": None}
-    if proc is not None and proc.poll() is None:
-        for key, stamp in getattr(proc, "launch_files", {}).items():
-            try:
-                result[key] = _file_hash(*stamp)
-            except OSError:
-                pass
-    return result
 
 
 def runtime_profile(proc, url, response_model=None):
