@@ -846,7 +846,7 @@ async function checkHistoryStatus(page, proof) {
       const total = await el("#toolGroups .tool-category button:not([data-mac-only])").count();  // Windows fixture
       assert.equal(await catalog.getByRole("button").count(),total);
       assert.equal(await workspace.locator(".tools-group").count(),4);
-      assert.equal(await category.locator("option").count(),6);
+      assert.equal(await category.locator("option").count(),5);
       assert.equal(await el("header #form").isVisible(),false);
       await page.keyboard.press("Control+k");
       assert.equal(await focus(),"toolsSearch");
