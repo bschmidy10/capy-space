@@ -97,11 +97,11 @@ class CapyGuide(unittest.TestCase):
         for q in ("When does iOS 27 come out?", "How much RAM does an M3 Pro 14 have?", "Summarize chapters 3 and 4",
                   "Draft an email: 3 seats at $40 each, what's the total?", "How long is " + "1 2 3 " * 200, None):
             self.assertFalse(guide.needs_working(q), q)
-        cfg = {"llm_url": "http://127.0.0.1:18181/v1"}
+        cfg = {"llm_url": "http://127.0.0.1:18181/v1", "llm_work_out": True}
         q = "A shirt is $40 after 20% off. What was the original price?"
         with patch("llmbackend.choose", return_value="llamacpp") as engine, patch.object(app.power, "mode", return_value="full") as mode:
             self.assertTrue(app.can_work_out(cfg, q))
-            self.assertFalse(app.can_work_out({**cfg, "llm_work_out": False}, q))
+            self.assertFalse(app.can_work_out({"llm_url": cfg["llm_url"]}, q))  # slow, so off unless asked for
             mode.return_value = "saver"
             self.assertFalse(app.can_work_out(cfg, q))
             mode.return_value, engine.return_value = "full", "geniex"

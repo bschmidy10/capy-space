@@ -15,12 +15,12 @@ TEMPERATURE = {"chat": 0.6, "agent": 0.6, "recall": 0.2, "window": 0.2, "meeting
 # {"replace": [(text in the system prompt, replacement)], "temperature": {kind: value}}
 VARIANTS = {
     "now": {},
-    # Tried December 2026 on Gemma 4 E4B, no better than noise: it still slips on sums. Thinking first fixed them.
+    # Tried December 2026 on Gemma 4 E4B, no better than noise: it still slips on sums. Thinking first fixed them but took about 11 seconds, so Capy leaves it off.
     "say-the-steps": {"replace": [("State uncertainty plainly. ", "For arithmetic, dates, times, rates or ordering, first "
                                    "work it out in a few short lines, then give the answer in a final sentence. State "
                                    "uncertainty plainly. ")]},
     "less-random": {"temperature": {"chat": 0.2, "agent": 0.0, "meeting": 0.2}},
-    "never-think-first": {"think": False},
+    "think-first": {"think": True},
 }
 
 
@@ -36,7 +36,7 @@ def request(case, variant, cases):
         if kind in ("chat", "turns"):
             turns = [d] if kind == "chat" else d
             kind = "chat"
-            if variant.get("think", True) and capyguide.needs_working(turns[-1]):  # myrecall.can_work_out
+            if variant.get("think") and capyguide.needs_working(turns[-1]):  # myrecall.can_work_out
                 extra["chat_template_kwargs"], limit = {"enable_thinking": True}, limit + myrecall.WORKING_TOKENS
             system = myrecall.chat_system().rsplit("Today is ", 1)[0] + TODAY + capyguide.guidance({})
             msgs = capyguide.beside_question([{"role": "assistant" if i % 2 else "user", "content": t}

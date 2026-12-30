@@ -3140,9 +3140,10 @@ WORKING_TOKENS = 1500  # room to think before the answer; a sum or a date takes 
 
 def can_work_out(cfg, question) -> bool:
     """Let the chat model think before it answers this question: sums, dates and orderings, which it often gets wrong
-    when it answers at once. Takes a few seconds, so not in low-power mode, and only llama.cpp switches per question."""
+    when it answers at once. It takes about ten seconds, so it is off unless "llm_work_out" is on, and never runs in
+    low-power mode. Only llama.cpp switches per question."""
     import llmbackend
-    return bool(cfg.get("llm_work_out", True) and capyguide.needs_working(question)
+    return bool(cfg.get("llm_work_out", False) and capyguide.needs_working(question)
                 and llmbackend.local_url(cfg["llm_url"]) and llmbackend.choose(cfg) == "llamacpp" and power.mode(cfg) != "saver")
 
 
