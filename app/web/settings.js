@@ -51,11 +51,11 @@ async function showPrefs() {
     if (revision !== navRevision) return;
     const check = `<div class="prefs"><div class="pref"><span>${TH("Test the main shortcut, double-tap Command and hold to talk.")}</span>
       <button type="button" class="btn" id="prefShortcutKey">${TH("Check shortcuts…")}</button></div></div>`;
-    const shortcuts = !nativeMac ? "" : mac?.platform === "macos" ? macShortcutEditor(mac) + check + windowSnapSection(true, mac)
+    const shortcuts = !nativeMac ? "" : mac?.platform === "macos" ? macShortcutEditor(mac) + check
       : `<h3>${TH("Keyboard shortcuts")}</h3>${check}`;
     renderMorePrefs(settings, shortcuts);
     $("#prefShortcutKey")?.addEventListener("click", () => window.chrome.webview.postMessage("check-shortcuts"));
-    if (mac?.platform === "macos") { wireMacShortcuts(mac, revision); wireWindowSnap(true, revision); }
+    if (mac?.platform === "macos") wireMacShortcuts(mac, revision);
     return;
   }
   const rows = [["hub_hotkey", T("Open Capy Space (this window)"), true], ["clicktodo_hotkey", T("Click to Do"), false],
@@ -70,9 +70,9 @@ async function showPrefs() {
       <input class="hkrec" ${copilot ? 'id="prefShortcutKey"' : ""} data-key="${k}" readonly aria-label="${esc(label)} shortcut" aria-describedby="shortcutHelp"
         value="${esc(p[k] === "copilot" ? "" : HOTKEY_LABEL(p[k]))}" placeholder="${TH("Press keys…")}"></div>`).join("")}</div>
     <div class="row"><button class="btn go" id="psave">${TH("Save shortcuts")}</button><span id="pmsg" class="muted" role="status"></span></div>
-    ${windowSnapSection(false, p)}`;
+    ${windowLayoutSection(p)}`;
   renderMorePrefs(settings, shortcuts);
-  wireWindowSnap(false, revision);
+  wireWindowLayouts(revision);
   const shortcutInputs = [...main.querySelectorAll(".hkrec[data-key]")];
   const saveShortcuts = $("#psave"), shortcutStatus = $("#pmsg");
   const copilot = main.querySelector('input[name=hubkey][value=copilot]');
@@ -252,29 +252,18 @@ function wireMacShortcuts(prefs, revision) {
   refresh();
 }
 
-// ---------------------------------------------------------------- Window snapping and saved layouts
-// The Mac app snaps windows and keeps layouts itself (WindowSnapper.swift), so on the Mac the list comes over the
-// bridge ("window-layouts…" messages). On Windows, Snap is built in and the server keeps layouts (windowlayouts.py).
-// Both store their switches through /api/windows/layouts; the snap shortcuts live in Settings › Toolbox.
-function windowSnapSection(mac, prefs) {
+// ---------------------------------------------------------------- Saved window layouts (Windows)
+// Snap is built in there, and the server keeps layouts (windowlayouts.py, /api/windows/layouts).
+function windowLayoutSection(prefs) {
   const opt = (key, label, desc) => `<label class="pref pref-switch"><span class="pref-copy"><b id="label-${key}">${label}</b>
     <span id="help-${key}" class="muted">${desc}</span></span>
     <input type="checkbox" data-snap-opt="${key}" aria-labelledby="label-${key}" aria-describedby="help-${key}"
       ${prefs?.[key] === false ? "" : "checked"}></label>`;
-  return `<h3 id="winSnapTitle">${mac ? T("Window snapping") : T("Window layouts")}</h3>
-    <p class="muted" id="winSnapHelp">${mac
-      ? T("Press ⌃⌥ with an arrow to snap the front window to half the screen. ⌃⌥U, I, J and K snap corners, ⌃⌥D, F and G snap thirds, ⌃⌥Return fills the screen, and ⌃⌥Delete puts it back. Change the keys in Toolbox.")
-      : T("Windows Snap arranges your windows (Windows key with an arrow, or drag to an edge). Capy remembers where they were for each set of monitors.")}</p>
+  return `<h3 id="winSnapTitle">${TH("Window layouts")}</h3>
+    <p class="muted" id="winSnapHelp">${TH("Windows Snap arranges your windows (Windows key with an arrow, or drag to an edge). Capy remembers where they were for each set of monitors.")}</p>
     <div class="prefs" role="group" aria-labelledby="winSnapTitle" aria-describedby="winSnapHelp">
-      ${mac ? opt("mac_window_drag_snap", T("Snap by dragging to a screen edge"), T("Drag a window by its title bar to an edge for a half, a corner for a quarter, the top to fill the screen.")) : ""}
       ${opt("window_layouts_autorestore", T("Put windows back when displays change"), T("When you plug in a set of displays with a saved layout, its windows go back where they were."))}
     </div>
-    ${mac ? `<h3 id="winSwitchTitle">${TH("Window switcher")}</h3>
-    <p class="muted" id="winSwitchHelp">${TH("Hold ⌥ and press Tab to see every window, then let go to switch. While it’s open, ⌥⇧← and ⌥⇧→ snap the chosen window to a half and ⌥S puts it beside the window you started from. Change the keys or turn it off in Toolbox.")}</p>
-    <div class="prefs" role="group" aria-labelledby="winSwitchTitle" aria-describedby="winSwitchHelp">
-      ${opt("mac_switcher_previews", T("Show window previews"), T("Each window’s picture instead of its app icon. Needs Screen Recording for Capy Space."))}
-      ${opt("mac_switcher_offscreen", T("Include minimized and hidden windows"), T("They come after the windows on screen."))}
-    </div>` : ""}
     <details class="pref-sub" id="snapLayoutsBox"><summary>${TH("Saved window layouts")}</summary>
       <div class="prefs"><div class="pref"><span class="pref-copy"><b>${TH("This set of displays")}</b><span class="muted" id="snapDisplays">${TH("One layout per set of displays.")}</span></span>
         <button type="button" class="btn" id="snapSaveLayout">${TH("Save layout for these displays")}</button></div></div>
@@ -282,10 +271,9 @@ function windowSnapSection(mac, prefs) {
     </details>
     <p id="snapStatus" class="muted" role="status"></p>`;
 }
-function wireWindowSnap(mac, revision) {
+function wireWindowLayouts(revision) {
   const list = $("#snapLayouts"), status = $("#snapStatus"), saveBtn = $("#snapSaveLayout");
   if (!list) return;
-  const bridge = window.chrome?.webview;
   const render = r => {
     if (revision !== navRevision || !r) return;
     for (const input of main.querySelectorAll("[data-snap-opt]")) {
@@ -298,41 +286,23 @@ function wireWindowSnap(mac, revision) {
         <span class="row"><button type="button" class="btn sm" data-layout-restore="${esc(l.id)}" aria-label="Restore ${esc(l.name)}">${TH("Restore")}</button>
         <button type="button" class="btn sm" data-layout-delete="${esc(l.id)}" aria-label="Remove ${esc(l.name)}">${TH("Remove")}</button></span></li>`).join("")
       : `<li class="muted">${TH("No saved layouts yet. Arrange your windows, then save.")}</li>`;
-    if (mac && r.accessibility === false) status.textContent = T("Allow Accessibility for Capy Space in System Settings so it can move windows.");
-    else if (r.message) status.textContent = r.message;
+    if (r.message) status.textContent = r.message;
     else if (r.error) status.textContent = r.error;
   };
-  // Mac: ask the app, and keep listening (a layout saved from the menu bar updates the list).
-  let ask, load;
-  if (mac && bridge?.addEventListener) {
-    let merged = {};
-    const listen = e => {
-      if (!document.body.contains(list)) { bridge.removeEventListener("message", listen); return; }
-      if (e.data?.type === "window-layouts") { merged = {...merged, ...e.data, message: e.data.message}; render(merged); }
-    };
-    bridge.addEventListener("message", listen);
-    ask = (command, busy) => { status.textContent = busy || ""; bridge.postMessage(command); };
-    load = () => ask("window-layouts");
-  } else {
-    const send = async (body, busy) => {
-      status.textContent = busy || "";
-      try { render(await api("/api/windows/layouts", body)); }
-      catch { status.textContent = T("Couldn’t reach Capy. Try again."); }
-    };
-    ask = (command, busy) => {
-      const [, action, id] = command.split(":");
-      send({action, id}, busy);
-    };
-    load = () => api("/api/windows/layouts").then(render).catch(() => { status.textContent = T("Window layouts couldn’t be loaded."); });
-  }
-  // The list loads when it's opened, so Settings itself opens without asking the app or the server for it.
+  const ask = async (action, id, busy) => {
+    status.textContent = busy || "";
+    try { render(await api("/api/windows/layouts", {action, id})); }
+    catch { status.textContent = T("Couldn’t reach Capy. Try again."); }
+  };
+  const load = () => api("/api/windows/layouts").then(render).catch(() => { status.textContent = T("Window layouts couldn’t be loaded."); });
+  // The list loads when it's opened, so Settings itself opens without asking the server for it.
   const box = $("#snapLayoutsBox");
   box.addEventListener("toggle", () => { if (box.open && !box.dataset.loaded) { box.dataset.loaded = "1"; load(); } });
-  saveBtn.addEventListener("click", () => ask("window-layouts:save", T("Saving where your windows are…")));
+  saveBtn.addEventListener("click", () => ask("save", undefined, T("Saving where your windows are…")));
   list.addEventListener("click", e => {
     const restore = e.target.closest("[data-layout-restore]"), remove = e.target.closest("[data-layout-delete]");
-    if (restore) ask(`window-layouts:restore:${restore.dataset.layoutRestore}`, T("Moving windows…"));
-    if (remove) ask(`window-layouts:delete:${remove.dataset.layoutDelete}`);
+    if (restore) ask("restore", restore.dataset.layoutRestore, T("Moving windows…"));
+    if (remove) ask("delete", remove.dataset.layoutDelete);
   });
   for (const input of main.querySelectorAll("[data-snap-opt]")) {
     input.addEventListener("change", async () => {
@@ -342,7 +312,6 @@ function wireWindowSnap(mac, revision) {
         if (revision !== navRevision) return;
         input.checked = r[input.dataset.snapOpt] !== false;
         status.textContent = "Saved.";
-        if (mac) bridge?.postMessage("reload-shortcuts");  // the app reads the new switches from config.json
       } catch { input.checked = !input.checked; status.textContent = T("Couldn’t save. Try again."); }
       finally { input.disabled = false; }
     });

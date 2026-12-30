@@ -344,7 +344,7 @@ const workspaceNames = {
   filefix:T("Quick file fixes"),
   recall:T("Ask about history"), settings:T("Device settings"), whatsnew:T("What's new"),
   projects:T("Projects"), recap:T("Day in review"), alerts:T("Alerts"),
-  keepawake:T("Keep awake"), appcleaner:T("Uninstall apps"), recentlydeleted:T("Recently deleted"),
+  keepawake:T("Keep awake"), recentlydeleted:T("Recently deleted"),
 };
 const otherDestinationNames = {context:T("Ask about a window"), clicktodo:T("Click to Do"), report:T("Report a problem")};
 // "Settings" alone is Capy's own; the computer's settings are named after the platform.
@@ -722,7 +722,7 @@ function openShellDestination(id, state = null) {
     tools: () => showTools(), timeline: () => state?.selected ? timeline(false, state.selected) : openTile("timeline"), recall: () => openTile("recall"), askfiles: () => openTile("askfiles"),
     files: () => openCapyUtility("files", state?.query || ""), meetings: () => showMeetings(state?.query || ""), clicktodo: () => openTile("clicktodo"),
     projects: () => showProjects(), recap: () => showRecap(""), alerts: () => showAlerts(),
-    keepawake: () => showKeepAwake(), appcleaner: () => showAppCleaner(), recentlydeleted: () => showRecentlyDeleted(""),
+    keepawake: () => showKeepAwake(), recentlydeleted: () => showRecentlyDeleted(""),
     captions: () => openTile("captions"), settings: () => openTile("settings"),
     capyfind: () => openTile("capyfind"), capyshield: () => openTile("capyshield"),
     talk: () => showTalk(), prefs: () => showPrefs(), clipboard: () => showClipboard(state?.query || "", state?.selected), agent: () => showAgent(),

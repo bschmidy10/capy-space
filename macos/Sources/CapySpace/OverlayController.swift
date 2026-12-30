@@ -156,8 +156,6 @@ final class OverlayController: NSObject {
     var onRunTool: ((String) -> Void)?
     /// Whether Live Captions is showing, for the page's Captions tile ("tool-states" asks; the reply is a message).
     var captionsShown: (() -> Bool)?
-    /// Settings asked about saved window layouts ("window-layouts[:save|:restore:<id>|:delete:<id>]").
-    var onWindowLayouts: ((String, @escaping ([String: Any]) -> Void) -> Void)?
     /// Ask Capy started a reply, finished one (with its text, for the menu-bar icon's tooltip), or stopped one.
     enum AnswerEvent { case started, finished(String), ended }
     var onAnswer: ((AnswerEvent) -> Void)?
@@ -1020,9 +1018,6 @@ final class OverlayController: NSObject {
             if text.hasPrefix("quick-look:") { previewFile(String(text.dropFirst("quick-look:".count))) }
             if text.hasPrefix("answer-done:") { onAnswer?(.finished(String(text.dropFirst("answer-done:".count).prefix(400)))) }
             if text.hasPrefix("titlebar-drag:") { setTitlebarDrag(String(text.dropFirst("titlebar-drag:".count))) }
-            if text == "window-layouts" || text.hasPrefix("window-layouts:") {
-                onWindowLayouts?(text) { [weak self] reply in self?.post(reply) }
-            }
         }
     }
 

@@ -2,7 +2,7 @@
 
 Windows already snaps with Win+arrows, drag-to-edge and Snap Layouts, so Capy leaves that alone. What it adds is
 memory: save where every window sits for one set of monitors, and when the same monitors are plugged in again the
-windows go back (``window_layouts_autorestore``). The Mac app does the same in Swift (WindowSnapper.swift); both keep
+windows go back (``window_layouts_autorestore``). It keeps
 frames as fractions of a monitor's work area so a resolution change doesn't scatter them.
 
 The layout logic is pure Python and tested anywhere. The Win32 calls are only made on Windows.

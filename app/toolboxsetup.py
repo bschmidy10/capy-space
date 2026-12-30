@@ -7,15 +7,15 @@ The file holds three parts, and an import can take any of them:
   (⌃⌥V on a Mac is Ctrl+Alt+V on a PC). A shortcut that this computer, another tool or Capy already uses is skipped
   and named, never forced, and a tool this computer doesn't have is left out.
 * Snippets: every snippet, matched by trigger. An imported snippet replaces one here with the same trigger.
-* Window layouts: frames are kept as fractions of a display's usable area, so they fit any screen. Apps are matched
+* Window layouts (imported on Windows only): frames are kept as fractions of a display's usable area, so they fit any screen. Apps are matched
   across systems (Chrome is com.google.Chrome on a Mac and chrome.exe on Windows) through APPS; windows of an app
   with no match are left out. A layout replaces the one saved here for the same displays. One from another computer
   has its own displays, so it isn't restored on its own when displays change: choose it in the saved list, and
   windows on a display this computer lacks go to the main one.
 
 Nothing in the file is a secret: it is the same settings the Toolbox already keeps in config.json, snippets.json
-and window-layouts.json. The Mac app writes window-layouts.json in Swift's Codable shape (CapyCore/WindowLayouts.swift),
-the Windows app in windowlayouts.py's, so this module reads and writes both.
+and window-layouts.json. Only Windows has saved layouts now. Files exported by older Mac versions hold them too, in Swift's
+Codable shape, so this module still reads both.
 
     doc = export(cfg, DATA, "mac")
     preview(cfg, DATA, "win", doc)                    # what an import would do, changing nothing
@@ -81,7 +81,6 @@ APPS: tuple[tuple[str, str], ...] = (
     ("com.apple.Terminal", "windowsterminal.exe"),
 )
 _TO_WIN = {mac.lower(): win for mac, win in APPS}
-_TO_MAC = {win: mac for mac, win in APPS}
 _MOD_TO_WIN = {"ctrl": "ctrl", "option": "alt", "cmd": "win", "shift": "shift"}
 _MOD_TO_MAC = {v: k for k, v in _MOD_TO_WIN.items()}
 
@@ -335,11 +334,7 @@ def _plan_snippets(data: Path, part) -> dict:
 
 def map_app(app: str, source: str, target: str) -> str | None:
     """The same app's id on `target`, or None when Capy doesn't know it there."""
-    if source == target:
-        return app
-    if target == toolbox.WIN:
-        return _TO_WIN.get(app.lower())
-    return _TO_MAC.get(app.lower())
+    return app if source == target else _TO_WIN.get(app.lower())
 
 
 def _number(v) -> float:
@@ -405,23 +400,14 @@ def _read_layouts(data: Path) -> list[dict]:
     return [x for x in map(_neutral, found if isinstance(found, list) else []) if x]
 
 
-def _native(layout: dict, platform: str) -> dict:
-    """A layout in the shape this system's app reads (Swift's Codable on a Mac)."""
-    if platform == toolbox.WIN:
-        return layout
-    return {"id": layout["id"], "name": layout["name"], "displays": layout["displays"], "saved": layout["saved"],
-            "windows": [{"app": w["app"], "appName": w["app_name"], "title": w["title"], "display": w["display"],
-                         "frame": [w["frame"][:2], w["frame"][2:]]} for w in layout["windows"]]}
-
-
-def _write_layouts(data: Path, layouts: list[dict], platform: str) -> None:
+def _write_layouts(data: Path, layouts: list[dict]) -> None:
     path = Path(data) / LAYOUTS_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     ordered = sorted(layouts, key=lambda x: x["saved"], reverse=True)[:windowlayouts.LIMIT]
-    out = {"layouts": [_native(x, platform) for x in ordered]}
+    out = {"layouts": ordered}
     tmp = path.with_name(f".{path.name}.{secrets.token_hex(6)}.tmp")
     try:
-        tmp.write_text(json.dumps(out, indent=2, sort_keys=platform == toolbox.MAC), encoding="utf-8")
+        tmp.write_text(json.dumps(out, indent=2), encoding="utf-8")
         os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
@@ -430,7 +416,7 @@ def _write_layouts(data: Path, layouts: list[dict], platform: str) -> None:
 def _plan_layouts(data: Path, part, source: str, platform: str) -> dict:
     """{"layouts": [ready to save], "added", "replaced", "windows", "dropped", "apps_missing": [names]}."""
     out: dict = {"layouts": [], "added": 0, "replaced": 0, "windows": 0, "dropped": 0, "apps_missing": []}
-    if not isinstance(part, list):
+    if platform != toolbox.WIN or not isinstance(part, list):
         return out
     mine = {tuple(x["displays"]) for x in _read_layouts(data)}
     missing: dict[str, None] = {}
@@ -465,7 +451,7 @@ def export(cfg: dict, data: Path, platform: str, now: datetime | None = None) ->
     return {"format": FORMAT, "version": VERSION, "from": platform,
             "exported": now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "shortcuts": _export_shortcuts(cfg, platform), "snippets": _export_snippets(Path(data)),
-            "layouts": _read_layouts(Path(data))}
+            "layouts": _read_layouts(Path(data)) if platform == toolbox.WIN else []}
 
 
 def filename(now: datetime | None = None) -> str:
@@ -527,11 +513,11 @@ def apply(cfg: dict, data: Path, platform: str, doc, persist: Callable[[dict, di
         keys = {tuple(x["displays"]) for x in incoming}
         kept = [x for x in _read_layouts(Path(data)) if tuple(x["displays"]) not in keys]
         lock = getattr(windowlayouts.instance(), "store", None)
-        if lock is not None and platform == toolbox.WIN:
+        if lock is not None:
             with lock.lock:
-                _write_layouts(Path(data), incoming + kept, platform)
+                _write_layouts(Path(data), incoming + kept)
         else:
-            _write_layouts(Path(data), incoming + kept, platform)
+            _write_layouts(Path(data), incoming + kept)
     report = _report(plan, platform, parts)
     report["message"] = summary(report)
     return report

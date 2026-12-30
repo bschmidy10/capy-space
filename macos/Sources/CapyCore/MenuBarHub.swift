@@ -63,19 +63,15 @@ public enum MenuBarHub {
         "screenshot": "camera.viewfinder",
         "scrollshot": "arrow.down.doc",
         "snippets": "text.cursor",
-        "snap": "rectangle.split.2x1",
-        "switcher": "rectangle.stack",
         "filefix": "wand.and.stars",
         "dropshelf": "tray.and.arrow.down",
         "keep-awake": "cup.and.saucer",
-        "app-uninstaller": "trash",
     ]
     public static let fallbackSymbol = "wrench.and.screwdriver"
 
-    /// Tiles used too rarely for the grid: they stay in the menu's Tools list. The window switcher is held-key driven
-    /// (⌥Tab), so a tile would mostly take room from tools you click; screen history has its own switch row in the
-    /// popover, so a tile for it would show it twice.
-    public static let menuOnly: Set<String> = ["app-uninstaller", "switcher", "history"]
+    /// Tiles that stay in the menu's Tools list only: screen history has its own switch row in the popover, so a tile
+    /// for it would show it twice.
+    public static let menuOnly: Set<String> = ["history"]
 
     /// One name per destination, the same in the hub, the menu and the web app (DESIGN.md: Naming). The Toolbox's own
     /// name is used for a tool that isn't listed.
@@ -83,12 +79,9 @@ public enum MenuBarHub {
         "snippets": "Snippets",
         "screenshot": "Screenshot",
         "scrollshot": "Scrolling screenshot",
-        "snap": "Window layouts",
-        "switcher": "Window switcher",
         "filefix": "Quick file fixes",
         "dropshelf": "Drop shelf",
         "keep-awake": "Keep awake",
-        "app-uninstaller": "Uninstall apps",
     ]
 
     /// The tools in app/toolbox_tools at the time of writing, with their default shortcuts: what the grid shows
@@ -100,18 +93,12 @@ public enum MenuBarHub {
          "on": true, "label": "⇧⌘S", "page": "", "order": 40],
         ["id": "scrollshot", "name": "Scrolling screenshot", "summary": "Capture a long page while it scrolls, as one tall image.",
          "on": true, "label": "Off", "page": "", "order": 41],
-        ["id": "snap", "name": "Window snapping", "summary": "Snap windows to halves, thirds and corners, and keep layouts.",
-         "on": true, "label": "Off", "page": "", "order": 60],
-        ["id": "switcher", "name": "Window switcher", "summary": "Hold ⌥ and press Tab to see every window with a preview, then let go to switch.",
-         "on": true, "label": "⌥Tab", "page": "", "order": 61],
         ["id": "filefix", "name": "Quick file fixes", "summary": "Shrink, resize and convert pictures, videos and PDFs, and rename files in bulk.",
          "on": true, "label": "Off", "page": "filefix", "order": 70],
         ["id": "dropshelf", "name": "Drop shelf", "summary": "Shake the pointer while dragging files to park them, then drag them out anywhere.",
          "on": true, "label": "Off", "page": "", "order": 80],
         ["id": "keep-awake", "name": "Keep awake", "summary": "Stop your computer sleeping for a while, or while you download, call or present.",
          "on": true, "label": "Off", "page": "", "order": 90],
-        ["id": "app-uninstaller", "name": "App uninstaller", "summary": "Remove an app and the files it left behind, with undo.",
-         "on": true, "label": "Off", "page": "appcleaner", "order": 95],
     ] }
 
     /// The rows of a GET /api/toolbox reply, or nil when it isn't one (the service is down or locked).

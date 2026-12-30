@@ -50,14 +50,10 @@ final class MenuBarHubTests: XCTestCase {
     func testKnownToolsFillTheGridBeforeTheServiceAnswers() {
         let tiles = MenuBarHub.tiles(tools: MenuBarHub.knownTools,
                                      core: MenuBarHub.coreTiles(clickToDo: HotkeySpec("ctrl+option+q"), captions: HotkeySpec("ctrl+option+l")))
-        XCTAssertEqual(tiles.count, 10)
-        XCTAssertFalse(tiles.contains { $0.id == "app-uninstaller" })  // rarely used: in the menu only
+        XCTAssertEqual(tiles.count, 9)
         XCTAssertFalse(tiles.contains { $0.id == "history" })
-        let menu = MenuBarHub.tiles(tools: MenuBarHub.knownTools, core: [], includeMenuOnly: true)
-        XCTAssertEqual(menu.last?.id, "app-uninstaller")
-        XCTAssertEqual(menu.last?.name, "Uninstall apps")
         let grid = MenuBarHub.grid(tiles)
-        XCTAssertEqual(grid.map(\.count), [4, 4, 2])
+        XCTAssertEqual(grid.map(\.count), [4, 4, 1])
         XCTAssertEqual(MenuBarHub.grid(Array(tiles.prefix(5))).map(\.count), [4, 1])
         XCTAssertTrue(MenuBarHub.grid([]).isEmpty)
         for tile in tiles {
@@ -76,9 +72,7 @@ final class MenuBarHubTests: XCTestCase {
         XCTAssertEqual(names["history"], "Screen history")
         XCTAssertEqual(names["filefix"], "Quick file fixes")
         XCTAssertEqual(names["scrollshot"], "Scrolling screenshot")
-        XCTAssertEqual(names["snap"], "Window layouts")
         XCTAssertEqual(names["snippets"], "Snippets")  // the Toolbox calls it "Text snippets"
-        XCTAssertEqual(names["app-uninstaller"], "Uninstall apps")
         XCTAssertEqual(names["captions"], "Live captions")
         // Sentence case: only the first word is capitalized (Click to Do is a product name).
         for (id, name) in names where id != "clicktodo" {
