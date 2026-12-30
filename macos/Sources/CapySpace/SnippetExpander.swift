@@ -26,6 +26,7 @@ final class SnippetExpander {
     private var refreshTimer: Timer?
     private var activation: NSObjectProtocol?
     private var busy = false
+    private lazy var picker = SnippetPicker()
     var log: ((String) -> Void)?
 
     init(client: HubClient) {
@@ -193,37 +194,19 @@ final class SnippetExpander {
         var trigger = typed
         var picker = false
         let apps = [target?.localizedName, target?.bundleIdentifier, target?.executableURL?.lastPathComponent].compactMap { $0 }
-        if usePicker, typed == ";;", let data = await client.fetchJSON("/api/snippets") as? [String: Any],
-           let rows = data["snippets"] as? [[String: Any]] {
-            let choices = rows.filter { row in
-                guard row["enabled"] as? Bool == true else { return false }
-                guard let rule = row["group"] as? [String: Any] else { return true }
-                guard rule["enabled"] as? Bool != false else { return false }
-                let mode = rule["mode"] as? String ?? "all"
-                let names = rule["apps"] as? [String] ?? []
-                let hit = names.contains { name in apps.contains { $0.caseInsensitiveCompare(name) == .orderedSame } }
-                return mode == "all" || (!apps.isEmpty && (mode == "only" ? hit : !hit))
+        if usePicker, typed == ";;" {
+            // Nil while Capy is locked: the list needs unlocking, though typed triggers still work.
+            guard let data = await client.fetchJSON("/api/snippets") as? [String: Any] else {
+                NSSound.beep()
+                log?("Snippets: unlock Capy to search your snippets")
+                return
             }
+            let choices = SnippetChoice.list(from: data, apps: apps)
             guard !choices.isEmpty, safe(target) else { return }
-            let combo = NSComboBox(frame: NSRect(x: 0, y: 0, width: 345, height: 26))
-            let labels = choices.map { ($0["name"] as? String ?? "") + "  ·  " + ($0["trigger"] as? String ?? "") }
-            combo.addItems(withObjectValues: labels)
-            combo.completes = true
-            combo.placeholderString = "Type the name or abbreviation"
-            let alert = NSAlert()
-            alert.messageText = "Insert a snippet"
-            alert.accessoryView = combo
-            alert.window.initialFirstResponder = combo
-            alert.addButton(withTitle: "Insert")
-            alert.addButton(withTitle: "Cancel")
-            NSApp.activate()
-            let response = alert.runModal()
+            let choice = await self.picker.pick(from: choices)
+            guard let choice else { return }  // the panel never took focus from the app, so there's nothing to restore
             await bringBack(target)
-            let q = combo.stringValue.trimmingCharacters(in: .whitespaces)
-            guard response == .alertFirstButtonReturn, !q.isEmpty,
-                  let index = labels.firstIndex(where: { $0.localizedCaseInsensitiveContains(q) }),
-                  let choice = choices[index]["trigger"] as? String else { return }
-            trigger = choice
+            trigger = choice.trigger
             picker = true
         }
         var request: [String: Any] = ["trigger": trigger, "picker": picker, "applications": apps]

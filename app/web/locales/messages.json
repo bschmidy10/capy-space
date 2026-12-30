@@ -6,6 +6,11 @@
     "index.html"
    ]
   },
+  "1 Main Street, Springfield": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "15 minutes": {
    "where": [
     "index.html"
@@ -182,11 +187,6 @@
     "settings.js"
    ]
   },
-  "AI: rewrite the text I copied": {
-   "where": [
-    "snippets.js"
-   ]
-  },
   "Alerts": {
    "where": [
     "alerts.js",
@@ -217,6 +217,11 @@
   "All clips, including pins": {
    "where": [
     "settings.js"
+   ]
+  },
+  "All groups": {
+   "where": [
+    "snippets.js"
    ]
   },
   "All projects": {
@@ -283,6 +288,16 @@
   "Also save each screenshot as a PNG in the folder below.": {
    "where": [
     "settings.js"
+   ]
+  },
+  "an AI rewrite of what I copied": {
+   "where": [
+    "snippets.js"
+   ]
+  },
+  "Another snippet": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Another source gives different numbers.": {
@@ -572,11 +587,6 @@
     "filefix.js"
    ]
   },
-  "Asks for: {names}": {
-   "where": [
-    "snippets.js"
-   ]
-  },
   "At {time}": {
    "where": [
     "overlay-home.js"
@@ -728,6 +738,11 @@
     "settings.js"
    ]
   },
+  "Bold, links and a logo (Mac)": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "Bookmark label": {
    "where": [
     "app-status.js"
@@ -821,6 +836,11 @@
   "Cancelled.": {
    "where": [
     "ui.js"
+   ]
+  },
+  "Can’t remember one? Type ;; in any app to search your snippets. If nothing happens when you type, allow Capy Space under Input Monitoring and Accessibility in System Settings › Privacy & Security.": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Caption and translate audio": {
@@ -998,6 +1018,11 @@
   "Capy Space is locked. Unlock it to see this page.": {
    "where": [
     "organize.js"
+   ]
+  },
+  "Capy suggested this. Change it to anything you like.": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Capy watches a web page or an open window and tells you once when something happens. In Ask Capy, say “tell me when this page changes” or “let me know when the export finishes”.": {
@@ -1485,7 +1510,6 @@
     "app.js",
     "features.js",
     "index.html",
-    "snippets.js",
     "ui.js"
    ]
   },
@@ -1722,6 +1746,16 @@
     "hub-conversation.js"
    ]
   },
+  "Copied text": {
+   "where": [
+    "snippets.js"
+   ]
+  },
+  "copied text": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "Copied.": {
    "where": [
     "settings.js"
@@ -1803,6 +1837,11 @@
   "Copy result": {
    "where": [
     "features.js"
+   ]
+  },
+  "Copy some text, then type the trigger. The AI on this computer gets your text with:": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Copy text": {
@@ -2172,11 +2211,6 @@
     "hub-conversation.js"
    ]
   },
-  "Cursor": {
-   "where": [
-    "snippets.js"
-   ]
-  },
   "Custom": {
    "where": [
     "hub-routing.js"
@@ -2197,7 +2231,12 @@
     "settings.js"
    ]
   },
-  "Date": {
+  "Date in a week": {
+   "where": [
+    "snippets.js"
+   ]
+  },
+  "Date to pick": {
    "where": [
     "snippets.js"
    ]
@@ -2368,14 +2407,14 @@
    ],
    "plural": "Deleted {count} snapshots."
   },
+  "Deleted {trigger}.": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "Deleted {when}": {
    "where": [
     "recentlydeleted.js"
-   ]
-  },
-  "Deleted.": {
-   "where": [
-    "snippets.js"
    ]
   },
   "Deletes your history, notes, models and settings, the data key in Keychain and the login item, then lists the permissions to turn off.": {
@@ -2728,6 +2767,11 @@
     "features.js"
    ]
   },
+  "Everything you can put in a snippet": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "Exact image prepared for this provider": {
    "where": [
     "capyshield.js"
@@ -2860,6 +2904,11 @@
   "Filter by app, website or date": {
    "where": [
     "app.js"
+   ]
+  },
+  "Filter by group": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Filter saved.": {
@@ -3122,6 +3171,11 @@
     "organize.js"
    ]
   },
+  "Group: choose apps, a prefix or wait for Space": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "Grouped paragraphs": {
    "where": [
     "workspace-tools.js"
@@ -3205,6 +3259,11 @@
   "History waiting": {
    "where": [
     "app-status.js"
+   ]
+  },
+  "Home address": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Home city": {
@@ -3302,6 +3361,11 @@
     "hub.js"
    ]
   },
+  "Import, sync and older versions": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "In person": {
    "where": [
     "meetings.js"
@@ -3359,7 +3423,17 @@
     "features.js"
    ]
   },
+  "Insert": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "Insert a placeholder": {
+   "where": [
+    "snippets.js"
+   ]
+  },
+  "Insert something else": {
    "where": [
     "snippets.js"
    ]
@@ -3695,6 +3769,11 @@
     "settings.js"
    ]
   },
+  "Longer answer": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "Longer sentences": {
    "where": [
     "workspace-tools.js"
@@ -3748,6 +3827,11 @@
   "Make a PDF": {
    "where": [
     "filefix.js"
+   ]
+  },
+  "Make a snippet": {
+   "where": [
+    "features.js"
    ]
   },
   "Make a table": {
@@ -3885,6 +3969,11 @@
     "hub.js"
    ]
   },
+  "More options": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "More options for {title}": {
    "where": [
     "chat-history.js"
@@ -3893,6 +3982,11 @@
   "More project actions": {
    "where": [
     "organize.js"
+   ]
+  },
+  "More…": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Morning briefing": {
@@ -3925,7 +4019,7 @@
     "settings.js"
    ]
   },
-  "Name": {
+  "Name (optional)": {
    "where": [
     "snippets.js"
    ]
@@ -4395,6 +4489,11 @@
     "settings.js"
    ]
   },
+  "Off": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "Off.": {
    "where": [
     "organize.js"
@@ -4408,16 +4507,6 @@
   "Older": {
    "where": [
     "index.html"
-   ]
-  },
-  "On": {
-   "where": [
-    "snippets.js"
-   ]
-  },
-  "On a Mac, snippets need Input Monitoring and Accessibility for Capy Space (System Settings › Privacy & Security).": {
-   "where": [
-    "snippets.js"
    ]
   },
   "On battery": {
@@ -4690,6 +4779,11 @@
     "settings.js"
    ]
   },
+  "Optional part": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "or percent": {
    "where": [
     "filefix.js"
@@ -4898,6 +4992,11 @@
     "capyfind.js"
    ]
   },
+  "Pick letters you never type as a word, or start with ; to be safe.": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "Pick list": {
    "where": [
     "snippets.js"
@@ -4951,11 +5050,6 @@
   "Pinned chats and projects appear in Favorites when unlocked.": {
    "where": [
     "home-layout.js"
-   ]
-  },
-  "Placeholders": {
-   "where": [
-    "snippets.js"
    ]
   },
   "Plain text": {
@@ -5068,8 +5162,7 @@
   "Preview": {
    "where": [
     "features.js",
-    "filefix.js",
-    "snippets.js"
+    "filefix.js"
    ]
   },
   "Preview again to edit the image.": {
@@ -5650,6 +5743,11 @@
     "shieldclient.js"
    ]
   },
+  "Replace it with": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "Replace with": {
    "where": [
     "filefix.js"
@@ -5768,7 +5866,8 @@
   },
   "Restored.": {
    "where": [
-    "recentlydeleted.js"
+    "recentlydeleted.js",
+    "snippets.js"
    ]
   },
   "Restore…": {
@@ -5835,6 +5934,11 @@
   "Review the recipient and outgoing content below.": {
    "where": [
     "capyshield.js"
+   ]
+  },
+  "Review this version. Save to restore.": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Revoke key": {
@@ -6043,6 +6147,11 @@
     "filefix.js"
    ]
   },
+  "Saved {trigger}.": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "Saved. Find it under Saved recipes.": {
    "where": [
     "features.js"
@@ -6094,6 +6203,11 @@
    ]
   },
   "Saving…": {
+   "where": [
+    "snippets.js"
+   ]
+  },
+  "Say what to do with it, like “Make this friendlier”.": {
    "where": [
     "snippets.js"
    ]
@@ -6759,7 +6873,7 @@
     "snippets.js"
    ]
   },
-  "Snippets switch": {
+  "Snippets never run in password fields.": {
    "where": [
     "snippets.js"
    ]
@@ -6877,6 +6991,11 @@
   "Start taking notes": {
    "where": [
     "meetings.js"
+   ]
+  },
+  "Start typing the text below and Capy suggests one.": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Start watching": {
@@ -7149,11 +7268,6 @@
     "settings.js"
    ]
   },
-  "Text": {
-   "where": [
-    "snippets.js"
-   ]
-  },
   "Text changed. Run again for the edited text.": {
    "where": [
     "capyshield.js"
@@ -7177,11 +7291,6 @@
   "That timestamp has no matching transcript line.": {
    "where": [
     "meetings.js"
-   ]
-  },
-  "The caret ends {count} characters before the end.": {
-   "where": [
-    "snippets.js"
    ]
   },
   "The chat model is downloading. You can keep working, and Capy will be ready when it’s done.": {
@@ -7222,11 +7331,6 @@
   "The local image editor is unavailable.": {
    "where": [
     "capyshield.js"
-   ]
-  },
-  "The local model gets this instruction with the text you copied:": {
-   "where": [
-    "snippets.js"
    ]
   },
   "The local scan returned no editable text.": {
@@ -7345,6 +7449,21 @@
     "settings.js"
    ]
   },
+  "This snippet is on": {
+   "where": [
+    "snippets.js"
+   ]
+  },
+  "this text": {
+   "where": [
+    "snippets.js"
+   ]
+  },
+  "This would go off before you finish typing {other} (“{name}”). Try something different.": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "Time": {
    "where": [
     "snippets.js"
@@ -7401,6 +7520,11 @@
     "organize.js"
    ]
   },
+  "Today’s date": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "Toggle captions for live audio.": {
    "where": [
     "index.html"
@@ -7450,11 +7574,6 @@
   "Treat the battery as low at": {
    "where": [
     "settings.js"
-   ]
-  },
-  "Trigger": {
-   "where": [
-    "snippets.js"
    ]
   },
   "Try a different setting name.": {
@@ -7513,7 +7632,7 @@
     "filefix.js"
    ]
   },
-  "Type": {
+  "Type a few letters in any app and Capy types the rest.": {
    "where": [
     "snippets.js"
    ]
@@ -7536,11 +7655,6 @@
   "Type a short trigger like ;sig and Capy types the rest.": {
    "where": [
     "index.html"
-   ]
-  },
-  "Type a trigger like ;sig in any app and Capy types the rest. Snippets never run in password fields.": {
-   "where": [
-    "snippets.js"
    ]
   },
   "Type DELETE to confirm": {
@@ -7572,7 +7686,8 @@
   "Undo": {
    "where": [
     "hub-conversation.js",
-    "hub-routing.js"
+    "hub-routing.js",
+    "snippets.js"
    ]
   },
   "Undo last rename": {
@@ -7780,6 +7895,11 @@
     "settings.js"
    ]
   },
+  "Use at least two characters, with no spaces or braces.": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "Use Capy’s default style.": {
    "where": [
     "workspace-tools.js"
@@ -7853,6 +7973,11 @@
   "Use ⌘, ⌃ or ⌥ with a letter, number, F-key or Space.": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Used {count} times on this device, about {keys} characters saved.": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Uses the Mac’s on-device speech recognizer while listening.": {
@@ -8114,6 +8239,11 @@
     "organize.js"
    ]
   },
+  "What you’ll get": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "What's new": {
    "where": [
     "features.js",
@@ -8142,6 +8272,11 @@
     "settings.js"
    ]
   },
+  "When I type": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "When Shield permits, Capy sends your question or lookup terms to a web service.": {
    "where": [
     "settings.js"
@@ -8155,6 +8290,11 @@
   "When you plug in a set of displays with a saved layout, its windows go back where they were.": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Where the cursor ends up": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Where the time went": {
@@ -8452,6 +8592,16 @@
   "{n} kept their names: fix the names marked in the preview and try again.": {
    "where": [
     "filefix.js"
+   ]
+  },
+  "{other} (“{name}”) goes off before you finish typing {mine}. Try something different.": {
+   "where": [
+    "snippets.js"
+   ]
+  },
+  "{other} is already used by “{name}”.": {
+   "where": [
+    "snippets.js"
    ]
   },
   "{price} now": {
