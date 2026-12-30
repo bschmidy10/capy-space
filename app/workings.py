@@ -8,16 +8,17 @@ import math
 import operator
 import re
 
-ASK = ("Don't answer yet. Write one line for a calculator that works out the answer, and nothing else. It knows + - * / "
-       "and ( ), round(), ceil() for whole days, weeks or items needed, date('2026-03-05'), time('Mon 22:50') or "
-       "time('22:50') in 24-hour time, days(3), hours(2), minutes(15), and order('A>B', 'B>C') to sort people or things "
-       "from facts, where > means more, older or earlier. Name several results like {'small': 4.2/6, 'large': 9/15}. "
-       "Copy every number from the question. Examples:\n"
-       "8:15 to 11:40: time('11:40') - time('8:15')\n"
+ASK = ("Don't answer yet. Write one line for a calculator that works out exactly what was asked, and nothing else. It "
+       "knows + - * / and ( ), round(), ceil() for whole days, weeks or items needed, date('2026-03-05'), "
+       "time('Mon 22:50') or time('22:50') in 24-hour time, days(3), hours(2), minutes(15), and order('A>B', 'B>C') to "
+       "sort from facts, where > means before, more, older or taller. Copy every number from the question. Examples:\n"
+       "8:15 AM to 1:40 PM: time('13:40') - time('8:15')\n"
+       "Parked from 8:15 AM to 1:40 PM at $3 an hour: (time('13:40') - time('8:15')) / hours(1) * 3\n"
        "$50 after 20% off, original price: 50 / (1 - 0.20)\n"
        "2 h 20 min and 45 min: hours(2) + minutes(20) + minutes(45)\n"
-       "Weekday 10 days after Monday: time('Mon 00:00') + days(10)\n"
-       "Kim beat Lou, Lou beat Max: order('Kim>Lou', 'Lou>Max')")
+       "Weekday 30 days before a Monday: time('Mon 00:00') - days(30)\n"
+       "Cheaper, 6 for $4.20 or 15 for $9: {'6 for $4.20': 4.20/6, '15 for $9': 9/15}\n"
+       "Kim finished after Lou and before Max: order('Lou>Kim', 'Kim>Max')")
 TOKENS = 120
 _WEEK = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 _BIN = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
@@ -50,6 +51,9 @@ def _date(text):
 
 
 def _time(text):
+    dated = re.fullmatch(r"\s*(?:[A-Za-z]{3}[a-z]*,?\s+)?(\d{4}-\d\d-\d\d(?: \d\d:\d\d)?)\s*", text)
+    if dated:  # "Wed 2026-12-30" or "2026-12-30 20:15": a date after all
+        return _date(dated[1])
     m = re.fullmatch(r"\s*(?:([A-Za-z]{3})[a-z]*\s+)?(\d{1,2}):(\d{2})\s*([AaPp][Mm])?\s*", text)
     if not m:
         raise ValueError("time")
@@ -63,8 +67,10 @@ def _time(text):
 def _order(*facts):
     before, names = {}, []
     for fact in facts:
-        chain = [n.strip() for n in fact.split(">")]
-        if len(chain) < 2 or not all(chain):
+        chain = [n.strip() for n in re.split("[<>]", fact)]
+        if "<" in fact:
+            chain.reverse()
+        if len(chain) < 2 or ("<" in fact and ">" in fact) or not all(chain):
             raise ValueError("order")
         names += [n for n in chain if n not in names]
         for a, b in zip(chain, chain[1:]):
@@ -113,6 +119,12 @@ def _eval(node):
             if not node.args or not all(isinstance(a, ast.Constant) and isinstance(a.value, str) for a in node.args):
                 raise ValueError(name)
             return _TEXT_CALLS[name](*(a.value for a in node.args))
+        if name == "days" and len(node.args) == 1:  # days('2027-01-15') or days(date(...)): the date itself
+            only = node.args[0]
+            if isinstance(only, ast.Constant) and isinstance(only.value, str):
+                return _date(only.value)
+            value = _eval(only)
+            return value if isinstance(value, datetime) else _CALLS[name](value)
         args = node.args[0].elts if len(node.args) == 1 and isinstance(node.args[0], (ast.List, ast.Tuple)) else node.args
         if name in _CALLS:
             return _CALLS[name](*(_eval(a) for a in args))
@@ -120,12 +132,14 @@ def _eval(node):
 
 
 def _span(value):
+    if value < timedelta(0):  # nobody asks for a negative stretch of time: the calculation is the wrong way round
+        raise ValueError("negative")
     minutes = round(abs(value.total_seconds()) / 60)
     parts = [(minutes // 60, "hour"), (minutes % 60, "minute")]
     if minutes % 1440 == 0 and minutes:
         parts = [(minutes // 1440, "day")]
     text = " ".join(f"{n} {unit}{'' if n == 1 else 's'}" for n, unit in parts if n) or "0 minutes"
-    return ("minus " if value < timedelta(0) else "") + text
+    return text
 
 
 def _text(value):
@@ -167,4 +181,5 @@ def work_out(line):
 
 def rule(line, result):
     """What the answer gets told."""
-    return f"The exact result of {line.strip()} is {result}. Use it, and answer in one or two sentences."
+    return (f"Capy's calculator worked it out: {line.strip()} gives {result}. That is exact, so don't calculate again. "
+            "Answer the question with that result in one or two sentences.")

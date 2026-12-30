@@ -552,6 +552,7 @@ class SmartChatModel(unittest.TestCase):
             cmd, _ = self.llm.command({"llamacpp_spec": True}, 18181)
             self.assertEqual(str(draft), cmd[cmd.index("--model-draft") + 1])
             self.assertEqual(1, cmd.count("--spec-type"))
+            self.assertEqual("512", cmd[cmd.index("--cache-ram") + 1])
             self.assertNotIn("--model-draft", self.llm.command({"llm_draft": False}, 18181)[0])
             chat = self.root / "my-own-model.gguf"
             self.assertNotIn("--model-draft", self.llm.command({}, 18181)[0])

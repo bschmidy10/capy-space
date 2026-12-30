@@ -382,6 +382,8 @@ def command(cfg, port: int, npu_mode: str = "burst") -> tuple[list[str], dict]:
            "-ngl", "99" if gpu else "0", "--threads", str(threads)]
     if mmproj:
         cmd += ["--mmproj", str(mmproj)]
+    if metal():  # chats llama.cpp keeps to resume quickly: unset, it lets them grow to 8 GB of memory
+        cmd += ["--cache-ram", "512"]
     draft = draft_model(cfg, model)
     if draft:
         cmd += ["--model-draft", str(draft), "--spec-type", "draft-mtp", "--spec-draft-n-max", "3", "--spec-draft-ngl", "99"]

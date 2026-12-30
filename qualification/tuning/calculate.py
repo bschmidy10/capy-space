@@ -22,8 +22,8 @@ def items():
     for case in cases.CASES:
         if case["kind"] == "chat" and capyguide.needs_working(case["data"]):
             yield "first", case
-    for name, question, check in cases.FRESH_SUMS:
-        yield "fresh", {"id": name, "half": "held", "kind": "chat", "data": question, "check": check}
+    for group, name, question, check in [("fresh", *c) for c in cases.FRESH_SUMS] + [("last", *c) for c in cases.LAST_SUMS]:
+        yield group, {"id": name, "half": "held", "kind": "chat", "data": question, "check": check}
 
 
 def beside(body, rule, **changes):
@@ -51,7 +51,7 @@ def main():
                              "first_s": line["total"] + answer["first"], "total_s": line["total"] + answer["total"]})
     with open(args.out, "w") as f:
         json.dump(rows, f, indent=1, ensure_ascii=False)
-    for group in ("first", "fresh"):
+    for group in ("first", "fresh", "last"):
         x = [r for r in rows if r["group"] == group]
         mid = lambda k: statistics.median(r[k] for r in x)  # noqa: E731
         print(f"{group}: right {sum(r['plain_ok'] for r in x)} -> {sum(r['ok'] for r in x)} of {len(x)}, calculated "

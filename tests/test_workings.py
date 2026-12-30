@@ -22,13 +22,19 @@ class Workings(unittest.TestCase):
                 "sum([12.99, 48.50, 7.25])": "68.74",
                 "{'12 oz': 5.40/12, '32 oz': 13.44/32}": "12 oz: 0.45; 32 oz: 0.42",
                 "order('Tom>Ann', 'Ann>Raj', 'Raj>Lee')": "in order: Tom, Ann, Raj, Lee",
+                "(time('13:45') - time('9:15')) / hours(1) * 2.75": "12.375",
+                "time('Wed 2026-12-30') + days(2)": "Friday, January 1, 2027",
+                "days('2027-01-15') - days(10)": "Tuesday, January 5, 2027",
+                "days(date('2027-03-29')) - days(date('2027-01-04'))": "84 days",
+                "time('2026-12-30 20:15') - minutes(70)": "Wednesday, December 30, 2026 7:05 PM",
+                "order('Leo<Maya', 'Maya<Sam')": "in order: Sam, Maya, Leo",
                 "`hours(7) + minutes(45) + hours(8) + minutes(20)`": "16 hours 5 minutes"}.items():
             self.assertEqual(result, workings.work_out(line), line)
 
     def test_anything_else_is_no_result(self):
         for line in ("", None, "42", "The answer is 42.", "__import__('os').system('true')", "open('x')", "9**9**9",
                      "(1).__class__", "1/0", "days(10**12)", "time('25:99')", "date('soon')", "order('A>B', 'A>C')",
-                     "order('A>B', 'B>A')", "[1, 2]", "{'a': exec('1')}", "round('x')", "1 + 'a'", "(" * 300, "1" * 500):
+                     "order('A>B', 'B>A')", "order('A>B<C')", "time('1:45') - time('9:15')", "[1, 2]", "{'a': exec('1')}", "round('x')", "1 + 'a'", "(" * 300, "1" * 500):
             self.assertEqual("", workings.work_out(line), line)
 
 

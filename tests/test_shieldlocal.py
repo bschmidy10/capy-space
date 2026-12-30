@@ -270,7 +270,7 @@ class Inference(unittest.TestCase):
             self.assertEqual("real", sent[1]["messages"][0]["content"])
             last = sent[1]["messages"][-1]["content"]
             self.assertIn("Be kind.", str(last))
-            self.assertEqual(bool(told), "exact result" in str(last))
+            self.assertEqual(bool(told), "calculator worked it out" in str(last))
             if told:
                 self.assertIn(told, str(last))
 
