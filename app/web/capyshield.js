@@ -29,6 +29,9 @@ async function showCapyShield(initialText = "", initialImage = null) {
       .shield-targets select {display:block;width:100%;margin-top:4px}
       #shield-custom-review {min-width:0;border-color:var(--accent)}
       #shield-custom-review h3 {font-size:.98rem;margin:16px 0 6px}
+      #shield-custom-label-list {display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0 0 12px}
+      #shield-custom-label-list dd {margin:0;overflow-wrap:anywhere}
+      #shield-hide textarea {width:100%;resize:vertical;margin:6px 0 12px}
       #shield-custom-destination {display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0}
       #shield-custom-destination dt {color:var(--muted)}
       #shield-custom-destination dd {margin:0;overflow-wrap:anywhere}
@@ -66,6 +69,10 @@ async function showCapyShield(initialText = "", initialImage = null) {
           <textarea class="glass-inset" id="shield-custom-text" rows="4" maxlength="12000" autocomplete="off" spellcheck="false"
             aria-describedby="shield-custom-prep-status" placeholder="${TH("Prepare the original to edit its copy here.")}" disabled></textarea>
           <p class="muted" id="shield-custom-prep-status" role="status"></p>
+          <details id="shield-custom-labels" hidden><summary>${TH("What the labels stand for")}</summary>
+            <p class="muted">${TH("This list stays on this device. Capy puts the real words back in the reply.")}</p>
+            <dl id="shield-custom-label-list"></dl></details>
+          <button class="btn" id="shield-custom-copy" hidden>${TH("Copy to paste elsewhere")}</button>
         </div>
         <div>
           <label><input type="checkbox" id="shield-custom-include-image" aria-describedby="shield-custom-image-status" disabled> ${TH("Include the masked image")}</label>
@@ -118,6 +125,13 @@ async function showCapyShield(initialText = "", initialImage = null) {
         </div>
       </section>
       <section class="mrec glass-surface" id="shield-custom-result" hidden><h2>${TH("Provider reply")}</h2><pre id="shield-custom-answer"></pre></section>
+      <details class="mtrans glass-surface" id="shield-hide">
+        <summary>${TH("Always hide")}</summary>
+        <p class="muted" id="shield-hide-help">${TH("One word or phrase per line, such as your name, your employer or a project. Capy hides these from cloud models and connected AI apps. The list is encrypted on this device.")}</p>
+        <textarea class="glass-inset" id="shield-hide-terms" rows="4" autocomplete="off" spellcheck="false" aria-label="${TH("Always hide")}" aria-describedby="shield-hide-help" disabled></textarea>
+        <div class="row"><button class="btn" id="shield-hide-save" disabled>${TH("Save list")}</button></div>
+        <p class="muted" id="shield-hide-status" role="status"></p>
+      </details>
       <details class="mtrans glass-surface" id="shield-local-tools">
         <summary id="shield-local-summary">${TH("Local tools for the original text")}</summary>
         <div class="row"><button class="btn go" id="shield-ask">${TH("Ask privately")}</button>
@@ -199,11 +213,12 @@ async function showCapyShield(initialText = "", initialImage = null) {
   }
   const custom = mountShieldCustom({el, request, active, discard, imageEditor: () => disposeImage, options,
     protection: () => protection});
+  mountShieldAlwaysHide({el, request, active, changed: custom.sourceChanged});
   function applyProtection(value) {
     const next = value?.healthy === true && typeof value.enabled === "boolean"
       ? (value.enabled ? "protected" : "unprotected") : "unavailable";
-    note("policy", next === "protected" ? T("Shield protection is on. Custom requests are local previews. Use the public plugin library to send a fixed request.") :
-      next === "unprotected" ? T("Shield protection is off. Custom requests require an exact preview and your approval.") :
+    note("policy", next === "protected" ? T("Shield is on. Names, contact details, account numbers and passwords are swapped for labels on this device. A question goes to a cloud model only after that check, and only when you confirm it.") :
+      next === "unprotected" ? T("Shield is off. Obvious personal details are still labelled, but names the rules miss can be sent. Read the preview before you confirm.") :
       T("Shield protection status is unavailable. You can preview locally. Sending is disabled."));
     el("status-retry").hidden = next !== "unavailable" && !!catalog;
     if (next === protection) return;
@@ -538,6 +553,31 @@ function shieldOutgoingContent(wire, expectImage) {
   return {text: texts.join("\n\n"), image};
 }
 
+// Your own list of words that never leave this device, on top of what the scan finds.
+function mountShieldAlwaysHide({el, request, active, changed}) {
+  const panel = el("hide"), terms = el("hide-terms"), save = el("hide-save"), status = el("hide-status");
+  async function run(body, done) {
+    save.disabled = true;
+    status.textContent = "";
+    try {
+      const result = await request("always-hide", body);
+      if (!active()) return;
+      terms.value = result.terms.join("\n");
+      terms.disabled = false;
+      done?.();
+    } catch (error) {
+      if (active()) status.textContent = error.message || T("The list is unavailable.");
+    } finally {
+      if (active()) save.disabled = terms.disabled;
+    }
+  }
+  panel.ontoggle = () => { if (panel.open && terms.disabled) run({}); };
+  save.onclick = () => run({terms: terms.value.split("\n")}, () => {
+    status.textContent = T("List saved.");
+    changed();  // a copy prepared with the old list has to be prepared again
+  });
+}
+
 function mountShieldCustom({el, request, active, discard, imageEditor, options, protection}) {
   const field = name => el("custom-" + name);
   const source = el("text"), text = field("text"), scan = field("scan"), include = field("include-image");
@@ -550,6 +590,7 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
   let preparing = false, previewing = false, sending = false;
   let token = null, wire = "", expiryTimer = null, expiresAt = 0;
   let sendAllowed = false;
+  let labels = {}, reviewLabels = {};  // label -> your words, for this draft and for the request under review
   let wirePage = 0;
   const pageSize = 8192;
   const current = id => active() && revision === id;
@@ -557,6 +598,7 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
 
   function sync() {
     prepare.disabled = preparing || !source.value.trim();
+    field("copy").hidden = text.disabled || !text.value.trim();
     const selected = providers.find(p => p.id === provider.value)?.models?.find(m => m.id === model.value);
     const textOnly = selected?.images === false;
     include.disabled = !include.checked && (!readyImage() || textOnly);
@@ -577,6 +619,7 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
     discard(token);
     token = null;
     wire = "";
+    reviewLabels = {};
     sendAllowed = false;
     field("open-library").hidden = true;
     review.hidden = confirm.disabled = true;
@@ -587,6 +630,18 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
     field("actual").checked = false;
     field("result").hidden = true;
     for (const id of ["final-text", "final-provider", "final-model", "endpoint", "permission", "expiry", "image-notice", "answer"]) field(id).textContent = "";
+  }
+  function showLabels() {
+    const rows = Object.entries(labels);
+    field("labels").hidden = !rows.length;
+    field("label-list").replaceChildren(...rows.flatMap(row => row.map((value, i) => {
+      const cell = document.createElement(i ? "dd" : "dt");
+      cell.textContent = value;
+      return cell;
+    })));
+  }
+  function restoreLabels(answer, known) {
+    return String(answer).replace(/\[[A-Z]+_\d+\]/g, label => Object.hasOwn(known, label) ? known[label] : label);
   }
   function expireReview() {
     const restoreFocus = review.contains(document.activeElement);
@@ -608,6 +663,8 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
     preparing = false;
     text.value = "";
     text.disabled = true;
+    labels = {};
+    showLabels();
     prepStatus.textContent = hadDraft ? T("Prepare again to use the current private text.") : "";
     changed();
   }
@@ -637,14 +694,23 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
       if (typeof result.text !== "string") throw new Error(T("The local scan returned no editable text."));
       text.value = result.text;
       text.disabled = false;
-      const count = result.count;
-      prepStatus.textContent = [count === 1 ? "1 region redacted." : count + " regions redacted.", result.notice].filter(Boolean).join(" ");
+      labels = result.replaced || {};
+      showLabels();
+      prepStatus.textContent = [Tn(result.count, "{count} personal detail hidden.", "{count} personal details hidden."), result.notice].filter(Boolean).join(" ");
       text.focus();
     } catch (error) {
       if (active() && id === prepRevision) prepStatus.textContent = error.message || T("Local preparation failed.");
     } finally {
       if (active() && id === prepRevision) { preparing = false; sync(); }
     }
+  };
+
+  field("copy").onclick = async () => {
+    const id = prepRevision;
+    let message = T("Copied. Read it through before you paste it.");
+    try { await navigator.clipboard.writeText(text.value); }
+    catch { message = T("Couldn’t copy. Select the text and copy it yourself."); }
+    if (active() && id === prepRevision) prepStatus.textContent = message;
   };
 
   // Inline images can make the wire several MiB long. Render only the inspected page.
@@ -726,13 +792,14 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
         token = null;
       }
       sendAllowed = imageChecked && result.send_allowed === true && result.confirmable !== false &&
-        !!token && protection() === "unprotected";
+        !!token && protection() !== "unavailable";
       if (!result.endpoint || !result.provider || !result.model ||
           typeof result.body !== "string" || (token && !(Number.isFinite(result.expires_in) && result.expires_in > 0))) {
         throw new Error(T("Incomplete request preview."));
       }
       const outgoing = shieldOutgoingContent(result.body, withImage);
       wire = result.body;
+      reviewLabels = {...labels, ...result.replaced};
       field("final-provider").textContent = result.provider;
       field("final-model").textContent = result.model;
       field("endpoint").textContent = "POST " + result.endpoint;
@@ -759,8 +826,11 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
         T("Local preview only. The image could not be verified for sending. Mask the missed detail and recheck, or leave the image out.") :
         protection() === "unavailable" ?
         T("Local preview only. Sending is disabled while Shield status is unavailable.") :
-        T("Local preview only. To send a fixed public request, use the public plugin library.");
-      field("open-library").hidden = protection() !== "protected";
+        result.held === "image" ? T("Pictures stay on this device while Shield is on. Leave the image out to send the text.") :
+        result.held === "destination" ? T("With Shield on, questions go only to the listed cloud providers. This server may forward a request elsewhere.") :
+        result.held === "text" ? [T("Not sent. The on-device check for names didn’t finish, so Shield is keeping this here. Try the preview again."), result.text_notice].filter(Boolean).join(" ") :
+        T("Local preview only. Preview again to send.");
+      field("open-library").hidden = sendAllowed || protection() !== "protected";
       field("review-title").focus();
       status.textContent = T("Review the recipient and outgoing content below.");
     } catch (error) {
@@ -774,9 +844,9 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
     }
   };
   confirm.onclick = async () => {
-    if (!active() || protection() !== "unprotected" || !sendAllowed || !token || confirm.disabled || sending) return;
+    if (!active() || protection() === "unavailable" || !sendAllowed || !token || confirm.disabled || sending) return;
     if (Date.now() >= expiresAt) { expireReview(); return; }
-    const reviewed = token;
+    const reviewed = token, known = reviewLabels;
     token = null;
     sending = true;
     clearReview();
@@ -786,7 +856,7 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
     try {
       const result = await request("confirm", {token: reviewed});
       if (!current(id)) return;
-      field("answer").textContent = result.text;
+      field("answer").textContent = restoreLabels(result.text, known);
       field("result").hidden = false;
       status.textContent = T("Request complete.");
     } catch (error) {
@@ -816,6 +886,8 @@ function mountShieldCustom({el, request, active, discard, imageEditor, options, 
     dispose() {
       prepRevision++;
       clearReview();
+      labels = {};
+      showLabels();
       text.value = prepStatus.textContent = status.textContent = field("image-status").textContent = "";
       include.checked = false;
     }

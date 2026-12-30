@@ -3762,7 +3762,12 @@ def utility_context(cfg, embedder, stop=None):
     def local_llm(prompt):
         return trustedlocal.chat(cfg, ROOT, ensure_llm, lambda: _llm_proc, unlocked, [{"role": "user", "content": prompt}])
 
-    return {"cfg": cfg, "data": DATA, "unlocked": unlocked, "grant_id": grant_id, "semantic": semantic,
+    def known_names():
+        """People from your meetings: Capy Shield hides their names from cloud models."""
+        import people
+        return [p["name"] for p in people.directory(meetings.all_meetings())]
+
+    return {"cfg": cfg, "data": DATA, "unlocked": unlocked, "grant_id": grant_id, "semantic": semantic, "known_names": known_names,
             "local_llm": local_llm, "ocr_lines": ocr_lines, "pick_file": lambda: pick_path("send-file")}
 
 
@@ -3796,6 +3801,8 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                                 selections=selections, device_checks=device_checks)
     import aiaccess
     aiaccess.configure(DATA, encrypt, decrypt)
+    import shieldlabels
+    shieldlabels.configure(DATA, encrypt, decrypt)
     import browserpages
     env.pages = browserpages.configure(DATA)
 
@@ -3816,6 +3823,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
         threading.Thread(target=hubwin.show_hub, args=(cfg, "capyshield"), daemon=True).start()
 
     ai_ctx = {"show_prompt": ai_prompt, "grant_id": utilities["grant_id"], "stop": stop,
+              "protected": shieldpolicy.enabled, "known_names": utilities["known_names"],
               "run": lambda tool, args, grant: ai_search(embedder, tool, args, utilities["grant_id"], grant)}
     app_globals = _GlobalsView(globals())
 

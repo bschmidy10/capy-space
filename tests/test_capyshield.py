@@ -504,7 +504,7 @@ const main = {
     if (this.firstElementChild) this.detach();
     const nodes = new Map();
     for (const [, id] of html.matchAll(/id="([^"]+)"/g)) {
-      nodes.set(id, {id, value: "", textContent: "", focus() {}, insertAdjacentHTML(_, s) { this.options = s; }});
+      nodes.set(id, {id, value: "", textContent: "", focus() {}, replaceChildren() {}, insertAdjacentHTML(_, s) { this.options = s; }});
     }
     this.firstElementChild = {
       isConnected: true, querySelector: s => nodes.get(s.slice(1)),

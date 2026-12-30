@@ -29,7 +29,8 @@ with a Snapdragon X Elite. Reports from other machines are welcome.
 - **"Do it for me"**: an agent that works your apps and asks before every change (details below)
 - **Power-aware**: background work slows down on battery; on a Mac, Capy's low-power mode turns on by itself on low
   battery or with macOS Low Power Mode
-- **Capy Shield**: block general web requests and microphone or system-audio recording
+- **Capy Shield**: block general web requests and microphone or system-audio recording, and swap personal details for
+  labels before a question you approve goes to a cloud model or another AI app
 - **Screenshots** (⇧⌘S on a Mac, Ctrl+Alt+S on Windows): capture an area or a window, mark it up (arrows, boxes,
   highlights, blur, text, numbered steps), measure pixels, pick colors, copy the text in a shot, pin a shot above every
   app, or capture a long page while it scrolls (Ctrl+Alt+R; on a Mac, set a shortcut in Settings). Each shot is copied, saved to Pictures › Capy
@@ -207,8 +208,12 @@ MCP settings to paste into Cursor, VS Code or any other MCP app.
 - Every search waits for you. Capy Shield opens with the app's name, what it wants to search and the exact search
   text, and you press **Allow once** or **Deny**. No answer within 50 seconds counts as Deny.
 - Capy has to be unlocked to allow a search, and the search stops if Capy locks.
-- The tools only search and read: nothing can be changed, deleted, recorded or sent. Card numbers, IBANs, ID numbers,
-  keys and passwords are hidden from the results, and file results carry the name and page, not the full path.
+- The tools only search and read: nothing can be changed, deleted, recorded or sent. File results carry the name and
+  page, not the full path.
+- While Shield is on, personal details in the results are swapped for labels such as `[NAME_1]`: people from your
+  meetings (unless the search names them), contact details, addresses, card and account numbers, passwords, private
+  links and your **Always hide** list. Names Capy doesn't know can still show. With Shield off, only card numbers,
+  IBANs, ID numbers, keys, passwords and your list are hidden.
 - Every request is logged with the app, what it searched, the search text and your answer. Capy Shield shows the full
   list. The privacy dashboard shows it without the search text.
 - **Turn off** stops every app at once and removes Capy from Claude Desktop's settings.

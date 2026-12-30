@@ -182,11 +182,6 @@
     "settings.js"
    ]
   },
-  "Advanced request review": {
-   "where": [
-    "app-status.js"
-   ]
-  },
   "AI actions": {
    "where": [
     "features.js"
@@ -303,6 +298,11 @@
   "Also save each screenshot as a PNG in the folder below.": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Always hide": {
+   "where": [
+    "capyshield.js"
    ]
   },
   "Another source gives different numbers.": {
@@ -486,6 +486,11 @@
     "index.html",
     "meetings.js",
     "organize.js"
+   ]
+  },
+  "Ask a cloud AI safely": {
+   "where": [
+    "app-status.js"
    ]
   },
   "Ask about a saved item": {
@@ -898,6 +903,11 @@
   "Capy couldn’t read this item. Choose another item.": {
    "where": [
     "hub.js"
+   ]
+  },
+  "Capy hides personal details from your question on this device and shows you exactly what would be sent. Your Always hide list and connected AI apps are here too.": {
+   "where": [
+    "app-status.js"
    ]
   },
   "Capy is asleep while screen history is paused": {
@@ -1376,7 +1386,7 @@
     "features.js"
    ]
   },
-  "Claude Desktop and other AI apps that support MCP can search your screen history, files and meeting notes. Each search waits for you to press Allow here, Capy must be unlocked, and nothing can be changed or deleted. Card numbers, keys and passwords are hidden from the results.": {
+  "Claude Desktop and other AI apps that support MCP can search your screen history, files and meeting notes. Each search waits for you to press Allow here, Capy must be unlocked, and nothing can be changed or deleted. While Shield is on, personal details in the results are swapped for labels: contact details, account numbers, passwords, your Always hide list and the people from your meetings, unless the search names them. Other names can still show.": {
    "where": [
     "aiaccess.js"
    ]
@@ -1779,6 +1789,11 @@
     "settings.js"
    ]
   },
+  "Copied. Read it through before you paste it.": {
+   "where": [
+    "capyshield.js"
+   ]
+  },
   "Copilot key": {
    "where": [
     "hub.js",
@@ -1866,6 +1881,11 @@
   "Copy text, links or images in any app and Capy keeps them here, ready to search.": {
    "where": [
     "features.js"
+   ]
+  },
+  "Copy to paste elsewhere": {
+   "where": [
+    "capyshield.js"
    ]
   },
   "Copy transcript": {
@@ -1976,6 +1996,11 @@
   "Couldn’t copy the code.": {
    "where": [
     "hub-conversation.js"
+   ]
+  },
+  "Couldn’t copy. Select the text and copy it yourself.": {
+   "where": [
+    "capyshield.js"
    ]
   },
   "Couldn’t copy. Try again.": {
@@ -3497,11 +3522,6 @@
     "snippets.js"
    ]
   },
-  "Inspect a locally redacted copy of your question or image and the exact request a provider would receive.": {
-   "where": [
-    "app-status.js"
-   ]
-  },
   "Inspect answer": {
    "where": [
     "hub-conversation.js"
@@ -3715,6 +3735,11 @@
     "features.js"
    ]
   },
+  "List saved.": {
+   "where": [
+    "capyshield.js"
+   ]
+  },
   "List screenshots in Clipboard history": {
    "where": [
     "settings.js"
@@ -3808,6 +3833,11 @@
     "capyshield.js"
    ]
   },
+  "Local preview only. Preview again to send.": {
+   "where": [
+    "capyshield.js"
+   ]
+  },
   "Local preview only. Sending is disabled while Shield status is unavailable.": {
    "where": [
     "capyshield.js"
@@ -3819,11 +3849,6 @@
    ]
   },
   "Local preview only. The image could not be verified for sending. Mask the missed detail and recheck, or leave the image out.": {
-   "where": [
-    "capyshield.js"
-   ]
-  },
-  "Local preview only. To send a fixed public request, use the public plugin library.": {
    "where": [
     "capyshield.js"
    ]
@@ -4537,6 +4562,11 @@
     "settings.js"
    ]
   },
+  "Not sent. The on-device check for names didn’t finish, so Shield is keeping this here. Try the preview again.": {
+   "where": [
+    "capyshield.js"
+   ]
+  },
   "Not unlocked ({reason}).": {
    "where": [
     "ui.js"
@@ -4740,6 +4770,11 @@
     "settings.js"
    ]
   },
+  "One word or phrase per line, such as your name, your employer or a project. Capy hides these from cloud models and connected AI apps. The list is encrypted on this device.": {
+   "where": [
+    "capyshield.js"
+   ]
+  },
   "only in {app}": {
    "where": [
     "aiaccess.js"
@@ -4754,6 +4789,7 @@
   "Open": {
    "where": [
     "alerts.js",
+    "app-status.js",
     "app.js",
     "hub-routing.js",
     "settings.js",
@@ -4831,11 +4867,6 @@
    "where": [
     "meetings.js",
     "work-assist.js"
-   ]
-  },
-  "Open request inspector": {
-   "where": [
-    "app-status.js"
    ]
   },
   "Open Screen Recording Settings": {
@@ -5177,6 +5208,11 @@
   "Pictures only. Use Shrink for videos and PDFs.": {
    "where": [
     "filefix.js"
+   ]
+  },
+  "Pictures stay on this device while Shield is on. Leave the image out to send the text.": {
+   "where": [
+    "capyshield.js"
    ]
   },
   "Pin": {
@@ -6300,6 +6336,11 @@
     "settings.js"
    ]
   },
+  "Save list": {
+   "where": [
+    "capyshield.js"
+   ]
+  },
   "Save or start a new conversation before making another branch.": {
    "where": [
     "hub-conversation.js"
@@ -6896,12 +6937,12 @@
     "capyshield.js"
    ]
   },
-  "Shield protection is off. Custom requests require an exact preview and your approval.": {
+  "Shield is off. Obvious personal details are still labelled, but names the rules miss can be sent. Read the preview before you confirm.": {
    "where": [
     "capyshield.js"
    ]
   },
-  "Shield protection is on. Custom requests are local previews. Use the public plugin library to send a fixed request.": {
+  "Shield is on. Names, contact details, account numbers and passwords are swapped for labels on this device. A question goes to a cloud model only after that check, and only when you confirm it.": {
    "where": [
     "capyshield.js"
    ]
@@ -7612,9 +7653,14 @@
     "settings.js"
    ]
   },
-  "The globe in Ask Capy controls public web searches separately. Cloud plugins send only prompts you approve. Nearby transfers, live translation and meeting transcription are paused.": {
+  "The globe in Ask Capy controls public web searches separately. Personal details are hidden from cloud models and connected AI apps, and nothing goes to a cloud model until you confirm it. Nearby transfers, live translation and meeting transcription are paused.": {
    "where": [
     "app-status.js"
+   ]
+  },
+  "The list is unavailable.": {
+   "where": [
+    "capyshield.js"
    ]
   },
   "The list of requests was cleared.": {
@@ -7731,6 +7777,11 @@
   "This list": {
    "where": [
     "keyboard.js"
+   ]
+  },
+  "This list stays on this device. Capy puts the real words back in the reply.": {
+   "where": [
+    "capyshield.js"
    ]
   },
   "This Mac has enough memory for deep think, Inkling 2 Mini (about 18.7 GB), which reasons through hard questions when you say “think hard”. Download it from Media setup in the Capy Space menu.": {
@@ -8543,6 +8594,11 @@
     "overlay-home.js"
    ]
   },
+  "What the labels stand for": {
+   "where": [
+    "capyshield.js"
+   ]
+  },
   "What to add": {
    "where": [
     "organize.js"
@@ -8712,6 +8768,11 @@
   "Windows Snap arranges your windows (Windows key with an arrow, or drag to an edge). Capy remembers where they were for each set of monitors.": {
    "where": [
     "settings.js"
+   ]
+  },
+  "With Shield on, questions go only to the listed cloud providers. This server may forward a request elsewhere.": {
+   "where": [
+    "capyshield.js"
    ]
   },
   "With {window}": {
@@ -8910,6 +8971,12 @@
     "overlay-home.js"
    ],
    "plural": "{count} other people"
+  },
+  "{count} personal detail hidden.": {
+   "where": [
+    "capyshield.js"
+   ],
+   "plural": "{count} personal details hidden."
   },
   "{count} result": {
    "where": [

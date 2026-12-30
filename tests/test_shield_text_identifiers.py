@@ -80,6 +80,9 @@ class IndependentHoldouts(unittest.TestCase):
             out = sr.draft({"text": text}, {"unlocked": lambda: True, "local_llm": model})
             self.assertEqual(out["method"], "rules")
             self.assertTrue(out["notice"])
+            for label, value in out["replaced"].items():
+                self.assertIn(value, private)
+                out["text"] = out["text"].replace(label, "[redacted]")
             self.assertEqual(out["text"], expected(text, private))
             for part in private:
                 self.assertNotIn(part.split()[0], model.call_args.args[0])
