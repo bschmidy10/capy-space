@@ -200,12 +200,53 @@ def wants_advice(question):
     return bool(_TROUBLE.search(question) or re.match(r"^(?:please )?(?:draft|write|rewrite|compose|compare|explain)\b", question, re.I))
 
 
-def guidance(question, followup, cfg=None):
-    """Select one short instruction for small local models. Never copy the question into the system prompt."""
-    rules = ["The user is on a " + platform_name() + ". Use that platform's names and shortcuts unless asked otherwise."]
-    if followup:
-        rules.append("Apply the latest correction to the previous work. Keep prior constraints that still fit. "
-                     "Resolve references from this chat before asking a question.")
+_CALENDAR = re.compile(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b", re.I)
+_WORK_OUT = re.compile(r"\b(?:how (?:much|many|long|far|old|late|early)|what (?:time|date|day|percent(?:age)?)|when (?:do|does|did|is|"
+                       r"will|am|should)|total|in all|altogether|add (?:these|them|up)|sum of|average|percent(?:age)?|"
+                       r"cheaper|split|left(?: over)?|remaining|original price|each (?:person|of us|pay))\b", re.I)
+_COMPARED = re.compile(r"\b(?:older|younger|taller|shorter|faster|slower|heavier|lighter|earlier|later|before|after|ahead of|"
+                       r"behind) (?:than )?[A-Z]")
+_WHO = re.compile(r"\b(?:who|which)\b", re.I)
+
+
+def needs_working(question):
+    """Arithmetic, dates or an ordering that a small model gets wrong when it answers at once. Not a lookup, a draft,
+    or pasted text that only happens to hold numbers."""
+    if not isinstance(question, str) or not 12 <= len(question) <= 500 or _WRITING.search(question):
+        return False
+    figures = len(re.findall(r"(?<![A-Za-z\d])\d[\d,.:]*", question)) + bool(_CALENDAR.search(question))
+    return bool(figures >= 2 and _WORK_OUT.search(question)
+                or len(_COMPARED.findall(question)) >= 2 and _WHO.search(question))
+
+
+def guidance(cfg=None):
+    """The part of Capy's instructions that is the same for every message. It belongs in the system prompt: llama.cpp
+    reuses what it has already read only up to the first difference, so a rule that comes and goes with the question
+    would have the whole chat read again. Rules for one question are in turn_rules()."""
+    return (style(cfg or {}) + "\nThe user is on a " + platform_name() + ". Use that platform's names and shortcuts "
+            "unless asked otherwise. In a follow-up, apply the latest correction to the previous work. Keep prior "
+            "constraints that still fit. Resolve references from this chat before asking a question. "
+            "Give simple answers in plain sentences. Skip labels like Evidence, Assumption and Next Useful Step "
+            "unless requested.")
+
+
+def beside_question(messages, rules):
+    """The chat with `rules` after its latest question. The stored chat never holds them."""
+    if not rules or not messages or messages[-1].get("role") != "user":
+        return messages
+    last, note = messages[-1], "\n\n[For this reply: " + rules + "]"
+    content = last["content"]
+    if isinstance(content, str):
+        content += note
+    else:
+        content = [*content, {"type": "text", "text": note.strip()}]
+    return [*messages[:-1], {**last, "content": content}]
+
+
+def turn_rules(question):
+    """The one short instruction this question needs, or "". stream_chat() puts it after the question. Never copy the
+    question into it."""
+    rules = []
     if _WRITING.search(question):
         rules.append("For a requested draft, return the draft itself in the requested voice. "
                      "Keep names, dates and commitments exact. Omit missing details and invented signatures.")
@@ -221,5 +262,4 @@ def guidance(question, followup, cfg=None):
     elif _CHOICE.search(question):
         rules.append("Make a recommendation first. Challenge a risky premise directly. "
                      "Give the decisive reason and what would change your recommendation.")
-    rules.append("Give simple answers in plain sentences. Skip labels like Evidence, Assumption and Next Useful Step unless requested.")
-    return style(cfg or {}) + "\n" + " ".join(rules)
+    return " ".join(rules)

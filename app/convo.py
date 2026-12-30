@@ -283,6 +283,7 @@ class Conversation:
                 if self.turns and self.turns[-1]["who"] == "ai":
                     self.turns[-1]["grounding"] = {k: info.get(k) for k in ("outcome", "work", "ms")}
                 return
+        rules = ""
         if kind in ("files", "recall", "meeting"):
             if c["locked"]():
                 self._say(f"Your history and files are locked. Say unlock, or use {capyguide.unlock_name()} in Capy Space.")
@@ -299,14 +300,17 @@ class Conversation:
                 return
             system = c["life_prompt"](text, src) + "\n\n" + VOICE_STYLE if src else VOICE_STYLE
         else:
-            system = VOICE_STYLE + capyguide.guidance(text, not fresh, cfg)
+            system = VOICE_STYLE + capyguide.guidance(cfg)
+            rules = capyguide.turn_rules(text)
             if c.get("memory_block"):
-                system += c["memory_block"](text)
+                system += c["memory_block"]("")
+                rules += c["memory_notes"](text) if c.get("memory_notes") else ""
         history = [{"role": "user" if t["who"] == "you" else "assistant", "content": t["text"]}
                    for t in self.turns[-9:-1] if t["who"] in ("you", "ai")]
         if c["locked"]():
             history = []
-        self._speak_stream(system, history + [{"role": "user", "content": text}], deep)
+        messages = history + [{"role": "user", "content": text}]
+        self._speak_stream(system, capyguide.beside_question(messages, rules.strip()), deep)
 
     def _narrate_agent(self, run=None):
         """Read the agent's next step out loud and wait for the answer (handled in _respond)."""

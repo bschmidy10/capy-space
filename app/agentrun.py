@@ -163,7 +163,8 @@ class AgentRun:
             if self._locked():
                 self._finish("refused", f"Capy Space is locked. Unlock with {agent.UNLOCK} to start this task.")
                 return
-            if re.search(r"\b(type|enter|fill in)\b.*\b(password|passcode|pin|card number)\b", self.task, re.I):
+            if re.search(r"\b(type|enter|fill in)\b.*\b(password|passcode|pin|card number|(?:verification|security|one-time) code)\b"
+                         r"|\bmy (password|passcode|pin) is\b", self.task, re.I):
                 self._finish("refused", "Please enter that secret yourself.")
                 return
             lookup = None

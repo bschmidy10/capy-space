@@ -55,7 +55,7 @@ const _voice = { gen: 0, audio: null, natural: true };
 async function speak(text) {
   if (!text) return;
   const g = ++_voice.gen; _voice.audio?.pause(); if (window.speechSynthesis) speechSynthesis.cancel();
-  const parts = String(text).replace(/\[\d+(?:\s*,\s*\d+)*\]|\[#\d+\]/g, "").replace(/[*_`#>|]/g, " ").replace(/\s+/g, " ")
+  const parts = String(text).replace(/\[\d+(?:\s*,\s*\d+)*\]|\[\\?#\d+\]/g, "").replace(/[*_`#>|]/g, " ").replace(/\s+/g, " ")
     .match(/[^.!?]+[.!?]*\s*/g)?.reduce((a, s) => { if (a.length && a[a.length - 1].length < 40) a[a.length - 1] += s; else a.push(s); return a; }, []).slice(0, 12) || [];
   const fetchWav = (t) => fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" }, body: JSON.stringify({ text: t }) })
     .then((r) => r.ok ? r.blob() : Promise.reject(r.status));
@@ -72,7 +72,7 @@ async function speak(text) {
 function speakWindows(text) {
   if (!text || !window.speechSynthesis) return;
   speechSynthesis.cancel();
-  const clean = String(text).replace(/\[#\d+\]/g, "").replace(/[*_`#>]/g, "").replace(/\s+/g, " ").slice(0, 600);
+  const clean = String(text).replace(/\[\\?#\d+\]/g, "").replace(/[*_`#>]/g, "").replace(/\s+/g, " ").slice(0, 600);
   const u = new SpeechSynthesisUtterance(clean);
   const local = speechSynthesis.getVoices().filter((v) => v.localService);  // never the cloud "Natural" voices
   u.voice = local.find((v) => /en/i.test(v.lang)) || local[0] || null;

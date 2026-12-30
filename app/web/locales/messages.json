@@ -8243,6 +8243,11 @@
     "filefix.js"
    ]
   },
+  "Working it out…": {
+   "where": [
+    "hub-routing.js"
+   ]
+  },
   "Working on {name}… ({done} of {total})": {
    "where": [
     "filefix.js"

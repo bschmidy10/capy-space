@@ -1395,7 +1395,7 @@ _prime_lock = threading.Lock()
 
 
 def _prime_text(cfg) -> str:
-    return chat_system(memory_block(cfg, ""))
+    return chat_system(memory_block(cfg, "")) + capyguide.guidance(cfg)
 
 
 def _prime_due(cfg) -> bool:
@@ -1464,6 +1464,12 @@ def first_word_summary() -> dict:
             "under_target": sum(1 for x in recent if x <= FIRST_WORD_TARGET_S), "target_s": FIRST_WORD_TARGET_S}
 
 
+RECALL = ("You answer questions about what the user saw on their own computer screen. You are given OCR text "
+          "from screenshots, each labelled [#id] with time, app and window title. Answer only from these "
+          "screenshots. Cite the screenshots you used like [#123]. If screenshots disagree, the latest one is "
+          "current. A total or a confirmation outranks a listed price. If they don't contain the answer, say so.")
+
+
 def ask(c, cfg, embedder: Embedder, question: str, write=None) -> dict:
     """Answer from screen history. With `write`, the answer's words are also passed on as the model writes them."""
     hits = search(c, embedder, question, limit=6)
@@ -1484,11 +1490,7 @@ def ask(c, cfg, embedder: Embedder, question: str, write=None) -> dict:
         return {"answer": err, "sources": hits, "error": True}
     now = datetime.now().strftime("%A %B %d %Y, %I:%M %p")
     messages = [
-        {"role": "system", "content": (
-            "You answer questions about what the user saw on their own computer screen. You are given OCR text "
-            "from screenshots, each labelled [#id] with time, app and window title. Answer only from these "
-            "screenshots. Cite the screenshots you used like [#123]. If they don't contain the answer, say so. "
-            f"Current time: {now}.")},
+        {"role": "system", "content": f"{RECALL} Current time: {now}."},
         {"role": "user", "content": "Screenshots:\n\n" + "\n\n---\n\n".join(ctx) + f"\n\nQuestion: {question}"},
     ]
     body = json.dumps({"model": cfg["llm_model"], "messages": messages, "max_tokens": 600, "temperature": 0.2,
@@ -3133,17 +3135,36 @@ CAPY = (CAPY_CORE + " Your name is Capy. Answer straightforward questions immedi
         "Mention these features only when relevant.")
 
 
+WORKING_TOKENS = 1500  # room to think before the answer; a sum or a date takes the small models 150-600
+
+
+def can_work_out(cfg, question) -> bool:
+    """Let the chat model think before it answers this question: sums, dates and orderings, which it often gets wrong
+    when it answers at once. It takes about ten seconds, so it is off unless "llm_work_out" is on, and never runs in
+    low-power mode. Only llama.cpp switches per question."""
+    import llmbackend
+    return bool(cfg.get("llm_work_out", False) and capyguide.needs_working(question)
+                and llmbackend.local_url(cfg["llm_url"]) and llmbackend.choose(cfg) == "llamacpp" and power.mode(cfg) != "saver")
+
+
 def stream_chat(cfg, messages: list, write, system: str | None = None, limit: int = 4000, deep: bool = False,
-                max_tokens: int = 900, ordinary_chat: bool = False, notice=None):
+                max_tokens: int = 900, ordinary_chat: bool = False, notice=None, rules: str = "", work_out: bool = False):
+    """`system` should be the same text for every message of a chat, so llama.cpp can reuse what it already read.
+    What only this question needs goes in `rules`, which follow the question. `work_out` lets the model think before it
+    answers (see can_work_out)."""
     import llmbackend
     asked = time.perf_counter()
+    short = max_tokens
+    if work_out:
+        max_tokens += WORKING_TOKENS
     if ordinary_chat:
         context = min(8192, llmbackend.llama_context(cfg)) if llmbackend.choose(cfg) == "llamacpp" else 8192
         messages = shieldlocal.recent_chat(messages[-12:], context, max_tokens)
         limit = None  # already fitted to the model's context
         if notice and shieldlocal.was_cut(messages):
             notice("Your message was too long to read in full, so this answer uses its beginning and end.")
-    system = system or (chat_system() + capyguide.style(cfg))
+    messages = capyguide.beside_question(messages, rules)
+    system = system or (chat_system() + capyguide.guidance(cfg))
     if deep and (deep_available() or _port_open(DEEP_PORT)):
         return stream_deep(messages, write, system, limit)
     if not llmbackend.local_url(cfg["llm_url"]):
@@ -3155,19 +3176,26 @@ def stream_chat(cfg, messages: list, write, system: str | None = None, limit: in
         return {"status": "unavailable"}
     proc = _llm_proc
     msgs = [{"role": "system", "content": system}] + shieldlocal.messages(messages[-12:], limit)
-    body = json.dumps({"model": cfg["llm_model"], "messages": msgs, "max_tokens": max_tokens, "temperature": 0.6,
-                       "stream": True}).encode()
-    req = urllib.request.Request(cfg["llm_url"].rstrip("/") + "/chat/completions", body, {"Content-Type": "application/json"})
+    def request(thinking):
+        body = {"model": cfg["llm_model"], "messages": msgs, "max_tokens": max_tokens if thinking else short,
+                "temperature": 0.6, "stream": True}
+        if thinking:
+            body["chat_template_kwargs"] = {"enable_thinking": True}
+        return urllib.request.Request(cfg["llm_url"].rstrip("/") + "/chat/completions", json.dumps(body).encode(),
+                                      {"Content-Type": "application/json"})
     t0 = time.perf_counter(); tm = {}
     try:
-        _stream_body(req, write, tm, t0)
+        _stream_body(request(work_out), write, tm, t0)
+        if work_out and "first" not in tm:  # it thought until it ran out of room: answer straight away instead
+            _stream_body(request(False), write, tm, t0)
         return dict(llmbackend.runtime_profile(proc, cfg["llm_url"], tm.get("model")), phase="answer",
                     ms=round((time.perf_counter() - t0) * 1000))
     finally:
         if tm.get("first"):
             if "first_word_s" not in HEALTH:  # the first answer since start, model load included
                 HEALTH["first_word_s"] = round(t0 - asked + tm["first"], 2)
-            record_first_word(t0 - asked + tm["first"])
+            if not work_out:  # thinking first is meant to take longer; it says nothing about how ready Capy was
+                record_first_word(t0 - asked + tm["first"])
         log.info("llm: %d msgs, system %d chars, history %d chars | prompt %s tok in %s ms, wrote %s tok | first word %.2fs",
                  len(msgs), len(system), sum(len(json.dumps(m["content"])) for m in msgs[1:]), tm.get("prompt_n"),
                  round(tm.get("prompt_ms") or 0), tm.get("predicted_n"), tm.get("first") or -1)
@@ -3224,7 +3252,7 @@ def screen_reply(cfg, q: str, *, source=None, voice=False):
     if sc.get("image"):
         parts.append({"type": "image_url", "image_url": {"url": sc["image"]}})
     style = "Reply in one to three spoken sentences." if voice else "Be concise and direct."
-    messages = [{"role": "system", "content": CAPY_CORE + " " + style + " " + screenctx.SYSTEM_GUIDANCE},
+    messages = [{"role": "system", "content": CAPY_CORE + " " + style + " " + screenctx.guidance(q)},
                 {"role": "user", "content": parts}]
     try:
         reply = trustedlocal.chat(cfg, ROOT, ensure_llm, lambda: _llm_proc, authorized, messages,
@@ -3310,6 +3338,18 @@ def memory_block(cfg, q: str) -> str:
         return capymem.prompt_block(q, unlocked=not LOCK.locked(cfg))
     except Exception:
         log.exception("memory block")
+        return ""
+
+
+def memory_notes(cfg, q: str) -> str:
+    """Remembered notes related to this question, or "" (none, turned off, or Capy Space is locked)."""
+    if not cfg.get("capy_memory", True):
+        return ""
+    try:
+        import capymem
+        return capymem.notes_block(q, unlocked=not LOCK.locked(cfg))
+    except Exception:
+        log.exception("memory notes")
         return ""
 
 
@@ -3971,6 +4011,7 @@ def main():
         "grounded_web": lambda q, prev, deep: public_answer(cfg, q, prev, deep),
         "file_answer": lambda q, deep: indexed_answer(cfg, embedder, q, deep),
         "memory_command": lambda q: memory_command(cfg, q), "memory_block": lambda q: memory_block(cfg, q),
+        "memory_notes": lambda q: memory_notes(cfg, q),
         "briefing": lambda: __import__("briefing").build(cfg, briefing_ctx(cfg), intro=False),
         "screen": lambda q, fresh: CAPTURE_OS and not LOCK.locked(cfg) and cfg.get("screen_aware", True)
             and __import__("screenctx").is_screen_question(q, fresh),

@@ -567,6 +567,7 @@
  "Window context is unavailable. Try again.": "ウインドウのコンテキストを利用できません。もう一度お試しください。",
  "Window source": "ウインドウのソース",
  "Windows settings": "Windowsの設定",
+ "Working it out…": "計算中…",
  "Working on {name}… ({done} of {total})": "{name}を処理中…（{total}件中{done}件）",
  "Working…": "処理中…",
  "Workspace history": "ワークスペースの履歴",

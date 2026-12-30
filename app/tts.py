@@ -57,7 +57,7 @@ def voices() -> list[str]:
 
 
 def clean(text: str) -> str:
-    text = re.sub(r"\[\d+(?:\s*,\s*\d+)*\]|\[#\d+\]", "", text)          # citations
+    text = re.sub(r"\[\d+(?:\s*,\s*\d+)*\]|\[\\?#\d+\]", "", text)          # citations
     text = re.sub(r"```.*?```", " (code omitted) ", text, flags=re.S)
     text = re.sub(r"[*_`#>|]+", " ", text)
     text = re.sub(r"https?://\S+", "a link", text)
