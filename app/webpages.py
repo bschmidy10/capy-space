@@ -25,7 +25,7 @@ import shieldpolicy
 web = moduleparts.owner(__name__)
 log = logging.getLogger("web")
 __all__ = ["EMBED", "JUNK", "PREFS", "SKIP_SITES", "_Text", "_bing_url", "_fast_search", "_needs_fresh_page", "bing",
-           "brave", "gather", "instant", "news_results", "passages", "personalize", "read", "relevant", "search_all",
+           "brave", "gather", "instant", "news_results", "page_text", "passages", "personalize", "read", "relevant", "search_all",
            "search_terms", "wiki_pages"]
 
 
@@ -154,6 +154,8 @@ class _Text(HTMLParser):
             self.skip += 1
         elif tag == "title":
             self.in_title = True
+        elif tag in ("td", "th"):  # a table row stays together: "Regular | $2.95", "Sunday | 10 AM - 6 PM"
+            self.cur.append(" | " if self.cur else "")
         elif tag in self.BLOCK:
             self._flush()
         if tag in ("h1", "h2", "h3"):
@@ -164,7 +166,7 @@ class _Text(HTMLParser):
             self.skip = max(0, self.skip - 1)
         elif tag == "title":
             self.in_title = False
-        elif tag in self.BLOCK:
+        elif tag in self.BLOCK and tag not in ("td", "th"):
             self._flush()
 
     def handle_data(self, data):
@@ -203,8 +205,15 @@ def read(url: str, timeout: float = 3.0, *, fresh=False) -> dict | None:
         return None
     raw = r.raw.read(1_500_000, decode_content=True)
     r.close()
-    text = raw.decode(r.encoding or "utf-8", "ignore")
-    if "text/plain" in ctype:
+    page = web.page_text(url, raw.decode(r.encoding or "utf-8", "ignore"), "text/plain" in ctype)
+    if page:
+        web.STORE.add_page(url, page["title"], page["text"])
+    return page
+
+
+def page_text(url: str, text: str, plain: bool = False) -> dict | None:
+    """The readable part of a page: paragraphs, headings and short lines with a number (prices, hours, scores)."""
+    if plain:
         title, blocks = url, text.splitlines()
     else:
         p = web._Text()
@@ -214,11 +223,10 @@ def read(url: str, timeout: float = 3.0, *, fresh=False) -> dict | None:
         except Exception:
             pass
         title, blocks = p.title.strip() or url, p.blocks
-    keep = [b for b in blocks if (len(b) > 60 or b.startswith("## ")) and not (len(b) < 200 and JUNK.search(b))]
+    keep = [b for b in blocks if (len(b) > 60 or b.startswith("## ") or (len(b) > 5 and re.search(r"\d", b))) and not (len(b) < 200 and JUNK.search(b))]
     body = "\n".join(dict.fromkeys(keep))[:60000]
     if len(body) < 200:
         return None
-    web.STORE.add_page(url, title[:200], body)
     return {"url": url, "title": title[:200], "text": body}
 
 

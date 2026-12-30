@@ -148,6 +148,8 @@ class PublicWebTests(unittest.TestCase):
                          ("did the Cowboys win last night?", "Cowboys game final score last night"),
                          ("when do the chiefs play next", "chiefs schedule next game"),
                          ("what time does costco close", "costco hours"),
+                         ("when does Target open on New Year's Day?", "Target hours on New Year's Day"),
+                         ("what time does the dmv close in dallas", "dmv hours in dallas"),
                          ("how much is a tesla model 3?", "tesla model 3 price"),
                          ("who is the president of france", "who is the president of france")):
             self.assertEqual(self.pw.engine_terms(q), words)
@@ -175,6 +177,7 @@ class PublicWebTests(unittest.TestCase):
 
     def test_evidence_and_no_following_links(self):
         seen = []
+        self.enterContext(patch.object(self.pw, "open_page", return_value=None))
         def provider(url, params, *args, **kwargs):
             self.assertTrue(self.pw.active())
             seen.append((url, params))
@@ -252,6 +255,96 @@ class PublicWebTests(unittest.TestCase):
             response.status = 302
             self.assertTrue(self.lookup("Is GitHub down?")["need"])
             self.assertEqual(raw.sendall.call_count, 2)
+
+    def _page_server(self, replies, address="8.8.8.8"):
+        """Sockets that answer each request with the next (status, headers, body). Returns (hosts looked up, socket)."""
+        raw, hosts = Mock(), []
+        raw.getpeername.return_value = (address, 443)
+        raw.connect.side_effect = lambda addr: sys.audit("socket.connect", raw, addr)
+        def resolve(name, port, **kwargs):
+            sys.audit("socket.getaddrinfo", name, port, 0, 1, 6)
+            hosts.append(name)
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 443))]
+        def respond():
+            status, headers, body = replies.pop(0)
+            response = MagicMock(status=status)
+            response.__enter__.return_value = response
+            response.getheader.side_effect = headers.get
+            response.read1.side_effect = [body, b""]
+            return response
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        for p in (patch.object(socket, "getaddrinfo", side_effect=resolve), patch.object(socket, "socket", return_value=raw),
+                  patch.object(ssl, "create_default_context", return_value=ctx), patch.object(ctx, "wrap_socket", return_value=raw),
+                  patch.object(http.client.HTTPSConnection, "getresponse", side_effect=respond)):
+            self.enterContext(p)
+        return hosts, raw
+
+    HOURS = (b"<title>Hours</title><nav>Menu 1</nav><p>Our warehouses keep the same opening hours across the country, "
+             b"except on public holidays such as New Year's Day.</p><table><tr><td>Sunday</td><td>10 AM - 6 PM</td></tr></table>"
+             b"<p>Members can also shop online at any time and collect an order from a warehouse nearby.</p>")
+
+    def _open(self, url, listed=True):
+        with self.pw.authorized(self.cfg):
+            if listed:
+                self.pw._active.get().pages.add(url)
+            return self.pw.open_page(self.web, url)
+
+    def test_result_page_is_read_without_cookies(self):
+        hosts, raw = self._page_server([(200, {"Content-Type": "text/html"}, self.HOURS)])
+        page = self._open("https://example.org/hours?store=1")
+        self.assertIn("Sunday | 10 AM - 6 PM", page["text"])
+        self.assertNotIn("Menu", page["text"])
+        payload = raw.sendall.call_args.args[0]
+        self.assertTrue(payload.startswith(b"GET /hours?store=1 HTTP/1.1\r\nHost: example.org\r\n"))
+        for header in (b"Cookie:", b"Authorization:", b"Referer:"):
+            self.assertNotIn(header, payload)
+        self.assertIsNone(self.web.STORE.page("https://example.org/hours?store=1", 60))  # nothing kept on disk
+
+    def test_only_listed_public_pages_open(self):
+        hosts, raw = self._page_server([])
+        with self.assertRaises(PermissionError):
+            self._open("https://example.org/", listed=False)
+        with self.assertRaises(PermissionError):
+            self.pw.open_page(self.web, "https://example.org/")  # outside a lookup
+        for url in ("http://example.org/", "https://127.0.0.1/", "https://[::1]/", "https://localhost/", "https://nas.local/",
+                    "https://router.lan/", "https://bob@example.org/", "https://example.org:8443/", "file:///etc/hosts"):
+            self.assertIsNone(self._open(url), url)
+        self.assertEqual(hosts, [])
+        raw.sendall.assert_not_called()
+
+    def test_page_on_a_private_address_is_refused(self):
+        _, raw = self._page_server([(200, {"Content-Type": "text/html"}, self.HOURS)], address="192.168.1.1")
+        with self.assertRaises(PermissionError):
+            self._open("https://example.org/")
+        raw.sendall.assert_not_called()
+
+    def test_page_redirects_stay_on_the_site(self):
+        hosts, _ = self._page_server([(301, {"Location": "https://www.example.org/hours"}, b""),
+                                      (200, {"Content-Type": "text/html"}, self.HOURS)])
+        self.assertTrue(self._open("https://example.org/hours"))
+        self.assertEqual(hosts, ["example.org", "www.example.org"])
+        for place in ("https://elsewhere.example.com/", "http://example.org/", "https://192.168.1.1/"):
+            hosts, _ = self._page_server([(302, {"Location": place}, b"")])
+            self.assertIsNone(self._open("https://example.org/hours"), place)
+            self.assertEqual(hosts, ["example.org"])
+
+    def test_page_stops_when_the_globe_is_turned_off(self):
+        _, raw = self._page_server([(200, {"Content-Type": "text/html"}, self.HOURS)])
+        with self.assertRaises(PermissionError), self.pw.authorized(self.cfg):
+            self.pw._active.get().pages.add("https://example.org/")
+            self.cfg["shield_web"] = False
+            self.pw.open_page(self.web, "https://example.org/")
+        raw.sendall.assert_not_called()
+
+    def test_answer_uses_the_page_when_the_preview_lacks_it(self):
+        bing = "".join(f'<li class="b_algo"><h2><a href="https://site{n}.example.org/">Costco hours {n}</a></h2>'
+                       '<p>Check Costco hours for a warehouse.</p></li>' for n in range(5))
+        with patch.object(self.web, "fetch", side_effect=lambda url, *a, **k: bing if "bing.com" in url else ""), \
+             patch.object(self.pw, "open_page", side_effect=lambda web, url, t: web.page_text(url, self.HOURS.decode())) as opened:
+            answer = self.lookup("what time does costco close on Sunday")
+        self.assertIn("Sunday | 10 AM - 6 PM", answer["context"])
+        self.assertEqual(opened.call_count, 5)
+        self.assertEqual(answer["read"], 5)
 
     def test_local_calendar_clock_and_tip(self):
         from datetime import datetime, timezone

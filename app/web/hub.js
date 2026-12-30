@@ -267,7 +267,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
     ${localItem ? "" : `<span id="webModeHint" class="sr-only"></span>
       <dialog id="webConsent" aria-labelledby="webConsentTitle" aria-describedby="webConsentDetails">
         <h2 id="webConsentTitle">${TH("Allow public web searches?")}</h2>
-        <p id="webConsentDetails">${TH("Shield stays on. For live questions and searches, Capy can send your question or search terms to approved search and data providers. Leave private details out of your question. Attached windows, images and temporary chats stay local.")}</p>
+        <p id="webConsentDetails">${TH("Shield stays on. For live questions and searches, Capy can send your question or search terms to approved search and data providers, and open the top pages a search finds. Leave private details out of your question. Attached windows, images and temporary chats stay local.")}</p>
         <div class="row">
           <button type="button" class="btn" id="webCancel" autofocus>${TH("Cancel")}</button>
           <button type="button" class="btn go" id="webAllow">${TH("Allow searches")}</button>

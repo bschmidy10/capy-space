@@ -964,7 +964,7 @@
     "settings.js"
    ]
   },
-  "Capy may send public questions or terms to approved search and data providers. Leave private details out. Attachments and temporary chats stay local. The globe beside Add current window controls this permission.": {
+  "Capy may send public questions or terms to approved search and data providers, and open the top pages a search finds. Leave private details out. Attachments and temporary chats stay local. The globe beside Add current window controls this permission.": {
    "where": [
     "settings.js"
    ]
@@ -6727,7 +6727,7 @@
     "capyshield.js"
    ]
   },
-  "Shield stays on. For live questions and searches, Capy can send your question or search terms to approved search and data providers. Leave private details out of your question. Attached windows, images and temporary chats stay local.": {
+  "Shield stays on. For live questions and searches, Capy can send your question or search terms to approved search and data providers, and open the top pages a search finds. Leave private details out of your question. Attached windows, images and temporary chats stay local.": {
    "where": [
     "hub.js"
    ]

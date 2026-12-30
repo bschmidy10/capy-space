@@ -1,8 +1,8 @@
 """Routing and read-only transport for the separate public search opt-in.
 
-Only explicitly scoped answer lookups can reach these fixed endpoints. A result URL is
-never fetched by this transport. Provider requests use fresh connections without cookies,
-proxies, authentication, redirects or persistent search-page caches.
+Only explicitly scoped answer lookups can reach these fixed endpoints, plus the few result pages
+that the same lookup's search returned (see open_page). Requests use fresh connections without
+cookies, proxies, authentication or persistent caches. Only a page may redirect, within its own site.
 """
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -15,7 +15,7 @@ import re
 import ssl
 import time
 from threading import Event
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import quote, urlencode, urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
 import requests
@@ -170,6 +170,7 @@ def authorized(prefs):
                 or prefs.get("shield_web") is not True or prefs.get("config_recovery_required")
                 or time.monotonic() >= deadline):
             raise PermissionError("Public search permission expired or was turned off.")
+    check.pages = set()  # the result pages this lookup may open
     check()
     token = _active.set(check)
     try:
@@ -231,6 +232,87 @@ def fetch(url, params, as_json, timeout):
         raise
     except (OSError, http.client.HTTPException, ValueError) as exc:
         raise requests.RequestException("No usable response from provider.") from exc
+
+
+class _ReadPage(_Read):
+    purpose = "Page from your web search"
+
+
+_HOST = re.compile(r"(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]")
+_PRIVATE_HOST = re.compile(r"(?:^|\.)(?:localhost|local|internal|intranet|lan|home|corp|arpa|test|invalid|onion)$")
+_PAGE_BYTES = 1_500_000
+
+
+def page_address(url):
+    """(host, target) of an ordinary public HTTPS page, or None."""
+    try:
+        u = urlsplit(url)
+        host = u.hostname or ""
+        if (u.scheme != "https" or u.username is not None or u.password is not None or u.port not in (None, 443)
+                or len(url) > 2048 or not _HOST.fullmatch(host) or _PRIVATE_HOST.search(host)):
+            return None
+    except ValueError:
+        return None
+    target = quote(u.path or "/", safe="/%:@!$&'()*+,;=~-._") + ("?" + quote(u.query, safe="/%:@!$&'()*+,;=~-._?") if u.query else "")
+    return host, target
+
+
+def _same_site(a, b):
+    a, b = a.removeprefix("www."), b.removeprefix("www.")
+    return a == b or a.endswith("." + b) or b.endswith("." + a)
+
+
+def open_page(web, url, timeout=3.0):
+    """Read one result page of the current lookup. The address comes from the search results, never from page text or
+    the model. DNS, the peer and the certificate get the same checks as a search provider. Nothing is stored."""
+    check = _active.get()
+    if (not check or url not in check.pages or getattr(shieldpolicy._local, "provider", None)
+            or getattr(shieldpolicy._local, "off_only", False)):
+        raise PermissionError("Only a result of the current search can be opened.")
+    import certifi
+    stop = time.monotonic() + timeout
+    address, first = page_address(url), None
+    for _ in range(3):
+        left = stop - time.monotonic()
+        if not address or left <= 0 or (first and not _same_site(first, address[0])):
+            return None
+        check()
+        host, target = address
+        first = first or host
+        conn = http.client.HTTPSConnection(host, timeout=left, context=ssl.create_default_context(cafile=certifi.where()))
+        headers = {"Host": host, "Accept-Encoding": "identity", "Accept": "text/html, text/plain;q=0.8", "Accept-Language": "en-US,en;q=0.8",
+                   "User-Agent": "Mozilla/5.0 (compatible; CapySpace/1.0; +https://github.com/bschmidy10/capy-space)", "Connection": "close"}
+        payload = ("GET " + target + " HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in headers.items()) + "\r\n").encode("ascii")
+        try:
+            with shieldpolicy._pinned_connection(_ReadPage(conn, check, payload)):
+                conn.connect()
+                conn.auto_open = False
+                conn.request("GET", target, headers=headers)
+                with conn.getresponse() as response:
+                    if response.status in (301, 302, 303, 307, 308):
+                        address = page_address(urljoin(f"https://{host}{target}", response.getheader("Location") or ""))
+                        continue
+                    kind = (response.getheader("Content-Type") or "").lower()
+                    if response.status != 200 or not ("html" in kind or "text/plain" in kind):
+                        return None
+                    data = bytearray()
+                    while len(data) < _PAGE_BYTES and time.monotonic() < stop:
+                        part = response.read1(65536)
+                        if not part:
+                            break
+                        data += part
+            check()
+        except PermissionError:
+            raise
+        except (OSError, http.client.HTTPException, ValueError):
+            return None
+        charset = re.search(r"charset=[\"']?([\w-]{2,20})", kind)
+        try:
+            text = data.decode(charset[1] if charset else "utf-8", "replace")
+        except LookupError:
+            text = data.decode("utf-8", "replace")
+        return web.page_text(url, text, "text/plain" in kind)
+    return None
 
 
 def _source(site, url, title=None):
@@ -317,7 +399,7 @@ _REPHRASE = [(re.compile(p + r"[?!. ]*$", re.I), r) for p, r in (
     (r"^who (?:won|win|is winning) (?:the )?(.{2,50}?) (?:game|match)( last night| yesterday| today| tonight)?", r"\1 game final score\2"),
     (r"^did (?:the )?(.{2,50}?) (?:win|lose)( last night| yesterday| today| tonight)?", r"\1 game final score\2"),
     (r"^(?:when|who|what time) (?:do|does|are|is) (?:the )?(.{2,50}?) play(?:ing)?(?: next| today| tonight| tomorrow)?", r"\1 schedule next game"),
-    (r"^what time (?:do|does|will|is) (?:the )?(.{2,50}?) (?:open|close)s?( today| tonight| tomorrow)?", r"\1 hours\2"),
+    (r"^(?:what time|when) (?:do|does|will|is) (?:the )?(.{2,50}?) (?:open|close)s?( today| tonight| tomorrow| (?:on|in) [\w'’., ]{3,40})?", r"\1 hours\2"),
     (r"^how much (?:is|does|do|are) (?:an? |the )?(.{2,60}?)(?: cost)?", r"\1 price"),
 )]
 
@@ -331,8 +413,28 @@ def engine_terms(q):
     return q
 
 
+def _add_pages(web, query, sources, blocks, deep):
+    """Open the top results and add their matching passages to the source blocks. Returns how many were read."""
+    from concurrent.futures import wait
+    check = _active.get()
+    wanted = [i for i, s in enumerate(sources) if urlsplit(s["url"]).hostname not in ("news.google.com", "en.wikipedia.org")
+              and not web.SKIP_SITES.search(s["url"]) and page_address(s["url"])][:6 if deep else 5]
+    if not check or not wanted:
+        return 0
+    check.pages.update(sources[i]["url"] for i in wanted)
+    jobs = {web.POOL.submit(open_page, web, sources[i]["url"], 5.0 if deep else 3.0): i for i in wanted}
+    done, pending = wait(jobs, timeout=5.5 if deep else 3.3)
+    for job in pending:
+        job.cancel()
+    read = [(jobs[job], job.result()) for job in done if not job.exception() and job.result()]
+    read.sort(key=lambda r: r[0])
+    for n, passage in web.passages(query, [page for _, page in read], k=10 if deep else 5, per_page=2):
+        blocks[read[n][0]] += "\n...\n" + passage[:1000]
+    return len(read)
+
+
 def snippets(web, q, deep):
-    """Parallel, keyless public searches. Only snippets with evidence are shown to the model."""
+    """Parallel, keyless public searches, then the passages of the top pages that match the question."""
     from concurrent.futures import wait
     query = web.search_terms(terms(q))
     fresh = web._needs_fresh_page(query) or bool(_CHANGES.search(query))
@@ -370,7 +472,8 @@ def snippets(web, q, deep):
                 continue
         if len(sources) >= (10 if deep else 5):
             break
-    return {"sources": sources, "context": "\n\n".join(blocks), "read": 0}
+    read = _add_pages(web, query, sources, blocks, deep)
+    return {"sources": sources, "context": "\n\n".join(blocks), "read": read}
 
 
 def add_sources(info):

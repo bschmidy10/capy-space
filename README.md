@@ -189,7 +189,7 @@ Open-Meteo, Yahoo Finance, CoinGecko, Frankfurter, Apple Support or GitHub and C
 status pages. Keep personal
 information out of search questions. Capy does not include your conversation, saved city, window contents or
 attachments in these requests. Temporary chat stays local. Search uses result excerpts and structured data.
-It does not follow arbitrary result links, send browser cookies or enable network access for desktop tools.
+For a general search it also opens up to five of the top result pages (six for research) to read the answer. It does not follow links inside those pages, send browser cookies or enable network access for desktop tools.
 Shield continues to block general web requests and microphone or system-audio recording.
 
 ### Let other AI apps search your memory
