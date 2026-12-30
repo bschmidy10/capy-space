@@ -13,8 +13,6 @@ import Foundation
 public struct OverlayCommand: Equatable, Sendable {
     public enum Verb: String, Sendable {
         case show, toggle, hide, prep, quit, captions
-        /// The Active Overlay's state changed: read /api/active-overlay/status.
-        case companion
         /// The optional end-of-day recap is ready (app/recap.py, app/briefing.py evening_recap).
         case recapReady = "recap-ready"
         /// Something you asked Capy to watch for happened (app/alerts.py). The app asks the server for the words.

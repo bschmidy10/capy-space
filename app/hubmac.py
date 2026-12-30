@@ -100,7 +100,7 @@ def watch_menubar(stop, read, interval: float = 1.5) -> None:
 
 
 def overlay_cmd(cmd: str, cfg: dict | None = None) -> bool:
-    """show [view] | toggle [view] | hide | quit | captions | companion | dock. Starts the app for show/toggle/captions when it isn't
+    """show [view] | toggle [view] | hide | quit | captions | dock. Starts the app for show/toggle/captions when it isn't
     running. True once the app took the command."""
     cmd = " ".join(cmd.split()) or "prep"
     verb, _, view = cmd.partition(" ")
@@ -108,7 +108,7 @@ def overlay_cmd(cmd: str, cfg: dict | None = None) -> bool:
         return False
     if _send(cmd):
         return True
-    if verb in ("hide", "quit", "prep", "companion"):  # the companion lives in the app that runs this server
+    if verb in ("hide", "quit", "prep"):
         return False
     try:  # not running: open the app, then hand it the command once it listens
         subprocess.Popen(["/usr/bin/open", "-g", "-b", BUNDLE_ID], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -119,13 +119,6 @@ def overlay_cmd(cmd: str, cfg: dict | None = None) -> bool:
         if _send(cmd):
             return True
     return False
-
-
-def hub_style() -> str:
-    try:
-        return json.loads((ROOT / "config.json").read_text(encoding="utf-8")).get("hub_style", "overlay")
-    except Exception:
-        return "overlay"
 
 
 def overlay_on() -> bool:
@@ -157,15 +150,6 @@ def show_hub(cfg: dict, view: str = "home"):
 
 
 def toggle_hub(cfg: dict, view: str = "home"):
-    """With Active Overlay on, the Capy shortcut and the wake word open the companion's panel about the window under
-    the pointer, as on Windows; if the server can't take that, Settings opens so the mode can be changed."""
-    if view == "home" and (cfg.get("hub_style") or hub_style()) == "active":
-        try:
-            companion_command(cfg, "toggle")
-            return
-        except OSError:
-            overlay_cmd("show prefs", cfg)
-            return
     overlay_cmd("toggle" if view == "home" else f"toggle {view}", cfg)
 
 
@@ -193,13 +177,6 @@ def _post_to_hub(cfg, path, body):
                                  {"Content-Type": "application/json", "X-MyRecall": "1", "X-MyRecall-Token": tok})
     with urllib.request.urlopen(req, timeout=3):
         pass
-
-
-def companion_command(cfg, command):
-    """"prompt" opens the Active Overlay's panel, "toggle" opens or closes it. The server keeps the command and tells
-    the menu-bar app (activemode.MacCompanion), which runs the companion. Raises OSError when the server is
-    unreachable or Active Overlay is off (HTTP 409)."""
-    _post_to_hub(cfg, "/api/active-overlay/open", {"command": command})
 
 
 def copilot_key_thread(*args, **kwargs):

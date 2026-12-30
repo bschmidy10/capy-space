@@ -6,7 +6,7 @@ import json
 import tkinter as tk
 from tkinter import ttk
 
-import activeoverlay as glasswin
+import glasswin
 
 
 @dataclass(frozen=True)

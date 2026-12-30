@@ -97,12 +97,6 @@ final class OverlayToggleTests: XCTestCase {
                                             focused: false, currentView: nil), .show("context"))
     }
 
-    func testActiveOverlayShortcutClosesAFocusedHub() {
-        XCTAssertTrue(OverlayToggle.shortcutOpensCompanion(companionEnabled: true, hubOnScreenAndFocused: false))
-        XCTAssertFalse(OverlayToggle.shortcutOpensCompanion(companionEnabled: true, hubOnScreenAndFocused: true))
-        XCTAssertFalse(OverlayToggle.shortcutOpensCompanion(companionEnabled: false, hubOnScreenAndFocused: false))
-    }
-
     func testPendingShowExpiresSoonerAfterTheNotReadyAlert() {
         XCTAssertTrue(OverlayToggle.pendingShowIsFresh(age: 20, explained: false))
         XCTAssertFalse(OverlayToggle.pendingShowIsFresh(age: 31, explained: false))

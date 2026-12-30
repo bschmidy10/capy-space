@@ -682,12 +682,12 @@ async function settings(page) {
   await save.press("Enter"); await page.evaluate(() => finish({changed:["retention_days"]}));
   await textIs(page, "#pmsg2", "applied");
   await select("appearance");
-  await get(page,"pref-hub_style").selectOption("active");
+  await get(page,"pref-text_size").selectOption("large");
   await save.press("Enter");
   await page.evaluate(() => showPrefs()); await select("appearance");
-  await get(page,"pref-hub_style").selectOption("window");
-  await page.evaluate(() => finish({hub_style:"active",changed:["hub_style"]}));
-  assert.equal(await get(page,"pref-hub_style").inputValue(), "window");
+  await get(page,"pref-text_size").selectOption("larger");
+  await page.evaluate(() => finish({text_size:"large",changed:["text_size"]}));
+  assert.equal(await get(page,"pref-text_size").inputValue(), "larger");
   assert.equal(await get(page,"pmsg2").textContent(), "1 unsaved change");
   await select("features"); await page.locator("#prefs-power > summary").press("Enter");
   await page.getByRole("button", {name:"Custom",exact:true}).press("Space");

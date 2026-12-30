@@ -44,62 +44,21 @@ kernel32.GetModuleHandleW.argtypes = [wt.LPCWSTR]
 kernel32.GetModuleHandleW.restype = ctypes.c_void_p  # 64-bit handle; the default int return type truncates it
 
 
-HOLD_MS = 350
-
-
-class _CopilotPress:
-    """Resolve a physical press exactly once, even when key-up races the hold timer."""
-    def __init__(self, on_hold):
-        self.on_hold = on_hold
-        self.lock = threading.Lock()
-        self.timer = None
-        self.started = 0.0
-        self.held = False
-
-    def down(self):
-        with self.lock:
-            if self.timer is not None:
-                return False
-            self.started = time.monotonic()
-            self.held = False
-            timer = threading.Timer(HOLD_MS / 1000, lambda: self._timeout(timer))
-            self.timer = timer
-            timer.daemon = True
-            timer.start()
-            return True
-
-    def _timeout(self, timer):
-        with self.lock:
-            if timer is self.timer and not self.held:
-                self.held = True
-                self.on_hold()
-
-    def release_is_tap(self):
-        with self.lock:
-            if self.timer is None:
-                return False
-            self.timer.cancel()
-            self.timer = None
-            if self.held:
-                return False
-            if time.monotonic() - self.started >= HOLD_MS / 1000:
-                self.on_hold()  # Windows can deliver key-up before a delayed timer runs.
-                return False
-            return True
-
-
 def copilot_key_thread(q: queue.Queue, event: str = "hub", on_down=None, on_tap=None):
-    """Swallow F23. Tap opens the current hub, hold toggles Active Overlay once."""
-    press = _CopilotPress(lambda: q.put(("toggle-active-mode", None)))
+    """Swallow F23. Releasing the key opens the current hub, however long it was held."""
+    down = False
 
     def proc(code, wparam, lparam):
+        nonlocal down
         if code == 0:
             kb = ctypes.cast(lparam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
             if kb.vkCode == VK_F23:
                 if wparam in (WM_KEYDOWN, WM_SYSKEYDOWN):
-                    if press.down() and on_down:
+                    if not down and on_down:  # the keyboard repeats a held key
                         threading.Thread(target=on_down, daemon=True).start()
-                elif wparam in (WM_KEYUP, WM_SYSKEYUP) and press.release_is_tap():
+                    down = True
+                elif wparam in (WM_KEYUP, WM_SYSKEYUP) and down:
+                    down = False
                     if on_tap:
                         threading.Thread(target=on_tap, daemon=True).start()
                     else:
@@ -191,7 +150,7 @@ def hub_style() -> str:
         style = json.loads((ROOT / "config.json").read_text(encoding="utf-8")).get("hub_style", "overlay")
     except Exception:
         style = "overlay"
-    return style
+    return "window" if style == "window" else "overlay"
 
 
 def overlay_on() -> bool:
@@ -208,10 +167,6 @@ def _post_to_hub(cfg, path, body):
                                  {"Content-Type": "application/json", "X-MyRecall": "1", "X-MyRecall-Token": token})
     with hubipc.open_request(req, timeout=3):
         pass
-
-
-def companion_command(cfg, command):
-    _post_to_hub(cfg, "/api/active-overlay/open", {"command": command})
 
 
 class COPYDATASTRUCT(ctypes.Structure):
@@ -352,7 +307,7 @@ def hide_hub():
 
 def show_hub(cfg: dict, view: str = "home"):
     """Open or focus the hub (never minimise) - used after voice input."""
-    if hub_style() in ("overlay", "active") and (_RUST or OVERLAY_EXE.exists()):
+    if hub_style() == "overlay" and (_RUST or OVERLAY_EXE.exists()):
         _overlay_show(cfg, view)
         return
     h = find_hub()
@@ -366,20 +321,10 @@ def show_hub(cfg: dict, view: str = "home"):
 
 def toggle_hub(cfg: dict, view: str = "home"):
     style = hub_style()
-    if style == "active" and view == "home":
-        full = _windows()["overlay"]
-        if _shown(full) and user32.GetForegroundWindow() == full:
-            overlay_cmd("hide")
-            return
-        try:
-            companion_command(cfg, "toggle")
-        except OSError:
-            show_hub(cfg, "prefs")
-        return
-    if style in ("overlay", "active") and _RUST:
+    if style == "overlay" and _RUST:
         overlay_cmd("toggle" if view == "home" else f"toggle {view}", cfg)
         return
-    if style in ("overlay", "active") and OVERLAY_EXE.exists():
+    if style == "overlay" and OVERLAY_EXE.exists():
         h = _windows()["overlay"]
         if _shown(h) and user32.GetForegroundWindow() == h:
             overlay_cmd("hide")
