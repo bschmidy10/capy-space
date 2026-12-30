@@ -857,9 +857,7 @@ final class ShotPreviewPanel: NSPanel {
         note.stringValue = text
         note.textColor = .secondaryLabelColor
         note.font = .systemFont(ofSize: 11)
-        let copy = Self.button("Copy image", self, #selector(copyImage))
-        copy.controlSize = .large
-        copy.bezelColor = .controlAccentColor
+        let copy = AccentButton(title: "Copy image", target: self, action: #selector(copyImage))
         copy.toolTip = "Copy the picture, ready to paste"
         let buttons = NSStackView(views: [
             Self.button("Edit", self, #selector(edit)), Self.button("Copy text", self, #selector(copyText)),
@@ -877,7 +875,7 @@ final class ShotPreviewPanel: NSPanel {
             stack.leadingAnchor.constraint(equalTo: effect.leadingAnchor), stack.trailingAnchor.constraint(equalTo: effect.trailingAnchor),
             stack.topAnchor.constraint(equalTo: effect.topAnchor), stack.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
             effect.widthAnchor.constraint(equalToConstant: 260),
-            copy.widthAnchor.constraint(equalToConstant: 236),
+            copy.widthAnchor.constraint(equalToConstant: 236), copy.heightAnchor.constraint(equalToConstant: 30),
             thumb.widthAnchor.constraint(equalToConstant: 240), thumb.heightAnchor.constraint(equalToConstant: 140),
         ])
         contentView = effect
@@ -954,6 +952,27 @@ final class ShotPreviewPanel: NSPanel {
         onClosed?()
         onClosed = nil
     }
+}
+
+/// A main button that keeps the accent color. macOS draws its own ones gray in a window that isn't active, and the
+/// preview never is.
+@MainActor
+final class AccentButton: NSButton {
+    override func draw(_ dirtyRect: NSRect) {
+        let shape = NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8)
+        NSColor.controlAccentColor.setFill()
+        shape.fill()
+        if isHighlighted {
+            NSColor.black.withAlphaComponent(0.2).setFill()
+            shape.fill()
+        }
+        let text = NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+                                                                  .foregroundColor: NSColor.alternateSelectedControlTextColor])
+        let size = text.size()
+        text.draw(at: CGPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2))
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 /// The preview's picture: a click edits the shot, a drag hands its PNG to another app.
