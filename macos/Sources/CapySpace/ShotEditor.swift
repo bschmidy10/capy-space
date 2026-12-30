@@ -10,9 +10,9 @@ final class ShotEditorWindow: NSWindow, NSWindowDelegate {
     let canvas: ShotCanvas
     var sharingAllowed: (() async -> Bool)?
     func snapshot() -> CGImage? { canvas.commitText(); return canvas.rendered() }
-    private let status = NSTextField(labelWithString: "")
+    private let status = NSTextField(wrappingLabelWithString: "")
     private var toolButtons: [ShotTool: NSButton] = [:]
-    private var swatches: [String: NSButton] = [:]
+    private var swatches: [String: SwatchButton] = [:]
     private let moreTools = NSPopUpButton(frame: .zero, pullsDown: true)
     private let sizes = NSSegmentedControl()
     private var undoButton: NSButton!
@@ -55,16 +55,20 @@ final class ShotEditorWindow: NSWindow, NSWindowDelegate {
         done.toolTip = "Return copies the shot and closes. ⌘C copies and stays open."
         status.textColor = .secondaryLabelColor
         status.font = .systemFont(ofSize: 11)
-        status.lineBreakMode = .byTruncatingTail
+        status.isSelectable = false
+        status.maximumNumberOfLines = 2  // the longest hints need two lines in a small window
+        status.cell?.truncatesLastVisibleLine = true
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        status.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        status.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         let imageMenu = editorMenu()
         imageMenu.controlSize = .small
+        imageMenu.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         let actions = NSStackView(views: [
             undoButton, redoButton, status, imageMenu, ShotPreviewPanel.button("Copy text", self, #selector(copyText)),
             ShotPreviewPanel.button("Pin", self, #selector(pin)), ShotPreviewPanel.button("Save as…", self, #selector(saveAs)), done,
         ])
         actions.spacing = 6
+        actions.distribution = .fill  // the status takes the spare room, so the buttons stay put when it changes
 
         let stack = NSStackView(views: [bar, canvas, actions])
         stack.orientation = .vertical
@@ -77,8 +81,10 @@ final class ShotEditorWindow: NSWindow, NSWindowDelegate {
             canvas.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24),
             canvas.heightAnchor.constraint(greaterThanOrEqualToConstant: 120),
             actions.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24),
+            actions.heightAnchor.constraint(equalToConstant: 28),
         ])
         contentView = stack
+        contentMinSize = CGSize(width: min(744, visible.width - 16), height: 240)
         setFrameOrigin(CGPoint(x: visible.midX - frame.width / 2, y: visible.midY - frame.height / 2))
         select(canvas.tool)
         refresh()
@@ -90,7 +96,14 @@ final class ShotEditorWindow: NSWindow, NSWindowDelegate {
         let button = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tip) ?? NSImage(), target: self, action: action)
         button.bezelStyle = .texturedRounded
         button.toolTip = tip
+        button.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        tint(button, .labelColor)
         return button
+    }
+
+    /// Colors the symbol itself: a bordered button ignores contentTintColor and draws every symbol in the accent color.
+    private func tint(_ button: NSButton, _ color: NSColor) {
+        button.image = button.image?.withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [color]))
     }
 
     private func toolViews() -> [NSView] {
@@ -119,16 +132,14 @@ final class ShotEditorWindow: NSWindow, NSWindowDelegate {
 
     private func colorViews() -> [NSView] {
         ShotGeometry.colors.enumerated().map { index, hex in
-            let swatch = NSButton(title: "", target: self, action: #selector(pickColor(_:)))
+            let swatch = SwatchButton(title: "", target: self, action: #selector(pickColor(_:)))
             swatch.isBordered = false
-            swatch.wantsLayer = true
-            swatch.layer?.backgroundColor = MarkRenderer.color(hex).cgColor
-            swatch.layer?.cornerRadius = 9
+            swatch.color = MarkRenderer.color(hex)
             swatch.identifier = NSUserInterfaceItemIdentifier(hex)
             swatch.toolTip = "Color (\(index + 1))"
             swatch.setAccessibilityLabel("Color \(hex)")
-            swatch.widthAnchor.constraint(equalToConstant: 18).isActive = true
-            swatch.heightAnchor.constraint(equalToConstant: 18).isActive = true
+            swatch.widthAnchor.constraint(equalToConstant: 20).isActive = true
+            swatch.heightAnchor.constraint(equalToConstant: 20).isActive = true
             swatches[hex] = swatch
             return swatch
         }
@@ -158,14 +169,13 @@ final class ShotEditorWindow: NSWindow, NSWindowDelegate {
 
     /// The buttons follow the selected mark, or what the next mark will use.
     private func refresh() {
-        for (key, button) in toolButtons { button.state = key == canvas.tool ? .on : .off }
+        for (key, button) in toolButtons {
+            button.state = key == canvas.tool ? .on : .off
+            tint(button, key == canvas.tool ? .controlAccentColor : .labelColor)
+        }
         let more = ShotTool.more.contains(canvas.tool)
         moreTools.item(at: 0)?.title = more ? canvas.tool.title : "More"
-        for (hex, swatch) in swatches {
-            let on = hex == canvas.activeColor
-            swatch.layer?.borderColor = (on ? NSColor.controlAccentColor : NSColor.separatorColor).cgColor
-            swatch.layer?.borderWidth = on ? 3 : 1
-        }
+        for (hex, swatch) in swatches { swatch.isOn = hex == canvas.activeColor }
         sizes.selectedSegment = ShotGeometry.sizes.firstIndex(of: canvas.activeSize) ?? 1
         undoButton?.isEnabled = canvas.canUndo
         redoButton?.isEnabled = canvas.canRedo
@@ -320,6 +330,31 @@ final class ShotEditorWindow: NSWindow, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         onClosed?()
         onClosed = nil
+    }
+}
+
+/// A color to mark up with. The chosen one has a ring set apart from it, so it shows around any color.
+@MainActor
+final class SwatchButton: NSButton {
+    var color = NSColor.clear
+    var isOn = false {
+        didSet {
+            needsDisplay = true
+            setAccessibilityValue(isOn ? "Selected" : "")
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let dot = NSBezierPath(ovalIn: bounds.insetBy(dx: isOn ? 4 : 2.5, dy: isOn ? 4 : 2.5))
+        color.setFill()
+        dot.fill()
+        NSColor.tertiaryLabelColor.setStroke()
+        dot.stroke()
+        guard isOn else { return }
+        let ring = NSBezierPath(ovalIn: bounds.insetBy(dx: 1, dy: 1))
+        ring.lineWidth = 2
+        NSColor.controlAccentColor.setStroke()
+        ring.stroke()
     }
 }
 

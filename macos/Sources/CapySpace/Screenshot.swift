@@ -666,7 +666,9 @@ final class CaptureView: NSView {
         let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
                                                          .foregroundColor: NSColor.white]
         let size = (text as NSString).size(withAttributes: attributes)
-        let origin = point ?? CGPoint(x: bounds.midX - size.width / 2, y: 36)
+        var origin = point ?? CGPoint(x: bounds.midX - size.width / 2, y: 36)
+        origin.x = max(12, min(origin.x, bounds.width - size.width - 12))  // a window at the edge keeps its label on screen
+        origin.y = max(8, min(origin.y, bounds.height - size.height - 8))
         let capsule = NSRect(x: origin.x - 8, y: origin.y - 4, width: size.width + 16, height: size.height + 8)
         NSColor.black.withAlphaComponent(0.72).setFill()
         NSBezierPath(roundedRect: capsule, xRadius: capsule.height / 2, yRadius: capsule.height / 2).fill()
@@ -689,18 +691,30 @@ final class CaptureView: NSView {
         let cells = 15, zoom: CGFloat = 8
         let side = CGFloat(cells) * zoom
         let px = Int(mouse.x * scale), py = Int(mouse.y * scale)
-        guard let crop = image.cropping(to: CGRect(x: px - cells / 2, y: py - cells / 2, width: cells, height: cells)) else { return }
+        let wanted = CGRect(x: px - cells / 2, y: py - cells / 2, width: cells, height: cells)
+        let found = wanted.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard !found.isEmpty, let crop = image.cropping(to: found) else { return }
         var origin = CGPoint(x: mouse.x + 24, y: mouse.y + 24)
         if origin.x + side > bounds.width { origin.x = mouse.x - 24 - side }
         if origin.y + side + 30 > bounds.height { origin.y = mouse.y - 24 - side - 30 }
         let rect = CGRect(origin: origin, size: CGSize(width: side, height: side))
         NSGraphicsContext.current?.imageInterpolation = .none
-        NSImage(cgImage: crop, size: rect.size).draw(in: rect, from: .zero, operation: .copy, fraction: 1,
-                                                    respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none.rawValue])
-        NSColor.white.setStroke()
-        NSBezierPath(rect: rect).stroke()
+        NSColor.black.setFill()  // past the screen's edge
+        rect.fill()
+        let shown = CGRect(x: rect.minX + (found.minX - wanted.minX) * zoom, y: rect.minY + (found.minY - wanted.minY) * zoom,
+                           width: found.width * zoom, height: found.height * zoom)
+        NSImage(cgImage: crop, size: shown.size).draw(in: shown, from: .zero, operation: .copy, fraction: 1,
+                                                     respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none.rawValue])
+        // White inside black, to show on any color
+        func frame(_ box: CGRect) {
+            NSColor.black.withAlphaComponent(0.7).setStroke()
+            NSBezierPath(rect: box.insetBy(dx: -1, dy: -1)).stroke()
+            NSColor.white.setStroke()
+            NSBezierPath(rect: box).stroke()
+        }
+        frame(rect)
         let centre = CGRect(x: rect.minX + CGFloat(cells / 2) * zoom, y: rect.minY + CGFloat(cells / 2) * zoom, width: zoom, height: zoom)
-        NSBezierPath(rect: centre).stroke()
+        frame(centre)
         label("\(Int(mouse.x)), \(Int(mouse.y))  \(pixelColor(at: mouse))", at: CGPoint(x: rect.minX + 4, y: rect.maxY + 8))
     }
 
@@ -855,6 +869,7 @@ final class ShotPreviewPanel: NSPanel {
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: effect.leadingAnchor), stack.trailingAnchor.constraint(equalTo: effect.trailingAnchor),
             stack.topAnchor.constraint(equalTo: effect.topAnchor), stack.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
+            effect.widthAnchor.constraint(equalToConstant: 260),
             thumb.widthAnchor.constraint(equalToConstant: 240), thumb.heightAnchor.constraint(equalToConstant: 140),
         ])
         contentView = effect
@@ -1015,13 +1030,15 @@ enum MarkRenderer {
                 oval.stroke()
             case .text:
                 let size = 20 * scale * mark.size
-                let attributes: [NSAttributedString.Key: Any] = [
-                    .font: NSFont.systemFont(ofSize: size, weight: .bold), .foregroundColor: ink,
-                    .strokeColor: ShotGeometry.components(mark.color).0 + ShotGeometry.components(mark.color).1 > 1.4
+                let font = NSFont.systemFont(ofSize: size, weight: .bold)
+                let edge: [NSAttributedString.Key: Any] = [
+                    .font: font, .strokeColor: ShotGeometry.components(mark.color).0 + ShotGeometry.components(mark.color).1 > 1.4
                         ? NSColor.black.withAlphaComponent(0.6) : NSColor.white.withAlphaComponent(0.8),
-                    .strokeWidth: -3,
+                    .strokeWidth: 6,
                 ]
-                (mark.text as NSString).draw(at: mark.start, withAttributes: attributes)
+                // The letters go over their edge: stroked in one go, the edge also shows where a letter's shapes overlap.
+                (mark.text as NSString).draw(at: mark.start, withAttributes: edge)
+                (mark.text as NSString).draw(at: mark.start, withAttributes: [.font: font, .foregroundColor: ink])
             case .step:
                 let radius = 14 * scale * mark.size
                 let circle = NSBezierPath(ovalIn: CGRect(x: mark.start.x - radius, y: mark.start.y - radius, width: radius * 2, height: radius * 2))

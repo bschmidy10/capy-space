@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreText
 import Foundation
 
 /// Capy Screenshot's platform-neutral rules on the Mac, the same as app/shots.py on Windows: the marks a shot
@@ -229,8 +230,12 @@ public extension ShotMark {
     /// The box around the whole mark, as drawn when it is selected.
     func outline(scale: CGFloat) -> CGRect {
         switch kind {
-        case .text: return CGRect(origin: start, size: CGSize(width: CGFloat(max(1, text.count)) * 14 * scale * size,
-                                                             height: 26 * scale * size))
+        case .text:
+            let font = CTFontCreateUIFontForLanguage(.emphasizedSystem, 20 * scale * size, nil)
+            let line = CTLineCreateWithAttributedString(NSAttributedString(
+                string: text, attributes: font.map { [NSAttributedString.Key(kCTFontAttributeName as String): $0] } ?? [:]))
+            let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+            return CGRect(origin: start, size: CGSize(width: max(14 * scale * size, width), height: 26 * scale * size))
         case .step:
             let radius = 16 * scale * size
             return CGRect(x: start.x - radius, y: start.y - radius, width: radius * 2, height: radius * 2)
