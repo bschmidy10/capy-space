@@ -247,6 +247,7 @@ function showClipboard(q = "", focus = null) {
       <div class="cl-buttons">${row.imageText ? '<button class="btn" data-ocr>Copy image text</button>' : ""}<button class="btn go" data-primary>${({text:T("Copy text"), rich:T("Copy with formatting"), files:T("Copy files"), image:T("Copy image")})[row.kind] || T("Copy clip")}</button>
         ${row.kind !== "text" ? `<button class="btn" data-plain>${({rich:T("Copy as plain text"), files:T("Copy full paths as text"), image:T("Copy description as text")})[row.kind] || T("Copy as plain text")}</button>` : ""}
         <button class="btn" data-use-capy>${TH("Use in Capy")}</button>
+        ${row.kind === "text" && row.text ? `<button class="btn" data-snippet>${TH("Make a snippet")}</button>` : ""}
         <button class="btn" aria-keyshortcuts="Alt+P" title="${TH("Pin or unpin (Alt+P)")}" data-pin>${row.pinned ? "Unpin" : "Pin"}</button><button class="btn" aria-keyshortcuts="Alt+Delete" title="${TH("Delete this clip (Alt+Delete)")}" data-del>${TH("Delete")}</button></div>
       ${row.pinned ? `<details class="cl-actions cl-pin-tools"><summary>Manage pin</summary><div class="cl-pin-body">
         <div class="cl-buttons"><button class="btn sm" data-move="-1">Move up</button><button class="btn sm" data-move="1">Move down</button></div>
@@ -525,6 +526,7 @@ function showClipboard(q = "", focus = null) {
       notice.textContent = "No more pins in that direction on this page.";
       return;
     }
+    if ("snippet" in d) return showSnippets("", {body:row.text.replace(/[{}]/g, "$&$&")});  // literal braces, not placeholders
     if ("useCapy" in d) return window.useInCapy({kind:"clip", id:row.id, label:attachmentLabel(row)});
     if ("select" in d) select(row);
     if ("copy" in d || "primary" in d || "plain" in d) copy(row, "plain" in d);
