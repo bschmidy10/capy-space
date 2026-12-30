@@ -66,18 +66,30 @@ Turn the shelf off, or give it a shortcut, in **Settings → Toolbox**. While th
 
 Press **⇧⌘S** on a Mac or **Ctrl+Alt+S** on Windows. The screen under the pointer freezes:
 
-- **Drag** over an area, press **Space** and click a window, or press **Return** for the whole screen.
+- On a Mac, **click** a window or **drag** over an area, with nothing to switch between. **Return** takes the whole
+  screen and **R** takes the last area again. While dragging, **Shift** makes a square, holding **Space** moves the area
+  and the arrow keys adjust its edge. Hold **⌥** as you finish to open the shot in the editor straight away.
+- On Windows, drag over an area, press **Space** and click a window, or press **Return** for the whole screen.
 - The loupe beside the pointer shows the pixels, the position and the color under it. **C** copies that color as hex,
-  and the arrow keys move the pointer by one point for exact edges. The selection shows its size as you drag.
+  and the arrow keys move the pointer by one point for exact edges (on a Mac, ten with Shift, and **L** hides the
+  loupe). The selection shows its size as you drag.
 - **Esc** or a right-click cancels.
 
 Each shot is copied to the clipboard, saved as a PNG in **Pictures › Capy Screenshots**, and listed in Clipboard
-history. A preview in the corner offers **Edit**, **Pin** and **Copy text**, and goes away after a few seconds.
+history. A preview in the corner offers **Edit**, **Copy text** and **Pin**, and goes away after a few seconds. On a
+Mac you can drag its picture into any app, such as an email or a chat.
 
 **Edit** opens the shot in the editor. Pick a tool, or press its letter: **A**rrow, Box (**R**), **H**ighlight,
 **B**lur, **T**ext, Step (**N**, numbered 1, 2, 3…), **M**easure and Color (**I**). Drag with Measure to see a
 distance, or click to measure the space between the edges around a point. **Copy** (⌘C / Ctrl+C) copies and saves the
 marked-up shot, **Save as…** picks a file, and **Undo** (⌘Z / Ctrl+Z) removes the last mark.
+
+On a Mac, a mark stays selected after you draw it: drag it to move it, drag its handles to reshape it, pick a color or
+size to change it, or press **Delete**. **S** selects any other mark, and clicking text with the Text tool lets you
+retype it. **1** to **8** pick a color, **[** and **]** the size, and **Shift** keeps a line straight or a box square. ⇧⌘Z
+redoes. Pinch, ⌘-scroll or press ⌘+ to zoom in, scroll to look around and press ⌘0 to fit. **Return** copies the shot,
+closes the editor and goes back to the app you were in, ready to paste. The less common tools are under **More**, and
+Capy starts with the tool, color and size you used last.
 
 **Pin** keeps a shot above every app, handy for copying numbers from one window to another. Drag it to move it, scroll
 or pinch to zoom, hold ⌘ (Ctrl on Windows) while scrolling to fade it, and double-click or press Esc to close it.
