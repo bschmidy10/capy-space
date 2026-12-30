@@ -119,6 +119,33 @@ class Watching(unittest.TestCase):
             self.look()
         self.assertEqual(self.told, [])
 
+    def test_words_in_a_title_count(self):
+        want = {"kind": "text", "text": "Sold out", "say": "it says “Sold out”"}
+        self.fetch.return_value = page("Lamp", "Free delivery", title="Lamp - Sold out")
+        with self.assertRaisesRegex(alerts.AlertError, "already says"):
+            self.store.watch_page(PAGE, dict(want))
+        self.fetch.return_value = page("Lamp", "Free delivery", title="Lamp")
+        self.store.watch_page(PAGE, dict(want))
+        self.fetch.return_value = page("Lamp", "Free delivery", title="Lamp - Sold out")
+        self.look()
+        self.assertEqual(self.look()["found"], "Lamp - Sold out")
+        with self.assertRaisesRegex(alerts.AlertError, "already says"):
+            self.store.watch_window(self.window, {"kind": "text", "text": "Exporting", "say": "it says “Exporting”"})
+
+    def test_a_new_title_is_not_a_page_change(self):
+        self.fetch.return_value = page("Lamp", "Free delivery", title="Lamp")
+        self.store.watch_page(PAGE, {"kind": "change", "say": "it changes"})
+        self.fetch.return_value = page("Lamp", "Free delivery", title="(3) Lamp")
+        self.look()
+        self.assertEqual((self.look()["state"], self.told), ("on", []))
+
+    def test_a_mac_window_alert_mentions_the_desktop(self):
+        alert = {"target": "window", "label": "Export", "when": "it's done", "price": None}
+        with patch.object(alerts.sys, "platform", "darwin"):
+            self.assertIn("on the desktop you're using", alerts.started_text(alert))
+        with patch.object(alerts.sys, "platform", "win32"):
+            self.assertNotIn("desktop", alerts.started_text(alert))
+
     def test_what_is_already_so_is_said_right_away(self):
         self.fetch.return_value = page("In stock", price=150)
         for q in (f"tell me when {PAGE} drops below $200", f"tell me when {PAGE} says “in stock”"):
