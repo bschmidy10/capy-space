@@ -124,15 +124,23 @@ private final class NoShotRedirect: NSObject, URLSessionTaskDelegate {
 }
 
 extension ShotEditorWindow {
+    /// Whole-image actions, grouped by what they do. The tags are the actions in `editImage`.
     func editorMenu() -> NSPopUpButton {
         let button = NSPopUpButton(frame: .zero, pullsDown: true)
-        for (index, item) in ["Image", "Add gradient frame", "Add image to right…", "Add image below…",
-                              "Overlay image…", "Save before/after GIF…", "Resize…",
-                              "Mask detected text", "Upload PNG to S3…", "Rotate clockwise", "Rotate counterclockwise",
-                              "Snap to marks", "Save As filename…"].enumerated() {
-            button.addItem(withTitle: item)
-            button.lastItem?.tag = index
-            if index == 11 { button.lastItem?.state = canvas.snapping ? .on : .off }
+        button.addItem(withTitle: "Image")
+        let groups: [[(Int, String)]] = [
+            [(9, "Rotate clockwise"), (10, "Rotate counterclockwise"), (6, "Resize…"), (1, "Add gradient frame")],
+            [(7, "Mask detected text"), (11, "Snap to marks")],
+            [(2, "Add image to right…"), (3, "Add image below…"), (4, "Overlay image…"), (5, "Save before/after GIF…")],
+            [(12, "Save As filename…"), (8, "Upload PNG to S3…")],
+        ]
+        for (index, group) in groups.enumerated() {
+            if index > 0 { button.menu?.addItem(.separator()) }
+            for (tag, title) in group {
+                button.addItem(withTitle: title)
+                button.lastItem?.tag = tag
+                if tag == 11 { button.lastItem?.state = canvas.snapping ? .on : .off }
+            }
         }
         button.target = self
         button.action = #selector(editImage(_:))

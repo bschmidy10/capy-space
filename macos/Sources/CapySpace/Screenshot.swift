@@ -7,18 +7,19 @@ import UniformTypeIdentifiers
 
 /// Capy Screenshot on the Mac, the counterpart of app/shotwin.py on Windows (Shottr-style):
 ///
-/// * ⇧⌘S (`mac_screenshot_hotkey`) freezes the screen under the pointer. Drag an area, press Space to pick a window
-///   (captured on its own, without what covers it), or Return for the whole screen. A loupe shows the pixels, the
-///   position and the color under the pointer; C copies that color, arrow keys move the pointer by one point.
+/// * ⇧⌘S (`mac_screenshot_hotkey`) freezes the screen under the pointer. Click a window (captured on its own, without
+///   what covers it), drag an area, or press Return for the whole screen or R for the last area again. Holding ⌥ opens
+///   the shot in the editor straight away. A loupe shows the pixels, the position and the color under the pointer; C
+///   copies that color, arrow keys move the pointer by one point.
 /// * ⇧⌘1 (Toolbox "screenshot.full") captures the whole screen under the pointer straight away, ⌃⌥⌘O
 ///   ("screenshot.text") copies the text and QR codes in an area or window, and ⌃` ("screenshot.last") reopens the
 ///   last shot in the editor. These and ⇧⌘S are Shottr's keys.
 /// * ⌃⌥R (`mac_scrollshot_hotkey`, off unless chosen) asks for an area, then captures it while you scroll (or press Auto-scroll), and
 ///   the hub joins the frames into one tall shot (/api/shots/stitch, app/shots.py).
 /// * Every shot is copied, saved to the Screenshots folder and listed in clipboard history (/api/shots/save). A
-///   small preview in the corner offers Edit, Pin and Copy text, and goes away by itself.
-/// * The editor marks shots up with arrows, boxes, highlights, blur, text, numbered steps and measurements, picks
-///   colors, and copies, saves or pins the result. A pinned shot floats above every app until closed.
+///   small preview in the corner can be dragged into any app, offers Edit, Pin and Copy text, and goes away by itself.
+/// * The editor (ShotEditor.swift) marks shots up, and copies, saves or pins the result. A pinned shot floats above
+///   every app until closed.
 ///
 /// Capy's own windows are left out of every capture, and none of them is shared on screen.
 @MainActor
@@ -119,6 +120,10 @@ final class ScreenshotTool {
     private var overlay: NSWindow?
     private var keyMonitor: Any?
     private var previousApp: NSRunningApplication?
+    /// The app to go back to when the last editor closes, so a marked-up shot can be pasted right away.
+    private var editorReturn: NSRunningApplication?
+    /// The last area captured on each display, which R captures again.
+    private var lastAreas: [NSNumber: CGRect] = [:]
     private var opening = false
     private var preview: ShotPreviewPanel?
     private var scroller: ScrollCapture?
@@ -162,6 +167,7 @@ final class ScreenshotTool {
         }
         opening = true
         previousApp = NSWorkspace.shared.frontmostApplication
+        noteFrontApp()
         preview?.close()
         Task {
             defer { opening = false }
@@ -221,33 +227,35 @@ final class ScreenshotTool {
         window.sharingType = .none
         window.backgroundColor = .black
         window.hasShadow = false
+        let display = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber ?? 0
         let view = CaptureView(frame: NSRect(origin: .zero, size: screen.frame.size), image: image, screen: screen,
-                               windows: windows, scrolling: scrolling, readText: readText)
+                               windows: windows, scrolling: scrolling, readText: readText, lastArea: lastAreas[display])
         view.onCancel = { [weak self] in
             self?.closeOverlay(restoreFocus: true)
             self?.resolveShortcut(.cancelled)
         }
-        view.onRegion = { [weak self, weak view] rect, source in
+        view.onRegion = { [weak self, weak view] rect, source, markUp in
             guard let self, let view else { return }
+            if source == "region" { self.lastAreas[display] = rect }
             self.closeOverlay(restoreFocus: true)
             if scrolling {
                 self.startScrolling(rect: rect, on: screen)
             } else if readText, let crop = image.cropping(to: view.pixels(rect).integral) {
                 self.readText(crop, scale: screen.backingScaleFactor)
             } else if let crop = image.cropping(to: view.pixels(rect).integral) {
-                self.finish(crop, source: source, scale: screen.backingScaleFactor)
+                self.finish(crop, source: source, scale: screen.backingScaleFactor, markUp: markUp)
             } else {
                 self.resolveShortcut(.cancelled)
             }
         }
-        view.onWindow = { [weak self, weak view] shot in
+        view.onWindow = { [weak self, weak view] shot, markUp in
             guard let self, let view else { return }
             self.closeOverlay(restoreFocus: true)
             if readText {
                 if let crop = image.cropping(to: view.pixels(shot.rect).integral) { self.readText(crop, scale: screen.backingScaleFactor) }
                 return
             }
-            Task { await self.captureWindow(shot, scale: screen.backingScaleFactor, fallback: image, view: view) }
+            Task { await self.captureWindow(shot, scale: screen.backingScaleFactor, fallback: image, view: view, markUp: markUp) }
         }
         view.onCopyColor = { hex in
             NSPasteboard.general.clearContents()
@@ -283,7 +291,8 @@ final class ScreenshotTool {
     }
 
     /// A window on its own, without what covers it and without its shadow. Falls back to the frozen screen's pixels.
-    private func captureWindow(_ shot: ShotWindow, scale: CGFloat, fallback: CGImage, view: CaptureView) async {
+    private func captureWindow(_ shot: ShotWindow, scale: CGFloat, fallback: CGImage, view: CaptureView,
+                               markUp: Bool) async {
         do {
             let filter = SCContentFilter(desktopIndependentWindow: shot.window)
             let configuration = SCStreamConfiguration()
@@ -292,10 +301,10 @@ final class ScreenshotTool {
             configuration.showsCursor = false
             configuration.ignoreShadowsSingleWindow = true
             let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
-            finish(image, source: "window", scale: scale)
+            finish(image, source: "window", scale: scale, markUp: markUp)
         } catch {
             if let crop = fallback.cropping(to: view.pixels(shot.rect).integral) {
-                finish(crop, source: "window", scale: scale)
+                finish(crop, source: "window", scale: scale, markUp: markUp)
             } else {
                 resolveShortcut(.cancelled)
             }
@@ -339,19 +348,30 @@ final class ScreenshotTool {
 
     // MARK: A finished shot
 
-    /// Saves the shot through the hub (Screenshots folder and clipboard history), copies it unless Capy Shield is on,
-    /// and shows the preview.
-    func finish(_ image: CGImage, source: String, scale: CGFloat, showPreview: Bool = true) {
-        guard let png = Self.png(image) else { return resolveShortcut(.cancelled) }
+    /// Saves the shot through the hub (Screenshots folder and clipboard history) and copies it unless Capy Shield is
+    /// on. The preview, or the editor with `markUp`, opens at once and doesn't wait for the saving. `done` gets the
+    /// outcome in words and whether the shot is on the clipboard.
+    func finish(_ image: CGImage, source: String, scale: CGFloat, showPreview: Bool = true, markUp: Bool = false,
+                done: ((String, Bool) -> Void)? = nil) {
         let generation = historyGeneration
+        let doc = ShotDocument(image: image, scale: scale)
+        let editor = markUp ? edit(image, scale: scale, saved: doc) : nil
+        let panel = showPreview && !markUp ? self.showPreview(doc) : nil
         Task {
+            guard let png = await Task.detached(priority: .userInitiated, operation: { Self.png(image) }).value else {
+                panel?.show(note: "Couldn’t save this shot")
+                editor?.show(status: "Couldn’t save this shot.")
+                done?("Couldn’t copy this shot", false)
+                return resolveShortcut(.cancelled)
+            }
             let reply = await client.upload("/api/shots/save?source=\(source)", data: png)
             let json = reply.flatMap { try? JSONSerialization.jsonObject(with: $0.0) as? [String: Any] }
             var note = "Copied and saved"
             if json == nil {
                 note = Self.saveLocally(png, scrolling: source == "scroll") ? "Copied and saved" : "Copied, not saved"
             }
-            if json?["shield"] as? Bool == true {
+            let shielded = json?["shield"] as? Bool == true
+            if shielded {
                 note = "Capy Shield is on: saved, not copied"
                 self.resolveShortcut(.shielded)
             } else {
@@ -359,19 +379,32 @@ final class ScreenshotTool {
                 NSPasteboard.general.setData(png, forType: .png)
                 self.resolveShortcut(.image(png))
             }
-            if showPreview {
-                let doc = ShotDocument(image: image, scale: scale, clipID: json?["clip"] as? Int)
-                let keep = generation == self.historyGeneration && doc.clipID != nil
-                if keep { self.remember(doc) }
-                self.showPreview(image, scale: scale, note: note, saved: keep ? doc : nil)
+            if showPreview, let clip = json?["clip"] as? Int, generation == self.historyGeneration {
+                var kept = doc
+                kept.clipID = clip
+                self.remember(kept)
             }
+            if !shielded {
+                let path = json?["path"] as? String
+                panel?.file = { path.map { URL(fileURLWithPath: $0) } ?? Self.temporaryFile(png) }
+            }
+            if let panel, self.preview === panel { panel.show(note: note) }
+            if markUp { editor?.show(status: "\(note). Mark it up, then press Return to copy it again and close.") }
+            done?(note, !shielded)
         }
     }
 
-    private func showPreview(_ image: CGImage, scale: CGFloat, note: String, saved: ShotDocument?) {
+    /// A PNG to drag out of the preview when shots aren't kept as files. macOS clears the temporary folder.
+    private static func temporaryFile(_ png: Data) -> URL? {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(ShotGeometry.fileName())
+        return (try? png.write(to: url)) == nil ? nil : url
+    }
+
+    private func showPreview(_ doc: ShotDocument) -> ShotPreviewPanel {
         preview?.close()
-        let panel = ShotPreviewPanel(image: image, note: note)
-        panel.onEdit = { [weak self] in self?.edit(image, scale: scale, saved: saved) }
+        let image = doc.image, scale = doc.scale
+        let panel = ShotPreviewPanel(image: image, note: "Saving…")
+        panel.onEdit = { [weak self] in _ = self?.edit(image, scale: scale, saved: doc) }
         panel.onPin = { [weak self] in self?.pin(image, scale: scale) }
         panel.onCopyText = { [weak self, weak panel] in
             self?.copyText(image) { panel?.show(note: $0) }
@@ -379,38 +412,53 @@ final class ScreenshotTool {
         panel.onClosed = { [weak self, weak panel] in if self?.preview === panel { self?.preview = nil } }
         preview = panel
         panel.present()
+        return panel
     }
 
-    func edit(_ image: CGImage, scale: CGFloat, saved: ShotDocument? = nil) {
+    private func noteFrontApp() {
+        if let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            editorReturn = front
+        }
+    }
+
+    @discardableResult
+    func edit(_ image: CGImage, scale: CGFloat, saved: ShotDocument? = nil) -> ShotEditorWindow {
         if let saved, let existing = editors.first(where: { $0.documentID == saved.id }) {
             NSApp.activate()
             existing.makeKeyAndOrderFront(nil)
-            return
+            return existing
         }
+        noteFrontApp()
         let editor = ShotEditorWindow(image: image, scale: scale)
         let generation = historyGeneration
         if let saved {
             editor.documentID = saved.id
             editor.canvas.restore(saved.marks)
         }
-        editor.onCopy = { [weak self] rendered in self?.finish(rendered, source: "edit", scale: scale, showPreview: false) }
+        editor.onCopy = { [weak self] rendered, done in
+            self?.finish(rendered, source: "edit", scale: scale, showPreview: false, done: done)
+        }
         editor.onPin = { [weak self] rendered in self?.pin(rendered, scale: scale) }
         editor.sharingAllowed = { [weak self] in
             let state = await self?.client.request("/api/clicktodo/state", body: [:])
             return state?["shield"] as? Bool == false
         }
         editor.onCopyText = { [weak self, weak editor] in guard let shot = editor?.snapshot() else { return }; self?.copyText(shot) { editor?.show(status: $0) } }
+        // A shot in Recent Screenshots keeps its marks when the editor closes.
+        editor.keepsMarks = { [weak self, weak editor] in self?.recent.contains { $0.id == editor?.documentID } ?? false }
         editor.onClosed = { [weak self, weak editor] in
             guard let self, let editor else { return }
             self.editors.removeAll { $0 === editor }
-            guard generation == self.historyGeneration, let saved, self.recent.contains(where: { $0.id == saved.id }) else { return }
+            if self.editors.isEmpty, NSApp.isActive, let app = self.editorReturn, !app.isTerminated { app.activate() }
+            guard generation == self.historyGeneration, let kept = self.recent.first(where: { $0.id == editor.documentID }) else { return }
             var doc = editor.canvas.document(id: editor.documentID)
-            doc.clipID = saved.clipID
+            doc.clipID = kept.clipID
             self.remember(doc)
         }
         editors.append(editor)
         NSApp.activate(ignoringOtherApps: true)
         editor.makeKeyAndOrderFront(nil)
+        return editor
     }
 
     func pin(_ image: CGImage, scale: CGFloat) {
@@ -523,8 +571,10 @@ struct ShotWindow {
 
 // MARK: - Capture overlay
 
-/// The frozen screen: drag an area, Space for windows, Return for the whole screen, C copies the color under the
-/// pointer, arrow keys nudge it. The loupe shows the pixels, the position and the color.
+/// The frozen screen, with no modes to switch: the window under the pointer is lit and a click takes it, a drag takes
+/// an area, Return the whole screen and R the last area again. While dragging, Shift makes a square, Space moves the
+/// area and the arrow keys adjust it. ⌥ held at the end opens the editor. C copies the color under the pointer and L
+/// hides the loupe.
 @MainActor
 final class CaptureView: NSView {
     private let image: CGImage
@@ -532,32 +582,40 @@ final class CaptureView: NSView {
     private let screen: NSScreen
     private let windows: [ShotWindow]
     private let scrolling: Bool
-    private var windowMode = false
+    private let lastArea: CGRect?
     private var hoverWindow: ShotWindow?
     private var dragStart: CGPoint?
+    private var movingArea = false
+    private var showsLoupe = !UserDefaults.standard.bool(forKey: "ShotLoupeHidden")
     private var selection: CGRect?
     private var mouse: CGPoint = .zero
     private var hint: String
     var onCancel: (() -> Void)?
-    var onRegion: ((CGRect, String) -> Void)?
-    var onWindow: ((ShotWindow) -> Void)?
+    /// The area, where it came from, and whether to open the editor straight away (⌥ held).
+    var onRegion: ((CGRect, String, Bool) -> Void)?
+    var onWindow: ((ShotWindow, Bool) -> Void)?
     var onCopyColor: ((String) -> Void)?
 
-    init(frame: NSRect, image: CGImage, screen: NSScreen, windows: [ShotWindow], scrolling: Bool, readText: Bool = false) {
+    init(frame: NSRect, image: CGImage, screen: NSScreen, windows: [ShotWindow], scrolling: Bool, readText: Bool = false,
+         lastArea: CGRect? = nil) {
         self.image = image
         self.screen = screen
         self.windows = windows
         self.scrolling = scrolling
+        let area = lastArea?.intersection(CGRect(origin: .zero, size: frame.size))
+        self.lastArea = area.flatMap { $0.width >= 4 && $0.height >= 4 ? $0 : nil }
         picture = NSImage(cgImage: image, size: frame.size)
-        hint = scrolling ? "Drag over the area to capture while you scroll. Esc cancels."
-            : readText ? "Drag over the text to copy · Space: window · Esc cancels"
-            : "Drag an area · Space: window · Return: whole screen · C: copy color · Esc cancels"
+        let again = self.lastArea == nil ? "" : " · R: last area"
+        hint = scrolling ? "Click a window or drag the area to capture while you scroll" + again
+            : readText ? "Click a window or drag over the text to copy" + again
+            : "Click a window or drag an area · Return: whole screen" + again + " · Hold ⌥ to mark up"
         super.init(frame: frame)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect, .cursorUpdate],
                                        owner: self))
-        setAccessibilityLabel("Screenshot. Drag over an area, press Space to pick a window, or Return for the whole screen. Escape cancels.")
+        setAccessibilityLabel("Screenshot. Click a window, drag over an area, or press Return for the whole screen. Escape cancels.")
         let global = NSEvent.mouseLocation
         mouse = CGPoint(x: global.x - screen.frame.minX, y: screen.frame.maxY - global.y)
+        hoverWindow = windows.first { $0.rect.contains(mouse) }
     }
 
     @available(*, unavailable)
@@ -565,7 +623,7 @@ final class CaptureView: NSView {
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
-    override func cursorUpdate(with event: NSEvent) { (windowMode ? NSCursor.pointingHand : NSCursor.crosshair).set() }
+    override func cursorUpdate(with event: NSEvent) { NSCursor.crosshair.set() }
 
     private var scale: CGFloat { CGFloat(image.width) / max(bounds.width, 1) }
 
@@ -573,7 +631,7 @@ final class CaptureView: NSView {
         CGRect(x: rect.minX * scale, y: rect.minY * scale, width: rect.width * scale, height: rect.height * scale)
     }
 
-    private var lit: CGRect? { windowMode && dragStart == nil ? hoverWindow?.rect : selection }
+    private var lit: CGRect? { dragStart == nil ? hoverWindow?.rect.intersection(bounds) : selection }
 
     override func draw(_ dirtyRect: NSRect) {
         picture.draw(in: bounds, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
@@ -600,15 +658,17 @@ final class CaptureView: NSView {
             label("\(Int(lit.width.rounded())) × \(Int(lit.height.rounded()))",
                   at: CGPoint(x: lit.minX, y: lit.maxY + 30 < bounds.height ? lit.maxY + 8 : lit.minY - 26))
         }
-        drawLoupe()
-        label(hint, at: nil)
+        if showsLoupe { drawLoupe() }
+        if dragStart == nil { label(hint, at: nil) }  // out of the way while an area is drawn
     }
 
     private func label(_ text: String, at point: CGPoint?) {
         let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
                                                          .foregroundColor: NSColor.white]
         let size = (text as NSString).size(withAttributes: attributes)
-        let origin = point ?? CGPoint(x: bounds.midX - size.width / 2, y: 36)
+        var origin = point ?? CGPoint(x: bounds.midX - size.width / 2, y: 36)
+        origin.x = max(12, min(origin.x, bounds.width - size.width - 12))  // a window at the edge keeps its label on screen
+        origin.y = max(8, min(origin.y, bounds.height - size.height - 8))
         let capsule = NSRect(x: origin.x - 8, y: origin.y - 4, width: size.width + 16, height: size.height + 8)
         NSColor.black.withAlphaComponent(0.72).setFill()
         NSBezierPath(roundedRect: capsule, xRadius: capsule.height / 2, yRadius: capsule.height / 2).fill()
@@ -631,18 +691,30 @@ final class CaptureView: NSView {
         let cells = 15, zoom: CGFloat = 8
         let side = CGFloat(cells) * zoom
         let px = Int(mouse.x * scale), py = Int(mouse.y * scale)
-        guard let crop = image.cropping(to: CGRect(x: px - cells / 2, y: py - cells / 2, width: cells, height: cells)) else { return }
+        let wanted = CGRect(x: px - cells / 2, y: py - cells / 2, width: cells, height: cells)
+        let found = wanted.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard !found.isEmpty, let crop = image.cropping(to: found) else { return }
         var origin = CGPoint(x: mouse.x + 24, y: mouse.y + 24)
         if origin.x + side > bounds.width { origin.x = mouse.x - 24 - side }
         if origin.y + side + 30 > bounds.height { origin.y = mouse.y - 24 - side - 30 }
         let rect = CGRect(origin: origin, size: CGSize(width: side, height: side))
         NSGraphicsContext.current?.imageInterpolation = .none
-        NSImage(cgImage: crop, size: rect.size).draw(in: rect, from: .zero, operation: .copy, fraction: 1,
-                                                    respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none.rawValue])
-        NSColor.white.setStroke()
-        NSBezierPath(rect: rect).stroke()
+        NSColor.black.setFill()  // past the screen's edge
+        rect.fill()
+        let shown = CGRect(x: rect.minX + (found.minX - wanted.minX) * zoom, y: rect.minY + (found.minY - wanted.minY) * zoom,
+                           width: found.width * zoom, height: found.height * zoom)
+        NSImage(cgImage: crop, size: shown.size).draw(in: shown, from: .zero, operation: .copy, fraction: 1,
+                                                     respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none.rawValue])
+        // White inside black, to show on any color
+        func frame(_ box: CGRect) {
+            NSColor.black.withAlphaComponent(0.7).setStroke()
+            NSBezierPath(rect: box.insetBy(dx: -1, dy: -1)).stroke()
+            NSColor.white.setStroke()
+            NSBezierPath(rect: box).stroke()
+        }
+        frame(rect)
         let centre = CGRect(x: rect.minX + CGFloat(cells / 2) * zoom, y: rect.minY + CGFloat(cells / 2) * zoom, width: zoom, height: zoom)
-        NSBezierPath(rect: centre).stroke()
+        frame(centre)
         label("\(Int(mouse.x)), \(Int(mouse.y))  \(pixelColor(at: mouse))", at: CGPoint(x: rect.minX + 4, y: rect.maxY + 8))
     }
 
@@ -650,59 +722,86 @@ final class CaptureView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         mouse = convert(event.locationInWindow, from: nil)
-        if windowMode { hoverWindow = windows.first { $0.rect.contains(mouse) } }
+        hoverWindow = windows.first { $0.rect.contains(mouse) }
         needsDisplay = true
     }
 
     override func mouseDown(with event: NSEvent) {
-        dragStart = convert(event.locationInWindow, from: nil)
+        mouse = convert(event.locationInWindow, from: nil)
+        hoverWindow = windows.first { $0.rect.contains(mouse) }
+        dragStart = mouse
         selection = nil
+        movingArea = false
+        needsDisplay = true
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let start = dragStart else { return }
-        mouse = convert(event.locationInWindow, from: nil)
-        selection = CGRect(x: min(start.x, mouse.x), y: min(start.y, mouse.y), width: abs(mouse.x - start.x), height: abs(mouse.y - start.y))
+        drag(to: convert(event.locationInWindow, from: nil), square: event.modifierFlags.contains(.shift))
+    }
+
+    private func drag(to point: CGPoint, square: Bool) {
+        guard var start = dragStart else { return }
+        if movingArea {  // Space held: the whole area follows the pointer
+            start = CGPoint(x: start.x + point.x - mouse.x, y: start.y + point.y - mouse.y)
+            dragStart = start
+        }
+        mouse = point
+        selection = ShotGeometry.area(from: start, to: square ? ShotGeometry.constrained(from: start, to: point, line: false) : point)
         needsDisplay = true
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard let start = dragStart else { return }
+        guard dragStart != nil else { return }
+        let area = selection?.intersection(bounds)
         dragStart = nil
-        let point = convert(event.locationInWindow, from: nil)
-        if hypot(point.x - start.x, point.y - start.y) < 4 {
-            if windowMode, let hoverWindow, !scrolling { onWindow?(hoverWindow) }
-            return
-        }
-        guard let rect = selection?.intersection(bounds), rect.width >= 4, rect.height >= 4 else { return }
-        onRegion?(rect, "region")
+        movingArea = false
+        selection = nil
+        needsDisplay = true
+        let markUp = event.modifierFlags.contains(.option)
+        if let area, area.width >= 4, area.height >= 4 { return onRegion?(area, "region", markUp) ?? () }
+        guard let hoverWindow else { return }
+        if scrolling { onRegion?(hoverWindow.rect.intersection(bounds), "region", false) } else { onWindow?(hoverWindow, markUp) }
     }
 
     override func rightMouseDown(with event: NSEvent) { onCancel?() }
 
+    override func keyUp(with event: NSEvent) {
+        if event.keyCode == 49 { movingArea = false } else { super.keyUp(with: event) }
+    }
+
     override func keyDown(with event: NSEvent) {
+        let markUp = event.modifierFlags.contains(.option)
         switch event.keyCode {
-        case 49 where !scrolling:  // Space
-            windowMode.toggle()
-            selection = nil
-            hoverWindow = windowMode ? windows.first { $0.rect.contains(mouse) } : nil
-            (windowMode ? NSCursor.pointingHand : NSCursor.crosshair).set()
-            needsDisplay = true
+        case 49:  // Space
+            movingArea = dragStart != nil
         case 36, 76:  // Return, Enter
-            if scrolling { if let selection { onRegion?(selection, "region") } } else { onRegion?(bounds, "screen") }
+            if !scrolling, dragStart == nil { onRegion?(bounds, "screen", markUp) }
+        case 15:  // R
+            if let lastArea, dragStart == nil { onRegion?(lastArea, "region", markUp) }
+        case 37:  // L
+            showsLoupe.toggle()
+            UserDefaults.standard.set(!showsLoupe, forKey: "ShotLoupeHidden")
+            needsDisplay = true
         case 8:  // C
             let hex = pixelColor(at: mouse)
             guard !hex.isEmpty else { return }
             onCopyColor?(hex)
             hint = "Copied \(hex)"
             needsDisplay = true
-        case 123, 124, 125, 126:  // arrows: move the pointer one point
-            let dx: CGFloat = event.keyCode == 123 ? -1 : event.keyCode == 124 ? 1 : 0
-            let dy: CGFloat = event.keyCode == 126 ? -1 : event.keyCode == 125 ? 1 : 0
-            mouse = CGPoint(x: mouse.x + dx, y: mouse.y + dy)
+        case 123, 124, 125, 126:  // arrows: move the pointer (and the edge being dragged) one point, or ten with Shift
+            let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
+            let dx: CGFloat = event.keyCode == 123 ? -step : event.keyCode == 124 ? step : 0
+            let dy: CGFloat = event.keyCode == 126 ? -step : event.keyCode == 125 ? step : 0
+            let point = CGPoint(x: min(max(mouse.x + dx, 0), bounds.width), y: min(max(mouse.y + dy, 0), bounds.height))
             let mainHeight = NSScreen.screens.first?.frame.height ?? bounds.height
-            CGWarpMouseCursorPosition(ShotGeometry.globalPoint(mouse, screen: screen.frame, mainHeight: mainHeight))
-            needsDisplay = true
+            CGWarpMouseCursorPosition(ShotGeometry.globalPoint(point, screen: screen.frame, mainHeight: mainHeight))
+            if dragStart == nil {
+                mouse = point
+                hoverWindow = windows.first { $0.rect.contains(point) }
+                needsDisplay = true
+            } else {
+                drag(to: point, square: false)
+            }
         default:
             super.keyDown(with: event)
         }
@@ -711,17 +810,24 @@ final class CaptureView: NSView {
 
 // MARK: - Preview
 
-/// A thumbnail in the bottom-right corner after each shot: Edit, Pin, Copy text. Goes away by itself unless hovered.
+/// A thumbnail in the bottom-right corner after each shot: Copy image puts it on the clipboard and closes, the picture
+/// drags into any app and opens the editor on a click, and Edit, Copy text and Pin are below. Goes away by itself unless hovered.
 @MainActor
 final class ShotPreviewPanel: NSPanel {
+    private let image: CGImage
     private let note = NSTextField(labelWithString: "")
     private var timer: Timer?
+    private var copying = false
+    private var dragging = false
+    /// The PNG that dragging the thumbnail hands over. Nil until the shot is saved, and with Capy Shield on.
+    var file: (() -> URL?)?
     var onEdit: (() -> Void)?
     var onPin: (() -> Void)?
     var onCopyText: (() -> Void)?
     var onClosed: (() -> Void)?
 
     init(image: CGImage, note text: String) {
+        self.image = image
         super.init(contentRect: NSRect(x: 0, y: 0, width: 260, height: 220), styleMask: [.nonactivatingPanel, .borderless],
                    backing: .buffered, defer: false)
         level = .floating
@@ -738,20 +844,28 @@ final class ShotPreviewPanel: NSPanel {
         effect.wantsLayer = true
         effect.layer?.cornerRadius = 12
         effect.layer?.masksToBounds = true
-        let thumb = NSImageView(image: NSImage(cgImage: image, size: .zero))
+        let thumb = ShotThumbnail(image: NSImage(cgImage: image, size: .zero))
         thumb.imageScaling = .scaleProportionallyDown
-        thumb.setAccessibilityLabel("Screenshot. Click to edit.")
-        let click = NSClickGestureRecognizer(target: self, action: #selector(edit))
-        thumb.addGestureRecognizer(click)
+        thumb.toolTip = "Click to edit, or drag it into any app"
+        thumb.setAccessibilityLabel("Screenshot. Click to edit, or drag it into any app.")
+        thumb.onClick = { [weak self] in self?.edit() }
+        thumb.file = { [weak self] in self?.file?() }
+        thumb.onDrag = { [weak self] dragging, dropped in
+            self?.dragging = dragging
+            if dropped { self?.close() } else { self?.hold(dragging) }
+        }
         note.stringValue = text
         note.textColor = .secondaryLabelColor
         note.font = .systemFont(ofSize: 11)
+        let copy = AccentButton(title: "Copy image", target: self, action: #selector(copyImage))
+        copy.toolTip = "Copy the picture, ready to paste"
         let buttons = NSStackView(views: [
-            Self.button("Edit", self, #selector(edit), primary: true), Self.button("Pin", self, #selector(pin)),
-            Self.button("Copy text", self, #selector(copyText)), Self.button("✕", self, #selector(dismissPreview)),
+            Self.button("Edit", self, #selector(edit)), Self.button("Copy text", self, #selector(copyText)),
+            Self.button("Pin", self, #selector(pin)), Self.button("✕", self, #selector(dismissPreview)),
         ])
+        buttons.arrangedSubviews.last?.setAccessibilityLabel("Close")
         buttons.spacing = 6
-        let stack = NSStackView(views: [thumb, note, buttons])
+        let stack = NSStackView(views: [thumb, note, copy, buttons])
         stack.orientation = .vertical
         stack.spacing = 8
         stack.edgeInsets = NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
@@ -760,6 +874,8 @@ final class ShotPreviewPanel: NSPanel {
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: effect.leadingAnchor), stack.trailingAnchor.constraint(equalTo: effect.trailingAnchor),
             stack.topAnchor.constraint(equalTo: effect.topAnchor), stack.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
+            effect.widthAnchor.constraint(equalToConstant: 260),
+            copy.widthAnchor.constraint(equalToConstant: 236), copy.heightAnchor.constraint(equalToConstant: 30),
             thumb.widthAnchor.constraint(equalToConstant: 240), thumb.heightAnchor.constraint(equalToConstant: 140),
         ])
         contentView = effect
@@ -778,30 +894,56 @@ final class ShotPreviewPanel: NSPanel {
     func present() {
         layoutIfNeeded()
         let size = contentView?.fittingSize ?? frame.size
-        let visible = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main ?? NSScreen.screens[0]
+        let visible = screen.visibleFrame
         setFrame(NSRect(x: visible.maxX - size.width - 16, y: visible.minY + 16, width: size.width, height: size.height), display: true)
         orderFrontRegardless()
         hold(false)
     }
 
     func show(note text: String) {
+        guard !copying else { return }  // the shot's own "saved" note doesn't replace "Copied"
         note.stringValue = text
         hold(false)
     }
 
     private func hold(_ inside: Bool) {
         timer?.invalidate()
+        guard !copying else { return }
         timer = inside ? nil : Timer.scheduledTimer(withTimeInterval: 6, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.close() }
         }
     }
 
     override func mouseEntered(with event: NSEvent) { hold(true) }
-    override func mouseExited(with event: NSEvent) { hold(false) }
+    override func mouseExited(with event: NSEvent) { if !dragging { hold(false) } }
 
     @objc private func edit() { close(); onEdit?() }
     @objc private func pin() { close(); onPin?() }
-    @objc private func copyText() { note.stringValue = "Reading text…"; timer?.invalidate(); onCopyText?() }
+
+    /// Asked for by hand, so it copies with Capy Shield on too, like Copy on a pinned shot.
+    @objc private func copyImage() {
+        guard !copying else { return }
+        timer?.invalidate()
+        copying = true
+        let image = image
+        Task { [weak self] in
+            let png = await Task.detached(priority: .userInitiated) { ScreenshotTool.png(image) }.value
+            guard let png else {
+                self?.copying = false
+                self?.show(note: "Couldn’t copy this shot")
+                return
+            }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setData(png, forType: .png)
+            self?.note.stringValue = "Copied. Paste it anywhere."
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            if self?.isVisible == true { self?.close() }
+        }
+    }
+
+    @objc private func copyText() { guard !copying else { return }; note.stringValue = "Reading text…"; timer?.invalidate(); onCopyText?() }
     @objc private func dismissPreview() { close() }
 
     override func close() {
@@ -809,6 +951,65 @@ final class ShotPreviewPanel: NSPanel {
         super.close()
         onClosed?()
         onClosed = nil
+    }
+}
+
+/// A main button that keeps the accent color. macOS draws its own ones gray in a window that isn't active, and the
+/// preview never is.
+@MainActor
+final class AccentButton: NSButton {
+    override func draw(_ dirtyRect: NSRect) {
+        let shape = NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8)
+        NSColor.controlAccentColor.setFill()
+        shape.fill()
+        if isHighlighted {
+            NSColor.black.withAlphaComponent(0.2).setFill()
+            shape.fill()
+        }
+        let text = NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+                                                                  .foregroundColor: NSColor.alternateSelectedControlTextColor])
+        let size = text.size()
+        text.draw(at: CGPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2))
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// The preview's picture: a click edits the shot, a drag hands its PNG to another app.
+@MainActor
+final class ShotThumbnail: NSImageView, NSDraggingSource {
+    var onClick: (() -> Void)?
+    var file: (() -> URL?)?
+    /// Whether a drag is under way, and whether it just ended in a drop.
+    var onDrag: ((Bool, Bool) -> Void)?
+    private var pressed: CGPoint?
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) { pressed = event.locationInWindow }
+
+    override func mouseUp(with event: NSEvent) {
+        if pressed != nil { onClick?() }
+        pressed = nil
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let pressed, hypot(event.locationInWindow.x - pressed.x, event.locationInWindow.y - pressed.y) > 4 else { return }
+        self.pressed = nil
+        guard let url = file?(), let image, image.size.width > 0, image.size.height > 0 else { return NSSound.beep() }
+        let fit = min(bounds.width / image.size.width, bounds.height / image.size.height, 1)
+        let size = CGSize(width: image.size.width * fit, height: image.size.height * fit)
+        let item = NSDraggingItem(pasteboardWriter: url as NSURL)
+        item.setDraggingFrame(CGRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2,
+                                     width: size.width, height: size.height), contents: image)
+        onDrag?(true, false)
+        beginDraggingSession(with: [item], event: event, source: self)
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { .copy }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        onDrag?(false, !operation.isEmpty)
     }
 }
 
@@ -833,7 +1034,7 @@ enum MarkRenderer {
         }
         for mark in marks where mark.kind != .blur {
             let ink = color(mark.color)
-            let width = 4 * scale
+            let width = 4 * scale * mark.size
             switch mark.kind {
             case .pen:
                 let line = NSBezierPath()
@@ -879,16 +1080,18 @@ enum MarkRenderer {
                 oval.lineWidth = width
                 oval.stroke()
             case .text:
-                let size = 20 * scale
-                let attributes: [NSAttributedString.Key: Any] = [
-                    .font: NSFont.systemFont(ofSize: size, weight: .bold), .foregroundColor: ink,
-                    .strokeColor: ShotGeometry.components(mark.color).0 + ShotGeometry.components(mark.color).1 > 1.4
+                let size = 20 * scale * mark.size
+                let font = NSFont.systemFont(ofSize: size, weight: .bold)
+                let edge: [NSAttributedString.Key: Any] = [
+                    .font: font, .strokeColor: ShotGeometry.components(mark.color).0 + ShotGeometry.components(mark.color).1 > 1.4
                         ? NSColor.black.withAlphaComponent(0.6) : NSColor.white.withAlphaComponent(0.8),
-                    .strokeWidth: -3,
+                    .strokeWidth: 6,
                 ]
-                (mark.text as NSString).draw(at: mark.start, withAttributes: attributes)
+                // The letters go over their edge: stroked in one go, the edge also shows where a letter's shapes overlap.
+                (mark.text as NSString).draw(at: mark.start, withAttributes: edge)
+                (mark.text as NSString).draw(at: mark.start, withAttributes: [.font: font, .foregroundColor: ink])
             case .step:
-                let radius = 14 * scale
+                let radius = 14 * scale * mark.size
                 let circle = NSBezierPath(ovalIn: CGRect(x: mark.start.x - radius, y: mark.start.y - radius, width: radius * 2, height: radius * 2))
                 ink.setFill()
                 circle.fill()
@@ -909,7 +1112,7 @@ enum MarkRenderer {
                     line.line(to: mark.end)
                     return line
                 }()
-                path.lineWidth = max(1, scale)
+                path.lineWidth = max(1, scale * mark.size)
                 path.stroke()
                 let text = ShotGeometry.measureLabel(from: mark.start, to: mark.end, scale: scale) as NSString
                 let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: 12 * scale, weight: .semibold),
@@ -998,504 +1201,6 @@ final class BlurCache {
             if cost <= 32_000_000 { cache[key] = result }
         }
         return result
-    }
-}
-
-// MARK: - Editor
-
-@MainActor
-final class ShotEditorWindow: NSWindow, NSWindowDelegate {
-    var documentID = UUID()
-    let canvas: ShotCanvas
-    var sharingAllowed: (() async -> Bool)?
-    func snapshot() -> CGImage? { canvas.commitText(); return canvas.rendered() }
-    private let status = NSTextField(labelWithString: "")
-    private var toolButtons: [ShotTool: NSButton] = [:]
-    private var swatches: [String: NSButton] = [:]
-    var onCopy: ((CGImage) -> Void)?
-    var onPin: ((CGImage) -> Void)?
-    var onCopyText: (() -> Void)?
-    var onClosed: (() -> Void)?
-
-    init(image: CGImage, scale: CGFloat) {
-        canvas = ShotCanvas(image: image, scale: scale)
-        let visible = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
-        let pointSize = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
-        let fit = min(1, visible.width * 0.85 / pointSize.width, (visible.height * 0.8 - 90) / pointSize.height)
-        let canvasSize = CGSize(width: max(min(720, visible.width - 40), pointSize.width * fit), height: max(200, pointSize.height * fit))
-        super.init(contentRect: NSRect(x: 0, y: 0, width: canvasSize.width + 24, height: canvasSize.height + 96),
-                   styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
-        title = "Screenshot"
-        isReleasedWhenClosed = false
-        sharingType = .none
-        delegate = self
-        level = .floating
-        canvas.onStatus = { [weak self] in self?.status.stringValue = $0 }
-
-        var tools: [NSView] = []
-        for tool in ShotTool.allCases {
-            let button = NSButton(image: NSImage(systemSymbolName: tool.symbol, accessibilityDescription: tool.title) ?? NSImage(),
-                                  target: self, action: #selector(pickTool(_:)))
-            button.bezelStyle = .texturedRounded
-            button.setButtonType(.pushOnPushOff)
-            button.toolTip = "\(tool.title) (\(tool.key.uppercased()))"
-            button.identifier = NSUserInterfaceItemIdentifier(tool.rawValue)
-            toolButtons[tool] = button
-            tools.append(button)
-        }
-        var colors: [NSView] = []
-        for hex in ShotGeometry.colors {
-            let swatch = NSButton(title: "", target: self, action: #selector(pickColor(_:)))
-            swatch.isBordered = false
-            swatch.wantsLayer = true
-            swatch.layer?.backgroundColor = MarkRenderer.color(hex).cgColor
-            swatch.layer?.cornerRadius = 9
-            swatch.layer?.borderColor = NSColor.separatorColor.cgColor
-            swatch.layer?.borderWidth = 1
-            swatch.identifier = NSUserInterfaceItemIdentifier(hex)
-            swatch.setAccessibilityLabel("Color \(hex)")
-            swatch.widthAnchor.constraint(equalToConstant: 18).isActive = true
-            swatch.heightAnchor.constraint(equalToConstant: 18).isActive = true
-            swatches[hex] = swatch
-            colors.append(swatch)
-        }
-        let actions: [NSView] = [
-            ShotPreviewPanel.button("Undo", self, #selector(undoMark)), ShotPreviewPanel.button("Copy text", self, #selector(copyText)),
-            ShotPreviewPanel.button("Pin", self, #selector(pin)), ShotPreviewPanel.button("Save as…", self, #selector(saveAs)),
-            ShotPreviewPanel.button("Copy", self, #selector(copyShot)),
-        ]
-        let bar = NSStackView(views: tools + [NSView()] + colors)
-        let actionsBar = NSStackView(views: [editorMenu(), NSView()] + actions)
-        actionsBar.spacing = 5
-        actionsBar.setHuggingPriority(.defaultLow, for: .horizontal)
-        bar.spacing = 4
-        bar.setHuggingPriority(.defaultLow, for: .horizontal)
-        status.textColor = .secondaryLabelColor
-        status.font = .systemFont(ofSize: 11)
-        let stack = NSStackView(views: [bar, actionsBar, canvas, status])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 8
-        stack.edgeInsets = NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
-        canvas.translatesAutoresizingMaskIntoConstraints = false
-        bar.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            actionsBar.widthAnchor.constraint(equalTo: bar.widthAnchor),
-            canvas.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24),
-            canvas.heightAnchor.constraint(greaterThanOrEqualToConstant: 120),
-            bar.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24),
-        ])
-        contentView = stack
-        center()
-        select(.arrow)
-        selectColor(ShotGeometry.colors[0])
-    }
-
-    func show(status text: String) { status.stringValue = text }
-
-    private func select(_ tool: ShotTool) {
-        canvas.tool = tool
-        for (key, button) in toolButtons { button.state = key == tool ? .on : .off }
-        status.stringValue = switch tool {
-        case .measure: "Drag to measure. Click to measure the space around a point."
-        case .crop: "Drag to crop, or click a flat area to fit its edges. ⌘Z restores the previous image."
-        case .erase: "Drag around an object to fill it from nearby edges. Use Mask text for sensitive content."
-        case .pick: "Click to copy a color. Shift-click another pixel for the contrast ratio."
-        case .lens: "Drag an oval to magnify 2×. Keep it clear of redactions."
-        case .curve: "Drag a curved arrow. Option-drag a mark to move it."
-        case .step: "Click to place the next number."
-        case .text: "Click where the text goes, type, then press Return."
-        default: "Drag to draw. Option-drag moves a mark. ⌘Z undoes, ⌘C copies."
-        }
-        makeFirstResponder(canvas)
-    }
-
-    private func selectColor(_ hex: String) {
-        canvas.color = hex
-        for (key, swatch) in swatches {
-            swatch.layer?.borderColor = (key == hex ? NSColor.controlAccentColor : NSColor.separatorColor).cgColor
-            swatch.layer?.borderWidth = key == hex ? 3 : 1
-        }
-    }
-
-    @objc private func pickTool(_ sender: NSButton) {
-        if let id = sender.identifier?.rawValue, let tool = ShotTool(rawValue: id) { select(tool) }
-    }
-
-    @objc private func pickColor(_ sender: NSButton) {
-        if let hex = sender.identifier?.rawValue { selectColor(hex) }
-    }
-
-    @objc private func undoMark() { canvas.undoLast() }
-    @objc private func copyText() { status.stringValue = "Reading text…"; onCopyText?() }
-
-    @objc private func pin() {
-        canvas.commitText()
-        if let image = canvas.rendered() { onPin?(image) }
-    }
-
-    @objc func copyShot() {
-        canvas.commitText()
-        guard let image = canvas.rendered() else { return }
-        onCopy?(image)
-        status.stringValue = "Copied and saved."
-    }
-
-    @objc private func saveAs() {
-        canvas.commitText()
-        guard let image = canvas.rendered(), let png = ScreenshotTool.png(image) else { return }
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = ShotGeometry.exportName(template: UserDefaults.standard.string(forKey: "ShotExportName") ?? "",
-            width: image.width, height: image.height)
-        panel.beginSheetModal(for: self) { [weak self] response in
-            guard response == .OK, let url = panel.url else { return }
-            do {
-                try png.write(to: url)
-                self?.status.stringValue = "Saved \(url.lastPathComponent)"
-            } catch {
-                self?.status.stringValue = "Couldn’t save: \(error.localizedDescription)"
-            }
-        }
-    }
-
-    override func keyDown(with event: NSEvent) {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
-        if flags == .command {
-            switch key {
-            case "z": return undoMark()
-            case "c": return copyShot()
-            case "s": return saveAs()
-            default: break
-            }
-        }
-        if flags.isEmpty, !canvas.isTyping {
-            if let tool = ShotTool.allCases.first(where: { $0.key == key }) { return select(tool) }
-            if key == "p" { return pin() }
-        }
-        super.keyDown(with: event)
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        onClosed?()
-        onClosed = nil
-    }
-}
-
-/// The shot and its marks, scaled to fit. Marks are kept in image pixels.
-@MainActor
-final class ShotCanvas: NSView, NSTextFieldDelegate {
-    private var image: CGImage
-    private let pixelScale: CGFloat
-    private var blur: BlurCache
-    private var history: [(CGImage, [ShotMark], Int)] = []
-    private var moving: (Int, ShotMark)?
-    private var sampleColor: String?
-    var snapping = UserDefaults.standard.bool(forKey: "ShotSnapping") {
-        didSet { UserDefaults.standard.set(snapping, forKey: "ShotSnapping") }
-    }
-
-    func document(id: UUID) -> ShotDocument {
-        commitText()
-        return ShotDocument(id: id, image: image, scale: pixelScale, marks: marks)
-    }
-
-    func restore(_ saved: [ShotMark]) { marks = saved; needsDisplay = true }
-
-    func rotate(clockwise: Bool) {
-        commitText()
-        let size = ShotStudio.size(image)
-        let rotated = ShotStudio.compose(CGSize(width: size.height, height: size.width)) { _ in
-            let transform = NSAffineTransform()
-            transform.translateX(by: clockwise ? size.height : 0, yBy: clockwise ? 0 : size.width)
-            transform.rotate(byDegrees: clockwise ? 90 : -90)
-            transform.concat()
-            ShotStudio.draw(image, CGRect(origin: .zero, size: size))
-        }
-        replace(rotated, keeping: marks.map { $0.rotated(in: size, clockwise: clockwise) })
-    }
-    private var luminance: [UInt8]?
-    private var revision = 0
-    func replace(_ next: CGImage?, keeping layers: [ShotMark] = []) {
-        guard let next else { onStatus?("Image is too large or could not be processed."); return }
-        history.append((image, marks, layers.count))
-        while history.count > 1 && (history.count > 8 || history.reduce(0, { $0 + $1.0.bytesPerRow * $1.0.height }) > 160_000_000) {
-            history.removeFirst()
-        }
-        reset(next, layers)
-    }
-
-    private func reset(_ next: CGImage, _ previous: [ShotMark]) {
-        image = next
-        marks = previous
-        luminance = nil
-        blur = BlurCache(image: next, scale: pixelScale)
-        revision += 1
-        needsDisplay = true
-        onStatus?("\(next.width) × \(next.height) px · ⌘Z to undo")
-    }
-
-    func maskText() {
-        commitText()
-        guard let shot = rendered() else { return }
-        let version = revision
-        let old = marks
-        onStatus?("Finding words on this Mac…")
-        Task {
-            let boxes = await Task.detached { ClickToDo.recognize(shot).flatMap(\.words).map(\.box) }.value
-            guard version == revision, old == marks else { return onStatus?("Image changed. Try masking again.") ?? () }
-            guard !boxes.isEmpty else { onStatus?("No words detected. Review the screenshot."); return }
-            let masks = boxes.map { box -> ShotMark in
-                let r = box.insetBy(dx: -3, dy: -3).integral
-                return ShotMark(kind: .mask, start: r.origin, end: CGPoint(x: r.maxX, y: r.maxY))
-            }
-            replace(MarkRenderer.render(shot, marks: masks, scale: pixelScale) { _ in nil })
-            onStatus?("Check all masks before sharing. OCR may miss text. The original is unchanged.")
-        }
-    }
-    private var marks: [ShotMark] = []
-    private var draft: ShotMark?
-    private var dragStart: CGPoint?
-    private var textField: NSTextField?
-    private var textAt: CGPoint = .zero
-    private var gray: [UInt8] {
-        if let luminance { return luminance }
-        let values = Self.grayPixels(image)
-        luminance = values
-        return values
-    }
-    var tool: ShotTool = .arrow
-    var color = ShotGeometry.colors[0]
-    var onStatus: ((String) -> Void)?
-
-    init(image: CGImage, scale: CGFloat) {
-        self.image = image
-        pixelScale = scale
-        blur = BlurCache(image: image, scale: scale)
-        super.init(frame: .zero)
-        setAccessibilityLabel("Screenshot editor canvas")
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    override var isFlipped: Bool { true }
-    override var acceptsFirstResponder: Bool { true }
-    var isTyping: Bool { textField != nil }
-
-    /// The image's rectangle in the view, fitted and centred.
-    private var imageRect: CGRect {
-        let fit = min(bounds.width / CGFloat(image.width), bounds.height / CGFloat(image.height))
-        let size = CGSize(width: CGFloat(image.width) * fit, height: CGFloat(image.height) * fit)
-        return CGRect(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
-    }
-
-    private func imagePoint(_ event: NSEvent) -> CGPoint {
-        let point = convert(event.locationInWindow, from: nil), rect = imageRect
-        let factor = CGFloat(image.width) / max(rect.width, 1)
-        return CGPoint(x: (point.x - rect.minX) * factor, y: (point.y - rect.minY) * factor)
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.underPageBackgroundColor.setFill()
-        bounds.fill()
-        let rect = imageRect
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        context.saveGState()
-        context.translateBy(x: rect.minX, y: rect.minY)
-        let factor = rect.width / CGFloat(image.width)
-        context.scaleBy(x: factor, y: factor)
-        let size = CGSize(width: image.width, height: image.height)
-        NSImage(cgImage: image, size: size).draw(in: CGRect(origin: .zero, size: size), from: .zero, operation: .copy,
-                                                 fraction: 1, respectFlipped: true, hints: nil)
-        MarkRenderer.draw(marks + (draft.map { [$0] } ?? []), image: image, scale: pixelScale) { [blur] in blur.blurred($0) }
-        context.restoreGState()
-    }
-
-    func rendered() -> CGImage? {
-        MarkRenderer.render(image, marks: marks, scale: pixelScale) { [blur] in blur.blurred($0) }
-    }
-
-    func undoLast() {
-        if isTyping { return cancelText() }
-        guard marks.count > (history.last?.2 ?? 0) else {
-            if let (last, previous, _) = history.popLast() { reset(last, previous) }
-            return
-        }
-        marks.removeLast()
-        needsDisplay = true
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        window?.makeFirstResponder(self)
-        let point = endpoint(event)
-        if event.modifierFlags.contains(.option), let index = marks.lastIndex(where: { $0.contains(point, scale: pixelScale) }) {
-            moving = (index, marks[index])
-            dragStart = point
-            return
-        }
-        if tool == .text { return placeText(at: point, event: event) }
-        commitText()
-        dragStart = point
-        if tool == .pen { draft = ShotMark(kind: .pen, start: point, color: color) }
-    }
-
-    private func endpoint(_ event: NSEvent) -> CGPoint {
-        let point = imagePoint(event)
-        guard snapping, !event.modifierFlags.contains(.option),
-              [.arrow, .curve, .rect, .measure, .highlight, .lens].contains(tool) else { return point }
-        return ShotGeometry.snapped(point, to: marks, tolerance: 5 * pixelScale)
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard let start = dragStart else { return }
-        let point = endpoint(event)
-        if let (index, original) = moving, marks.indices.contains(index) {
-            marks[index] = original.transformed { CGPoint(x: $0.x + point.x - start.x, y: $0.y + point.y - start.y) }
-            needsDisplay = true
-            return
-        }
-        switch tool {
-        case .pen: draft?.path.append(point)
-        case .crop, .erase: draft = ShotMark(kind: .rect, start: start, end: point, color: "#0A84FF")
-        case .spot: draft = ShotMark(kind: .spot, start: start, end: point)
-        case .lens: draft = ShotMark(kind: .lens, start: start, end: point, color: color)
-        case .curve: draft = ShotMark(kind: .curve, start: start, end: point, color: color)
-        case .arrow: draft = ShotMark(kind: .arrow, start: start, end: point, color: color)
-        case .rect: draft = ShotMark(kind: .rect, start: start, end: point, color: color)
-        case .highlight: draft = ShotMark(kind: .highlight, start: start, end: point, color: color)
-        case .blur: draft = ShotMark(kind: .blur, start: start, end: point)
-        case .measure: draft = ShotMark(kind: .measure, start: start, end: point, color: color)
-        default: break
-        }
-        needsDisplay = true
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        guard let start = dragStart else { return }
-        dragStart = nil
-        let point = endpoint(event)
-        if let (index, original) = moving {
-            moving = nil
-            guard marks.indices.contains(index), marks[index] != original else { return }
-            let moved = marks
-            marks[index] = original
-            replace(image, keeping: moved)
-            return
-        }
-        let click = hypot(point.x - start.x, point.y - start.y) < 4 * pixelScale
-        let stroke = draft
-        draft = nil
-        needsDisplay = true
-        switch tool {
-        case .pen:
-            if var stroke { stroke.path.append(point); marks.append(stroke) }
-        case .crop, .erase:
-            let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-            var box = ShotMark(kind: .rect, start: start, end: point).box.integral.intersection(bounds)
-            if tool == .crop, click, bounds.contains(point) {
-                let x = Int(point.x), y = Int(point.y), data = gray
-                let a = ShotGeometry.span(Array(data[(y * image.width)..<((y + 1) * image.width)]), at: x)
-                let b = ShotGeometry.span((0..<image.height).map { data[$0 * image.width + x] }, at: y)
-                box = CGRect(x: a.lowerBound, y: b.lowerBound, width: a.count, height: b.count)
-            }
-            guard box.width > 1, box.height > 1, let source = rendered() else { return }
-            replace(tool == .crop ? source.cropping(to: box) : ShotStudio.erase(source, in: box))
-        case .pick:
-            let hex = color(at: point)
-            if !hex.isEmpty {
-                if event.modifierFlags.contains(.shift), let first = sampleColor {
-                    let ratio = ShotGeometry.contrast(first, hex)
-                    onStatus?("\(first) and \(hex) · \(String(format: "%.2f", ratio)):1 · \(ratio >= 4.5 ? "Meets AA for normal text" : "Below AA for normal text")")
-                    return
-                }
-                sampleColor = hex
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(hex, forType: .string)
-                onStatus?("Copied \(hex)")
-            }
-        case .step:
-            marks.append(ShotMark(kind: .step, start: point, color: color, number: ShotGeometry.nextStep(marks)))
-        case .measure where click:
-            let x = Int(point.x), y = Int(point.y)
-            guard x >= 0, y >= 0, x < image.width, y < image.height else { break }
-            let data = gray
-            let row = Array(data[(y * image.width)..<((y + 1) * image.width)])
-            let column = (0..<image.height).map { data[$0 * image.width + x] }
-            let across = ShotGeometry.span(row, at: x), down = ShotGeometry.span(column, at: y)
-            marks.append(ShotMark(kind: .measure, start: CGPoint(x: across.lowerBound, y: y), end: CGPoint(x: across.upperBound + 1, y: y), color: color))
-            marks.append(ShotMark(kind: .measure, start: CGPoint(x: x, y: down.lowerBound), end: CGPoint(x: x, y: down.upperBound + 1), color: color))
-        case .arrow, .rect, .highlight, .blur, .measure, .spot, .lens, .curve:
-            guard !click else { break }
-            let kind = ShotMark.Kind(rawValue: tool.rawValue) ?? .arrow
-            marks.append(ShotMark(kind: kind, start: start, end: point, color: color))
-        case .text:
-            break
-        }
-        needsDisplay = true
-    }
-
-    private func color(at point: CGPoint) -> String {
-        let x = Int(point.x), y = Int(point.y)
-        guard x >= 0, y >= 0, x < image.width, y < image.height,
-              let one = image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)) else { return "" }
-        var pixel = [UInt8](repeating: 0, count: 4)
-        guard let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                                      space: CGColorSpaceCreateDeviceRGB(),
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return "" }
-        context.draw(one, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        return ShotGeometry.hex(red: Int(pixel[0]), green: Int(pixel[1]), blue: Int(pixel[2]))
-    }
-
-    static func grayPixels(_ image: CGImage) -> [UInt8] {
-        var pixels = [UInt8](repeating: 0, count: image.width * image.height)
-        pixels.withUnsafeMutableBytes { buffer in
-            guard let context = CGContext(data: buffer.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
-                                          bytesPerRow: image.width, space: CGColorSpaceCreateDeviceGray(),
-                                          bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return }
-            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        }
-        return pixels
-    }
-
-    // MARK: Text
-
-    private func placeText(at point: CGPoint, event: NSEvent) {
-        commitText()
-        textAt = point
-        let field = NSTextField(string: "")
-        field.font = .systemFont(ofSize: 20 * imageRect.width / CGFloat(image.width) * pixelScale, weight: .bold)
-        field.textColor = MarkRenderer.color(color)
-        field.placeholderString = "Type, then Return"
-        field.delegate = self
-        let location = convert(event.locationInWindow, from: nil)
-        field.frame = CGRect(x: location.x, y: location.y, width: 260, height: field.intrinsicContentSize.height + 4)
-        addSubview(field)
-        window?.makeFirstResponder(field)
-        textField = field
-    }
-
-    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-        if selector == #selector(NSResponder.insertNewline(_:)) { commitText(); return true }
-        if selector == #selector(NSResponder.cancelOperation(_:)) { cancelText(); return true }
-        return false
-    }
-
-    func commitText() {
-        guard let field = textField else { return }
-        let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        cancelText()
-        if !text.isEmpty {
-            marks.append(ShotMark(kind: .text, start: textAt, color: color, text: text))
-            needsDisplay = true
-        }
-    }
-
-    func cancelText() {
-        textField?.removeFromSuperview()
-        textField = nil
-        window?.makeFirstResponder(self)
     }
 }
 

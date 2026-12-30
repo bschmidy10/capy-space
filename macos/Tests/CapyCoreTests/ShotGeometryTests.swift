@@ -70,6 +70,47 @@ final class ShotGeometryTests: XCTestCase {
         XCTAssertEqual(ShotGeometry.exportName(template: "Test/{width}x{height}.PNG", width: 12, height: 4), "Test-12x4.png")
     }
 
+    func testSelectedMarksMoveAndResize() {
+        let box = ShotMark(kind: .rect, start: CGPoint(x: 100, y: 80), end: CGPoint(x: 20, y: 20))
+        XCTAssertEqual(box.handles.first, CGPoint(x: 20, y: 20))
+        XCTAssertEqual(box.anchor(for: 2), CGPoint(x: 20, y: 20))
+        XCTAssertEqual(box.resized(handle: 2, to: CGPoint(x: 200, y: 160)).box, CGRect(x: 20, y: 20, width: 180, height: 140))
+        // Dragged past the opposite corner, the box turns over instead of breaking.
+        XCTAssertEqual(box.resized(handle: 2, to: CGPoint(x: 0, y: 0)).box, CGRect(x: 0, y: 0, width: 20, height: 20))
+        XCTAssertTrue(box.grabs(CGPoint(x: 20, y: 50), scale: 1))
+        XCTAssertFalse(box.grabs(CGPoint(x: 60, y: 50), scale: 1), "the inside of a box stays free to draw in")
+        let arrow = ShotMark(kind: .arrow, start: .zero, end: CGPoint(x: 50, y: 0))
+        XCTAssertEqual(arrow.resized(handle: 0, to: CGPoint(x: 10, y: 10)).end, arrow.end)
+        XCTAssertEqual(arrow.anchor(for: 0), arrow.end)
+        XCTAssertTrue(ShotMark(kind: .step, start: .zero, number: 1).handles.isEmpty)
+        XCTAssertTrue(ShotMark(kind: .step, start: .zero, number: 1, size: 1.75).contains(CGPoint(x: 24, y: 0), scale: 1))
+        XCTAssertFalse(ShotMark(kind: .step, start: .zero, number: 1).contains(CGPoint(x: 24, y: 0), scale: 1))
+    }
+
+    func testShiftConstrains() {
+        XCTAssertEqual(ShotGeometry.constrained(from: .zero, to: CGPoint(x: -30, y: 10), line: false), CGPoint(x: -30, y: 30))
+        let flat = ShotGeometry.constrained(from: .zero, to: CGPoint(x: 100, y: 8), line: true)
+        XCTAssertEqual(flat.y, 0, accuracy: 0.001)
+        XCTAssertGreaterThan(flat.x, 100)
+    }
+
+    func testZoomKeepsTheImageInView() {
+        let image = CGSize(width: 1000, height: 500), view = CGSize(width: 500, height: 500)
+        XCTAssertEqual(ShotGeometry.imageRect(image: image, view: view, zoom: 1, pan: .zero), CGRect(x: 0, y: 125, width: 500, height: 250))
+        let far = ShotGeometry.imageRect(image: image, view: view, zoom: 4, pan: CGPoint(x: 9000, y: -9000))
+        XCTAssertEqual(far, CGRect(x: 0, y: -500, width: 2000, height: 1000))
+        XCTAssertEqual(ShotGeometry.openingZoom(image: image, view: view, scale: 2), 1)
+        // A long page opens at its real size: 1000 pixels are 500 points on a Retina display.
+        let page = CGSize(width: 1000, height: 10000)
+        let zoom = ShotGeometry.openingZoom(image: page, view: view, scale: 2)
+        XCTAssertEqual(ShotGeometry.imageRect(image: page, view: view, zoom: zoom, pan: .zero).width, 500, accuracy: 0.001)
+    }
+
+    func testEveryToolHasOnePlace() {
+        XCTAssertEqual(Set(ShotTool.primary + ShotTool.more), Set(ShotTool.allCases))
+        XCTAssertEqual((ShotTool.primary + ShotTool.more).count, ShotTool.allCases.count)
+    }
+
     func testShortcutsAndCommands() {
         XCTAssertEqual(HotkeySpec.screenshotFromConfig(data: nil)?.description, "⇧⌘S")
         XCTAssertNil(HotkeySpec.scrollshotFromConfig(data: nil))  // opt-in

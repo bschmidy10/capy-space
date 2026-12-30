@@ -1,14 +1,23 @@
 import CoreGraphics
+import CoreText
 import Foundation
 
 /// Capy Screenshot's platform-neutral rules on the Mac, the same as app/shots.py on Windows: the marks a shot
 /// carries, how a measurement reads, the quick ruler that finds the edges around a point, and the conversion from
 /// ScreenCaptureKit's window frames to a screen's own coordinates.
 public enum ShotTool: String, CaseIterable, Sendable {
-    case arrow, rect, highlight, blur, text, step, measure, pick, pen, spot, crop, erase, lens, curve
+    case select, arrow, rect, highlight, blur, text, step, crop, measure, pick, pen, spot, erase, lens, curve
+
+    /// The tools with a button of their own. The others are under More, and every tool keeps its letter.
+    public static let primary: [ShotTool] = [.select, .arrow, .rect, .highlight, .blur, .text, .step, .crop]
+    public static let more: [ShotTool] = [.measure, .pick, .pen, .curve, .spot, .lens, .erase]
+
+    /// Tools that leave a mark, so the last one used is a sensible start for the next shot.
+    public var draws: Bool { ![.select, .crop, .pick, .erase].contains(self) }
 
     public var title: String {
         switch self {
+        case .select: "Select"
         case .arrow: "Arrow"
         case .rect: "Box"
         case .highlight: "Highlight"
@@ -29,6 +38,7 @@ public enum ShotTool: String, CaseIterable, Sendable {
     /// The key that picks the tool in the editor (the same letters as on Windows).
     public var key: String {
         switch self {
+        case .select: "s"
         case .arrow: "a"
         case .rect: "r"
         case .highlight: "h"
@@ -48,6 +58,7 @@ public enum ShotTool: String, CaseIterable, Sendable {
 
     public var symbol: String {
         switch self {
+        case .select: "cursorarrow"
         case .arrow: "arrow.up.right"
         case .rect: "rectangle"
         case .highlight: "highlighter"
@@ -76,14 +87,18 @@ public struct ShotMark: Equatable, Sendable {
     public var text: String
     public var path: [CGPoint] = []
     public var number: Int
+    /// Line, text and step size: 1 is the standard one (ShotGeometry.sizes).
+    public var size: CGFloat
 
-    public init(kind: Kind, start: CGPoint, end: CGPoint? = nil, color: String = "#FF3B30", text: String = "", number: Int = 0) {
+    public init(kind: Kind, start: CGPoint, end: CGPoint? = nil, color: String = "#FF3B30", text: String = "", number: Int = 0,
+                size: CGFloat = 1) {
         self.kind = kind
         self.start = start
         self.end = end ?? start
         self.color = color
         self.text = text
         self.number = number
+        self.size = size
     }
 
     /// The box from `start` to `end`, whichever way it was dragged.
@@ -109,6 +124,8 @@ public enum ShotGeometry {
     }
 
     public static let colors = ["#FF3B30", "#FF9F0A", "#FFD60A", "#34C759", "#0A84FF", "#BF5AF2", "#1C1C1E", "#FFFFFF"]
+    /// Small, medium and large marks.
+    public static let sizes: [CGFloat] = [0.6, 1, 1.75]
 
     /// "240 × 18 px" for a box, "312 px" along a straight line, in points when `scale` is the display's backing
     /// scale, so a measurement on a Retina shot matches what designers see. The same rule as shots.measure_label.
@@ -192,9 +209,8 @@ public extension ShotMark {
         let hit = 9 * scale
         func near(_ p: CGPoint) -> Bool { hypot(p.x - point.x, p.y - point.y) <= hit }
         switch kind {
-        case .text: return CGRect(origin: start, size: CGSize(width: CGFloat(max(1, text.count)) * 14 * scale,
-                                                             height: 26 * scale)).contains(point)
-        case .step: return hypot(start.x - point.x, start.y - point.y) < 16 * scale
+        case .text: return outline(scale: scale).contains(point)
+        case .step: return hypot(start.x - point.x, start.y - point.y) < max(9, 16 * size) * scale
         case .pen: return near(start) || path.contains(where: near)
         case .curve, .arrow:
             let middle = kind == .curve ? curveControl : CGPoint(x: box.midX, y: box.midY)
@@ -209,6 +225,109 @@ public extension ShotMark {
             return false
         default: return box.insetBy(dx: -hit, dy: -hit).contains(point)
         }
+    }
+
+    /// The box around the whole mark, as drawn when it is selected.
+    func outline(scale: CGFloat) -> CGRect {
+        switch kind {
+        case .text:
+            let font = CTFontCreateUIFontForLanguage(.emphasizedSystem, 20 * scale * size, nil)
+            let line = CTLineCreateWithAttributedString(NSAttributedString(
+                string: text, attributes: font.map { [NSAttributedString.Key(kCTFontAttributeName as String): $0] } ?? [:]))
+            let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+            return CGRect(origin: start, size: CGSize(width: max(14 * scale * size, width), height: 26 * scale * size))
+        case .step:
+            let radius = 16 * scale * size
+            return CGRect(x: start.x - radius, y: start.y - radius, width: radius * 2, height: radius * 2)
+        case .pen:
+            let points = [start] + path
+            let x = points.map(\.x), y = points.map(\.y)
+            let left = x.min() ?? start.x, top = y.min() ?? start.y
+            return CGRect(x: left, y: top, width: (x.max() ?? left) - left, height: (y.max() ?? top) - top)
+        default: return box
+        }
+    }
+
+    /// Whether pressing here takes hold of the selected mark while a drawing tool is active. A box is held by its
+    /// edge only, so another mark can still be drawn inside it.
+    func grabs(_ point: CGPoint, scale: CGFloat) -> Bool {
+        guard contains(point, scale: scale) else { return false }
+        switch kind {
+        case .rect, .spot, .lens, .measure:
+            let edge = 7 * scale
+            return box.width <= edge * 2 || box.height <= edge * 2 || !box.insetBy(dx: edge, dy: edge).contains(point)
+        default: return true
+        }
+    }
+
+    /// The points that reshape the mark: both ends of a line, or the corners of a box clockwise from the top left.
+    var handles: [CGPoint] {
+        switch kind {
+        case .arrow, .curve: return [start, end]
+        case .text, .step, .pen: return []
+        case .measure where box.width <= 1 || box.height <= 1: return [start, end]
+        default: return [CGPoint(x: box.minX, y: box.minY), CGPoint(x: box.maxX, y: box.minY),
+                         CGPoint(x: box.maxX, y: box.maxY), CGPoint(x: box.minX, y: box.maxY)]
+        }
+    }
+
+    /// The point that stays put while handle `index` is dragged.
+    func anchor(for index: Int) -> CGPoint {
+        let points = handles
+        return points.count == 4 ? points[(index + 2) % 4] : points[1 - index]
+    }
+
+    func resized(handle index: Int, to point: CGPoint) -> ShotMark {
+        guard handles.indices.contains(index) else { return self }
+        var result = self
+        if handles.count == 4 {
+            result.start = anchor(for: index)
+            result.end = point
+        } else if index == 0 {
+            result.start = point
+        } else {
+            result.end = point
+        }
+        return result
+    }
+}
+
+public extension ShotGeometry {
+    /// Shift while drawing: a square for boxes, the nearest 45° for lines.
+    static func constrained(from start: CGPoint, to end: CGPoint, line: Bool) -> CGPoint {
+        let dx = end.x - start.x, dy = end.y - start.y
+        if line {
+            let step = CGFloat.pi / 4, length = hypot(dx, dy)
+            let angle = (atan2(dy, dx) / step).rounded() * step
+            return CGPoint(x: start.x + length * cos(angle), y: start.y + length * sin(angle))
+        }
+        let side = max(abs(dx), abs(dy))
+        return CGPoint(x: start.x + (dx < 0 ? -side : side), y: start.y + (dy < 0 ? -side : side))
+    }
+
+    /// The box from one corner to the other, whichever way it was dragged.
+    static func area(from start: CGPoint, to end: CGPoint) -> CGRect {
+        CGRect(x: min(start.x, end.x), y: min(start.y, end.y), width: abs(end.x - start.x), height: abs(end.y - start.y))
+    }
+
+    /// Where an image sits in the editor: fitted and centred at zoom 1, and otherwise moved by `pan` but never
+    /// past its own edges.
+    static func imageRect(image: CGSize, view: CGSize, zoom: CGFloat, pan: CGPoint) -> CGRect {
+        let fit = min(view.width / max(image.width, 1), view.height / max(image.height, 1)) * zoom
+        let size = CGSize(width: image.width * fit, height: image.height * fit)
+        func origin(_ length: CGFloat, _ room: CGFloat, _ offset: CGFloat) -> CGFloat {
+            length <= room ? (room - length) / 2 : min(0, max(room - length, (room - length) / 2 + offset))
+        }
+        return CGRect(x: origin(size.width, view.width, pan.x), y: origin(size.height, view.height, pan.y),
+                      width: size.width, height: size.height)
+    }
+
+    /// The zoom a shot opens at. A tall page (a scrolling capture) starts readable, filling the width from the top,
+    /// instead of shrunk to a ribbon. `scale` is image pixels per point.
+    static func openingZoom(image: CGSize, view: CGSize, scale: CGFloat) -> CGFloat {
+        guard image.width > 0, image.height > image.width * 2.5, view.width > 0, view.height > 0 else { return 1 }
+        let fit = min(view.width / image.width, view.height / image.height)
+        return max(1, min(view.width / image.width, 1 / max(scale, 1)) / fit)
     }
 }
 
