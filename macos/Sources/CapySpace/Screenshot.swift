@@ -810,12 +810,14 @@ final class CaptureView: NSView {
 
 // MARK: - Preview
 
-/// A thumbnail in the bottom-right corner after each shot: drag it into any app, click it to edit, or use Edit, Copy text
-/// and Pin. Goes away by itself unless hovered.
+/// A thumbnail in the bottom-right corner after each shot: Copy image puts it on the clipboard and closes, the picture
+/// drags into any app and opens the editor on a click, and Edit, Copy text and Pin are below. Goes away by itself unless hovered.
 @MainActor
 final class ShotPreviewPanel: NSPanel {
+    private let image: CGImage
     private let note = NSTextField(labelWithString: "")
     private var timer: Timer?
+    private var copying = false
     private var dragging = false
     /// The PNG that dragging the thumbnail hands over. Nil until the shot is saved, and with Capy Shield on.
     var file: (() -> URL?)?
@@ -825,6 +827,7 @@ final class ShotPreviewPanel: NSPanel {
     var onClosed: (() -> Void)?
 
     init(image: CGImage, note text: String) {
+        self.image = image
         super.init(contentRect: NSRect(x: 0, y: 0, width: 260, height: 220), styleMask: [.nonactivatingPanel, .borderless],
                    backing: .buffered, defer: false)
         level = .floating
@@ -854,13 +857,17 @@ final class ShotPreviewPanel: NSPanel {
         note.stringValue = text
         note.textColor = .secondaryLabelColor
         note.font = .systemFont(ofSize: 11)
+        let copy = Self.button("Copy image", self, #selector(copyImage))
+        copy.controlSize = .large
+        copy.bezelColor = .controlAccentColor
+        copy.toolTip = "Copy the picture, ready to paste"
         let buttons = NSStackView(views: [
-            Self.button("Edit", self, #selector(edit), primary: true), Self.button("Copy text", self, #selector(copyText)),
+            Self.button("Edit", self, #selector(edit)), Self.button("Copy text", self, #selector(copyText)),
             Self.button("Pin", self, #selector(pin)), Self.button("✕", self, #selector(dismissPreview)),
         ])
         buttons.arrangedSubviews.last?.setAccessibilityLabel("Close")
         buttons.spacing = 6
-        let stack = NSStackView(views: [thumb, note, buttons])
+        let stack = NSStackView(views: [thumb, note, copy, buttons])
         stack.orientation = .vertical
         stack.spacing = 8
         stack.edgeInsets = NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
@@ -870,6 +877,7 @@ final class ShotPreviewPanel: NSPanel {
             stack.leadingAnchor.constraint(equalTo: effect.leadingAnchor), stack.trailingAnchor.constraint(equalTo: effect.trailingAnchor),
             stack.topAnchor.constraint(equalTo: effect.topAnchor), stack.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
             effect.widthAnchor.constraint(equalToConstant: 260),
+            copy.widthAnchor.constraint(equalToConstant: 236),
             thumb.widthAnchor.constraint(equalToConstant: 240), thumb.heightAnchor.constraint(equalToConstant: 140),
         ])
         contentView = effect
@@ -897,12 +905,14 @@ final class ShotPreviewPanel: NSPanel {
     }
 
     func show(note text: String) {
+        guard !copying else { return }  // the shot's own "saved" note doesn't replace "Copied"
         note.stringValue = text
         hold(false)
     }
 
     private func hold(_ inside: Bool) {
         timer?.invalidate()
+        guard !copying else { return }
         timer = inside ? nil : Timer.scheduledTimer(withTimeInterval: 6, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.close() }
         }
@@ -913,7 +923,29 @@ final class ShotPreviewPanel: NSPanel {
 
     @objc private func edit() { close(); onEdit?() }
     @objc private func pin() { close(); onPin?() }
-    @objc private func copyText() { note.stringValue = "Reading text…"; timer?.invalidate(); onCopyText?() }
+
+    /// Asked for by hand, so it copies with Capy Shield on too, like Copy on a pinned shot.
+    @objc private func copyImage() {
+        guard !copying else { return }
+        timer?.invalidate()
+        copying = true
+        let image = image
+        Task { [weak self] in
+            let png = await Task.detached(priority: .userInitiated) { ScreenshotTool.png(image) }.value
+            guard let png else {
+                self?.copying = false
+                self?.show(note: "Couldn’t copy this shot")
+                return
+            }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setData(png, forType: .png)
+            self?.note.stringValue = "Copied. Paste it anywhere."
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            if self?.isVisible == true { self?.close() }
+        }
+    }
+
+    @objc private func copyText() { guard !copying else { return }; note.stringValue = "Reading text…"; timer?.invalidate(); onCopyText?() }
     @objc private func dismissPreview() { close() }
 
     override func close() {

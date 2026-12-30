@@ -77,7 +77,8 @@ Press **⇧⌘S** on a Mac or **Ctrl+Alt+S** on Windows. The screen under the po
 
 Each shot is copied to the clipboard, saved as a PNG in **Pictures › Capy Screenshots**, and listed in Clipboard
 history. A preview in the corner offers **Edit**, **Copy text** and **Pin**, and goes away after a few seconds. On a
-Mac you can drag its picture into any app, such as an email or a chat.
+Mac it also has **Copy image**, which works with Capy Shield on too, and you can drag its picture into any app, such as
+an email or a chat.
 
 **Edit** opens the shot in the editor. Pick a tool, or press its letter: **A**rrow, Box (**R**), **H**ighlight,
 **B**lur, **T**ext, Step (**N**, numbered 1, 2, 3…), **M**easure and Color (**I**). Drag with Measure to see a
