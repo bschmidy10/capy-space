@@ -152,7 +152,7 @@ def _text(value):
         days = (value.date() - _BASE.date()).days
         return clock + ("" if not days else " the next day" if days == 1 else " the day before" if days == -1 else f", {days:+d} days")
     if isinstance(value, datetime):
-        return f"{value:%A, %B} {value.day}, {value.year}" + (f" {value:%I:%M %p}" if value.hour or value.minute else "")
+        return f"{value:%A, %B} {value.day}, {value.year}" + (" " + f"{value:%I:%M %p}".lstrip("0") if value.hour or value.minute else "")
     if isinstance(value, timedelta):
         return _span(value)
     import launcher
