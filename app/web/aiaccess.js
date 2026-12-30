@@ -13,7 +13,7 @@ function aiAccessDecision(decision) {
 function mountAiAccess(container) {
   container.innerHTML = `<div class="ai-pending" data-pending aria-live="assertive"></div>
     <details class="pref utility-client glass-surface" data-settings><summary>${TH("Let AI apps search your memory")}</summary>
-    <p>${TH("Claude Desktop and other AI apps that support MCP can search your screen history, files and meeting notes. Each search waits for you to press Allow here, Capy must be unlocked, and nothing can be changed or deleted. Card numbers, keys and passwords are hidden from the results.")}</p>
+    <p>${TH("Claude Desktop and other AI apps that support MCP can search your screen history, files and meeting notes. Each search waits for you to press Allow here, Capy must be unlocked, and nothing can be changed or deleted. While Shield is on, personal details in the results are swapped for labels: contact details, account numbers, passwords, your Always hide list and the people from your meetings, unless the search names them. Other names can still show.")}</p>
     <p data-state role="status"></p>
     <div class="row">
       <button type="button" class="btn primary" data-claude hidden>${TH("Connect Claude Desktop")}</button>

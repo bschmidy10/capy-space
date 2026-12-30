@@ -31,13 +31,14 @@ MODELS = {
     "local": ("capyshield-public", "capyshield-vision"),
     "lmstudio": ("capyshield-public", "capyshield-vision"),
 }
-BASE_FIELDS = {"token", "body", "model", "endpoint", "provider", "expires_in", "confirmable", "send_allowed"}
+BASE_FIELDS = {"token", "body", "model", "endpoint", "provider", "expires_in", "confirmable", "send_allowed", "held", "replaced",
+               "text_checked", "text_notice"}
 ORIGINAL = "Original synthetic memo from history"
 FILENAME = "unreviewed-fixture.png"
 URL = "https://example.invalid/private/fixture"
 EMAIL = "fresh@example.invalid"
 TEXT = "Summarize caf\u00e9 notes for " + EMAIL + " at " + URL
-MASKED = "Summarize caf\u00e9 notes for [redacted] at [redacted]"
+MASKED = "Summarize caf\u00e9 notes for [EMAIL_1] at [LINK_1]"
 
 
 def synthetic_png(size=(32, 32)):
@@ -103,13 +104,46 @@ class CustomShieldTests(unittest.TestCase):
     def confirm(self, preview):
         return shield.dispatch("confirm", {"token": preview["token"]}, self.ctx)
 
-    def test_protected_review_returns_final_text_and_pixels_without_send_authority(self):
+    def test_shield_on_sends_a_checked_question_through_the_pinned_provider_guard(self):
         self.ctx["shield_enabled"] = lambda: True
-        for extra in ({}, {"image": self.png}):
-            with self.subTest(image=bool(extra)):
+        self.ctx["known_names"] = lambda: ["Mira Vale"]
+        self.ctx["local_llm"].side_effect = lambda prompt: '["Juniper Clinic"]' if "Juniper" in prompt else "[]"
+        p = self.preview(provider="claude", text="Write to Mira about the Juniper Clinic bill. " + TEXT)
+        self.assertEqual((p["send_allowed"], p["held"]), (True, ""))
+        for private in ("Mira", "Juniper", EMAIL, URL):
+            self.assertNotIn(private, p["body"])
+        self.assertEqual(p["replaced"], {"[NAME_1]": "Mira", "[NAME_2]": "Juniper Clinic", "[EMAIL_1]": EMAIL,
+                                         "[LINK_1]": URL})
+        conn = self.connection.return_value
+        reply = conn.getresponse.return_value.__enter__.return_value
+        reply.status = 200
+        reply.getheader.side_effect = {"Content-Type": "application/json"}.get
+        reply.read.return_value = json.dumps({"content": [{"type": "text", "text": "Dear [NAME_1]"}]}).encode()
+        with patch.object(shield.shieldpolicy, "approved_provider", return_value=nullcontext()) as guard:
+            self.assertEqual(self.confirm(p), {"text": "Dear [NAME_1]"})
+        guard.assert_called_once()
+        shield.shieldpolicy.unprotected_operation.assert_not_called()
+        self.assertEqual(conn.request.call_args.args[2], p["body"].encode())
+
+    def test_shield_on_keeps_a_question_the_model_could_not_check(self):
+        self.ctx["shield_enabled"] = lambda: True
+        for number, reply in enumerate((RuntimeError("down"), "not json", '["a phrase that is not there"]')):
+            with self.subTest(reply=reply):
+                self.ctx["local_llm"].side_effect = reply if isinstance(reply, Exception) else None
+                self.ctx["local_llm"].return_value = reply
+                p = self.preview(text=f"Unchecked question {number}")
+                self.assertEqual((p["send_allowed"], p["held"], p["token"]), (False, "text", None))
+                self.assertTrue(p["text_notice"])
+        self.connection.assert_not_called()
+
+    def test_protected_review_keeps_images_and_other_servers_without_send_authority(self):
+        self.ctx["shield_enabled"] = lambda: True
+        for extra, held in (({"provider": "local"}, "destination"), ({"image": self.png}, "image")):
+            with self.subTest(held=held):
                 preview = self.preview(**extra)
                 self.assertIn(MASKED, preview["body"])
-                self.assertEqual("data:image/png;base64," in preview["body"], bool(extra))
+                self.assertEqual(preview["held"], held)
+                self.assertEqual("data:image/png;base64," in preview["body"], held == "image")
                 self.assertIs(preview["confirmable"], False)
                 self.assertIs(preview["send_allowed"], False)
                 self.assertIsNone(preview["token"])

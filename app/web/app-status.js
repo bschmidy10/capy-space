@@ -101,7 +101,7 @@ function displayShield(policy) {
   $("#shieldPolicyHelp").textContent = confirmedShield === null
     ? T("Protection could not be verified. Check that Capy is running.")
     : confirmedShield
-      ? T("The globe in Ask Capy controls public web searches separately. Shield’s request library sends only prompts you approve. Live translation and meeting transcription are paused.")
+      ? T("The globe in Ask Capy controls public web searches separately. Personal details are hidden from cloud models and connected AI apps, and nothing goes to a cloud model until you confirm it. Live translation and meeting transcription are paused.")
       : T("Web lookups are available. To send a custom question or image to a cloud model, review the exact request and approve it.");
 }
 
@@ -114,9 +114,9 @@ function showShieldSettings() {
     <div class="policy-card"><div class="policy-title"><label><input type="checkbox" role="switch" id="shieldSwitch" disabled> ${TH("Protect outgoing data")}</label>
       <button type="button" class="btn go" id="applyShield" disabled>${TH("Apply")}</button></div>
       <p id="shieldPolicyHelp">${TH("Checking protection on this device…")}</p><span id="shieldFeedback" role="status"></span></div>
-    <details class="policy-card"><summary>${TH("Advanced request review")}</summary>
-      <p>${TH("Inspect a locally redacted copy of your question or image and the exact request a provider would receive.")}</p>
-      <button type="button" class="btn" id="openShieldReview">${TH("Open request inspector")}</button></details></section>`;
+    <div class="policy-card"><div class="policy-title"><b>${TH("Ask a cloud AI safely")}</b>
+      <button type="button" class="btn" id="openShieldReview">${TH("Open")}</button></div>
+      <p>${TH("Capy hides personal details from your question on this device and shows you exactly what would be sent. Your Always hide list and connected AI apps are here too.")}</p></div></section>`;
   const panel = $("#shieldSettings"), toggle = $("#shieldSwitch"), apply = $("#applyShield"), feedback = $("#shieldFeedback");
   $("#shieldPrefsBack").onclick = showPrefs;
   $("#openShieldReview").onclick = () => openCapyUtility("capyshield");

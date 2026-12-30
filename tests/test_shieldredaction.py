@@ -35,12 +35,12 @@ class RedactionTests(unittest.TestCase):
         ctx = {"unlocked": lambda: True, "local_llm": Mock(return_value='["Avery Finch","Juniper"]')}
         result = sr.draft({"text": "Should Avery Finch invoice Juniper? Contact a@example.invalid."}, ctx)
         self.assertEqual(result["method"], "rules+local-model")
-        self.assertEqual(result["text"], "Should [redacted] invoice [redacted]? Contact [redacted].")
+        self.assertEqual(result["text"], "Should [NAME_1] invoice [PRIVATE_1]? Contact [EMAIL_1].")
         self.assertNotIn("example.invalid", ctx["local_llm"].call_args.args[0])
         ctx["local_llm"].return_value = '["utterly invented instructions"]'
         rejected = sr.draft({"text": "Help a@example.invalid"}, ctx)
         self.assertTrue(rejected["notice"])
-        self.assertEqual(rejected["text"], "Help [redacted]")
+        self.assertEqual(rejected["text"], "Help [EMAIL_1]")
 
     def test_quick_scan_and_lock(self):
         ctx = {"unlocked": lambda: True, "local_llm": Mock()}

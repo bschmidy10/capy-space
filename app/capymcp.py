@@ -22,7 +22,9 @@ CALL_TIMEOUT = 58  # Capy waits up to 50 s for your answer, then the search itse
 INSTRUCTIONS = (
     "Capy Space is the user's private, on-device memory: what was on their screen, their indexed files, and notes from "
     "their meetings. Every tool call asks the user to approve it in Capy first, so make one focused search at a time "
-    "and say what you're looking for. If a call is declined or times out, don't retry it; ask the user instead.")
+    "and say what you're looking for. If a call is declined or times out, don't retry it; ask the user instead. "
+    "Labels such as [NAME_1] or [EMAIL_2] stand for personal details Capy kept on the user's computer: use the labels "
+    "as they are and don't guess what they hide.")
 
 _QUERY = {"type": "string", "minLength": 1, "maxLength": 300,
           "description": "What to look for, in plain words. The user sees this text when asked to approve."}

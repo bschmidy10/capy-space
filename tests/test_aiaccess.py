@@ -123,16 +123,33 @@ class BrokerTests(unittest.TestCase):
         self.assertFalse((self.data / "aiaccess-log.bin").exists())
 
 
-class ScrubTests(unittest.TestCase):
-    def test_hides_secrets_but_keeps_the_text(self):
-        text = "Paid with 4111 1111 1111 1111, password: hunter22 and key sk-ant-" + "a" * 30 + " for Capy Space"
-        out = aiaccess.scrub(text)
-        self.assertNotIn("4111", out)
-        self.assertNotIn("hunter22", out)
-        self.assertNotIn("aaaaaaaaaa", out)
-        self.assertIn("[card number hidden]", out)
-        self.assertIn("Capy Space", out)  # the app's own name isn't a secret here
-        self.assertEqual(aiaccess.scrub(""), "")
+class HidePersonalTests(unittest.TestCase):
+    TEXT = "Paid with 4111 1111 1111 1111, password: hunter22 and key sk-ant-" + "a" * 30 + " for Capy Space"
+    ROWS = [{"title": "Call with Dana", "time": "Mon", "people": ["Dana Lee", "Omar Reyes"],
+             "text": "Omar: mail Dana at dana@example.com or call +1 (202) 555-0180. " + TEXT}]
+
+    def test_shield_off_hides_secrets_but_keeps_the_text(self):
+        row = aiaccess.hide_personal(self.ROWS, "invoice", protected=False)[0]
+        for secret in ("4111", "hunter22", "aaaaaaaaaa"):
+            self.assertNotIn(secret, row["text"])
+        self.assertIn("[CARD_1]", row["text"])
+        self.assertIn("Capy Space", row["text"])  # the app's own name isn't a secret here
+        self.assertIn("dana@example.com", row["text"])
+
+    def test_shield_on_hides_people_and_contact_details_everywhere(self):
+        row = aiaccess.hide_personal(self.ROWS, "invoice", ["Dana Lee", "Omar Reyes"])[0]
+        text = json.dumps(row)
+        for private in ("Dana", "Omar", "Reyes", "example.com", "555-0180", "4111", "hunter22"):
+            self.assertNotIn(private, text)
+        self.assertEqual(row["title"], "Call with [NAME_1]")
+        self.assertEqual(row["people"], ["[NAME_1]", "[NAME_2]"])  # the same person keeps one label
+        self.assertEqual(row["time"], "Mon")
+        self.assertIn("Capy Space", text)
+
+    def test_a_person_named_in_the_search_stays_visible(self):
+        row = aiaccess.hide_personal(self.ROWS, "what did dana say", ["Dana Lee", "Omar Reyes"])[0]
+        self.assertEqual(row["people"], ["Dana Lee", "[NAME_1]"])
+        self.assertNotIn("dana@example.com", row["text"])
 
 
 class _Handler:
@@ -189,7 +206,7 @@ class EndpointTests(unittest.TestCase):
             self.runs.append((tool, args, grant))
             return [{"name": "visa.pdf", "page": 2, "text": "Card 4111 1111 1111 1111 renews in May"}]
         self.ctx = {"show_prompt": lambda: self.prompts.append(1), "grant_id": lambda: self.grant[0],
-                    "run": run, "stop": threading.Event()}
+                    "run": run, "stop": threading.Event(), "protected": lambda: True, "known_names": lambda: []}
         self.port = self.enterContext(serve(_Handler.make(self.ctx)))
 
     def post(self, body, key=None, headers=None):
@@ -221,7 +238,7 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(self.prompts, [1])
         self.assertEqual(self.runs, [("search_files", {"query": "visa renewal", "limit": 5}, b"session-1")])
-        self.assertEqual(body["results"][0]["text"], "Card [card number hidden] renews in May")
+        self.assertEqual(body["results"][0]["text"], "Card [CARD_1] renews in May")
         entry = self.broker.log()[0]
         self.assertEqual((entry["client"], entry["decision"], entry["results"], entry["query"]),
                          ("Claude Desktop", "allowed", 1, "visa renewal"))
@@ -277,6 +294,7 @@ class BridgeTests(unittest.TestCase):
         self.addCleanup(setattr, aiaccess, "BROKER", None)
         self.key = self.broker.new_key()
         ctx = {"show_prompt": lambda: None, "grant_id": lambda: b"g", "stop": threading.Event(),
+               "protected": lambda: True, "known_names": lambda: [],
                "run": lambda tool, args, grant: [{"time": "Thu Dec 17 2026, 3:04 PM", "app": "Slack",
                                                   "title": "#launch", "text": "Ship date moved to Jan 12"}]}
         self.port = self.enterContext(serve(_Handler.make(ctx)))
