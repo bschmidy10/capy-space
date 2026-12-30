@@ -929,9 +929,6 @@ final class OverlayController: NSObject {
         return screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main ?? screens.first
     }
 
-    /// Sends the page a message it didn't ask for (a layout saved from the menu bar while Settings is open).
-    func deliver(_ message: [String: Any]) { post(message) }
-
     private func post(_ message: [String: Any], then: (() -> Void)? = nil) {
         guard isReady, hub.isHubPage(webView.url?.absoluteString), let script = WebBridge.deliver(message) else {
             then?()
