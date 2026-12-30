@@ -34,7 +34,7 @@ def request():
 def http_request(method, path):
     # Utility panels poll these authenticated reads over POST. Merely leaving
     # a panel open must not keep background work waiting for idle time.
-    if path in ("/api/utilities/send/status", "/api/utilities/find/status"):
+    if path == "/api/utilities/find/status":
         return nullcontext()
     if path in _INTERACTIVE_READS or (method == "POST" and path.startswith("/api/")):
         return request()

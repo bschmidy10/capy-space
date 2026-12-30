@@ -25,7 +25,7 @@ const PAGES = {
   "home": "home", "home-first-run": "home", "timeline": "timeline", "recall": "recall", "files": "files",
   "askfiles": "askfiles", "clipboard": "clipboard", "snippets": "snippets", "meetings": "meetings",
   "timespent": "timespent", "filefix": "filefix", "keepawake": "keepawake", "tools": "tools", "prefs": "prefs",
-  "capysend": "capysend", "capyshield": "capyshield",
+  "capyshield": "capyshield",
   "agent": "agent", "talk": "talk",
   "whatsnew": "whatsnew", "appcleaner": "appcleaner", "captions": "captions", "clicktodo": "clicktodo",
 };

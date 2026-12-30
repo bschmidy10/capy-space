@@ -94,9 +94,8 @@ STARTUP_FINGERPRINT = source_fingerprint(Path(__file__).resolve().parent)
 # remain comparable. A hash here describes the file at startup, not a loaded DLL.
 def native_fingerprint(directory):
     names = ("capy_pixels.dll", "capy_runtime.dll", "capy_storage.dll", "capy_platform.dll",
-             "capy_model.dll", "capy_shield.dll", "capy_clipboard.dll", "capy_send.dll",
-             "capy_find.dll", "capy_session.dll", "capy-find.exe", "capy_vision.dll", "capy-faces.exe",
-             "capy_history.dll", "capy-speech.exe", "capy-session-broker.exe", "capy-hub.exe")
+             "capy_model.dll", "capy_shield.dll", "capy_clipboard.dll", "capy_find.dll",
+             "capy_session.dll", "capy-find.exe", "capy_vision.dll", "capy-faces.exe", "capy_history.dll", "capy-speech.exe", "capy-session-broker.exe", "capy-hub.exe")
     hashes = {}
     for name in names:
         try:
@@ -1652,7 +1651,6 @@ def pick_path(mode: str) -> str | None:
     if sys.platform == "darwin":
         dialogs = {
             "folder": 'chooseFolder({withPrompt: "Where should Capy Space save backups?"})',
-            "send-file": 'chooseFile({withPrompt: "Choose a file for Capy Send"})',
             "file": 'chooseFile({withPrompt: "Choose a Capy Space backup", ofType: ["mrbak"]})',
         }
         script = "const app = Application.currentApplication(); app.includeStandardAdditions = true; "
@@ -1673,10 +1671,6 @@ def pick_path(mode: str) -> str | None:
         dlg = ("$d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = 'Where should Capy Space save backups?'; "
                "$d.UseDescriptionForTitle = $true")
         val = "$d.SelectedPath"
-    elif mode == "send-file":
-        dlg = ("$d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = 'Choose a file for Capy Send'; "
-               "$d.Filter = 'All files (*.*)|*.*'; $d.CheckFileExists = $true")
-        val = "$d.FileName"
     else:
         dlg = ("$d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = 'Choose a Capy Space backup'; "
                "$d.Filter = 'Capy Space backup (*.mrbak)|*.mrbak'; $d.InitialDirectory = [Environment]::GetFolderPath('MyDocuments') + '\\MyRecall Backups'")
@@ -3747,7 +3741,7 @@ def utility_context(cfg, embedder, stop=None):
         return trustedlocal.chat(cfg, ROOT, ensure_llm, lambda: _llm_proc, unlocked, [{"role": "user", "content": prompt}])
 
     return {"cfg": cfg, "data": DATA, "unlocked": unlocked, "grant_id": grant_id, "semantic": semantic,
-            "local_llm": local_llm, "ocr_lines": ocr_lines, "pick_file": lambda: pick_path("send-file")}
+            "local_llm": local_llm, "ocr_lines": ocr_lines}
 
 
 class _GlobalsView:
@@ -4351,13 +4345,12 @@ def main():
     finally:
         stop.set()
         COMPANION.close()
-        for module_name in ("capysend", "capyfind"):
-            shutdown = getattr(sys.modules.get(module_name), "stop", None)
-            if shutdown:
-                try:
-                    shutdown()
-                except Exception:
-                    log.warning("Could not close %s cleanly", module_name)
+        shutdown = getattr(sys.modules.get("capyfind"), "stop", None)
+        if shutdown:
+            try:
+                shutdown()
+            except Exception:
+                log.warning("Could not close capyfind cleanly")
         try:
             meetings.REC.shutdown()  # saves the transcript so far; notes are written at the next start
         except Exception:

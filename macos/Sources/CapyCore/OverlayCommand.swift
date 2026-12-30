@@ -37,7 +37,7 @@ public struct OverlayCommand: Equatable, Sendable {
 
     public static let views: Set<String> = [
         "home", "context", "prefs", "meetings", "files", "clipboard", "tools", "agent",
-        "capyshield", "capysend", "capyfind", "timeline", "filefix",
+        "capyshield", "capyfind", "timeline", "filefix",
         "projects", "people", "recap", "alerts",
     ]
     public static let maxLength = 64

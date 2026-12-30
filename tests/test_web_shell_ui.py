@@ -776,7 +776,7 @@ async function checkHistoryStatus(page, proof) {
       assert.equal(await saved(),null);
       await choose();assert.equal(await panel.evaluate(d=>d.matches(":modal")),true);
       assert.equal(await slots.count(),3);
-      await slots.nth(0).selectOption("capysend");
+      await slots.nth(0).selectOption("alerts");
       await slots.nth(1).selectOption("keepawake");
       await slots.nth(2).selectOption("clipboard");
       assert.ok(await slots.nth(0).locator('option[value="clipboard"]').evaluate(option => option.matches(":disabled")));
@@ -784,15 +784,15 @@ async function checkHistoryStatus(page, proof) {
       assert.equal(await open.evaluate(b=>b===document.activeElement),true);
       assert.equal(await saved(),null); assert.deepEqual(await ids(),defaults);
       await choose();
-      await slots.nth(0).selectOption("capysend");
-      assert.equal(await slots.nth(0).inputValue(),"capysend");
+      await slots.nth(0).selectOption("alerts");
+      assert.equal(await slots.nth(0).inputValue(),"alerts");
       await slots.nth(1).selectOption("keepawake"); await slots.nth(2).selectOption("clipboard");
       const saveBox = await panel.getByRole("button",{name:"Save",exact:true}).boundingBox();
       const cancelBox = await panel.getByRole("button",{name:"Cancel"}).boundingBox();
       assert.equal(saveBox.y,cancelBox.y);
       assert.ok(await fits()); await shot("tools-quick-access-320");
       await panel.getByRole("button",{name:"Save",exact:true}).press("Enter");
-      const selected=["capysend","keepawake","clipboard"];
+      const selected=["alerts","keepawake","clipboard"];
       assert.deepEqual(await ids(),selected);assert.deepEqual(JSON.parse(await saved()),selected);
       await el("#toolsSearch").fill("synthetic transient search");
       await page.reload(); await ws.waitFor();assert.equal(await el("#toolsSearch").inputValue(),"");assert.deepEqual(await ids(),selected);

@@ -8,7 +8,7 @@ import browser_fixture
 
 
 WEB = Path(__file__).resolve().parents[1] / "app" / "web"
-VIEWS = ("home", "timeline", "files", "clipboard", "tools", "meetings", "prefs", "capyshield", "capysend", "alerts")
+VIEWS = ("home", "timeline", "files", "clipboard", "tools", "meetings", "prefs", "capyshield", "alerts")
 
 DRIVER = r"""
 const assert = require("node:assert/strict");

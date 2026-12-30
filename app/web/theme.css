@@ -483,7 +483,7 @@ body.overlay.mac-side-panel :is(#appNav, .content > header) {
 .tools-chevron { color: var(--muted); font-size: 17px; }
 #quickAccessDialog { border-color: var(--hairline); box-shadow: var(--shadow-pop); }
 
-/* Utility pages (Capy Send, Find, Shield): the title tile matches the tool rows' tinted icon instead of a solid block. */
+/* Utility pages (Find, Shield): the title tile matches the tool rows' tinted icon instead of a solid block. */
 #main .utility-heading { gap: 12px; }
 #main .utility-mark {
   width: 36px; height: 36px; border-radius: 10px; color: var(--capy-accent-ink) !important;

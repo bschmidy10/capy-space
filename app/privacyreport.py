@@ -22,6 +22,7 @@ _PARTS = (
     ("meetings", "Meeting notes", ("meetings",)),
     ("captions", "Saved caption transcripts", ("captions",)),
     ("chats", "Saved chats", ("saved-chats",)),
+    # Files Capy Send saved before it was removed. They stay in data/capysend/Received until the user deletes them.
     ("received", "Files received from your devices", ("capysend",)),
     ("web", "Web answer cache", ("webimg",)),
     ("reports", "Reports", ("reports",)),

@@ -479,7 +479,7 @@ class OpenAndReveal(unittest.TestCase):
             self.assertIn('ofType: ["mrbak"]', run.call_args.args[0][-1])
             run.return_value = subprocess.CompletedProcess([], 1, "", "File picker unavailable.")
             with self.assertRaisesRegex(ValueError, "could not open"):
-                myrecall.pick_path("send-file")
+                myrecall.pick_path("folder")
 
 
 class KeyFile(unittest.TestCase):
@@ -1062,53 +1062,6 @@ assert settings_agent.ROOT == sim.ROOT == websearch.ROOT == root
         with patch.object(store, "_read", lambda: None), patch.object(store, "_app_key_exists", lambda: True):
             with self.assertRaises(OSError):
                 store.get_or_create()
-
-    @unittest.skipUnless(sys.platform == "darwin", "macOS bundled TLS runtime")
-    def test_capy_send_exchanges_data_with_pinned_certificates(self):
-        from concurrent.futures import ThreadPoolExecutor
-        import hashlib
-        import ssl
-        import capysend_tls
-
-        with tempfile.TemporaryDirectory() as work, ThreadPoolExecutor(max_workers=1) as pool:
-            folder = Path(work)
-            server_pem, server_pin, _ = capysend_tls.identity(folder / "server")
-            _, client_pin, client_context = capysend_tls.identity(folder / "client")
-            self.assertEqual(capysend_tls.identity(folder / "client")[1], client_pin)
-            server = capysend_tls.ServerTLS(server_pem)
-
-            def exchange(sock):
-                with sock:
-                    stream = server.accept(sock, threading.Event())
-                    with stream.makefile("rb") as reader:
-                        payload = reader.read(4)
-                        stream.sendall(b"pong")
-                    return stream.pin, payload
-
-            receiver, sender = socket.socketpair()
-            peer = pool.submit(exchange, receiver)
-            with sender:
-                sender.settimeout(3)
-                with client_context.wrap_socket(sender, server_hostname="localhost") as client:
-                    self.assertEqual(hashlib.sha256(client.getpeercert(binary_form=True)).hexdigest(), server_pin)
-                    self.assertIn(client.version(), ("TLSv1.2", "TLSv1.3"))
-                    client.sendall(b"ping")
-                    with client.makefile("rb") as reader:
-                        self.assertEqual(reader.read(4), b"pong")
-            self.assertEqual(peer.result(timeout=3), (client_pin, b"ping"))
-
-            # The receiving end must still reject peers without a client certificate.
-            receiver, sender = socket.socketpair()
-            peer = pool.submit(exchange, receiver)
-            anonymous = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-            anonymous.check_hostname = False
-            anonymous.verify_mode = ssl.CERT_NONE
-            with sender, self.assertRaises(ssl.SSLError):
-                sender.settimeout(3)
-                with anonymous.wrap_socket(sender, server_hostname="localhost") as client:
-                    client.recv(1)
-            with self.assertRaises(ConnectionError):
-                peer.result(timeout=3)
 
 
 class LaunchCodes(unittest.TestCase):

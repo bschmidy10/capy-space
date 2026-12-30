@@ -101,8 +101,8 @@ function displayShield(policy) {
   $("#shieldPolicyHelp").textContent = confirmedShield === null
     ? T("Protection could not be verified. Check that Capy is running.")
     : confirmedShield
-      ? T("The globe in Ask Capy controls public web searches separately. Shield’s request library sends only prompts you approve. Nearby transfers, live translation and meeting transcription are paused.")
-      : T("Web lookups and nearby transfers are available. To send a custom question or image to a cloud model, review the exact request and approve it.");
+      ? T("The globe in Ask Capy controls public web searches separately. Shield’s request library sends only prompts you approve. Live translation and meeting transcription are paused.")
+      : T("Web lookups are available. To send a custom question or image to a cloud model, review the exact request and approve it.");
 }
 
 function showShieldSettings() {
@@ -313,7 +313,7 @@ async function refreshStatus() {
       renderRecent();
     }
     const activeTool = document.querySelector(".nav [data-nav].on")?.dataset.nav;
-    if (lk.locked && !$("#shieldSettings") && ["capysend", "files", "capyshield"].includes(activeTool) && typeof utilityLockScreen === "function")
+    if (lk.locked && !$("#shieldSettings") && ["files", "capyshield"].includes(activeTool) && typeof utilityLockScreen === "function")
       utilityLockScreen(activeTool);
     $("#lockBtn").hidden = !(lk.required && !lk.locked);
     if (lk.required && !lk.locked) {

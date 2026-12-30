@@ -6,7 +6,7 @@ Stop Capy before updating loaded DLLs. The caller controls application lifecycle
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('audio','pixels','runtime','storage','platform','shield','find','model','send','clipboard','find-db','vision','faces','history','speech','session-broker','hub')]
+    [ValidateSet('audio','pixels','runtime','storage','platform','shield','find','model','clipboard','find-db','vision','faces','history','speech','session-broker','hub')]
     [string[]]$Component,
     [hashtable]$ExpectedSha256
 )
@@ -33,7 +33,7 @@ function Get-PeMachine([string]$Path) {
 $names = @{
     audio='capy_audio.dll'; pixels='capy_pixels.dll'; runtime='capy_runtime.dll'; storage='capy_storage.dll'
     platform='capy_platform.dll'; shield='capy_shield.dll'; find='capy-find.exe'
-    model='capy_model.dll'; send='capy_send.dll'; clipboard='capy_clipboard.dll'
+    model='capy_model.dll'; clipboard='capy_clipboard.dll'
     'find-db'='capy_find.dll'; vision='capy_vision.dll'; faces='capy-faces.exe'
     history='capy_history.dll'; speech='capy-speech.exe'; 'session-broker'='capy-session-broker.exe'; hub='capy-hub.exe'
 }

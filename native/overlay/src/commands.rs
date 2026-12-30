@@ -11,7 +11,7 @@ impl Command {
                 let (verb, name) = text.split_once(' ')?;
                 if !matches!(verb, "show" | "toggle") { return None; }
                 if !matches!(name, "home" | "tools" | "agent" | "prefs" | "meetings" | "files" |
-                                     "clipboard" | "capysend" | "capyfind" | "capyshield") {
+                                     "clipboard" | "capyfind" | "capyshield") {
                     return None;
                 }
                 if verb == "toggle" { Self::Toggle(name.to_owned()) } else { Self::Show(name.to_owned()) }
