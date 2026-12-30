@@ -255,7 +255,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 if firstAskPending { self?.openFirstAskCapy(restart: false) }
             }
         } else if ServiceSupervisor.bundledRuntime != nil, !firstAskPending {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.models?.offerFasterAnswersOnce() }
+            // A notification, never a window: a modal alert here would keep Ask Capy from opening. No notifications
+            // allowed: the Help menu has it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                guard let self, self.models?.shouldMentionFasterAnswers() == true else { return }
+                self.postActivity("A 60 MB download makes Capy's answers about twice as fast. Click to see it.",
+                                  view: "faster-answers") {}
+            }
         }
 
         // The server shows and hides the panel through this socket (wake word, popping out to a window, ...).
@@ -386,6 +392,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                                            withCompletionHandler completionHandler: @escaping () -> Void) {
         let view = response.notification.request.content.userInfo["view"] as? String
         DispatchQueue.main.async { [weak self] in
+            if view == "faster-answers" { self?.models?.offer() }
             if let view, ["home", "meetings", "recap", "alerts"].contains(view) { self?.overlay?.show(view: view) }
             completionHandler()
         }
@@ -1014,6 +1021,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     private func refreshModelsItem() {
         modelsItem?.isHidden = models.map { !$0.canInstall || !($0.modelsMissing || $0.fasterAnswersMissing) || $0.isRunning } ?? true
+        modelsItem?.title = models?.fasterAnswersMissing == true ? "Make answers faster (60 MB)…" : "Download AI models…"
         imageModelsItem?.isHidden = !(models?.canInstall ?? false)
     }
 

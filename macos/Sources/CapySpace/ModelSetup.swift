@@ -55,11 +55,11 @@ final class ModelSetup {
         #endif
     }
     private static let fasterAnswersOffered = "CapyFasterAnswersOffered"
-    /// Shown once by itself; after that only the menu offers it.
-    func offerFasterAnswersOnce() {
-        guard fasterAnswersMissing, !UserDefaults.standard.bool(forKey: Self.fasterAnswersOffered) else { return }
+    /// True the first time only: Capy mentions it once in a notification, and the Help menu keeps offering it.
+    func shouldMentionFasterAnswers() -> Bool {
+        guard canInstall, fasterAnswersMissing, !UserDefaults.standard.bool(forKey: Self.fasterAnswersOffered) else { return false }
         UserDefaults.standard.set(true, forKey: Self.fasterAnswersOffered)
-        offer()
+        return true
     }
 
     var canInstall: Bool { FileManager.default.fileExists(atPath: installer.path) }
