@@ -1,16 +1,14 @@
-"""Routes for Projects, People pages and Day in review (projects.py, people.py, recap.py).
+"""Routes for Projects and Day in review (projects.py, recap.py).
 
-All three read your private data (saved chats, files, screen history, clips, meetings), so they answer only
+Both read your private data (saved chats, files, screen history, clips, meetings), so they answer only
 while Capy Space is unlocked, and screen history is read inside a History grant like the rest of the app.
 """
 from datetime import date, datetime
 import os
 import re
 import threading
-import time
 
 import history as historydb
-import people
 import projects
 import recap
 
@@ -20,8 +18,7 @@ _PROJECT = re.compile(r"/api/projects/([0-9a-f]{12})(?:/(rename|delete|add|remov
 
 
 def handles(path: str) -> bool:
-    return path == "/api/projects" or path.startswith("/api/projects/") or path in (
-        "/api/people", "/api/people/person", "/api/recap")
+    return path == "/api/projects" or path.startswith("/api/projects/") or path == "/api/recap"
 
 
 def _locked(h):
@@ -32,7 +29,7 @@ def _meetings(app):
     try:
         return app.meetings.all_meetings()
     except Exception:
-        app.log.exception("meetings for people and recap")
+        app.log.exception("meetings for recap")
         return []
 
 
@@ -137,24 +134,6 @@ def get(h, u, qs, env, app):
                 for item in p["items"]:
                     item["available"] = _available(app, c, item)
             return h._json(p)
-        if u.path == "/api/people":
-            return h._json({"people": people.directory(_meetings(app))})
-        if u.path == "/api/people/person":
-            try:
-                name = people.clean_name(qs.get("name", [""])[0])
-            except ValueError as e:
-                return h._json({"error": str(e)}, 400)
-            with historydb.grant(env.utilities["grant_id"]), app.closing(app.db()) as c:
-                def messages(who):
-                    try:
-                        return people.messages_from_history(c, who, time.time() - 90 * 86400, historydb)
-                    except historydb.Locked:
-                        raise
-                    except Exception:
-                        app.log.info("person messages unavailable")
-                        return None
-                result = people.profile(name, _meetings(app), messages)
-            return h._json(result)
         if u.path == "/api/recap":
             try:
                 day = _day(qs.get("day", [""])[0])

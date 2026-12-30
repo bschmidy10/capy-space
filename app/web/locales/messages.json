@@ -2742,11 +2742,6 @@
     "features.js"
    ]
   },
-  "Everyone from your meeting notes. Open someone to see your meetings with them, their action items and messages that mention them.": {
-   "where": [
-    "organize.js"
-   ]
-  },
   "Exact image prepared for this provider": {
    "where": [
     "capyshield.js"
@@ -2926,11 +2921,6 @@
     "index.html"
    ]
   },
-  "Find a person": {
-   "where": [
-    "organize.js"
-   ]
-  },
   "Find a quote": {
    "where": [
     "hub.js"
@@ -2959,11 +2949,6 @@
   "Find one short, relevant quote from this document.": {
    "where": [
     "hub.js"
-   ]
-  },
-  "Find or look up a person…": {
-   "where": [
-    "organize.js"
    ]
   },
   "Find, pin, and reuse copied items.": {
@@ -3536,11 +3521,6 @@
     "settings.js"
    ]
   },
-  "Last met {date}": {
-   "where": [
-    "organize.js"
-   ]
-  },
   "Last month": {
    "where": [
     "app.js"
@@ -3549,11 +3529,6 @@
   "Last week": {
    "where": [
     "app.js"
-   ]
-  },
-  "last {date}": {
-   "where": [
-    "organize.js"
    ]
   },
   "Latest answer": {
@@ -3764,11 +3739,6 @@
     "settings.js"
    ]
   },
-  "Look up": {
-   "where": [
-    "organize.js"
-   ]
-  },
   "Low-power mode": {
    "where": [
     "settings.js"
@@ -3893,19 +3863,9 @@
     "toolsview.js"
    ]
   },
-  "Meetings, action items and messages that involve one person.": {
-   "where": [
-    "index.html"
-   ]
-  },
   "Memory limit": {
    "where": [
     "workspace-tools.js"
-   ]
-  },
-  "Messages that mention them": {
-   "where": [
-    "organize.js"
    ]
   },
   "Michael (US)": {
@@ -4155,11 +4115,6 @@
     "settings.js"
    ]
   },
-  "No action items for them in your meeting notes.": {
-   "where": [
-    "organize.js"
-   ]
-  },
   "No AI app has asked yet.": {
    "where": [
     "aiaccess.js",
@@ -4216,11 +4171,6 @@
     "organize.js"
    ]
   },
-  "No mail or chat windows in the last 90 days of screen history mention them.": {
-   "where": [
-    "organize.js"
-   ]
-  },
   "No matches": {
    "where": [
     "app.js"
@@ -4261,11 +4211,6 @@
     "organize.js"
    ]
   },
-  "No meeting notes with them yet.": {
-   "where": [
-    "organize.js"
-   ]
-  },
   "No meeting was being recorded.": {
    "where": [
     "meetings.js"
@@ -4279,16 +4224,6 @@
   "No meetings yet": {
    "where": [
     "meetings.js"
-   ]
-  },
-  "No one by that name in your meetings. Press Look up to search your messages for “{name}”.": {
-   "where": [
-    "organize.js"
-   ]
-  },
-  "No people yet": {
-   "where": [
-    "organize.js"
    ]
   },
   "No projects yet": {
@@ -4652,11 +4587,6 @@
     "hub-conversation.js"
    ]
   },
-  "Open Meeting notes": {
-   "where": [
-    "organize.js"
-   ]
-  },
   "Open navigation": {
    "where": [
     "index.html"
@@ -4960,18 +4890,6 @@
   "Peak memory": {
    "where": [
     "workspace-tools.js"
-   ]
-  },
-  "People": {
-   "where": [
-    "index.html",
-    "organize.js",
-    "ui.js"
-   ]
-  },
-  "People appear here from the attendees and named speakers in your meeting notes. You can still look someone up by name above.": {
-   "where": [
-    "organize.js"
    ]
   },
   "Period": {
@@ -6249,11 +6167,6 @@
     "ui.js"
    ]
   },
-  "Screen history couldn’t be searched just now.": {
-   "where": [
-    "organize.js"
-   ]
-  },
   "Screen history is paused": {
    "where": [
     "app.js"
@@ -7413,11 +7326,6 @@
   "The window closed {time}, before this happened": {
    "where": [
     "alerts.js"
-   ]
-  },
-  "Their action items": {
-   "where": [
-    "organize.js"
    ]
   },
   "Theme": {

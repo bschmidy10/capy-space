@@ -106,7 +106,7 @@ def get(h, c, u, qs, env, app):
         if u.path == "/api/briefing":  # the morning briefing (yesterday + reminders only while unlocked)
             import briefing
             return h._json(briefing.build(env.cfg, app.briefing_ctx(env.cfg), intro=qs.get("intro", ["1"])[0] == "1"))
-        if u.path.startswith(("/api/projects", "/api/people", "/api/recap")):  # Projects, People, Day in review
+        if u.path.startswith(("/api/projects", "/api/recap")):  # Projects, Day in review
             import organizeroutes
             routed = organizeroutes.get(h, u, qs, env, app)
             if routed is not organizeroutes.NOT_HANDLED:
