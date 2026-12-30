@@ -53,6 +53,12 @@ _US_REGIONS = dict(zip(
     strict=True))
 
 
+_REGION_WORDS = frozenset(x.lower() for x in (*_US_REGIONS, *_US_REGIONS.values())) | frozenset(
+    "usa|uk|united kingdom|canada|mexico|france|germany|spain|italy|portugal|ireland|netherlands|belgium|switzerland|austria|"
+    "greece|poland|sweden|norway|denmark|finland|turkey|india|china|japan|south korea|thailand|vietnam|philippines|indonesia|"
+    "singapore|australia|new zealand|brazil|argentina|chile|colombia|peru|egypt|morocco|kenya|nigeria|south africa|israel".split("|"))
+
+
 def geocode(name: str) -> dict | None:
     # Older region-qualified cache entries could silently point to a different state.
     k = web.Store.key("geo.timezone", name.lower().strip())
@@ -65,7 +71,7 @@ def geocode(name: str) -> dict | None:
     if not res and len(parts) == 1:  # "Dallas TX", "Paris France", "Albany New York": the region came without a comma
         words = name.split()
         for n in (1, 2):
-            if len(words) > n:
+            if len(words) > n and " ".join(words[-n:]).strip(".").lower() in _REGION_WORDS:
                 place = web.geocode(" ".join(words[:-n]) + ", " + " ".join(words[-n:]))
                 if place:
                     return place
