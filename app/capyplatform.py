@@ -1,6 +1,6 @@
 """The platform layer: the OS services Capy Space needs, behind one interface per OS.
 
-Everything above this module (the server, the web UI, search, memory, SIM) is portable Python. The pieces below are
+Everything above this module (the server, the web UI, search, memory) is portable Python. The pieces below are
 not, so each OS supplies its own implementation (see PORTING.md):
 
 | Service           | Windows (platform_windows.py)          | macOS (platform_macos.py)                          |
@@ -24,7 +24,7 @@ from contextlib import AbstractContextManager
 
 # Encryption profiles. The values match nativestorage so Windows keeps passing them straight through.
 HISTORY = 1          # screen history, meetings (Windows: DPAPI with entropy b"MyRecall-v1")
-MEMORY_AND_SIM = 2   # Capy's memory and SIM (Windows: DPAPI without entropy)
+MEMORY_AND_SIM = 2   # Capy's memory; the name dates from when self-improvement data shared it (Windows: DPAPI without entropy)
 PROFILES = (HISTORY, MEMORY_AND_SIM)
 
 # Unlock results. These are the Windows UserConsentVerifier names that the web UI and settings already understand;

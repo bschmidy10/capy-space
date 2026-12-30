@@ -3,7 +3,7 @@ name = "capy-shield"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Offline fixed-public-request preview and approval transactions"
+description = "Local typed-text review for Capy Shield"
 
 [lib]
 crate-type = ["rlib", "cdylib"]

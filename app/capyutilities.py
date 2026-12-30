@@ -4,25 +4,21 @@ import json
 import re
 import threading
 
-ROUTE = re.compile(r"/api/utilities/(send|find|shield|plugins)/([a-z][a-z0-9-]{0,40})\Z")
-MODULES = {"send": "capysend", "find": "capyfind", "shield": "capyshield", "plugins": "capyplugins"}
-ASSETS = frozenset({"/capysend.js", "/capyfind.js", "/capyshield.js", "/shieldclient.js", "/aiaccess.js", "/shieldimage.js", "/capyplugins.js",
+ROUTE = re.compile(r"/api/utilities/(find|shield)/([a-z][a-z0-9-]{0,40})\Z")
+MODULES = {"find": "capyfind", "shield": "capyshield"}
+ASSETS = frozenset({"/capyfind.js", "/capyshield.js", "/shieldclient.js", "/aiaccess.js", "/shieldimage.js",
                     "/filefix.js"})
-VIEW_IDS = ("capysend", "capyfind", "capyshield", "capyplugins", "filefix")
-_picker = threading.Lock()
+VIEW_IDS = ("capyfind", "capyshield", "filefix")
 MAX_JSON = 128 * 1024
 MAX_IMAGE = 8 * 1024 * 1024
 
 
 _local_reviews = threading.BoundedSemaphore(2)
 CUSTOM_PREVIEW = "/api/utilities/shield/custom-preview"
-QUOTE_COMPARE = "/api/utilities/plugins/quote-compare"
-# Two 1 MiB attachments expanded to base64, with space for the selected options.
-MAX_QUOTE_JSON = 3 * 1024 * 1024
 
 
 def handle(handler, path, ctx):
-    if path not in (CUSTOM_PREVIEW, QUOTE_COMPARE, "/api/utilities/shield/image-preview"):
+    if path not in (CUSTOM_PREVIEW, "/api/utilities/shield/image-preview"):
         return _handle(handler, path, ctx)
     if not _local_reviews.acquire(blocking=False):
         return handler._json({"error": "Other local reviews are in progress. Try again shortly."}, 429)
@@ -46,8 +42,6 @@ def _handle(handler, path, ctx):
     limit = MAX_IMAGE if image else MAX_JSON
     if path == CUSTOM_PREVIEW:
         limit = 24 * 1024 * 1024
-    elif path == QUOTE_COMPARE:
-        limit = MAX_QUOTE_JSON
     if handler.headers.get("Transfer-Encoding") or not 0 < length <= limit:
         return handler._json({"error": "Request size is outside the permitted range."}, 413)
     try:
@@ -85,13 +79,6 @@ def _handle(handler, path, ctx):
                 if not ctx["unlocked"]():
                     raise PermissionError("Unlock Capy before changing Shield.")
                 result = shieldpolicy.set_enabled(body["enabled"])
-            elif tool == "send" and action == "pick-file":
-                if body or not _picker.acquire(blocking=False):
-                    raise ValueError("Close the current picker and try again with no parameters.")
-                try:
-                    result = {"path": ctx["pick_file"]()}
-                finally:
-                    _picker.release()
             elif tool == "shield" and action == "custom-redact":
                 from shieldredaction import draft
                 result = draft(body, ctx)

@@ -4,7 +4,7 @@ window.capyLayout = (() => {
   const key = "capy.layout.v1";
   const sections = {today:"Today", tools:"Tools", clips:"Recent copies", favorites:"Favorites"};
   const links = {clicktodo:"Click to Do", keepawake:"Keep awake", timeline:"Screen history", files:"Files", clipboard:"Clipboard", projects:"Projects", people:"People",
-    snippets:"Snippets", meetings:"Meeting notes", recap:"Day in review", alerts:"Alerts", filefix:"Quick file fixes", capyplugins:"Plugins",
+    snippets:"Snippets", meetings:"Meeting notes", recap:"Day in review", alerts:"Alerts", filefix:"Quick file fixes",
     timespent:"Where my time went", capyshield:"Capy Shield"};
   const primary = ["timeline","files","clipboard","projects","people"], secondary = ["snippets","meetings"];
   function load() {
@@ -104,9 +104,6 @@ window.capyLayout = (() => {
       b.onclick = () => window.capyAssist.open(mode);
       controls.append(b);
     }
-    const follow=document.createElement("button");
-    follow.className="ov-link"; follow.type="button"; follow.textContent=T("Follow-ups");
-    follow.onclick=()=>capyWork.follow(); controls.append(follow);
     dash.prepend(controls);
     const nodes = {today:rows[0],tools:rows[1],clips:rows[2],favorites:fav};
     let version = 0;

@@ -13,7 +13,7 @@ from unittest.mock import patch
 if sys.platform != "win32":
     raise unittest.SkipTest("the Agent page fixture drives qualification/visible_episodes.py, which runs on Windows (WebView2)")
 
-import test_capyplugins_ui as browser_fixture
+import browser_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "qualification"), str(ROOT / "app")]
@@ -23,10 +23,10 @@ import visible_episodes as visible
 class AgentPage(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        browser_fixture.PluginsBrowserTests.setUpClass()
-        cls.browser = browser_fixture.PluginsBrowserTests.config["browser"]
-        cls.node = browser_fixture.PluginsBrowserTests.node
-        cls.env = browser_fixture.PluginsBrowserTests.env
+        browser_fixture.BrowserFixture.setUpClass()
+        cls.browser = browser_fixture.BrowserFixture.config["browser"]
+        cls.node = browser_fixture.BrowserFixture.node
+        cls.env = browser_fixture.BrowserFixture.env
 
     def episode(self, check_races=False):
         with tempfile.TemporaryDirectory(prefix="capy-agent-ui-") as tmp, patch.dict(os.environ,

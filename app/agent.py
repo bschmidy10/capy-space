@@ -16,7 +16,6 @@ import shieldpolicy
 
 import ctypes
 from dataclasses import dataclass
-from datetime import datetime
 import hashlib
 import json
 import logging
@@ -54,13 +53,12 @@ Tools:
 - list_folder {"path": "..."} ; read_file {"path": "..."} (text of a document)
 - rename_file {"path": "...", "new_name": "..."} ; move_file {"path": "...", "to_folder": "..."}
 - search_history {"q": "..."} : what the user saw on screen before
-- web_search {"q": "..."} : search the web / live info (scores, news, weather, prices); returns facts and source links
+- web_search {"q": "..."} : search the web / live info (news, weather, prices); returns facts and source links
 - read_page {"url": "https://..."} : the readable text of a web page (reading only - nothing is clicked or submitted)
 - ask_user {"question": "..."} : when you need information or a decision
 - done {"summary": "<what you did>"}
 If the task itself is to type or enter a password, PIN, card number or other secret, your FIRST reply is done, explaining
 that the user must type it themselves (don't look at windows first).
-For a final score between named teams on an explicit date, use web_search with the exact original task as q.
 For a question about a named file, use read_file and give the relevant source sentence in done.summary.
 Keep the original goal and later user corrections in scope. An attempted action is not proof of success.
 Check the result before repeating any change. If a read yields the same result twice, change approach or ask one specific question.
@@ -170,18 +168,7 @@ def _platform_prompt() -> str:
 
 
 def system_prompt() -> str:
-    """The agent's instructions plus any rules SIM learned for it (harness spec: prompt_rules.agent)."""
-    try:
-        import sim
-        rules = [r for r in (sim.harness().get("prompt_rules") or {}).get("agent", []) if isinstance(r, str)]
-    except Exception:
-        rules = []
-    return _platform_prompt() + ("\nLearned rules:\n" + "\n".join(f"- {r}" for r in rules[:12]) if rules else "")
-
-
-def plan_first_step(task: str, think) -> dict | None:
-    """What the agent would do first for a task - decided, never executed (SIM's safe 'Do it for me' tests)."""
-    return _parse(think(system_prompt(), [{"role": "user", "content": f"Task: {task}"}]))
+    return _platform_prompt()
 
 
 # Only single, concrete requests can earn a task receipt. An approved intermediate
@@ -201,7 +188,6 @@ def _goal(task):
         ("read_file", r"(?:read|quote)(?: the contents of)?\s+(.+\.[\w]+[\"”']?)"),
         ("file_answer", r"read\s+(.+?\.[\w]+[\"”']?)\s+and\s+(?:tell me|answer|find|give me)\s+(.+)"),
         ("file_field", r"what (?:is|was) (?:the )?([\w -]+?) in\s+(.+\.[\w]+[\"”']?)"),
-        ("score", r"(?:what was the |get (?:the )?)?final score (?:for |of )?(.+?) (?:vs\.?|versus) (.+?) on (\d{4}-\d{2}-\d{2})"),
     )
     for kind, pattern in patterns:
         m = re.fullmatch(pattern, q, re.I)
@@ -391,42 +377,6 @@ class _FileMove:
             raise ValueError("The destination already exists. No file was replaced.")
         if self.digest is not None and _digest(self.source) != self.digest:
             raise ValueError("The source contents changed.")
-
-
-def _score_receipt(teams, day, info):
-    """Accept one completed event on the requested local date, with both scores."""
-    if not isinstance(info, dict):
-        return None
-    matches = {}
-    for card in info.get("cards", []):
-        for game in card.get("games", []):
-            sides = [game.get(k) or {} for k in ("away", "home")]
-            aliases = [{str(s.get(k) or "").casefold() for k in ("full", "name", "abbr", "requested_alias")} for s in sides]
-            a, b = (t.casefold() for t in teams)
-            if a == b:
-                return None
-            if not ((a in aliases[0] and b in aliases[1]) or (b in aliases[0] and a in aliases[1])):
-                continue
-            try:
-                when = datetime.fromisoformat(game["date"].replace("Z", "+00:00"))
-            except (KeyError, TypeError, ValueError):
-                continue
-            if not when.tzinfo or when.astimezone().date().isoformat() != day:
-                continue
-            if game.get("conflict") or not game.get("id") or game.get("state") != "post" or not game.get("completed"):
-                return None
-            if any(not s.get("id") or not re.fullmatch(r"\d+", str(s.get("score"))) for s in sides):
-                return None
-            if sides[0]["id"] == sides[1]["id"]:
-                return None
-            line = ", ".join(f"{s.get('full') or s['name']} {s['score']}" for s in sides)
-            receipt = {"event_id": str(game["id"]), "timestamp": game["date"], "status": "final",
-                       "summary": f"Final score on {day}: {line}."}
-            key = game.get("league"), game["id"]
-            if key in matches and matches[key] != receipt:
-                return None
-            matches[key] = receipt
-    return next(iter(matches.values())) if len(matches) == 1 else None
 
 
 def _parse(reply: str) -> dict | None:

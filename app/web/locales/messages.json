@@ -26,11 +26,6 @@
     "filefix.js"
    ]
   },
-  "A fix is waiting for your approval": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "A gentle notification at this time when you’re at your device. Leave blank to turn it off.": {
    "where": [
     "settings.js"
@@ -41,7 +36,7 @@
     "aiaccess.js"
    ]
   },
-  "A notification when your Day in review is ready: what you worked on, meetings, promises and where the time went. Only on days you’re at your device": {
+  "A notification when your Day in review is ready: what you worked on, meetings and where the time went. Only on days you’re at your device": {
    "where": [
     "settings.js"
    ]
@@ -76,11 +71,6 @@
     "organize.js"
    ]
   },
-  "Active Overlay": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Activity details": {
    "where": [
     "index.html"
@@ -107,11 +97,6 @@
    "where": [
     "hub-conversation.js",
     "hub.js"
-   ]
-  },
-  "Add follow-up": {
-   "where": [
-    "workspace-tools.js"
    ]
   },
   "Add reminder": {
@@ -467,8 +452,7 @@
   },
   "Approve": {
    "where": [
-    "features.js",
-    "settings.js"
+    "features.js"
    ]
   },
   "Apps": {
@@ -603,11 +587,6 @@
     "snippets.js"
    ]
   },
-  "At most one notification every 20 minutes": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "At {time}": {
    "where": [
     "overlay-home.js"
@@ -657,11 +636,6 @@
   "Auto": {
    "where": [
     "hub.js"
-   ]
-  },
-  "Automatic applies fixes that pass quality and privacy checks. Suggest only waits for your approval.": {
-   "where": [
-    "settings.js"
    ]
   },
   "Automatic deep think": {
@@ -822,11 +796,6 @@
   "Briefings & notifications": {
    "where": [
     "settings.js"
-   ]
-  },
-  "Browse optional tasks and integrations.": {
-   "where": [
-    "index.html"
    ]
   },
   "Browser extension": {
@@ -990,12 +959,6 @@
     "app.js"
    ]
   },
-  "Capy Send": {
-   "where": [
-    "index.html",
-    "ui.js"
-   ]
-  },
   "Capy Shield": {
    "where": [
     "app-status.js",
@@ -1123,11 +1086,6 @@
     "workspace-tools.js"
    ]
   },
-  "Chat model": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Chat model: {percent}%. These work already.": {
    "where": [
     "first-run.js"
@@ -1173,11 +1131,6 @@
   "Check against sources": {
    "where": [
     "work-assist.js"
-   ]
-  },
-  "Check back on": {
-   "where": [
-    "workspace-tools.js"
    ]
   },
   "Check Capy Shield": {
@@ -2291,7 +2244,7 @@
     "ui.js"
    ]
   },
-  "Day in review is built from your screen history, meeting notes and promises on this computer.": {
+  "Day in review is built from your screen history and meeting notes on this computer.": {
    "where": [
     "organize.js"
    ]
@@ -2575,8 +2528,7 @@
    "where": [
     "hub-conversation.js",
     "organize.js",
-    "work-assist.js",
-    "workspace-tools.js"
+    "work-assist.js"
    ]
   },
   "Done.": {
@@ -2627,11 +2579,6 @@
   "Draft a short note moving a meeting to tomorrow": {
    "where": [
     "first-run.js"
-   ]
-  },
-  "Draft and review": {
-   "where": [
-    "settings.js"
    ]
   },
   "Draft changed. Preview the current request to continue.": {
@@ -2723,11 +2670,6 @@
   "Empty Recently deleted": {
    "where": [
     "recentlydeleted.js"
-   ]
-  },
-  "Empty until the first round finds something to fix.": {
-   "where": [
-    "settings.js"
    ]
   },
   "Empty uses Pictures › Capy Screenshots.": {
@@ -2825,7 +2767,7 @@
     "features.js"
    ]
   },
-  "Everyone from your meeting notes. Open someone to see your meetings with them, what you promised each other and messages that mention them.": {
+  "Everyone from your meeting notes. Open someone to see your meetings with them, their action items and messages that mention them.": {
    "where": [
     "organize.js"
    ]
@@ -2885,11 +2827,6 @@
     "meetings.js"
    ]
   },
-  "Extensions": {
-   "where": [
-    "index.html"
-   ]
-  },
   "Extra large": {
    "where": [
     "settings.js"
@@ -2903,11 +2840,6 @@
   "Features & power": {
    "where": [
     "settings.js"
-   ]
-  },
-  "Feedback saved": {
-   "where": [
-    "hub-conversation.js"
    ]
   },
   "Fenrir (US, deep)": {
@@ -3114,12 +3046,6 @@
     "settings.js"
    ]
   },
-  "Follow-ups": {
-   "where": [
-    "home-layout.js",
-    "workspace-tools.js"
-   ]
-  },
   "For": {
    "where": [
     "aiaccess.js"
@@ -3265,11 +3191,6 @@
     "alerts.js"
    ]
   },
-  "Harness": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Have a voice conversation with Capy.": {
    "where": [
     "index.html"
@@ -3293,11 +3214,6 @@
   "Help and shortcuts": {
    "where": [
     "index.html"
-   ]
-  },
-  "Helpful": {
-   "where": [
-    "hub-conversation.js"
    ]
   },
   "Here are the suggestions. Edit any name, then press Rename files.": {
@@ -3343,11 +3259,6 @@
   "History waiting": {
    "where": [
     "app-status.js"
-   ]
-  },
-  "Hold your Capy shortcut to switch Active Overlay on or off.": {
-   "where": [
-    "settings.js"
    ]
   },
   "Hold ⌥ and press Tab to see every window, then let go to switch. While it’s open, ⌥⇧← and ⌥⇧→ snap the chosen window to a half and ⌥S puts it beside the window you started from. Change the keys or turn it off in Toolbox.": {
@@ -3448,11 +3359,6 @@
   "Image removed.": {
    "where": [
     "hub.js"
-   ]
-  },
-  "Improve answers by itself": {
-   "where": [
-    "settings.js"
    ]
   },
   "In person": {
@@ -3589,16 +3495,6 @@
     "settings.js"
    ]
   },
-  "Keep track of my promises": {
-   "where": [
-    "settings.js"
-   ]
-  },
-  "Keeping fixes": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Kept local": {
    "where": [
     "hub-routing.js"
@@ -3725,11 +3621,6 @@
     "settings.js"
    ]
   },
-  "Lines like “I’ll get back to you tomorrow” that Capy reads in mail and chat windows saved to your history. Capy can’t always tell who wrote them, so it only offers": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Linked clip": {
    "where": [
     "features.js"
@@ -3770,11 +3661,6 @@
     "index.html",
     "settings.js",
     "ui.js"
-   ]
-  },
-  "Live scores · ESPN": {
-   "where": [
-    "hub-web.js"
    ]
   },
   "Loading chats…": {
@@ -3953,11 +3839,6 @@
     "features.js"
    ]
   },
-  "Mark done": {
-   "where": [
-    "organize.js"
-   ]
-  },
   "Markdown export requested.": {
    "where": [
     "hub-conversation.js"
@@ -4037,7 +3918,7 @@
     "toolsview.js"
    ]
   },
-  "Meetings, promises and messages that involve one person.": {
+  "Meetings, action items and messages that involve one person.": {
    "where": [
     "index.html"
    ]
@@ -4425,19 +4306,9 @@
     "meetings.js"
    ]
   },
-  "No new promises.": {
+  "No one by that name in your meetings. Press Look up to search your messages for “{name}”.": {
    "where": [
     "organize.js"
-   ]
-  },
-  "No one by that name in your meetings. Press Look up to search your promises and messages for “{name}”.": {
-   "where": [
-    "organize.js"
-   ]
-  },
-  "No outstanding follow-ups.": {
-   "where": [
-    "workspace-tools.js"
    ]
   },
   "No people yet": {
@@ -4531,26 +4402,6 @@
     "toolsview.js"
    ]
   },
-  "None yet.": {
-   "where": [
-    "settings.js"
-   ]
-  },
-  "Not a promise of yours": {
-   "where": [
-    "hub-conversation.js"
-   ]
-  },
-  "Not helpful": {
-   "where": [
-    "hub-conversation.js"
-   ]
-  },
-  "Not mine": {
-   "where": [
-    "hub-conversation.js"
-   ]
-  },
   "Not now": {
    "where": [
     "first-run.js",
@@ -4597,7 +4448,7 @@
     "settings.js"
    ]
   },
-  "Nothing coming up. Meetings, promises and what you worked on show up here.": {
+  "Nothing coming up. Meetings and what you worked on show up here.": {
    "where": [
     "overlay-home.js"
    ]
@@ -4648,14 +4499,9 @@
     "alerts.js"
    ]
   },
-  "Nothing yet. Try telling Capy “remember that I prefer metric units” or “my team is the Lakers”.": {
+  "Nothing yet. Try telling Capy “remember that I prefer metric units” or “I live in Denver”.": {
    "where": [
     "settings.js"
-   ]
-  },
-  "Nothing you promised involves them.": {
-   "where": [
-    "organize.js"
    ]
   },
   "Now": {
@@ -4852,13 +4698,7 @@
     "index.html"
    ]
   },
-  "Open promises": {
-   "where": [
-    "overlay-home.js",
-    "work-assist.js"
-   ]
-  },
-  "Open public plugin library": {
+  "Open public request library": {
    "where": [
     "capyshield.js"
    ]
@@ -5281,12 +5121,6 @@
     "workspace-tools.js"
    ]
   },
-  "Plugins": {
-   "where": [
-    "index.html",
-    "ui.js"
-   ]
-  },
   "Port": {
    "where": [
     "settings.js"
@@ -5539,17 +5373,6 @@
     "ui.js"
    ]
   },
-  "Promises": {
-   "where": [
-    "work-assist.js"
-   ]
-  },
-  "Promises you made": {
-   "where": [
-    "hub-conversation.js",
-    "organize.js"
-   ]
-  },
   "Proofread this text": {
    "where": [
     "overlay-home.js"
@@ -5615,12 +5438,12 @@
     "capyshield.js"
    ]
   },
-  "Public plugin library": {
+  "Public request": {
    "where": [
     "capyshield.js"
    ]
   },
-  "Public request": {
+  "Public request library": {
    "where": [
     "capyshield.js"
    ]
@@ -5744,7 +5567,7 @@
     "organize.js"
    ]
   },
-  "Recap one day: what you worked on, meetings, promises and where the time went.": {
+  "Recap one day: what you worked on, meetings and where the time went.": {
    "where": [
     "index.html"
    ]
@@ -5762,11 +5585,6 @@
   "Recent activity": {
    "where": [
     "hub.js"
-   ]
-  },
-  "Recent feedback": {
-   "where": [
-    "settings.js"
    ]
   },
   "Recent moments": {
@@ -5842,11 +5660,6 @@
     "hub-conversation.js"
    ]
   },
-  "Reject": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Remember": {
    "where": [
     "settings.js"
@@ -5906,16 +5719,6 @@
     "settings.js"
    ]
   },
-  "Remove feedback": {
-   "where": [
-    "hub-conversation.js"
-   ]
-  },
-  "Remove from learning": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Remove image": {
    "where": [
     "hub.js"
@@ -5929,17 +5732,6 @@
   "Remove saved filter": {
    "where": [
     "app.js"
-   ]
-  },
-  "Remove this answer and its feedback from Capy’s learning data?": {
-   "where": [
-    "hub-conversation.js",
-    "settings.js"
-   ]
-  },
-  "Remove this feedback from Capy’s learning history": {
-   "where": [
-    "hub-conversation.js"
    ]
   },
   "Remove window context": {
@@ -6192,16 +5984,6 @@
     "capyshield.js"
    ]
   },
-  "Review method": {
-   "where": [
-    "settings.js"
-   ]
-  },
-  "Review model": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Review the last hour again.": {
    "where": [
     "app-status.js"
@@ -6242,11 +6024,6 @@
     "meetings.js"
    ]
   },
-  "Rounds": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Rules + on-device review": {
    "where": [
     "capyshield.js"
@@ -6255,11 +6032,6 @@
   "Run": {
    "where": [
     "features.js"
-   ]
-  },
-  "Run a round now": {
-   "where": [
-    "settings.js"
    ]
   },
   "Run now": {
@@ -6799,11 +6571,6 @@
     "settings.js"
    ]
   },
-  "See all": {
-   "where": [
-    "overlay-home.js"
-   ]
-  },
   "See all alerts": {
    "where": [
     "alerts.js"
@@ -6862,11 +6629,6 @@
   "Send or clear your draft before starting another question.": {
    "where": [
     "hub-conversation.js"
-   ]
-  },
-  "Send or clear your draft first.": {
-   "where": [
-    "overlay-home.js"
    ]
   },
   "Send to Apple Notes": {
@@ -7178,11 +6940,6 @@
     "snippets.js"
    ]
   },
-  "Snooze until tomorrow": {
-   "where": [
-    "workspace-tools.js"
-   ]
-  },
   "Some recent activity couldn’t be loaded.": {
    "where": [
     "hub.js"
@@ -7313,11 +7070,6 @@
     "settings.js"
    ]
   },
-  "Still due": {
-   "where": [
-    "organize.js"
-   ]
-  },
   "Stop": {
    "where": [
     "alerts.js",
@@ -7401,11 +7153,6 @@
   "Suggest names with AI": {
    "where": [
     "filefix.js"
-   ]
-  },
-  "Suggest only (I approve)": {
-   "where": [
-    "settings.js"
    ]
   },
   "Suggest related items": {
@@ -7528,11 +7275,6 @@
     "meetings.js"
    ]
   },
-  "Teams you follow": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Tell me when": {
    "where": [
     "alerts.js"
@@ -7608,11 +7350,6 @@
     "chat-history.js"
    ]
   },
-  "That didn’t work. Try again.": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "That timestamp has no matching transcript line.": {
    "where": [
     "meetings.js"
@@ -7643,17 +7380,7 @@
     "capyshield.js"
    ]
   },
-  "The feedback change could not be saved.": {
-   "where": [
-    "hub-conversation.js"
-   ]
-  },
-  "The feedback could not be removed.": {
-   "where": [
-    "settings.js"
-   ]
-  },
-  "The globe in Ask Capy controls public web searches separately. Personal details are hidden from cloud models and connected AI apps, and nothing goes to a cloud model until you confirm it. Nearby transfers, live translation and meeting transcription are paused.": {
+  "The globe in Ask Capy controls public web searches separately. Personal details are hidden from cloud models and connected AI apps, and nothing goes to a cloud model until you confirm it. Live translation and meeting transcription are paused.": {
    "where": [
     "app-status.js"
    ]
@@ -7713,11 +7440,6 @@
     "hub.js"
    ]
   },
-  "The self-improvement record includes your questions, so it's locked.": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "The smarter model": {
    "where": [
     "settings.js"
@@ -7737,6 +7459,11 @@
   "The window closed {time}, before this happened": {
    "where": [
     "alerts.js"
+   ]
+  },
+  "Their action items": {
+   "where": [
+    "organize.js"
    ]
   },
   "Theme": {
@@ -7854,11 +7581,6 @@
     "app.js"
    ]
   },
-  "To Do": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "To install the extension, follow the README in the browser-extension folder of the Capy Space source.": {
    "where": [
     "settings.js"
@@ -7906,20 +7628,9 @@
     "ui.js"
    ]
   },
-  "Track follow-up": {
-   "where": [
-    "hub-conversation.js",
-    "meetings.js"
-   ]
-  },
   "Transcript copied.": {
    "where": [
     "chat-history.js"
-   ]
-  },
-  "Transfer files to another device.": {
-   "where": [
-    "index.html"
    ]
   },
   "Transformed text copied to the clipboard.": {
@@ -8060,19 +7771,9 @@
     "hub-routing.js"
    ]
   },
-  "Undo last change": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Undo last rename": {
    "where": [
     "filefix.js"
-   ]
-  },
-  "Undo the last harness change? (Its record stays in the memory.)": {
-   "where": [
-    "settings.js"
    ]
   },
   "Undock the side panel": {
@@ -8135,7 +7836,7 @@
     "app.js"
    ]
   },
-  "Unlock Capy Space to add what you worked on yesterday, your reminders and your promises.": {
+  "Unlock Capy Space to add what you worked on yesterday and your reminders.": {
    "where": [
     "hub-conversation.js"
    ]
@@ -8175,7 +7876,7 @@
     "overlay-home.js"
    ]
   },
-  "Unlock Capy to see your meetings, promises and recent moments.": {
+  "Unlock Capy to see your meetings and recent moments.": {
    "where": [
     "overlay-home.js"
    ]
@@ -8397,11 +8098,6 @@
     "ui.js"
    ]
   },
-  "Waiting for": {
-   "where": [
-    "workspace-tools.js"
-   ]
-  },
   "Waiting for a capturable window.": {
    "where": [
     "app-status.js"
@@ -8472,7 +8168,7 @@
     "settings.js"
    ]
   },
-  "Web lookups and nearby transfers are available. To send a custom question or image to a cloud model, review the exact request and approve it.": {
+  "Web lookups are available. To send a custom question or image to a cloud model, review the exact request and approve it.": {
    "where": [
     "app-status.js"
    ]
@@ -8543,19 +8239,9 @@
     "settings.js"
    ]
   },
-  "What did I promise?": {
-   "where": [
-    "overlay-home.js"
-   ]
-  },
   "What did I work on today?": {
    "where": [
     "overlay-home.js"
-   ]
-  },
-  "What do you need?": {
-   "where": [
-    "workspace-tools.js"
    ]
   },
   "What does this code do?": {
@@ -8607,11 +8293,6 @@
   "What to do": {
    "where": [
     "filefix.js"
-   ]
-  },
-  "What was wrong with this answer? (optional)": {
-   "where": [
-    "hub-conversation.js"
    ]
   },
   "What would you like to change?": {
@@ -8684,22 +8365,12 @@
     "organize.js"
    ]
   },
-  "While plugged in and idle, Capy tests changes that could improve its answers.": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "While the chat model downloads, Ask Capy shows its progress and questions Capy can already answer.": {
    "where": [
     "features.js"
    ]
   },
   "Why it was allowed": {
-   "where": [
-    "settings.js"
-   ]
-  },
-  "Why not? (optional - SIM remembers this)": {
    "where": [
     "settings.js"
    ]
@@ -8847,11 +8518,6 @@
     "meetings.js"
    ]
   },
-  "You promised": {
-   "where": [
-    "organize.js"
-   ]
-  },
   "You were just in {app} · {title}": {
    "where": [
     "first-run.js"
@@ -8884,11 +8550,6 @@
    ]
   },
   "Your own limits for plugged in and on battery.": {
-   "where": [
-    "settings.js"
-   ]
-  },
-  "Your own lines and the action items assigned to you in meeting notes": {
    "where": [
     "settings.js"
    ]
@@ -9005,11 +8666,6 @@
   "{date} or {date:YYYY-MM-DD}, {date+3d} for three days from now (d, w, m, y). {time} or {time:HH:mm}. {clipboard} for what you copied. {cursor} for where the caret ends up. {field:Name} or {field:Name=default} asks before typing, and {choice:When=today|tomorrow} gives a pick list. An AI snippet rewrites the text you copied with the local model: copy, then type its trigger.": {
    "where": [
     "snippets.js"
-   ]
-  },
-  "{name} promised": {
-   "where": [
-    "organize.js"
    ]
   },
   "{n} kept their names: fix the names marked in the preview and try again.": {

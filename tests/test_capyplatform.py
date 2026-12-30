@@ -71,7 +71,7 @@ class Selection(unittest.TestCase):
         self.assertIn(f"MEMORY_AND_SIM = {cp.MEMORY_AND_SIM}", source)
 
     def test_callers_go_through_the_platform_layer(self):
-        for name in ("myrecall.py", "capymem.py", "sim.py"):
+        for name in ("myrecall.py", "capymem.py"):
             source = (APP / name).read_text(encoding="utf-8")
             with self.subTest(name):
                 for direct in ("CryptProtectData", "import mss", "winrt.windows.media.ocr", "hello.ps1"):

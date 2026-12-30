@@ -3,7 +3,7 @@ import json
 import subprocess
 import unittest
 
-import test_capyplugins_ui as browser_fixture
+import browser_fixture
 import test_history_rewind_ui as history_fixture
 
 
@@ -146,7 +146,7 @@ SOURCES_AND_SHORTCUTS = r"""
 
 class SecondaryToolsUI(unittest.TestCase):
     def check_view(self, scenario):
-        runtime = browser_fixture.PluginsBrowserTests
+        runtime = browser_fixture.BrowserFixture
         runtime.setUpClass()
         fixture = history_fixture.FIXTURE + "{" + SETUP + scenario + "}" + history_fixture.FINISH
         config = dict(runtime.config, web=str(browser_fixture.WEB))

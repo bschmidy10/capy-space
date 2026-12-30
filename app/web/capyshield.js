@@ -120,7 +120,7 @@ async function showCapyShield(initialText = "", initialImage = null) {
         <p class="muted" id="shield-custom-expiry"></p>
         <div class="row" style="margin-top:12px">
           <button class="btn" id="shield-custom-confirm" aria-describedby="shield-custom-final-provider shield-custom-final-model shield-custom-endpoint shield-custom-permission shield-custom-expiry" disabled>${TH("Confirm and send once")}</button>
-          <button class="btn" id="shield-custom-open-library" hidden>${TH("Open public plugin library")}</button>
+          <button class="btn" id="shield-custom-open-library" hidden>${TH("Open public request library")}</button>
           <button class="btn" id="shield-custom-dismiss">${TH("Dismiss preview")}</button>
         </div>
       </section>
@@ -143,7 +143,7 @@ async function showCapyShield(initialText = "", initialImage = null) {
         <button class="btn" id="shield-choose" hidden>${TH("Choose this question")}</button>
       </details>
       <details class="mtrans glass-surface" id="shield-library">
-        <summary>${TH("Public plugin library")}</summary>
+        <summary>${TH("Public request library")}</summary>
         <p>Choose a fixed request for a provider. You can inspect the exact JSON before sending it once.
           Sending a question reveals its topic to the provider. The provider also sees connection and authentication information.</p>
         <div class="row"><label for="shield-provider">${TH("Provider")}</label>

@@ -9,7 +9,7 @@ impl Default for Activity {fn default()->Self{Self(Mutex::new((0,Instant::now())
 pub(super) struct RequestLease(Arc<Activity>);
 impl Activity {
     pub(super) fn enter(self:&Arc<Self>,method:&Method,path:&str)->Option<RequestLease> {
-        if matches!(path,"/api/utilities/send/status"|"/api/utilities/find/status") {return None;}
+        if matches!(path,"/api/utilities/find/status") {return None;}
         let interactive=matches!(path,"/api/search"|"/api/files"|"/api/files/passages"|"/api/files/similar"|
             "/api/life/sources"|"/api/settings/search"|"/api/briefing"|"/api/rewind"|"/api/timeline"|"/api/clips")
             || (method==Method::POST && path.starts_with("/api/"));
@@ -43,7 +43,7 @@ mod tests {
     use super::*;
     #[tokio::test]async fn disconnect_nested_requests_and_polling(){
         let a=Arc::new(Activity::default());
-        assert!(a.enter(&Method::POST,"/api/utilities/send/status").is_none());
+        assert!(a.enter(&Method::POST,"/api/utilities/find/status").is_none());
         assert!(a.enter(&Method::GET,"/api/hub/inbox").is_none());
         let first=a.enter(&Method::GET,"/api/timeline").unwrap();
         let other=a.enter(&Method::POST,"/api/webchat").unwrap();

@@ -117,7 +117,7 @@ class BootstrapTests(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "win32", "Windows native smoke (qualification/native_smoke.py)")
     def test_edge_loaded_accessibility_and_refresh(self):
-        from test_capyplugins_ui import PluginsBrowserTests as runtime
+        from browser_fixture import BrowserFixture as runtime
         runtime.setUpClass()
         sys.path.insert(0, str(APP.parent / "qualification"))
         import native_smoke as native

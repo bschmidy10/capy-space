@@ -56,7 +56,6 @@ class AutoreleasePools(unittest.TestCase):
             "clipboard_mac.py": ["def sequence", "def _idle_seconds", "def _update", "def restore_entry_with_sequence"],
             "calls_mac.py": ["def running_apps", "def mic_users"],
             "speech_mac.py": ["def transcribe"],
-            "activecontext_mac.py": ["def capture(", "def verify("],
         }
         for name, defs in wanted.items():
             lines = (APP / name).read_text(encoding="utf-8").splitlines()

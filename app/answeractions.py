@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 import history as historydb
-import promises
+import reminders
 import shieldpolicy
 
 NOT_HANDLED = object()
@@ -15,7 +15,7 @@ NOT_HANDLED = object()
 
 def targets() -> dict:
     """What this computer can do in one step, so the page shows only buttons that work here."""
-    return {"reminders": promises.target_name(), "open_app": sys.platform == "darwin"}
+    return {"reminders": reminders.target_name(), "open_app": sys.platform == "darwin"}
 
 
 def add_reminder(task: str, notes: str = "") -> dict:
@@ -25,12 +25,12 @@ def add_reminder(task: str, notes: str = "") -> dict:
         raise ValueError("Write what to be reminded about.")
     if shieldpolicy.enabled():
         raise RuntimeError("Capy Shield blocks sending this to another app.")
-    item = {"task": task, "quote": " ".join(str(notes or "").split())[:900], "source": {"kind": "answer"}}
+    notes = ("Found by Capy Space: " + " ".join(str(notes or "").split())[:900]).removesuffix(": ")
     platform = str(sys.platform)  # (a plain string, so type checks on one OS still read the other OS's branch)
     if platform == "darwin":
-        return promises._to_reminders(item)
+        return reminders.to_reminders(task, notes)
     if platform == "win32":
-        return promises._to_todo(item)
+        return reminders.to_todo(task, notes)
     raise RuntimeError("Adding reminders works on a Mac (Reminders) or Windows (To Do).")
 
 

@@ -176,8 +176,8 @@ class PseudoShell(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         sys.path.insert(0, str(Path(__file__).parent))
-        import test_capyplugins_ui as browser_fixture
-        cls.runtime = browser_fixture.PluginsBrowserTests
+        import browser_fixture
+        cls.runtime = browser_fixture.BrowserFixture
         cls.runtime.setUpClass()
 
     def test_pseudo_language_reaches_shell_and_tools(self):

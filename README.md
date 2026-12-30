@@ -19,9 +19,6 @@ with a Snapdragon X Elite. Reports from other machines are welcome.
   screenshots on the device and leaves recognized secrets out of what it stores. On by default on Windows; on a Mac,
   turn it on in Settings › Features & power (macOS asks once to let Capy read the Desktop)
 - **Meetings and captions**: local transcription and notes, with a "Take meeting notes?" prompt when a call starts
-- **Promises**: when you say "I'll send the deck Friday" on a call, or write it in a mail or chat window, Capy notices,
-  lists it in your morning briefing and under "what did I promise?", and offers to add it to Reminders (Mac) or To Do
-  (Windows). Nothing is added until you press Add
 - **Tell me when**: "tell me when this drops below $200", "let me know when the export finishes". Capy checks a public web
   page every 15 minutes for up to 30 days, or an open window every 30 seconds for up to a day, and notifies you once.
   Pages are opened without your sign-ins and pause while Capy Shield is on; window text stays on your computer. See and
@@ -44,9 +41,7 @@ secrets, and it won't type into password fields.
 - **Mac**: Capy reads and works app windows through the macOS Accessibility API. It can list and bring windows to the
   front, press buttons and menu items, fill in fields, type, press key combinations (with ⌘ shortcuts) and open
   apps. It needs the **Accessibility** permission for Capy Space (System Settings › Privacy & Security ›
-  Accessibility). With the Active Overlay (Settings › Window mode), **Do it** works
-  on the control under the pointer: press, select, expand or collapse, or fill in a field, again only after you
-  approve. Capy can also change Mac settings for you (Dark Mode, Do Not Disturb, volume, brightness, Wi-Fi and
+  Accessibility). Capy can also change Mac settings for you (Dark Mode, Do Not Disturb, volume, brightness, Wi-Fi and
   Bluetooth) and reads each one back to confirm it took.
 - **Windows**: the same agent works through Windows UI Automation and keyboard input, and changes Windows settings
   the same way.
@@ -190,9 +185,8 @@ The same permission appears in **Settings → Web answers**. To search only when
 “What time is it in Tokyo?” or “What's the weather in Chicago?”.
 
 With this permission, Capy may send the question or lookup terms to Bing, DuckDuckGo, Wikipedia, Google News,
-Wikivoyage, Open-Meteo, ESPN, Yahoo Finance, CoinGecko, Frankfurter, Apple Support or GitHub and Cloudflare
-status pages. For restaurant suggestions, give a city and optionally a neighborhood. Capy looks up public
-listings and can check listed hours for the same places. Confirm hours before visiting. Keep personal
+Open-Meteo, Yahoo Finance, CoinGecko, Frankfurter, Apple Support or GitHub and Cloudflare
+status pages. Keep personal
 information out of search questions. Capy does not include your conversation, saved city, window contents or
 attachments in these requests. Temporary chat stays local. Search uses result excerpts and structured data.
 It does not follow arbitrary result links, send browser cookies or enable network access for desktop tools.

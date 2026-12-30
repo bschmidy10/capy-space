@@ -29,8 +29,7 @@ const ICON_PATHS = {
   windows: '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M12 4.5v15"/>',
   awake: '<path d="M5 9h11v5.5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 11h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8.5 3.5c-.6.8-.6 1.7 0 2.5M12 3.5c-.6.8-.6 1.7 0 2.5"/>',
   shieldoff: '<path d="M6.5 10.5v-3a4 4 0 0 1 7.7-1.6"/><rect x="4.5" y="10.5" width="15" height="10" rx="2.2"/><path d="M12 14.5v2.5"/>',
-  capyplugins: '<path d="M7 3v5m6-5v5M5 8h10v3a5 5 0 0 1-10 0zm5 8v2a3 3 0 0 0 3 3h3"/>',
-  capysend: '<path d="m3 10 17-7-6 18-3.5-7.5L3 10z"/><path d="m10.5 13.5 5.8-6"/>',
+  plug: '<path d="M7 3v5m6-5v5M5 8h10v3a5 5 0 0 1-10 0zm5 8v2a3 3 0 0 0 3 3h3"/>',
   capyfind: '<path d="M12 6H9L7.4 4H3v14h6"/><circle cx="15.7" cy="12.3" r="4.2"/><path d="m18.7 15.5 3.2 3.5"/>',
   capyshield: '<path d="m12 3 8 3v5.5c0 4.7-3.6 7.9-8 10-4.4-2.1-8-5.3-8-10V6z"/><path d="m8.8 12 2.1 2.1 4.5-4.5"/>',
   filefix: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4"/><path d="M14 3v5h5M19 8l-5-5"/><path d="m14.5 21 6-6m-6 0 2-2 4 4-2 2"/>',
@@ -262,7 +261,7 @@ function emptyState({scene, title, text, action = "", run = null}) {
 const icon = (k, cls = "") => `<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[k] || ""}</svg>`;
 // gradient chip colours for the home tiles
 const TILE_COLORS = {
-  capyplugins: ["#586cb2","#62468d"], capysend: ["#247b78","#236c9b"], capyfind: ["#795431","#ab6845"], capyshield: ["#665399","#3b6789"],
+  capyfind: ["#795431","#ab6845"], capyshield: ["#665399","#3b6789"],
   filefix: ["#b45d2a","#8a3f6b"], dropshelf: ["#2f6f9f","#3b8f6a"],
   chat: ["#6366f1", "#8b5cf6"], timeline: ["#0ea5e9", "#6366f1"], recall: ["#8b5cf6", "#d946ef"],
   askfiles: ["#10b981", "#0ea5e9"], files: ["#14b8a6", "#22c55e"], meetings: ["#f43f5e", "#f97316"],
@@ -341,9 +340,9 @@ let navRevision = 0;
 // the home shortcuts all read it, so a page has the same name everywhere (DESIGN.md: matching names).
 const workspaceNames = {
   home:T("Ask Capy"), timeline:T("Screen history"), files:T("Files"), clipboard:T("Clipboard"), snippets:T("Snippets"), tools:T("All tools"),
-  capyplugins:T("Plugins"), prefs:T("Settings"), capyshield:T("Capy Shield"),
+  prefs:T("Settings"), capyshield:T("Capy Shield"),
   meetings:T("Meeting notes"), agent:T("Do it for me"), captions:T("Live captions"), talk:T("Voice conversation"),
-  capysend:T("Capy Send"), filefix:T("Quick file fixes"),
+  filefix:T("Quick file fixes"),
   recall:T("Ask about history"), settings:T("Device settings"), whatsnew:T("What's new"),
   keepawake:T("Keep awake"), appcleaner:T("Uninstall apps"), timespent:T("Where my time went"),
   projects:T("Projects"), people:T("People"), recap:T("Day in review"), alerts:T("Alerts"),
@@ -395,7 +394,7 @@ let workspaceIndex = -1;
 let workspaceRestore = 0;
 let workspaceFocus = "";
 const workspaceSearch = {files:"findQuery", clipboard:"clq", tools:"toolsSearch", prefs:"prefSearch",
-  meetings:"msearch", snippets:"snipSearch", capyplugins:"plugin-search"};
+  meetings:"msearch", snippets:"snipSearch"};
 const workspaceMain = document.getElementById("main");
 workspaceMain.addEventListener("focusin", event => { workspaceFocus = event.target.id || ""; });
 
@@ -727,7 +726,7 @@ function openShellDestination(id, state = null) {
     projects: () => showProjects(), people: () => showPeople(), recap: () => showRecap(""), alerts: () => showAlerts(),
     keepawake: () => showKeepAwake(), appcleaner: () => showAppCleaner(), timespent: () => showTimeSpent(""), recentlydeleted: () => showRecentlyDeleted(""),
     captions: () => openTile("captions"), settings: () => openTile("settings"),
-    capyplugins: () => openTile("capyplugins"), capysend: () => openTile("capysend"), capyfind: () => openTile("capyfind"), capyshield: () => openTile("capyshield"),
+    capyfind: () => openTile("capyfind"), capyshield: () => openTile("capyshield"),
     talk: () => showTalk(), prefs: () => showPrefs(), clipboard: () => showClipboard(state?.query || "", state?.selected), agent: () => showAgent(),
     snippets: () => showSnippets(state?.query || ""), filefix: () => openTile("filefix"),
   }[id];
@@ -886,7 +885,7 @@ if (OVERLAY) {
     }
     const on = document.querySelector(".nav [data-nav].on")?.dataset.nav;
     fetch("/api/hub/popout", { method: "POST", headers: { "Content-Type": "application/json", "X-MyRecall": "1" },
-      body: JSON.stringify({ view: ["tools", "prefs", "meetings", "files", "capysend", "capyfind", "capyshield", "capyplugins", "filefix"].includes(on) ? on : "home" }) });
+      body: JSON.stringify({ view: ["tools", "prefs", "meetings", "files", "capyfind", "capyshield", "filefix"].includes(on) ? on : "home" }) });
   });
   window.addEventListener("keydown", (e) => {  // capture phase: runs before pages close their own pop-ups
     // Esc while composing (Japanese, Chinese, Korean input) cancels the composition, not Capy.

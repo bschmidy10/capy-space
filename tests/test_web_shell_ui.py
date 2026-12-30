@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import unittest
 
-import test_capyplugins_ui as browser_fixture
+import browser_fixture
 
 
 WEB = Path(__file__).resolve().parents[1] / "app" / "web"
@@ -687,9 +687,6 @@ async function checkHistoryStatus(page, proof) {
             (fixture.launches ||= []).push(JSON.parse(init.body));
             return Response.json({ok:fixture.launches.length > 1});
           }
-          if (scenario === "tools-workspace" && pathname === "/api/utilities/plugins/status") {
-            return Response.json({plugins:[],local_plugins:[],providers:[],protection:shield});
-          }
           if (scenario === "workspace-restore" && pathname === "/api/pause") {
             fixture.status.paused = true;
             return Response.json({ok:true});
@@ -779,7 +776,7 @@ async function checkHistoryStatus(page, proof) {
       assert.equal(await saved(),null);
       await choose();assert.equal(await panel.evaluate(d=>d.matches(":modal")),true);
       assert.equal(await slots.count(),3);
-      await slots.nth(0).selectOption("capysend");
+      await slots.nth(0).selectOption("alerts");
       await slots.nth(1).selectOption("keepawake");
       await slots.nth(2).selectOption("clipboard");
       assert.ok(await slots.nth(0).locator('option[value="clipboard"]').evaluate(option => option.matches(":disabled")));
@@ -787,15 +784,15 @@ async function checkHistoryStatus(page, proof) {
       assert.equal(await open.evaluate(b=>b===document.activeElement),true);
       assert.equal(await saved(),null); assert.deepEqual(await ids(),defaults);
       await choose();
-      await slots.nth(0).selectOption("capysend");
-      assert.equal(await slots.nth(0).inputValue(),"capysend");
+      await slots.nth(0).selectOption("alerts");
+      assert.equal(await slots.nth(0).inputValue(),"alerts");
       await slots.nth(1).selectOption("keepawake"); await slots.nth(2).selectOption("clipboard");
       const saveBox = await panel.getByRole("button",{name:"Save",exact:true}).boundingBox();
       const cancelBox = await panel.getByRole("button",{name:"Cancel"}).boundingBox();
       assert.equal(saveBox.y,cancelBox.y);
       assert.ok(await fits()); await shot("tools-quick-access-320");
       await panel.getByRole("button",{name:"Save",exact:true}).press("Enter");
-      const selected=["capysend","keepawake","clipboard"];
+      const selected=["alerts","keepawake","clipboard"];
       assert.deepEqual(await ids(),selected);assert.deepEqual(JSON.parse(await saved()),selected);
       await el("#toolsSearch").fill("synthetic transient search");
       await page.reload(); await ws.waitFor();assert.equal(await el("#toolsSearch").inputValue(),"");assert.deepEqual(await ids(),selected);
@@ -848,8 +845,8 @@ async function checkHistoryStatus(page, proof) {
       assert.equal(await rail.locator('[data-nav=tools]').getAttribute('aria-current'),'page');
       const total = await el("#toolGroups .tool-category button:not([data-mac-only])").count();  // Windows fixture
       assert.equal(await catalog.getByRole("button").count(),total);
-      assert.equal(await workspace.locator(".tools-group").count(),5);
-      assert.equal(await category.locator("option").count(),6);
+      assert.equal(await workspace.locator(".tools-group").count(),4);
+      assert.equal(await category.locator("option").count(),5);
       assert.equal(await el("header #form").isVisible(),false);
       await page.keyboard.press("Control+k");
       assert.equal(await focus(),"toolsSearch");
@@ -889,7 +886,7 @@ async function checkHistoryStatus(page, proof) {
       await page.setViewportSize({width:320,height:720}); await compact.waitFor();
       assert.ok(await fits()); await page.evaluate(()=>window.scrollTo(0,0));
       await shot("tools-workspace-320");
-      for (const [name,selector] of [["Settings","#preferences"],["Tools",".tools-workspace"],["Plugins","#capy-plugins"],["Tools",".tools-workspace"]]) {
+      for (const [name,selector] of [["Settings","#preferences"],["Tools",".tools-workspace"]]) {
         const target = compact.getByRole("button",{name,exact:true});
         await target.press("Enter"); await el(selector).waitFor();
         assert.equal(await target.getAttribute("aria-current"),"page");
@@ -905,7 +902,7 @@ async function checkHistoryStatus(page, proof) {
       await search.fill("amphetamine");await search.press("ArrowDown");
       assert.ok(await catalog.getByRole("button",{name:"Keep awake",exact:true}).evaluate(b=>b===document.activeElement));
       assert.ok(await fits());
-      assert.deepEqual(await page.evaluate(()=>fixture.writes),["/api/hub/trigger","/api/hub/trigger","/api/utilities/plugins/status"]);
+      assert.deepEqual(await page.evaluate(()=>fixture.writes),["/api/hub/trigger","/api/hub/trigger"]);
       await page.goto("https://shell.invalid/?view=prefs");await el("#preferences").waitFor();
       await el("#prefSearch:enabled").waitFor();
       assert.equal(await el("header #form").isVisible(),false);
@@ -913,8 +910,6 @@ async function checkHistoryStatus(page, proof) {
       assert.equal(await focus(),"prefSearch");
       assert.equal(await page.evaluate(()=>typeof window.mountDeviceChecks),"function");
       assert.deepEqual(await page.evaluate(()=>fixture.writes),[]);
-      await compact.getByRole("button",{name:"Tools",exact:true}).press("Enter");await workspace.waitFor();
-      await page.goto("https://shell.invalid/?view=capyplugins");await el("#capy-plugins").waitFor();
       await compact.getByRole("button",{name:"Tools",exact:true}).press("Enter");await workspace.waitFor();
     } else if (scenario === "history-status") {
       await checkHistoryStatus(page, proof);
@@ -1207,7 +1202,7 @@ async function checkHistoryStatus(page, proof) {
     }
     const expectedWrites = {
       unlock:Array(3).fill("/api/unlock"), accessibility:["/api/unlock"],
-      "tools-workspace":["/api/utilities/plugins/status"], motion:Array(2).fill(["/api/webchat","/api/chat-archive"]).flat(),
+      motion:Array(2).fill(["/api/webchat","/api/chat-archive"]).flat(),
       "workspace-restore":["/api/pause"], "empty-moods":["/api/resume"],
       "overlay-conversation":["/api/webchat","/api/chat-archive"],
     };
@@ -1223,7 +1218,7 @@ async function checkHistoryStatus(page, proof) {
 class WebShellTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.runtime = browser_fixture.PluginsBrowserTests
+        cls.runtime = browser_fixture.BrowserFixture
         cls.runtime.setUpClass()
 
     def exercise(self, case):

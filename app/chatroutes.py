@@ -7,7 +7,6 @@ from contextlib import closing
 from pathlib import Path
 import json
 import re
-import time
 
 import capyguide
 import privacy_session
@@ -195,10 +194,6 @@ def post(h, c, u, body, env, app):
                 elif briefing.is_request(q):  # the mini bar's "good morning": the whole briefing as text
                     b = briefing.build(env.cfg, app.briefing_ctx(env.cfg))
                     write(b["intro"] + ("\n\n" + b["text"] if b["text"] else ""))
-                elif __import__("promises").is_request(q):  # "what did I promise?"
-                    import promises
-                    write("Unlock Capy Space to see your promises." if app.LOCK.locked(env.cfg)
-                          else promises.reply_text(promises.open_items()))
                 else:
                     answer(env.cfg, [{"role": "user", "content": q}], write,
                                 system=app.chat_system(app.memory_block(env.cfg, q)) + capyguide.guidance(q, False, env.cfg)
@@ -268,11 +263,8 @@ def post(h, c, u, body, env, app):
             h.wfile.flush()
 
         work = None
-        said: list[str] = []
-        t_start = time.time()
 
         def write(t):
-            said.append(t)
             emit({"t": t})
         info = None
         mc = None
@@ -326,16 +318,6 @@ def post(h, c, u, body, env, app):
                 emit({"briefing": b})
                 write(b["intro"])
                 mc = {"briefing": True}  # (not something to learn from)
-                return
-            import promises
-            if q and promises.is_request(q):  # "what did I promise?": the open list, each with Add to Reminders / To Do
-                mc = {"briefing": True}
-                if app.LOCK.locked(env.cfg):
-                    write("Unlock Capy Space to see your promises.")
-                    return
-                items = promises.open_items()
-                emit({"promises": {"items": items, "target": promises.target_name()}})
-                write(promises.reply_text(items).split("\n")[0])
                 return
             if q and not has_image:
                 if app.quick_private_route(q) == "files":
@@ -394,18 +376,5 @@ def post(h, c, u, body, env, app):
                     pass
                 except Exception:
                     app.log.exception("memory learn")
-            if q and not temporary and privacy_session.permitted(state, epoch):  # the encrypted question log SIM learns from (and what 👍 / 👎 refer to)
-                try:
-                    import sim
-                    tid = sim.trace(q, (info or {}).get("kind") or "chat", (info or {}).get("intent"),
-                                    "".join(said).replace("⁣", ""), round(1000 * (time.time() - t_start)),
-                                    {"instant": bool((info or {}).get("answer")) and not work,
-                                     "outcome": (info or {}).get("outcome"),
-                                     "work": (info or {}).get("work", []) + ([work] if work else [])})
-                    emit({"trace": tid})
-                except (ConnectionError, OSError):
-                    pass
-                except Exception:
-                    app.log.exception("sim trace")
         return
     return NOT_HANDLED

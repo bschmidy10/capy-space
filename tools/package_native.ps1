@@ -23,7 +23,7 @@ function Get-PeMachine([string]$Path) {
     return [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3c) + 4)
 }
 $Components = @('capy_audio.dll', 'capy_clipboard.dll', 'capy_find.dll', 'capy_history.dll', 'capy_model.dll', 'capy_pixels.dll',
-                'capy_platform.dll', 'capy_runtime.dll', 'capy_send.dll', 'capy_shield.dll', 'capy_storage.dll', 'capy_vision.dll',
+                'capy_platform.dll', 'capy_runtime.dll', 'capy_shield.dll', 'capy_storage.dll', 'capy_vision.dll',
                 'capy-faces.exe', 'capy-find.exe', 'capy-session-broker.exe', 'capy-speech.exe')
 $Stage = Join-Path $env:TEMP "capy-native-$Arch-$([guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory -Force (Join-Path $Stage 'bin'), (Join-Path $Stage 'overlay\bin') | Out-Null

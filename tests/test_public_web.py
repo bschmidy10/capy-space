@@ -30,7 +30,6 @@ class PublicWebTests(unittest.TestCase):
         spec.loader.exec_module(w)
         self.addCleanup(w.STORE.c.close)
         self.addCleanup(w.POOL.shutdown)
-        self.enterContext(patch.object(w, "spec", return_value={}))
         self.enterContext(patch.object(w._S, "get", side_effect=AssertionError("Unprotected network")))
         self.enterContext(patch.object(w, "personalize", side_effect=AssertionError("Personal context")))
         self.cfg = {"shield_web": True, "web_home_city": "Private", "web_brave_key": "private"}
@@ -196,75 +195,20 @@ class PublicWebTests(unittest.TestCase):
         with patch.object(self.web, "geocode", return_value=dict(name="Tokyo", region="Tokyo", country="JP", timezone="Asia/Tokyo")):
             self.assertEqual(self.lookup("What time is it in Tokyo right now?")["answer"].count("Tokyo"), 1)
 
-    def test_verified_opponent_for_named_team_and_pronoun(self):
-        from datetime import datetime, timedelta, timezone
-        team = dict(id="8", name="Northern Blues", league="nhl")
-        game = dict(id="game", league="nhl", state="pre", home={"id": "9", "name": "Southern Stars"},
-                    away=team, date=(datetime.now(timezone.utc) + timedelta(days=3)).isoformat())
+    def test_scores_and_restaurants_are_ordinary_web_searches(self):
         w = self.web
-        with patch.object(w, "find_teams", return_value=[[team]]), \
-             patch.object(w, "sports_intent", return_value={"name": "next"}), \
-             patch.object(w, "team_games", return_value={"next": game}) as schedules, \
-             patch.object(w, "fetch", side_effect=AssertionError("unexpected extra request")):
-            first = self.lookup("When do the Northern Blues play next?")
-            self.assertIn("Southern Stars", first["answer"])
-            req = w.resolve_request("Who do they play next?", first["turn"])
-            self.assertEqual(req.query, "Who do they play next?")
-            second = w.grounded_lookup(req, self.cfg)
-            self.assertEqual(second["answer"], first["answer"])
-            self.assertEqual(second["sources"][0]["site"], "ESPN")
-            self.assertTrue(second["freshness"])
-            self.assertEqual(schedules.call_count, 2)
-            self.assertEqual(self.lookup("Who do they play next?")["outcome"], "ambiguous_identity")
-            self.assertIn("need", w.scheduled_game("Are they playing tonight?", team, {"next": game}))
-            for bad in (dict(game, state="post"), dict(game, detail="Postponed"), dict(game, away={"id": "10"}),
-                        dict(game, date="2020-01-01T12:00:00Z"), dict(game, league="nba")):
-                self.assertIn("need", w.scheduled_game("Next game?", team, {"next": bad}))
-            self.cfg["shield_web"] = False
-            self.assertEqual(w.grounded_lookup(req, self.cfg)["outcome"], "source_disabled")
-            self.assertEqual(schedules.call_count, 2)
+        questions = ("Did the Celtics win last night?", "When do the Northern Blues play next?", "Restaurants in St. Louis",
+                     "What are the best places to eat in Chicago?")
+        for q in questions:
+            self.assertEqual(self.pw.public_kind(q, w), "web", q)
+            with patch.object(w, "personalize", side_effect=lambda q, prefs=None: q):
+                self.assertEqual(w.classify(q), "web", q)
+        for q in ("Where can I get pizza near me?", "Restaurants in Chicago with my client"):
+            self.assertTrue(self.pw.private(q), q)
+        with patch.object(w, "fetch", return_value="") as fetch:
+            self.assertTrue(self.lookup(questions[0])["need"])
+        self.assertFalse([c.args[0] for c in fetch.call_args_list if "espn" in c.args[0]])
 
-    def test_restaurant_location_filter_and_hours_followup(self):
-        import dining
-        guide = """
-        <h2>Eat</h2><h3>The Hill</h3>
-        <li><bdi><span class="fn org listing-name"><a>Example Trattoria</a></span>,
-        <span class="adr listing-address street-address">100 Test Ave</span>
-        <span class="note listing-hours">Mon-Sun 7am-10pm</span> Italian food.</bdi></li>
-        <li><span class="listing-name">Noon</span><span class="listing-address">110 Test St</span>Italian. Lunch only.</li>
-        <h3>Elsewhere</h3><li><span class="listing-name">Outside</span>
-        <span class="listing-address">20 Test Ave</span>Italian.</li><h2>Sleep</h2>"""
-        bad = {"title": "Wrong place", "url": "https://example.org/other",
-               "snippet": "Italian restaurants in Burkburnett, TX at 240 Sample Avenue."}
-        correct = {"title": "Example Trattoria | Hours", "url": "https://example.org/hours",
-                   "snippet": "100 Test Ave, St. Louis. Monday - Tuesday: Closed. Wednesday: 11am - 9pm."}
-        q = "Recommend three Italian restaurants on The Hill in St. Louis for dinner."
-        self.assertEqual(dining.request("Restaurants in St Louis, MO")["city"], "St. Louis, MO")
-        self.assertEqual(dining.request("Italian restaurants The Hill St Louis")["area"], "The Hill")
-        w = self.web
-        with patch.object(w, "bing", return_value=[bad]) as bing, patch.object(self.pw, "_duck", return_value=[]), \
-             patch.object(w, "fetch", return_value={"parse": {"title": "St. Louis", "text": guide}}):
-            info = self.lookup(q)
-            self.assertIn("Example Trattoria", info["answer"])
-            for wrong in ("Noon", "Outside", "Wrong place", "7am"):
-                self.assertNotIn(wrong, info["answer"])
-            req = w.resolve_request("Which of those are open on Monday?", info["turn"])
-            self.assertEqual(w.grounded_lookup(req, self.cfg)["outcome"], "absent_evidence")
-            bing.return_value = [correct]
-            hours = w.grounded_lookup(req, self.cfg)
-            self.assertIn("Closed", hours["answer"])
-            self.assertNotIn("7am", hours["answer"])
-            self.assertEqual(hours["sources"][0]["url"], correct["url"])
-            self.assertEqual(hours["turn"], info["turn"])
-            self.assertEqual(w.resolve_request(req.query, "not-a-real-turn").prior, {})
 
-    def test_dining_no_inferred_location_or_private_requests(self):
-        import capyguide
-        with patch.object(self.web, "fetch", side_effect=AssertionError("No network")):
-            self.assertIn("Which city", self.lookup("Where can I get pizza near me?")["need"])
-            self.assertIn("Which city", capyguide.local_answer("Recommend a restaurant", {}))
-            self.assertIn("Temporary chat", capyguide.local_answer("Pizza in Chicago", {}, temporary=True))
-            self.assertTrue(self.lookup("Recommend restaurants near 15 Example Street")["need"])
-            self.assertTrue(self.lookup("Restaurants in Chicago with my client", explicit=True)["need"])
-            self.cfg["shield_web"] = False
-            self.assertEqual(self.lookup("Best sushi in Chicago?")["outcome"], "source_disabled")
+if __name__ == "__main__":
+    unittest.main()

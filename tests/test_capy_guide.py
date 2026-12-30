@@ -74,8 +74,7 @@ class CapyGuide(unittest.TestCase):
             h = Mock(wfile=io.BytesIO())
             env = SimpleNamespace(cfg={"capy_learn": False})
             body = {"messages": [{"role": "user", "content": q}], "q": q, "window_hint": {"title": "example"}}
-            with patch("sim.trace", return_value="fixture"):
-                chatroutes.post(h, None, SimpleNamespace(path=path), body, env, SimpleNamespace(DEEP_WORDS=app.DEEP_WORDS))
+            chatroutes.post(h, None, SimpleNamespace(path=path), body, env, SimpleNamespace(DEEP_WORDS=app.DEEP_WORDS))
             output = h.wfile.getvalue().decode()
             self.assertIn("didn't read", json.loads(output.splitlines()[0])["t"] if path.endswith("webchat") else output)
 

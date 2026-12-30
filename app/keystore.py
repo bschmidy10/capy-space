@@ -5,7 +5,7 @@ Here one random 256-bit key per user is kept in a 0600 file under the Capy data 
 upgrade, see PORTING.md).
 
 Records are sealed with AES-256-GCM: b"CAPY1" + 12-byte nonce + ciphertext+tag. The DPAPI profile number is bound in
-as associated data, so a record sealed for one store (history vs memory/SIM) does not open in the other.
+as associated data, so a record sealed for one store (history vs memory) does not open in the other.
 
 These records are not DPAPI blobs, so the data folder itself does not move between systems. Backups do: backup.py
 decrypts each record and re-seals it with the passphrase, and restore re-encrypts it for the new device.

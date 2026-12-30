@@ -1,4 +1,4 @@
-"""POST routes for app control: the agent, hub window, reports, memory, self-improvement, power and settings, voice, history wipe, shutdown and backups.
+"""POST routes for app control: the agent, hub window, reports, memory, power and settings, voice, history wipe, shutdown and backups.
 
 Moved out of myrecall.make_handler. `env` holds the handler's state (cfg, embedder, utilities…) and `app` reads
 myrecall's module globals when used, so tests that patch myrecall still reach this code.
@@ -94,30 +94,6 @@ def post(h, c, u, body, env, app):
             return h._json({"ok": True})
         it = capymem.add(str(body.get("text", "")), "note", "you")
         return h._json({"ok": bool(it), "item": it and {"id": it["id"], "text": it["text"]}})
-    if u.path == "/api/sim/feedback":
-        import sim
-        result = sim.feedback(str(body.get("trace", "")), bool(body.get("good")),
-                              str(body.get("note") or ""), env.cfg, app.sim_ctx(env.cfg, env.embedder))
-        return h._json(result, 423 if result.get("locked") else 200)
-    if u.path == "/api/sim/feedback/remove":
-        import sim
-        trace_id = body.get("trace")
-        if not isinstance(trace_id, str) or not re.fullmatch(r"[a-f0-9]{12}", trace_id):
-            return h._json({"error": "invalid trace ID"}, 400)
-        sim.prune_traces(env.cfg["retention_days"], remove_id=trace_id)
-        return h._json({"ok": True})
-    if u.path == "/api/sim/run":
-        import sim
-        if sim.STATE["running"]:
-            return h._json({"error": "a round is already running"}, 409)
-        threading.Thread(target=sim.run_round, args=(env.cfg, app.sim_ctx(env.cfg, env.embedder)), name="sim-round", daemon=True).start()
-        return h._json({"started": True})
-    if u.path == "/api/sim/revert":
-        import sim
-        return h._json(sim.revert())
-    if u.path in ("/api/sim/approve", "/api/sim/reject"):
-        import sim
-        return h._json(sim.approve() if u.path.endswith("approve") else sim.reject(str(body.get("note") or "")))
     if u.path == "/api/web/clear":
         import shutil
         import websearch
@@ -172,10 +148,13 @@ def post(h, c, u, body, env, app):
     if u.path == "/api/history/delete_all":
         if body.get("confirm") != "DELETE":
             return h._json({"error": "type DELETE to confirm"}, 400)
+        import shutil
         import recentlydeleted
         with closing(app.db()) as history:
             deleted = app.delete_frames(history, "1=1")
             recentlydeleted.empty(history, app.FRAMES, "moment")
+            (app.DATA / "promises.dat").unlink(missing_ok=True)  # lines an older version noticed on screen (feature removed)
+            shutil.rmtree(app.DATA / "sim", ignore_errors=True)  # questions an older version logged (feature removed)
             return h._json({"deleted": deleted})
     if u.path == "/api/shutdown":  # clean stop (used by the tray): helpers are terminated in main()
         env.stop.set()

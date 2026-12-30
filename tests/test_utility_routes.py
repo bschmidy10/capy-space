@@ -34,7 +34,6 @@ class Boundaries(unittest.TestCase):
         stack.enter_context(patch.object(mr.LOCK, "locked", side_effect=lambda cfg: self.locked))
         stack.enter_context(patch.object(shieldclient, "ACCESS", shieldclient.ClientAccess()))
         self.chat = stack.enter_context(patch.object(trustedlocal, "chat", return_value="synthetic local answer"))
-        self.picker = stack.enter_context(patch.object(mr, "pick_path", return_value="sample.txt"))
         server = ThreadingHTTPServer(("127.0.0.1", 0), mr.make_handler({}, None, None, "local-test", threading.Event()))
         thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
         thread.start()
@@ -80,7 +79,7 @@ class Boundaries(unittest.TestCase):
         return {"Authorization": "Bearer " + result["key"]}
 
     def test_session_and_csrf_gate_every_utility(self):
-        for action in ("send/status", "find/status", "shield/client-key", "shield/image-preview"):
+        for action in ("find/status", "shield/client-key", "shield/image-preview"):
             path = "/api/utilities/" + action
             self.assertEqual(self.request(path, {})[0], 403)
             self.assertEqual(self.request(path, {}, {"X-MyRecall-Token": "local-test"})[0], 403)
@@ -90,9 +89,8 @@ class Boundaries(unittest.TestCase):
 
     def test_open_idle_panel_does_not_starve_background_work(self):
         import foreground
-        for action in ("send/status", "find/status"):
-            with foreground.http_request("POST", f"/api/utilities/{action}"):
-                self.assertFalse(foreground.snapshot()["active"])
+        with foreground.http_request("POST", "/api/utilities/find/status"):
+            self.assertFalse(foreground.snapshot()["active"])
         with foreground.http_request("POST", "/api/utilities/find/search"):
             self.assertTrue(foreground.snapshot()["active"])
 
@@ -108,11 +106,6 @@ class Boundaries(unittest.TestCase):
                 self.assertEqual(ctx["search_files"](query)[0]["preview"], "fixture.txt")
                 self.assertEqual(run.call_args.args[:2], ("search", {"query": query, "limit": 12}))
                 capyfind.compile_query(query, "name")
-
-    def test_picker_never_sends_and_refuses_parameters(self):
-        self.assertEqual(self.request("/api/utilities/send/pick-file", {}, self.auth), (200, {"path": "sample.txt"}))
-        self.assertEqual(self.request("/api/utilities/send/pick-file", {"send": True}, self.auth)[0], 400)
-        self.picker.assert_called_once_with("send-file")
 
     def test_client_key_is_separate_and_replacement_revokes_old_key(self):
         url = "/shield/v1/models"
@@ -153,10 +146,9 @@ class Boundaries(unittest.TestCase):
         self.assertNotIn("late sensitive answer", str(result))
 
     def test_wrong_content_type_and_unknown_actions(self):
-        self.assertEqual(self.request("/api/utilities/send/pick-file", {},
+        self.assertEqual(self.request("/api/utilities/find/status", {},
                                      dict(self.auth, **{"Content-Type": "text/plain"}))[0], 415)
         self.assertEqual(self.request("/api/utilities/unknown/do", {}, self.auth)[0], 404)
-        self.picker.assert_not_called()
 
 
 class TrustedEngine(unittest.TestCase):
@@ -189,7 +181,6 @@ class TrustedEngine(unittest.TestCase):
             stack.enter_context(patch.object(mr, "npu_power_mode", return_value="burst"))
             stack.enter_context(patch.object(llmbackend, "choose", return_value="llamacpp"))
             stack.enter_context(patch.object(llmbackend, "command", return_value=([str(exe)], {})))
-            stack.enter_context(patch.object(llmbackend, "launch_files", return_value={}))
             popen = stack.enter_context(patch.object(mr.subprocess, "Popen", side_effect=launch))
             workers = [threading.Thread(target=request) for _ in range(2)]
             for worker in workers:

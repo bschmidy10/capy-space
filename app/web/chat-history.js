@@ -205,7 +205,6 @@ function mountChatHistory(home, revision, signal) {
         .finally(()=>window.removeEventListener("capy-window-context-revoked", revoke));
       if (grant.signal.aborted || !alive() || hub.chat.some(m => m.pending)) return;
       if (hub.temporary) $("#chatTemporary")?.click();
-      hub.branches.forEach(branch => branch.forEach(stopLive));
       hub.branches = [];
       discardChatFrom(0);
       hub.chat.push(...chat.messages.map(m => ({...m, question: m.role === "user" ? m.content : undefined, privateContext:true})));

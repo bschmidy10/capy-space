@@ -35,9 +35,7 @@ class PublicEvidenceTests(unittest.TestCase):
         stack.callback(web.STORE.c.close)
         stack.callback(web.POOL.shutdown)
         self.web = web
-        stack.enter_context(patch.object(web, "spec", return_value={}))
         stack.enter_context(patch.object(web.shieldpolicy, "enabled", return_value=False))
-        stack.enter_context(patch.object(web, "find_teams", return_value=[]))
         stack.enter_context(patch.object(web._S, "get", side_effect=AssertionError("unmocked request")))
 
     def office(self, claims, search=None):
@@ -86,19 +84,7 @@ class PublicEvidenceTests(unittest.TestCase):
         with patch.object(w, "lookup", side_effect=AssertionError("unbound lookup")):
             self.assertEqual(w.grounded_lookup(req, {})["outcome"], "ambiguous_identity")
 
-    def test_overall_record_on_exact_final_is_not_postgame_evidence(self):
-        w = self.web
-        team = {"id":"1", "name":"Harbor Kites", "league":"nba"}
-        game = {"id":"5", "league":"nba", "date":"2021-05-15T20:00:00Z", "state":"post", "completed":True,
-                "away":{"id":"1","score":"88","winner":True,"record":"30-12"},
-                "home":{"id":"9","score":"77","winner":False}}
-        req = w.GroundedRequest("Their record after that game?", time="after_event", prior={"team":team,"event":game})
-        with patch.object(w, "scoreboard", return_value=[game]):
-            self.assertEqual(w._record_answer(req).get("reason"), "absent_evidence")
-            game["away"]["postgame_record"] = "8-4"
-            self.assertIn("8-4", w._record_answer(req)["answer"])
-
-    def test_non_sports_historical_record_routes_by_subject(self):
+    def test_historical_record_routes_by_subject(self):
         w = self.web
         q = "What was the record temperature in Harbor City yesterday?"
         with patch.object(w, "weather", return_value={"need":"No historical observation in fixture."}) as forecast:

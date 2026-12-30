@@ -32,14 +32,7 @@ def unlock_name():
 
 
 def local_answer(question, cfg, *, temporary=False):
-    answer = about(question, cfg, temporary=temporary) or everyday(question) or calculation(question)
-    if answer or not isinstance(question, str):
-        return answer
-    import dining
-    lookup = dining.request(question)
-    if lookup and temporary:
-        return "Temporary chat can’t look up restaurant listings. Use a regular chat to search, or share options to compare here."
-    return dining.clarify() if lookup and not lookup["city"] else ""
+    return about(question, cfg, temporary=temporary) or everyday(question) or calculation(question)
 
 
 def everyday(question, now=None):
@@ -166,7 +159,7 @@ def about(question, cfg, *, temporary=False):
                     "or options to compare. I won't pull in saved memories or search the web in this chat.")
         return ("I'm Capy. I can help you make a decision, write a reply or pick up a task on your "
                 + platform_name() + ". Try “Turn this into a short client update” "
-                "with Add current window, or “What did I promise?” to review follow-ups.\n\n"
+                "with Add current window, or “What did I work on today?” to pick up where you left off.\n\n"
                 "For a desktop task, use Do it for me. I'll show you each proposed change for approval.")
     if re.fullmatch(r"(?:can you (?:see|read|look at) my screen(?: right now)?|are you (?:watching|looking at) my screen)", q):
         if temporary:

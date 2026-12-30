@@ -671,11 +671,6 @@ class App:
                     self.root.after(450, self.trigger)
                 elif kind == "hub":
                     threading.Thread(target=hubwin.toggle_hub, args=(self.cfg,), daemon=True).start()
-                elif kind == "toggle-active-mode":
-                    threading.Thread(target=self.toggle_active_mode, daemon=True).start()
-                elif kind == "mode-feedback":
-                    self._pill(v)
-                    self._pill_hide(1500)
                 elif kind == "minibar":
                     if self.minibar.w is not None and self.minibar.w.winfo_viewable():
                         self.minibar.hide()  # same shortcut again closes it
@@ -741,20 +736,6 @@ class App:
     def _pill_hide(self, delay=0):
         if getattr(self, "pill", None) is not None:
             self._pill_timer = self.root.after(delay, self.pill.withdraw)
-
-    def toggle_active_mode(self):
-        try:
-            result = self._api("/api/active-overlay/toggle-mode", {})
-            if result["enabled"] and hubwin.is_hub_foreground():
-                hubwin.hide_hub()
-            message = "Active Overlay on" if result["enabled"] else "Active Overlay off"
-        except urllib.error.HTTPError as exc:
-            message = "Unlock Capy Space to switch modes" if exc.code == 423 else "Couldn’t switch overlay mode"
-            log.warning("Active Overlay shortcut: HTTP %s", exc.code)
-        except (OSError, ValueError, KeyError) as exc:
-            message = "Couldn’t switch overlay mode"
-            log.warning("Active Overlay shortcut: %s", exc)
-        self.q.put(("mode-feedback", message))
 
     # ---- "Take meeting notes?" when a call app starts using the microphone
     def call_prompt(self, app_name: str):

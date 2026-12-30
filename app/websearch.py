@@ -1,17 +1,17 @@
-"""Capy Space Web: a tiny local search service for live answers (scores, news, weather, markets, facts, the web).
+"""Capy Space Web: a tiny local search service for live answers (news, weather, markets, facts, the web).
 
-* Fan-out, in parallel, to sources made for apps: ESPN (scores, schedules), Open-Meteo (weather), Google News RSS
+* Fan-out, in parallel, to sources made for apps: Open-Meteo (weather), Google News RSS
   (headlines), Yahoo Finance / CoinGecko / Frankfurter (markets), Wikipedia (facts) - and Bing's results page for
   everything else. Result pages are fetched here and boiled down to their main text, then only the passages that
   match the question go to the model (Gemma reads ~1,300 tokens/s on the NPU, so less text = a faster first word).
 * Everything fetched is kept locally: a memory cache for live data (seconds to minutes) and data\\web.db (SQLite,
-  full-text indexed) for pages, team lists and places, so repeats and related questions don't wait on the network.
-  Followed teams and news topics are refreshed in the background, so "did the Lakers win?" is answered from disk.
-* Privacy: only what's needed leaves the PC - scores fetch league-wide feeds (your team never leaves), weather sends a
+  full-text indexed) for pages and places, so repeats and related questions don't wait on the network.
+  Followed news topics are refreshed in the background, so their headlines are answered from disk.
+* Privacy: only what's needed leaves the PC - weather sends a
   city, markets a ticker, news a topic, web search the question. Never history, files, screen or chat. A question
   that contains anything that looks like a secret (card number, key, password...) is never sent anywhere.
 
-This file holds the local store, fetch and the privacy guard. The sources and routing are in websports, webweather,
+This file holds the local store, fetch and the privacy guard. The sources and routing are in webweather,
 webfacts, webpages and webroute, which run as parts of this module: callers and tests still use and patch
 websearch.<name> for everything (see moduleparts).
 """
@@ -135,30 +135,6 @@ class Store:
 STORE = Store()
 
 
-def spec() -> dict:
-    """The tunable harness (intents, answer modes, prompt rules, cache times, budgets, routes) - improved by SIM (sim.py)."""
-    try:
-        import sim
-        return sim.harness()
-    except Exception:
-        log.exception("harness spec")
-        return {}
-
-
-def _ttl(key: str, default: float) -> float:
-    try:
-        return float((spec().get("ttl") or {}).get(key, default))
-    except (TypeError, ValueError):
-        return default
-
-
-def _budget(key: str, default: float) -> float:
-    try:
-        return float((spec().get("budget") or {}).get(key, default))
-    except (TypeError, ValueError):
-        return default
-
-
 def fetch(url: str, params: dict | None = None, ttl: float = 0, as_json: bool = True, headers: dict | None = None,
           timeout: float = 4.0, disk: bool = False):
     if publicweb.active():
@@ -218,4 +194,4 @@ def _when(iso: str) -> str:
 
 # --------------------------------------------------------------------------- the rest of websearch, one file per source
 
-moduleparts.load(__name__, ("websports", "webweather", "webfacts", "webpages", "webroute"))
+moduleparts.load(__name__, ("webweather", "webfacts", "webpages", "webroute"))

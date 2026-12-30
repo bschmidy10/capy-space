@@ -140,15 +140,14 @@ final class HotkeySpecTests: XCTestCase {
         XCTAssertEqual(OverlayCommand("show prefs\n"), OverlayCommand(verb: .show, view: "prefs"))
         XCTAssertEqual(OverlayCommand("toggle clipboard"), OverlayCommand(verb: .toggle, view: "clipboard"))
         XCTAssertEqual(OverlayCommand("captions")?.verb, .captions)
-        XCTAssertEqual(OverlayCommand("promise-found")?.verb, .promiseFound)
-        XCTAssertNil(OverlayCommand("promise-found Send the deck"))
+        XCTAssertNil(OverlayCommand("promise-found"))  // removed with promise tracking
+        XCTAssertNil(OverlayCommand("recap-ready Send the deck"))
         XCTAssertEqual(OverlayCommand("recap-ready")?.verb, .recapReady)
         XCTAssertEqual(OverlayCommand("alert-ready")?.verb, .alertReady)
         XCTAssertEqual(OverlayCommand("show alerts")?.view, "alerts")
         XCTAssertEqual(OverlayCommand("show recap")?.view, "recap")
         XCTAssertNil(OverlayCommand("captions home"))
-        XCTAssertEqual(OverlayCommand("companion")?.verb, .companion)
-        XCTAssertNil(OverlayCommand("companion home"))
+        XCTAssertNil(OverlayCommand("companion"))  // removed with the cursor companion
         XCTAssertEqual(OverlayCommand("dock"), OverlayCommand(verb: .dock))
         XCTAssertNil(OverlayCommand("dock home"))
         XCTAssertEqual(OverlayCommand("dropshelf"), OverlayCommand(verb: .dropShelf))

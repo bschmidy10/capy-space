@@ -196,23 +196,10 @@ class HubControlSocket(unittest.TestCase):
         self.assertEqual(1, popen.call_count)
         self.assertIn(hubmac.BUNDLE_ID, popen.call_args[0][0])
 
-    def test_active_overlay_toggles_the_companion(self):
-        posted = []
-        with patch.object(hubmac, "SOCKET", self.path), \
-                patch.object(hubmac, "_post_to_hub", lambda cfg, path, body: posted.append((path, body))):
-            hubmac.toggle_hub({"hub_style": "active"})
-            hubmac.toggle_hub({"hub_style": "active"}, "files")  # other views still open the hub
-            hubmac.companion_command({}, "prompt")
-        self.assertEqual([("/api/active-overlay/open", {"command": "toggle"}),
-                          ("/api/active-overlay/open", {"command": "prompt"})], posted)
-        self.assertEqual(["toggle files\n"], self.got)
-
-    def test_active_overlay_falls_back_to_settings(self):
-        def refuse(cfg, path, body):
-            raise OSError("Active Overlay is off")
-        with patch.object(hubmac, "SOCKET", self.path), patch.object(hubmac, "_post_to_hub", refuse):
-            hubmac.toggle_hub({"hub_style": "active"})
-        self.assertEqual(["show prefs\n"], self.got)
+    def test_a_saved_companion_mode_opens_the_hub(self):
+        with patch.object(hubmac, "SOCKET", self.path):
+            hubmac.toggle_hub({"hub_style": "active"})  # removed with the cursor companion
+        self.assertEqual(["toggle\n"], self.got)
 
 
 class Exclusions(unittest.TestCase):
@@ -479,7 +466,7 @@ class OpenAndReveal(unittest.TestCase):
             self.assertIn('ofType: ["mrbak"]', run.call_args.args[0][-1])
             run.return_value = subprocess.CompletedProcess([], 1, "", "File picker unavailable.")
             with self.assertRaisesRegex(ValueError, "could not open"):
-                myrecall.pick_path("send-file")
+                myrecall.pick_path("folder")
 
 
 class KeyFile(unittest.TestCase):
@@ -703,31 +690,14 @@ class MacSettings(unittest.TestCase):
         with patch.object(myrecall, "total_ram", return_value=36 * 2**30), patch.object(myrecall.sys, "platform", "win32"):
             self.assertFalse(myrecall.deep_ram_ok())
 
-    def test_no_active_overlay_on_linux(self):
+    def test_a_saved_companion_mode_becomes_the_full_screen_hub(self):
         import myrecall
-        if sys.platform in ("win32", "darwin"):
-            self.skipTest("Windows and macOS offer it")
         self.assertNotIn("active", myrecall.PREF_CHOICES["hub_style"])
-        result, status = myrecall.active_overlay_request("toggle-mode", {}, {}, None, threading.Event(), None)
-        self.assertEqual(409, status)
-
-
-    def test_active_overlay_asks_through_the_mac_context(self):
-        import activecontext_mac
-        import myrecall
-        cfg = {"hub_style": "active", "screen_aware": True}
-        body = {"question": "What is this?", "x": 1, "y": 2, "hwnd": 3, "pid": 4}
-        captured = {"target": {}, "verify": lambda: None}
-        with patch.object(myrecall, "ACTIVE_OVERLAY_OS", True), patch.object(myrecall, "IS_WINDOWS", False), \
-                patch.object(myrecall.COMPANION, "state", return_value={"helper_pid": 77}), \
-                patch.object(activecontext_mac, "capture", return_value=captured) as capture, \
-                patch.object(activecontext_mac, "question_messages", return_value=[]), \
-                patch.object(myrecall.trustedlocal, "chat", return_value="A send button."):
-            result, status = myrecall.active_overlay_request("ask", dict(body), cfg, None, threading.Event(), lambda: b"g")
-        self.assertEqual((200, {"answer": "A send button."}), (status, result))
-        self.assertEqual({"x": 1, "y": 2, "hwnd": 3, "pid": 4}, capture.call_args[0][1])
-        self.assertEqual(77, capture.call_args[1]["helper_pid"])
-        self.assertTrue(capture.call_args[1]["want_image"])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "config.json"
+            path.write_text('{"hub_style": "active"}', encoding="utf-8")
+            with patch.object(myrecall, "CONFIG_PATH", path):
+                self.assertEqual("overlay", myrecall.load_config()["hub_style"])
 
     def test_mini_bar_settings_route_on_windows_and_mac(self):
         import myrecall
@@ -1026,14 +996,13 @@ import briefing
 import capymem
 import powermodes
 import settings_agent
-import sim
 import websearch
 
 root = Path(os.environ["MYRECALL_ROOT"])
 assert capymem.PATH == root / "data/capy_memory.dat"
 assert briefing.STATE == root / "data/nudges.json"
 assert powermodes.STATE == root / "data/power_modes.json"
-assert settings_agent.ROOT == sim.ROOT == websearch.ROOT == root
+assert settings_agent.ROOT == websearch.ROOT == root
 """
             result = subprocess.run([sys.executable, "-B", "-c", probe], cwd=APP, env=env,
                                     capture_output=True, text=True, timeout=30)
@@ -1062,53 +1031,6 @@ assert settings_agent.ROOT == sim.ROOT == websearch.ROOT == root
         with patch.object(store, "_read", lambda: None), patch.object(store, "_app_key_exists", lambda: True):
             with self.assertRaises(OSError):
                 store.get_or_create()
-
-    @unittest.skipUnless(sys.platform == "darwin", "macOS bundled TLS runtime")
-    def test_capy_send_exchanges_data_with_pinned_certificates(self):
-        from concurrent.futures import ThreadPoolExecutor
-        import hashlib
-        import ssl
-        import capysend_tls
-
-        with tempfile.TemporaryDirectory() as work, ThreadPoolExecutor(max_workers=1) as pool:
-            folder = Path(work)
-            server_pem, server_pin, _ = capysend_tls.identity(folder / "server")
-            _, client_pin, client_context = capysend_tls.identity(folder / "client")
-            self.assertEqual(capysend_tls.identity(folder / "client")[1], client_pin)
-            server = capysend_tls.ServerTLS(server_pem)
-
-            def exchange(sock):
-                with sock:
-                    stream = server.accept(sock, threading.Event())
-                    with stream.makefile("rb") as reader:
-                        payload = reader.read(4)
-                        stream.sendall(b"pong")
-                    return stream.pin, payload
-
-            receiver, sender = socket.socketpair()
-            peer = pool.submit(exchange, receiver)
-            with sender:
-                sender.settimeout(3)
-                with client_context.wrap_socket(sender, server_hostname="localhost") as client:
-                    self.assertEqual(hashlib.sha256(client.getpeercert(binary_form=True)).hexdigest(), server_pin)
-                    self.assertIn(client.version(), ("TLSv1.2", "TLSv1.3"))
-                    client.sendall(b"ping")
-                    with client.makefile("rb") as reader:
-                        self.assertEqual(reader.read(4), b"pong")
-            self.assertEqual(peer.result(timeout=3), (client_pin, b"ping"))
-
-            # The receiving end must still reject peers without a client certificate.
-            receiver, sender = socket.socketpair()
-            peer = pool.submit(exchange, receiver)
-            anonymous = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-            anonymous.check_hostname = False
-            anonymous.verify_mode = ssl.CERT_NONE
-            with sender, self.assertRaises(ssl.SSLError):
-                sender.settimeout(3)
-                with anonymous.wrap_socket(sender, server_hostname="localhost") as client:
-                    client.recv(1)
-            with self.assertRaises(ConnectionError):
-                peer.result(timeout=3)
 
 
 class LaunchCodes(unittest.TestCase):

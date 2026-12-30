@@ -5,7 +5,7 @@ import os
 import subprocess
 import unittest
 
-import test_capyplugins_ui as browser_fixture
+import browser_fixture
 
 SCRIPT = r"""
 const {chromium} = require('playwright'), assert = require('node:assert/strict');
@@ -30,9 +30,7 @@ const peopleList = [{name:'Dana Lee', email:'dana@acme.com', meetings:6, last:no
 const dana = {name:'Dana Lee', email:'dana@acme.com', last:now-D,
   meetings:[{id:'b'.repeat(12), title:'Launch go/no-go', started:now-D, duration:1800, summary:'Agreed to ship Feb 3 if QA signs off.'},
             {id:'c'.repeat(12), title:'1:1 with Dana', started:now-8*D, duration:1500, summary:'Talked through hiring.'}],
-  promises:[{id:'d'.repeat(12), task:'Send Dana the revised deck', due:'', due_label:'due Friday', status:'new', source:{label:'Slack'}},
-            {id:'e'.repeat(12), task:'Book the launch room', due:'', due_label:'', status:'done', source:{label:'Launch go/no-go'}}],
-  their_promises:[{task:'Send the QA sign-off', due:'Thursday', meeting:'b'.repeat(12), meeting_title:'Launch go/no-go', started:now-D}],
+  actions:[{task:'Send the QA sign-off', due:'Thursday', meeting:'b'.repeat(12), meeting_title:'Launch go/no-go', started:now-D}],
   messages:[{id:5, ts:now-D, app:'Slack', title:'#launch', snippet:'[[Dana Lee]]: can you send the revised deck before Friday?'},
             {id:6, ts:now-3*D, app:'Gmail', title:'Re: Launch plan', snippet:'From [[Dana Lee]] — looks good, one comment on pricing'}],
   messages_available:true};
@@ -46,8 +44,6 @@ function recapFor(day) {
                {app:'Google Chrome', raw_app:'Google Chrome', title:'Q1 launch plan – Google Docs', minutes:44, first:now-6*H},
                {app:'Slack', raw_app:'Slack', title:'#launch', minutes:23, first:now-5*H}],
     meetings:[{id:'b'.repeat(12), title:'Launch go/no-go', started:now-4*H, duration:1800, summary:'Agreed to ship Feb 3 if QA signs off.', actions:3}],
-    promises_made:[{id:'d'.repeat(12), task:'Send Dana the revised deck', due_label:'due Friday', status:'new', source:{label:'Slack'}}],
-    promises_due:[{id:'f'.repeat(12), task:'Review the pricing page', due_label:'overdue', status:'new', source:{label:'Mail'}}],
     headline:'', evening:{enabled:false, time:'18:00'}};
 }
 (async () => {
@@ -143,12 +139,9 @@ function recapFor(day) {
       assert.equal(asked.at(-1), 'Dana Lee');
       assert.equal(await get('#personTitle').textContent(), 'Dana Lee');
       assert.equal(await get('[data-meeting]').count(), 3);
-      assert.match(await get('#ps-their').textContent(), /Dana promised/);
+      assert.match(await get('#ps-their').textContent(), /Their action items/);
       assert.equal(await get('.org-snippet mark').count(), 2);
       await shot('person');
-      await get('[data-done]').click();
-      await page.waitForFunction(()=>!document.querySelector('[data-done]'));
-      assert.deepEqual(posts.at(-1), [`/api/promises/${'d'.repeat(12)}/done`, {}]);
 
       // Day in review, from the tool list; the previous day, and the evening switch.
       await page.evaluate(()=>openShellDestination('recap'));
@@ -185,7 +178,7 @@ function recapFor(day) {
 
 class OrganizeUI(unittest.TestCase):
     def test_projects_people_and_day_in_review(self):
-        runtime = browser_fixture.PluginsBrowserTests
+        runtime = browser_fixture.BrowserFixture
         runtime.setUpClass()
         config = dict(runtime.config, web=str(browser_fixture.WEB), shots=os.getenv("CAPY_ORGANIZE_SHOTS"))
         result = subprocess.run([runtime.node, "-e", SCRIPT], input=json.dumps(config), text=True,

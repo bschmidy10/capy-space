@@ -20,6 +20,7 @@ import math  # noqa: F401  (the route modules use these through myrecall)
 import os
 import re
 import secrets
+import shutil
 import socket
 import stat
 import sqlite3
@@ -48,14 +49,12 @@ import capyutilities  # noqa: F401 - controlroutes reads app.capyutilities
 import clipprivacy
 import clipstore
 import recentlydeleted
-from activemode import COMPANION
-from activeoverlay import windows_appearance  # noqa: F401 - getroutes reads app.windows_appearance
+from glasswin import windows_appearance  # noqa: F401 - getroutes reads app.windows_appearance
 import moment  # noqa: F401 - routes and qualification read app.moment
 import history as historydb
 from historyrules import app_history_rules, history_rule_for, rule_site
 import foreground
 import meetings
-import promises
 import questionscope
 import workspaces
 from filesearch import (FILEVEC, QUESTION_WORDS, STOPWORDS, FileVectors, file_context, files_db,  # noqa: F401
@@ -95,9 +94,8 @@ STARTUP_FINGERPRINT = source_fingerprint(Path(__file__).resolve().parent)
 # remain comparable. A hash here describes the file at startup, not a loaded DLL.
 def native_fingerprint(directory):
     names = ("capy_pixels.dll", "capy_runtime.dll", "capy_storage.dll", "capy_platform.dll",
-             "capy_model.dll", "capy_shield.dll", "capy_clipboard.dll", "capy_send.dll",
-             "capy_find.dll", "capy_session.dll", "capy-find.exe", "capy_vision.dll", "capy-faces.exe",
-             "capy_history.dll", "capy-speech.exe", "capy-session-broker.exe", "capy-hub.exe")
+             "capy_model.dll", "capy_shield.dll", "capy_clipboard.dll", "capy_find.dll",
+             "capy_session.dll", "capy-find.exe", "capy_vision.dll", "capy-faces.exe", "capy_history.dll", "capy-speech.exe", "capy-session-broker.exe", "capy-hub.exe")
     hashes = {}
     for name in names:
         try:
@@ -112,8 +110,8 @@ def native_fingerprint(directory):
 
 STARTUP_NATIVE_FILES = native_fingerprint(bin_dir(ROOT))
 # Only execution settings are fingerprinted. Personal preferences and credentials stay outside the release record.
-POLICY_KEYS = ("llm_model", "llm_spec", "sim_auto", "sim_mode", "sim_proposer", "grounding_profiles",
-               "grounding_ambiguity_profiles", "lock_with_hello", "lock_minutes", "web_auto")
+POLICY_KEYS = ("llm_model", "llm_spec", "grounding_profiles",
+               "lock_with_hello", "lock_minutes", "web_auto")
 
 
 def policy_fingerprint(cfg):
@@ -163,21 +161,15 @@ DEFAULT_CONFIG = {
     "meetings_calendar": True,            # name meeting notes after the calendar event on at the time, list its attendees
     "dnd": False,                         # Do not disturb: no Capy Space prompts or notifications
     "theme": "auto",                      # "auto" (follow Windows light/dark), "dark" or "light"
-    "hub_style": "overlay",               # full-screen glass, active cursor companion, or classic window
+    "hub_style": "overlay",               # full-screen glass or classic window
     "density": "comfortable",             # "comfortable" or "compact" rows, toolbars and margins
     "text_size": "standard",              # answer text: "standard", "large" or "larger"
     "shield_web": False,                 # Separate public-only search permission while Shield is on.
     "web_auto": True,                     # go online by itself for live questions (scores, news, weather, markets...)
     "web_home_city": "",                  # weather when no city is named
     "web_units": "us",                    # "us" (°F, mph) or "metric"
-    "web_teams": [],                      # followed teams: kept fresh in the background for instant answers
     "web_topics": [],                     # followed news topics
     "web_brave_key": "",                  # optional Brave Search API key (better general web results)
-    "sim_auto": True,                     # self-improvement rounds (SIM) by themselves: plugged in, idle, at most daily
-    "sim_proposer": "hybrid",             # who proposes harness fixes: "hybrid" (Gemma drafts on the NPU, Inkling reviews),
-                                          # "gemma" (fastest) or "inkling" (Inkling alone, slowest)
-    "grounding_ambiguity_profiles": [],     # experimental sports interpretation requires an exact observed runtime match
-    "sim_mode": "suggest",                   # "auto" keeps proven fixes; "suggest" waits for your approval
     "capy_memory": True,                  # Capy remembers what you tell it ("remember that…", "my team is…") - encrypted, on this PC
     "capy_learn": True,                   # …and notes durable things you mention in chats (always shown, with Undo)
     "briefing_auto": True,                # first time you open Capy Space in the morning: show the briefing
@@ -186,10 +178,6 @@ DEFAULT_CONFIG = {
     "recap_time": "18:00",                # …at this time, when you're at the computer
     "activity_quiet_hours": True,
     "nudges": True,                       # toasts: your team's game starting / final score, rain coming at home
-    "promises": True,                     # spot "I'll send the deck Friday" and offer it as a reminder (briefing, "what did I promise?")
-    "promises_meetings": True,            # …from your own lines and action items in meeting notes
-    "promises_screen": True,              # …from mail and chat windows in your screen history
-    "promises_notify": True,              # …with a notification when a new one turns up
     "engine_watch": True,                 # once a day: tell me when GenieX ships the faster NPU engine (ggml-hexagon 2.0)
     "screen_aware": True,                 # "what's this error?" -> Capy reads the window you were using (not private ones)
     "backup_folder": "",                  # where backups go (empty: Documents\MyRecall Backups)
@@ -288,6 +276,8 @@ def load_config() -> dict:
                 if not isinstance(value, list) or any(not isinstance(entry, str) for entry in value):
                     raise ValueError(f"Invalid privacy setting: {key}")
         cfg.update(saved)
+        if cfg.get("hub_style") == "active":  # the cursor companion, removed
+            cfg["hub_style"] = "overlay"
         if sys.platform == "darwin":
             _keep_legacy_mac_shortcuts(cfg, saved)
         if "clipboard_images" not in saved:
@@ -989,12 +979,6 @@ def capture_loop(cfg, state: State, stop: threading.Event):
                     if not privacy_session.permitted(state, epoch):
                         continue
                     save_frame(c, cfg, img, fg, text)
-                try:  # "I'll send the deck Friday" in a mail or chat window: offer it as a reminder (no model call)
-                    with privacy_session.gate:
-                        if privacy_session.permitted(state, epoch):
-                            promises.from_screen(cfg, text, fg)
-                except Exception as e:
-                    log.info("promises from screen: %s", e)
                 unchanged = 0
                 last_small, last_words, last_title = small, words, fg["title"]
                 state.last_capture = time.time()
@@ -1157,6 +1141,16 @@ def vacuum_if_bloated(c: sqlite3.Connection) -> bool:
     return True
 
 
+def expire_question_log(cfg) -> None:
+    """Self-improvement is gone, but data/sim may still hold questions an older version logged. They leave after
+    the same time as the rest of the history."""
+    folder = DATA / "sim"
+    if folder.is_dir():
+        newest = max((p.stat().st_mtime for p in folder.rglob("*") if p.is_file()), default=0)
+        if newest < time.time() - cfg["retention_days"] * 86400:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
 def retention_loop(cfg, stop: threading.Event):
     last_vacuum = 0.0
     with closing(db()) as c:
@@ -1166,6 +1160,7 @@ def retention_loop(cfg, stop: threading.Event):
                 if n:
                     log.info("retention: deleted %d frames", n)
                 clipstore.expire(c, time.time() - cfg["retention_days"] * 86400)
+                expire_question_log(cfg)
                 recentlydeleted.expire(c, FRAMES)  # Recently deleted keeps items for 7 days
                 n = enforce_history_cap(c, cfg)
                 if n:
@@ -1354,10 +1349,8 @@ def _ensure_llm_locked(cfg) -> str | None:
             shieldlocal.model_file(cmd[cmd.index(flag) + 1])
     if not Path(cmd[0]).exists():
         return f"The local LLM at {cfg['llm_url']} is not running ({Path(cmd[0]).name} is not installed)."
-    files = llmbackend.launch_files(cmd)
     started = time.monotonic()
     _llm_proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)
-    _llm_proc.launch_files = files
     wait = 30 if llmbackend.choose(cfg) == "geniex" else 120  # llama.cpp loads the whole GGUF first
     for _ in range(wait):
         time.sleep(1)
@@ -1636,13 +1629,13 @@ def quiet(cfg) -> str | None:
 LOCK = HelloLock()
 # also behind the lock: anything that erases or rewrites your data, and the live meeting transcript
 LOCKED_EXTRA = re.compile(r"^/api/(privacy/(preview|forget|resume)|history/delete_all|delete|clips/clear|clips/\d+/delete|meetings/[0-9a-f]{12}/(delete|rename|renotes|segment|action)|"
-                          r"memory/(add|delete)|sim/(approve|reject|revert|feedback|feedback/remove|run)|meetings/live)$")
+                          r"memory/(add|delete)|meetings/live)$")
 # preferences that weaken privacy: changing them needs Capy Space unlocked (and turning the lock off needs Hello again)
 SENSITIVE_PREFS = ("lock_with_hello", "lock_minutes", "exclude_processes", "exclude_title_keywords", "exclude_sites", "app_history_rules",
                    "exclude_private", "redact_secrets", "retention_days", "web_brave_key", "screen_aware", "clipboard_history", "clipboard_media", "clipboard_images", "clipboard_skip_types", "hub_style", "fileindex", "files_roots", "screenshot_search")
 MASK = "••••••••"
 LOCKED_PATHS = re.compile(r"^/(api/(timeline|today|history/(apps|sites|week)|search|frame/\d+(?:/question)?|ask|files|files/passages|files/answer|files/thumb/\d+|screenshots|screenshots/thumb/\d+|screenshots/open|"
-                          r"backup/create|backup/restore|backup/schedule|files/similar|clips|clips/(manager|clear)|clips/\d+/(action|delete|copy|copy-result|manage-pin|copy-ocr|pin|image)|life/sources|life/answer|rewind|agent/start|recipes(?:/(?:save|run|rename|delete))?|recently-deleted(?:/(?:restore|delete|empty))?|sim/status|memory|memory/clear|"
+                          r"backup/create|backup/restore|backup/schedule|files/similar|clips|clips/(manager|clear)|clips/\d+/(action|delete|copy|copy-result|manage-pin|copy-ocr|pin|image)|life/sources|life/answer|rewind|agent/start|recipes(?:/(?:save|run|rename|delete))?|recently-deleted(?:/(?:restore|delete|empty))?|memory|memory/clear|"
                           r"meetings(/[0-9a-f]{12}(\.md|/ask)?)?)|img/\d+(_t)?)$")
 
 
@@ -1663,7 +1656,6 @@ def pick_path(mode: str) -> str | None:
     if sys.platform == "darwin":
         dialogs = {
             "folder": 'chooseFolder({withPrompt: "Where should Capy Space save backups?"})',
-            "send-file": 'chooseFile({withPrompt: "Choose a file for Capy Send"})',
             "file": 'chooseFile({withPrompt: "Choose a Capy Space backup", ofType: ["mrbak"]})',
         }
         script = "const app = Application.currentApplication(); app.includeStandardAdditions = true; "
@@ -1684,10 +1676,6 @@ def pick_path(mode: str) -> str | None:
         dlg = ("$d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = 'Where should Capy Space save backups?'; "
                "$d.UseDescriptionForTitle = $true")
         val = "$d.SelectedPath"
-    elif mode == "send-file":
-        dlg = ("$d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = 'Choose a file for Capy Send'; "
-               "$d.Filter = 'All files (*.*)|*.*'; $d.CheckFileExists = $true")
-        val = "$d.FileName"
     else:
         dlg = ("$d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = 'Choose a Capy Space backup'; "
                "$d.Filter = 'Capy Space backup (*.mrbak)|*.mrbak'; $d.InitialDirectory = [Environment]::GetFolderPath('MyDocuments') + '\\MyRecall Backups'")
@@ -1758,8 +1746,8 @@ def quick_route(q: str, previous=None, allow_web=True) -> str:
     weather = websearch.historical_weather_route(q)
     if weather:
         return "web" if weather == "weather" else "recall"
-    if (websearch._REFERRED_RECORD.match(q) or (previous and websearch.public_followup(q)) or
-            (websearch.SPORTY.search(s) and not websearch.PERSONAL_RE.search(s) and re.search(r"\b(game|score|record|win|won)\b", s))):
+    if ((previous and websearch.public_followup(q)) or
+            (not websearch.PERSONAL_RE.search(s) and re.search(r"\b(game|score|record|win|won)\b", s))):
         return "web"
     general_news = re.search(r"\bnews\b", s) and not re.search(r"\b(i|my|we|our|screen)\b", s)
     if not general_news and questionscope.looks_back(s) and re.search(r"\b(what was|what did i|when did i|did i see|i saw|earlier today|yesterday|last week|on my screen|remind me what)\b", s):
@@ -1768,7 +1756,7 @@ def quick_route(q: str, previous=None, allow_web=True) -> str:
         import websearch
         if shieldpolicy.enabled():
             return "web" if websearch.live_public_kind(q) or publicweb.public_kind(q, websearch) else "chat"
-        if allow_web and websearch.classify(q):  # scores, weather, news, markets, anything live: answered from the web
+        if allow_web and websearch.classify(q):  # weather, news, markets, anything live: answered from the web
             return "web"
     except Exception:
         log.exception("web route")
@@ -1980,7 +1968,7 @@ def life_sources(c, embedder: Embedder, q: str) -> list[dict]:
         if r:
             out.append({"type": "screen", "id": r["id"], "ts": r["ts"], "label": f"{r['app']} · {r['title']}"[:90],
                         "app": (r["app"] or "")[:60], "text": (r["text"] or "")[:900]})
-    for p in files_passages(embedder, q, k=3):
+    for p in files_passages(embedder, q):
         out.append({"type": "file", "id": p["file_id"], "ts": p["mtime"], "page": p.get("page"), "kind": p.get("kind"),
                     "label": p["name"] + (f", page {p['page']}" if p.get("page") else ""), "text": p["text"][:900]})
     for m in [m for m in meetings.search(q, limit=2) if m.get("status") == "done" and m.get("score", 0) > 1]:
@@ -2010,7 +1998,7 @@ def ai_search(embedder: Embedder, tool: str, args: dict, grant_id, grant) -> lis
                      "text": (r["text"] or "")[:900]} for r in (evidence.get(h["id"]) for h in hits) if r]
         if tool == "search_files":
             return [{"name": p["name"], "page": p.get("page"), "modified": _local_time(p.get("mtime")),
-                     "text": p["text"][:1200]} for p in files_passages(embedder, q, k=max(limit, 3))[:limit]]
+                     "text": p["text"][:1200]} for p in files_passages(embedder, q, k=max(limit, 8))[:limit]]
         if tool == "search_meetings":
             out = []
             for m in meetings.search(q, limit=limit * 2):
@@ -2140,10 +2128,7 @@ def ensure_deep() -> str | None:
         cmd = _llmbackend.deep_command(DEEP_DIR, DEEP_PORT, _CFG, total_ram())
         shieldlocal.engine(cmd[0], DEEP_PORT)
         logf = open(DATA / "deepthink.log", "ab")
-        import llmbackend
-        files = llmbackend.launch_files(cmd)
         _deep["proc"] = subprocess.Popen(cmd, stdout=logf, stderr=subprocess.STDOUT, creationflags=0x08000000 | 0x00004000)
-        _deep["proc"].launch_files = files
         for _ in range(240):
             time.sleep(1)
             if _deep["proc"].poll() is not None:
@@ -2280,7 +2265,7 @@ WAKE = WakeWord()
 _agent_start_lock = threading.Lock()
 
 
-def start_agent(task, cfg, embedder, careful=False, *, overrides=None, recipe=None):
+def start_agent(task, cfg, embedder, careful=False, *, recipe=None):
     if not (IS_WINDOWS or sys.platform == "darwin"):  # Windows: UI Automation; Mac: Accessibility (agent_mac.py)
         raise ValueError("\"Do it for me\" is only available on Windows and macOS for now.")
     import agent
@@ -2292,12 +2277,8 @@ def start_agent(task, cfg, embedder, careful=False, *, overrides=None, recipe=No
 
     with _agent_start_lock:
         if agent.CURRENT and agent.CURRENT.state in ("thinking", "waiting", "acting"):
-            if overrides is not None:
-                return None
             agent.CURRENT.stop()
         context = agent_ctx(cfg, embedder, careful=careful)
-        if overrides is not None:
-            context.update(overrides)
         if recipe:  # a saved recipe guides the planner; each change still waits for Approve
             import recipes
             context["recipe"] = recipes.guide(recipe)
@@ -2386,25 +2367,10 @@ def decision_endpoint(cfg, attempt, deep):
             "attribution": llmbackend.runtime_profile(proc, url)}
 
 
-def local_decider(cfg, deep, *, experimental=False):
+def local_decider(cfg, deep):
     import llmbackend
-    allowed = cfg.get("grounding_ambiguity_profiles") or []
-    if experimental and not allowed:
-        return None  # default to clarification without probing or loading a model
-
-    def endpoint_for(attempt):
-        endpoint = decision_endpoint(cfg, attempt, deep)
-        if not experimental or not endpoint:
-            return endpoint
-        identity = endpoint["attribution"]
-        fields = ("model", "artifact", "quantization", "backend", "device")
-        if all(identity.get(k) and identity[k] != "unknown" for k in fields) and any(
-                isinstance(profile, dict) and all(profile.get(k) == identity[k] for k in fields) for profile in allowed):
-            return endpoint
-        return None
-
     def decide(q, choices, work):
-        return llmbackend.bounded_choice(q, choices, endpoint_for, work,
+        return llmbackend.bounded_choice(q, choices, lambda attempt: decision_endpoint(cfg, attempt, deep), work,
                                          cfg.get("grounding_profiles"))
     return decide
 
@@ -2416,7 +2382,7 @@ def public_answer(cfg, q, previous=None, deep=False, force=False):
     req = websearch.resolve_request(q, previous)
     research = bool(websearch.RESEARCH_RE.search(q)) or (deep and force)
     try:
-        info = websearch.grounded_lookup(req, cfg, explicit=force, deep=research, decide=local_decider(cfg, deep, experimental=True))
+        info = websearch.grounded_lookup(req, cfg, explicit=force, deep=research)
     except websearch.PrivacyError as e:
         info = {"kind": "web", "need": str(e), "outcome": "privacy_refusal", "ms": 0, "work": []}
     if info:
@@ -2585,17 +2551,7 @@ def files_answer_prompt(q: str, passages: list[dict], budget_chars: int = 15000)
             "matter (at most about 150 words, unless the user asks for a full list). If excerpts disagree or are from "
             "different versions or dates, prefer the newest and say so briefly. If the excerpts don't contain the answer, "
             "say plainly that you couldn't find it in their files, in one sentence. "
-            f"Today is {datetime.now():%A %B %d, %Y}.\n" + _learned_rules("files") + "\n" + "\n\n".join(parts))
-
-
-def _learned_rules(kind: str) -> str:
-    """Rules SIM learned for a part of the harness (data\\sim\\harness.json)."""
-    try:
-        import sim
-        rules = [r for r in (sim.harness().get("prompt_rules") or {}).get(kind, []) if isinstance(r, str)]
-    except Exception:
-        return ""
-    return "".join(f"- {r}\n" for r in rules[:12])
+            f"Today is {datetime.now():%A %B %d, %Y}.\n" + "\n" + "\n\n".join(parts))
 
 
 # --------------------------------------------------------------------------- hub: helpers, triggers, chat
@@ -2772,12 +2728,9 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "meetings_detect_browsers": (bool, None, None), "meetings_speakers": (bool, None, None), "meetings_calendar": (bool, None, None), "dnd": (bool, None, None), "theme": (str, None, None), "hub_style": (str, None, None),
     "density": (str, None, None), "text_size": (str, None, None),
     "shield_web": (bool, None, None), "web_auto": (bool, None, None), "web_home_city": (str, None, None), "web_units": (str, None, None),
-    "web_teams": (list, None, None), "web_topics": (list, None, None), "web_brave_key": (str, None, None),
-    "sim_auto": (bool, None, None), "sim_proposer": (str, None, None), "sim_mode": (str, None, None),
+    "web_topics": (list, None, None), "web_brave_key": (str, None, None),
     "capy_memory": (bool, None, None), "capy_learn": (bool, None, None),
     "briefing_auto": (bool, None, None), "briefing_time": (str, None, None), "recap_evening": (bool, None, None), "recap_time": (str, None, None), "nudges": (bool, None, None), "engine_watch": (bool, None, None),
-    "promises": (bool, None, None), "promises_meetings": (bool, None, None), "promises_screen": (bool, None, None),
-    "promises_notify": (bool, None, None),
     "screen_aware": (bool, None, None),
     "activity_quiet_hours": (bool, None, None),
     "backup_folder": (str, None, None), "model_updates": (bool, None, None), "clipboard_history": (bool, None, None),
@@ -2789,10 +2742,7 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
 PREF_CHOICES = {"capy_personality": ("partner", "companion", "operator"),
                 "low_power": ("auto", "on", "off"), "meetings_detect": ("ask", "auto", "off"), "captions_source": ("system", "mic"), "theme": ("auto", "dark", "light"),
                 "density": ("comfortable", "compact"), "text_size": ("standard", "large", "larger"),
-                "hub_style": ("overlay", "active", "window"), "web_units": ("us", "metric"), "sim_proposer": ("hybrid", "gemma", "inkling"),
-                "sim_mode": ("auto", "suggest")}
-if not (IS_WINDOWS or sys.platform == "darwin"):  # the companion is pythonw.exe on Windows, the menu-bar app on a Mac
-    PREF_CHOICES["hub_style"] = ("overlay", "window")
+                "hub_style": ("overlay", "window"), "web_units": ("us", "metric")}
 
 
 def get_prefs(cfg: dict) -> dict:
@@ -2803,7 +2753,6 @@ def get_prefs(cfg: dict) -> dict:
         out["web_brave_key"] = MASK  # never handed back to the page
     out["files_roots_effective"] = fileindex.configured_roots(cfg)
     out["config_recovery_required"] = cfg.get("config_recovery_required", False)
-    out["hub_styles"] = list(PREF_CHOICES["hub_style"])  # what this OS offers (no Active Overlay on Linux)
     out["auth_method"] = LOCK._unlocker().name
     out["platform"] = capyplatform.current().name
     out["voice_pack_available"] = tts.available()
@@ -2876,22 +2825,9 @@ def _apply_prefs(cfg, body):
         if v != cfg.get(k):
             changed[k] = v
     if changed:
-        updates = dict(changed)
-        entering_active = changed.get("hub_style") == "active"
-        if entering_active:
-            previous = cfg.get("hub_style", "overlay")
-            updates["hub_previous_style"] = "window" if previous == "window" else "overlay"
-            COMPANION.open(ROOT)
-        try:
-            _persist_prefs(cfg, updates)
-        except Exception:
-            if entering_active:
-                COMPANION.close()
-            raise
+        _persist_prefs(cfg, dict(changed))
         if {"lock_minutes", "lock_with_hello"} & changed.keys():
             LOCK.lock()
-        if "hub_style" in changed and not entering_active:
-            COMPANION.close()
         if "llm_smart" in changed:
             reload_chat_model()
         for name in ("clicktodo", "livecaptions", "fileindex"):
@@ -3354,10 +3290,8 @@ def briefing_ctx(cfg) -> dict:
         if not cfg.get("capy_memory", True):
             return []
         return [{"id": i["id"], "text": i["text"]} for i in capymem.load()["items"] if i["text"].startswith("Reminder:")][:6]
-    def open_promises():
-        return promises.for_briefing() if cfg.get("promises", True) else []
     return {"unlocked": lambda: not LOCK.locked(cfg), "day_summary": lambda: day_summary(cfg), "reminders": reminders,
-            "promises": open_promises, "promise_target": promises.target_name, "recap_headline": lambda: recap_headline(cfg),
+            "recap_headline": lambda: recap_headline(cfg),
             "llm": lambda p: llm_once(cfg, p), "name": lambda: capymem.profile().get("name") if cfg.get("capy_memory", True) else ""}
 
 
@@ -3368,8 +3302,7 @@ def recap_headline(cfg) -> str | None:
     if grant is None:
         return None
     with historydb.grant(lambda: LOCK.grant_id(cfg), expected=grant), closing(db()) as c:
-        return recap.build(c, None, historydb=historydb, meeting_list=meetings.all_meetings(),
-                           promise_items=promises.load()["items"])["headline"]
+        return recap.build(c, None, historydb=historydb, meeting_list=meetings.all_meetings())["headline"]
 
 
 def memory_block(cfg, q: str) -> str:
@@ -3390,7 +3323,6 @@ def memory_command(cfg, q: str) -> dict | None:
     if not cfg.get("capy_memory", True):
         return None
     import capymem
-    import websearch
     c = capymem.command(q)
     if not c:
         return None
@@ -3403,34 +3335,17 @@ def memory_command(cfg, q: str) -> dict | None:
                 ([f"Teams: {', '.join(p['teams'])}"] if p.get("teams") else []) + [i["text"].rstrip(".") for i in items[:15]]
         if not lines:
             return {"reply": "I don't remember anything about you yet. Tell me things like “remember that I prefer metric units” "
-                             "or “my team is the Lakers”, and I'll keep them here on this " + ("Mac." if sys.platform == "darwin" else "PC.")}
+                             "or “I live in Denver”, and I'll keep them here on this " + ("Mac." if sys.platform == "darwin" else "PC.")}
         return {"reply": "Here's what I remember (you can change it in Preferences → Capy's memory):\n" + "\n".join(f"- {x}" for x in lines),
                 "private_context": True}
     if c["action"] == "forget":
         gone = capymem.forget_matching(c["what"])
-        said = c["what"].lower()
-        teams = [t for t in (cfg.get("web_teams") or []) if t.lower().split()[-1] not in said]  # "forget my team is the Lakers"
-        if teams != (cfg.get("web_teams") or []):
-            set_prefs(cfg, {"web_teams": teams})
-            gone = gone or [f"you follow {t}" for t in (cfg.get("web_teams") or []) if t not in teams]
         return {"reply": ("Done - I've forgotten: " + "; ".join(g.rstrip(".") for g in gone) + ".") if gone else
                 "I couldn't find a memory about that. Say “what do you remember about me?” to see what I have.", "forgot": gone}
     text, extra, kind = c["text"], [], "note"
     if c.get("teams"):
-        found = []
-        for t in c["teams"]:
-            try:
-                cands = websearch.find_teams(f"{t} game")
-                if cands:
-                    found.append(websearch._closest(cands[0], None)["name"])
-            except Exception:
-                pass
-        if found:
-            p = capymem.profile()
-            capymem.set_profile(teams=list(dict.fromkeys((p.get("teams") or []) + found)))
-            set_prefs(cfg, {"web_teams": list(dict.fromkeys((cfg.get("web_teams") or []) + found))})
-            text, kind = f"Follows {', '.join(found)}", "profile"
-            extra.append("I'll keep their scores fresh, so “how did my team do?” is instant")
+        capymem.set_profile(teams=list(dict.fromkeys((capymem.profile().get("teams") or []) + c["teams"])))
+        kind = "profile"
     if c.get("city"):
         capymem.set_profile(city=c["city"])
         set_prefs(cfg, {"web_home_city": c["city"]})
@@ -3450,82 +3365,6 @@ def memory_command(cfg, q: str) -> dict | None:
     reply = (f"Nice to meet you, {c['name']}! I'll remember that." if c.get("name") else "Got it - I'll remember that.") + \
         (" " + "; ".join(extra) + "." if extra else "")
     return {"reply": reply, "saved": {"id": it["id"], "text": it["text"]}}
-
-
-def sim_ctx(cfg, embedder=None) -> dict:
-    """What a SIM round needs. Policy = Gemma on the NPU (fixed). Proposer: Gemma drafts on the NPU, Inkling reviews
-    (hybrid), or either alone. Plus a short-answer judge, the agent planner and Ask-my-files hooks."""
-    import llmbackend
-    import powermodes
-    def power_profile():
-        status = power.status()
-        return {"supply": "AC" if status.get("ac") else "battery", "saver": status.get("saver"),
-                "mode": powermodes.effective_mode(powermodes.load())}
-
-    runtime = llmbackend.runtime_profile(_llm_proc, cfg["llm_url"])
-    runtime.update(llmbackend.sim_identity(_llm_proc))
-    runtime["backend"] = runtime.get("backend") or "unknown"
-    runtime["model"] = runtime.get("model") or "unknown"
-    runtime["power"] = power_profile()
-    runtime["grounding_profiles"] = cfg.get("grounding_profiles", {})
-    runtime["grounding_ambiguity_profiles"] = cfg.get("grounding_ambiguity_profiles", [])
-    def observe(work, reviewing=False):
-        if work:
-            target = runtime.setdefault("reviewer", {}) if reviewing else runtime
-            target.update({k: work[k] for k in ("model", "artifact", "quantization", "backend", "device", "context", "settings") if k in work})
-            target.update(llmbackend.sim_identity(_deep["proc"] if reviewing else _llm_proc))
-            target["backend"] = target.get("backend") or "unknown"
-            target["model"] = target.get("model") or "unknown"
-            target["power"] = power_profile()
-
-    def collect(system, messages, max_tokens, limit=6000):
-        out: list[str] = []
-        observe(stream_chat(cfg, messages, out.append, system=system, limit=limit, max_tokens=max_tokens))
-        return "".join(out).replace("⁣", "")
-
-    def policy(system, question):
-        return collect(system, [{"role": "user", "content": question}], 260, 4000)
-
-    def draft(system, prompt):  # Gemma: fast, on the NPU
-        return collect(system, [{"role": "user", "content": prompt}], 1800, 80000)
-
-    def review(system, prompt):  # Inkling: slower, reasons first (CPU). Hybrid only needs a review -> lighter reasoning
-        out: list[str] = []
-        observe(stream_deep([{"role": "user", "content": prompt}], out.append, system, 80000,
-                            effort="low" if cfg.get("sim_proposer", "hybrid") == "hybrid" else "medium"), reviewing=True)
-        return "".join(out)
-
-    def judge(prompt):
-        return collect("Answer exactly in the requested format, briefly.", [{"role": "user", "content": prompt}], 160, 8000)
-
-    def agent_think(system, messages):
-        return collect(system, messages, 300, 6000)
-
-    def files_answer(q):
-        ps = files_passages(embedder, q) if embedder and not LOCK.locked(cfg) else []
-        if not ps:
-            return "I couldn't find that in your indexed files.", []
-        answer = file_answer(cfg, q, ps)["answer"]
-        return answer, [p["name"] for p in ps]
-
-    def files_sample(n):
-        if LOCK.locked(cfg) or not (DATA / "files.db").exists():
-            return []
-        fc = files_db()
-        try:
-            rows = fc.execute("SELECT f.name, c.text FROM chunks c JOIN files f ON f.id = c.file_id WHERE c.idx >= 0 AND "
-                              "(c.space IS NULL OR c.space != 'image') AND length(c.text) > 400 ORDER BY random() LIMIT ?", (n,)).fetchall()
-            return [(r["name"], r["text"]) for r in rows]
-        finally:
-            fc.close()
-    want = cfg.get("sim_proposer", "hybrid")
-    has_deep = deep_available()
-    mode = want if (want == "gemma" or has_deep) else "gemma"
-    return {"llm": policy, "draft": draft, "review": review if has_deep else None, "mode": mode, "judge": judge,
-            "agent_think": agent_think, "files_answer": files_answer if embedder else None,
-            "files_sample": files_sample if embedder else None, "locked": lambda: LOCK.locked(cfg),
-            "sim_profile": runtime, "power_profile": runtime["power"],
-            "policy": runtime.get("model") or "unknown", "proposer": mode}
 
 
 def llm_once(cfg, prompt: str) -> str:
@@ -3611,121 +3450,6 @@ def _port_open(port: int) -> bool:
 # --------------------------------------------------------------------------- web server
 
 
-ACTIVE_OVERLAY_OS = IS_WINDOWS or sys.platform == "darwin"
-
-
-def active_context_module():
-    """Point-bound window context: UI Automation on Windows, the Accessibility API on a Mac."""
-    if IS_WINDOWS:
-        import activecontext
-        return activecontext
-    import activecontext_mac
-    return activecontext_mac
-
-
-def active_overlay_request(action, body, cfg, embedder, stop, grant_id):
-    if not ACTIVE_OVERLAY_OS:
-        return {"error": "The Active Overlay is only available on Windows and macOS."}, 409
-    if action == "toggle-mode":
-        if body:
-            raise ValueError("Mode switch takes no arguments")
-        with _PREF_LOCK:
-            if stop.is_set():
-                return {"error": "Capy Space is stopping."}, 409
-            if LOCK.locked(cfg):
-                return {"locked": True, "error": "Unlock Capy Space to switch modes."}, 423
-            style = "active"
-            if cfg.get("hub_style") == "active":
-                style = "window" if cfg.get("hub_previous_style") == "window" else "overlay"
-            _apply_prefs(cfg, {"hub_style": style})
-            return {"enabled": style == "active", "hub_style": style}, 200
-    with _PREF_LOCK:
-        if cfg.get("hub_style") != "active" or stop.is_set():
-            return {"error": "Active Overlay is off."}, 409
-        if action == "register":
-            COMPANION.register(body.get("instance"), body.get("pid"))
-            return {"ok": True}, 200
-        if action == "open":
-            command = body.get("command", "prompt")
-            if command not in ("prompt", "toggle"):
-                raise ValueError("Invalid command")
-            COMPANION.open(ROOT, command)
-            return {"ok": True}, 200
-    if action == "hub":
-        import hubwin
-        view = body.get("view", "home")
-        if view not in ("home", "prefs", "agent"):
-            raise ValueError("Invalid view")
-        if view != "home" and IS_WINDOWS and not hubwin.OVERLAY_EXE.exists():
-            HUB_INBOX.append({"nav": view, "t": time.time()})
-        threading.Thread(target=hubwin.show_hub, args=(cfg, view), daemon=True).start()
-        return {"ok": True}, 200
-    if action not in ("ask", "act"):
-        return {"error": "Unknown companion action."}, 404
-    if not cfg.get("screen_aware", True):
-        return {"error": "Screen awareness is off in Settings."}, 403
-    if action == "act" and shieldpolicy.enabled():
-        return {"error": "Shield is on. You can ask about this window. Desktop changes are blocked."}, 403
-    question = body.get("question")
-    if (not isinstance(question, str) or not question.strip() or len(question) > 2000
-            or set(body) != {"question", "x", "y", "hwnd", "pid"}):
-        raise ValueError("Invalid question or target")
-    question = question.strip()
-    target = {k: body[k] for k in ("x", "y", "hwnd", "pid")}
-    bounds = {"x": (-2**31, 2**31-1), "y": (-2**31, 2**31-1),
-              "hwnd": (1, 2**63-1), "pid": (1, 2**32-1)}
-    if any(type(v) is not int or not bounds[k][0] <= v <= bounds[k][1] for k, v in target.items()):
-        raise ValueError("Invalid point or window")
-    grant = grant_id()
-    if not grant:
-        return {"error": "Unlock Capy Space to use screen context."}, 423
-    helper_pid = COMPANION.state()["helper_pid"]
-    if not helper_pid:
-        return {"error": "The companion session has ended."}, 409
-
-    def available():
-        return (not stop.is_set() and cfg.get("hub_style") == "active" and cfg.get("screen_aware", True)
-                and COMPANION.state()["helper_pid"] == helper_pid and grant_id() == grant)
-
-    activecontext = active_context_module()
-    policy = {"excluded": excluded, "locked": lambda: not available(), "helper_pid": helper_pid,
-              "grant_id": grant_id}
-    try:
-        captured = activecontext.capture(cfg, target, **policy, want_image=(action == "ask"))
-    except activecontext.BrowserUnavailable as error:
-        return {"error": str(error)}, 403
-    binding = captured["target"]
-
-    def verified():
-        if not available():
-            return False
-        try:
-            captured["verify"]()
-        except (PermissionError, LookupError):
-            return False
-        return True
-
-    def local_model(messages, limit):
-        if not verified():
-            raise PermissionError("The pointed window changed.")
-        reply = trustedlocal.chat(cfg, ROOT, ensure_llm, lambda: _llm_proc, verified, messages, limit)
-        if not verified():
-            raise PermissionError("The pointed window changed.")
-        return reply
-
-    if action == "ask":
-        return {"answer": local_model(activecontext.question_messages(question, captured), 400)}, 200
-    overrides = {"active_mode": "act", "active_context": captured, "active_target": binding,
-                 "locked": lambda: not available(), "memory": lambda _q: "",
-                 "active_think": lambda system, turns: local_model([{"role": "system", "content": system}, *turns], 420)}
-    if not verified():
-        raise PermissionError("Point at the window again.")
-    run = start_agent(question, cfg, embedder, overrides=overrides)
-    if run is None:
-        return {"error": "Finish or stop the current agent task first."}, 409
-    return agent_status(cfg, run), 200
-
-
 def agent_status(cfg, run):
     status = run.public() if run else {"state": "idle", "steps": []}
     if LOCK.locked(cfg):
@@ -3768,7 +3492,7 @@ def utility_context(cfg, embedder, stop=None):
         return [p["name"] for p in people.directory(meetings.all_meetings())]
 
     return {"cfg": cfg, "data": DATA, "unlocked": unlocked, "grant_id": grant_id, "semantic": semantic, "known_names": known_names,
-            "local_llm": local_llm, "ocr_lines": ocr_lines, "pick_file": lambda: pick_path("send-file")}
+            "local_llm": local_llm, "ocr_lines": ocr_lines}
 
 
 class _GlobalsView:
@@ -3930,9 +3654,6 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     return self._json({"error": "Unlock Capy before previewing files."}, 423)
                 except (attachments.Rejected, OSError, ValueError):
                     return self._json({"error": "This file is unavailable for Quick Look."}, 404)
-            if u.path == "/api/active-overlay/status":
-                return self._json({**COMPANION.state(), "enabled": cfg.get("hub_style") == "active",
-                                   "screen_aware": cfg.get("screen_aware", True), "locked": LOCK.locked(cfg)})
             if u.path == "/api/lock/status":
                 return self._json({"locked": LOCK.locked(cfg)})
             if u.path == foreground.ACTIVITY_PATH:
@@ -4058,7 +3779,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
             if self.headers.get("X-MyRecall") != "1":
                 return self._deny_post(403, b"Missing header", "text/plain")  # CSRF guard
             if (LOCKED_PATHS.match(u.path) or LOCKED_EXTRA.match(u.path) or u.path in ("/api/attachments/ask", "/api/files/answer", "/api/open-source-link", "/api/clips/skip-next")
-                    or u.path.startswith("/api/utilities/") or u.path in ("/api/active-overlay/ask", "/api/active-overlay/act")) and LOCK.locked(cfg):
+                    or u.path.startswith("/api/utilities/")) and LOCK.locked(cfg):
                 return self._deny_post(423, b'{"locked":true,"error":"Capy Space is locked"}', "application/json")
             if u.path.startswith("/api/snippets/"):
                 return self._snippets("POST", u)
@@ -4281,13 +4002,6 @@ def main():
         threading.Thread(target=WAKE.run, args=(cfg, stop, on_wake, grant), name="wakeword", daemon=True).start()
     import websearch
     threading.Thread(target=websearch.keep_fresh, args=(lambda: cfg, stop), name="web-fresh", daemon=True).start()
-    try:  # SIM's background rounds are an extra: a missing or broken sim.py must not stop Capy Space from starting
-        import sim
-    except Exception:
-        log.exception("SIM is unavailable; Capy Space runs without self-improvement rounds")
-    else:
-        threading.Thread(target=sim.auto_loop, args=(lambda: cfg, lambda: sim_ctx(cfg, embedder), idle_seconds, lambda: power.status()["ac"], stop),
-                         name="sim-auto", daemon=True).start()
     websearch.EMBED = lambda texts: embedder.embed(texts)  # meaning-based ranking of web passages (local nomic embedder)
     websearch.PREFS = lambda: cfg                          # "my team", "at home" -> your followed teams / home city
     import capymem
@@ -4322,11 +4036,6 @@ def main():
                 restart_llm_for_power(cfg)
             except Exception as e:
                 log.info("power modes: %s", e)
-    if ACTIVE_OVERLAY_OS and cfg.get("hub_style") == "active":
-        try:
-            COMPANION.open(ROOT)
-        except OSError:
-            log.exception("Active Overlay could not start")
     if IS_WINDOWS:  # power plans (powercfg) and the overlay host are Windows-only for now
         threading.Thread(target=power_loop, name="power-modes", daemon=True).start()
         import hubwin
@@ -4374,14 +4083,12 @@ def main():
         pass
     finally:
         stop.set()
-        COMPANION.close()
-        for module_name in ("capysend", "capyfind"):
-            shutdown = getattr(sys.modules.get(module_name), "stop", None)
-            if shutdown:
-                try:
-                    shutdown()
-                except Exception:
-                    log.warning("Could not close %s cleanly", module_name)
+        shutdown = getattr(sys.modules.get("capyfind"), "stop", None)
+        if shutdown:
+            try:
+                shutdown()
+            except Exception:
+                log.warning("Could not close capyfind cleanly")
         try:
             meetings.REC.shutdown()  # saves the transcript so far; notes are written at the next start
         except Exception:

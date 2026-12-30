@@ -1,6 +1,6 @@
 """Windows implementation of the platform layer (capyplatform.py).
 
-This is the code that used to live inline in myrecall.py, capymem.py and sim.py, moved here unchanged in behaviour:
+This is the code that used to live inline in myrecall.py and capymem.py, moved here unchanged in behaviour:
 DPAPI keeps its flags and entropy so existing data stays readable, OCR prefers capy_vision.dll, and unlock uses the
 same hello.ps1 / hello_session broker as before.
 """

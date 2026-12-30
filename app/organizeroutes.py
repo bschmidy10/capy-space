@@ -1,6 +1,6 @@
 """Routes for Projects, People pages and Day in review (projects.py, people.py, recap.py).
 
-All three read your private data (saved chats, files, screen history, clips, meetings, promises), so they answer only
+All three read your private data (saved chats, files, screen history, clips, meetings), so they answer only
 while Capy Space is unlocked, and screen history is read inside a History grant like the rest of the app.
 """
 from datetime import date, datetime
@@ -12,7 +12,6 @@ import time
 import history as historydb
 import people
 import projects
-import promises
 import recap
 
 NOT_HANDLED = object()
@@ -154,7 +153,7 @@ def get(h, u, qs, env, app):
                     except Exception:
                         app.log.info("person messages unavailable")
                         return None
-                result = people.profile(name, _meetings(app), promises.load()["items"], messages)
+                result = people.profile(name, _meetings(app), messages)
             return h._json(result)
         if u.path == "/api/recap":
             try:
@@ -162,8 +161,7 @@ def get(h, u, qs, env, app):
             except ValueError:
                 return h._json({"error": "Choose a valid day."}, 400)
             with historydb.grant(env.utilities["grant_id"]), app.closing(app.db()) as c:
-                result = recap.build(c, day, historydb=historydb, meeting_list=_meetings(app),
-                                     promise_items=promises.load()["items"])
+                result = recap.build(c, day, historydb=historydb, meeting_list=_meetings(app))
             result["evening"] = {"enabled": bool(env.cfg.get("recap_evening")),
                                  "time": env.cfg.get("recap_time") or recap.DEFAULT_TIME}
             return h._json(result)

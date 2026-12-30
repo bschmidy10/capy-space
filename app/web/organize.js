@@ -1,7 +1,7 @@
 "use strict";
 // Projects, People and Day in review (app/projects.py, app/people.py, app/recap.py; routes in organizeroutes.py).
 // Projects group saved chats, files, screenshots, clips and meetings, and answer questions from only what's in them.
-// People pages gather the meetings, promises and messages that involve one person. Day in review recaps one day.
+// People pages gather the meetings, action items and messages that involve one person. Day in review recaps one day.
 
 const ORG = {projectRequest: 0};
 const PROJECT_KINDS = {
@@ -349,7 +349,7 @@ function showPeople() {
   setNav("people");
   main.innerHTML = `<section class="hub organize people" aria-labelledby="peopleTitle">
     <div class="org-head"><h1 id="peopleTitle" tabindex="-1">${TH("People")}</h1></div>
-    <p class="muted org-lede">${TH("Everyone from your meeting notes. Open someone to see your meetings with them, what you promised each other and messages that mention them.")}</p>
+    <p class="muted org-lede">${TH("Everyone from your meeting notes. Open someone to see your meetings with them, their action items and messages that mention them.")}</p>
     <form class="org-new" id="peopleFind"><label class="sr-only" for="peopleQuery">${TH("Find a person")}</label>
       <input id="peopleQuery" type="search" class="hkrec" maxlength="80" placeholder="${TH("Find or look up a person…")}" autocomplete="off">
       <button class="btn" type="submit">${TH("Look up")}</button></form>
@@ -395,7 +395,7 @@ function filterPeople(q) {
   const none = $("#peopleNone");
   if (none) {
     none.hidden = shown > 0 || !words.length;
-    none.textContent = T("No one by that name in your meetings. Press Look up to search your promises and messages for “{name}”.", {name: q.trim()});
+    none.textContent = T("No one by that name in your meetings. Press Look up to search your messages for “{name}”.", {name: q.trim()});
   }
 }
 
@@ -414,21 +414,13 @@ async function showPerson(name) {
   catch (error) { return orgFailed(box, error, () => showPerson(name)); }
   if (!box.isConnected) return;
   $("#personMeta").textContent = [p.email, p.last ? T("Last met {date}", {date: orgWhen(p.last)}) : ""].filter(Boolean).join(" · ");
-  const open = p.promises.filter(x => x.status !== "done"), done = p.promises.filter(x => x.status === "done");
-  const promiseRow = x => `<li class="org-row${x.status === "done" ? " done" : ""}"><span class="org-row-main static">
-      <span class="org-row-title">${esc(x.task)}</span>
-      <span class="muted">${esc([x.due_label, x.source?.label, x.status === "done" ? T("Done") : ""].filter(Boolean).join(" · "))}</span></span>
-      ${x.status === "done" ? "" : `<button type="button" class="btn sm" data-done="${esc(x.id)}">${TH("Mark done")}</button>`}</li>`;
   const sections = [];
   sections.push(`<section class="org-group" aria-labelledby="ps-meet"><h2 id="ps-meet">${icon("meetings")}${TH("Meetings")}</h2>
     ${p.meetings.length ? `<ul class="org-rows">${p.meetings.map(m => `<li class="org-row"><button type="button" class="org-row-main" data-meeting="${esc(m.id)}">
       <span class="org-row-title">${esc(m.title)}</span><span class="muted">${esc(fmtMeet(m.started))}${m.summary ? " · " + esc(m.summary.slice(0, 140)) : ""}</span></button></li>`).join("")}</ul>`
       : `<p class="muted">${TH("No meeting notes with them yet.")}</p>`}</section>`);
-  sections.push(`<section class="org-group" aria-labelledby="ps-prom"><h2 id="ps-prom">${icon("snippets")}${TH("You promised")}</h2>
-    ${open.length || done.length ? `<ul class="org-rows">${[...open, ...done].map(promiseRow).join("")}</ul>`
-      : `<p class="muted">${TH("Nothing you promised involves them.")}</p>`}</section>`);
-  sections.push(`<section class="org-group" aria-labelledby="ps-their"><h2 id="ps-their">${icon("agent")}${esc(T("{name} promised", {name: name.split(" ")[0]}))}</h2>
-    ${p.their_promises.length ? `<ul class="org-rows">${p.their_promises.map(a => `<li class="org-row"><button type="button" class="org-row-main" data-meeting="${esc(a.meeting)}">
+  sections.push(`<section class="org-group" aria-labelledby="ps-their"><h2 id="ps-their">${icon("agent")}${TH("Their action items")}</h2>
+    ${p.actions.length ? `<ul class="org-rows">${p.actions.map(a => `<li class="org-row"><button type="button" class="org-row-main" data-meeting="${esc(a.meeting)}">
       <span class="org-row-title">${esc(a.task)}</span><span class="muted">${esc([a.due, a.meeting_title].filter(Boolean).join(" · "))}</span></button></li>`).join("")}</ul>`
       : `<p class="muted">${TH("No action items for them in your meeting notes.")}</p>`}</section>`);
   sections.push(`<section class="org-group" aria-labelledby="ps-msg"><h2 id="ps-msg">${icon("talk")}${TH("Messages that mention them")}</h2>
@@ -440,11 +432,6 @@ async function showPerson(name) {
   box.innerHTML = sections.join("");
   box.querySelectorAll("[data-meeting]").forEach(b => b.onclick = () => showMeeting(b.dataset.meeting));
   box.querySelectorAll("[data-frame]").forEach(b => b.onclick = () => openViewer(Number(b.dataset.frame), Number(b.dataset.ts)));
-  box.querySelectorAll("[data-done]").forEach(b => b.onclick = async () => {
-    b.disabled = true;
-    try { await api(`/api/promises/${b.dataset.done}/done`, {}); b.closest("li").classList.add("done"); b.remove(); }
-    catch (error) { b.disabled = false; showActionError(b, error); }
-  });
 }
 
 // ---------------------------------------------------------------- Day in review
@@ -484,11 +471,9 @@ async function renderRecap() {
   const appRows = r.apps.map((a, n) => `<li><button type="button" class="ts-row" data-app="${n}" title="${esc(T("Show {name} in Screen history for this day", {name: a.name}))}">
     <span class="ts-name">${esc(a.name)}</span><span class="ts-meter" aria-hidden="true"><span style="width:${(a.minutes / top * 100).toFixed(1)}%"></span></span>
     <span class="ts-time">${esc(orgMinutes(a.minutes))}</span><span class="ts-share muted">${Math.round(a.minutes / Math.max(1, r.minutes) * 100)}%</span></button></li>`).join("");
-  const promiseList = items => `<ul class="org-rows">${items.map(x => `<li class="org-row"><span class="org-row-main static">
-    <span class="org-row-title">${esc(x.task)}</span><span class="muted">${esc([x.due_label, x.source?.label].filter(Boolean).join(" · "))}</span></span></li>`).join("")}</ul>`;
-  const quiet = !r.minutes && !r.meetings.length && !r.promises_made.length;
+  const quiet = !r.minutes && !r.meetings.length;
   body.innerHTML = `${quiet ? `<div class="empty org-empty"><p><b>${r.today ? TH("Nothing to recap yet today") : TH("Nothing recorded this day")}</b></p>
-      <p class="muted">${TH("Day in review is built from your screen history, meeting notes and promises on this computer.")}</p></div>` : `
+      <p class="muted">${TH("Day in review is built from your screen history and meeting notes on this computer.")}</p></div>` : `
     <div class="ts-total"><b>${esc(orgMinutes(r.minutes))}</b> <span>${TH("active on this computer")}</span>
       <p class="muted">${esc(span)}</p></div>
     <div class="recap-cols">
@@ -503,9 +488,6 @@ async function renderRecap() {
         ${r.meetings.length ? `<ul class="org-rows">${r.meetings.map(m => `<li class="org-row"><button type="button" class="org-row-main" data-meeting="${esc(m.id)}">
           <span class="org-row-title">${esc(m.title)}</span><span class="muted">${esc(fmtTime(m.started))}${m.summary ? " · " + esc(m.summary.slice(0, 160)) : ""}</span></button></li>`).join("")}</ul>`
           : `<p class="muted">${TH("No meeting notes this day.")}</p>`}</section>
-      <section class="org-group" aria-labelledby="rc-prom"><h2 id="rc-prom">${icon("snippets")}${TH("Promises you made")}</h2>
-        ${r.promises_made.length ? promiseList(r.promises_made) : `<p class="muted">${TH("No new promises.")}</p>`}
-        ${r.promises_due.length ? `<h3>${TH("Still due")}</h3>${promiseList(r.promises_due)}` : ""}</section>
     </div>`}
     <div class="recap-evening"><label class="recap-toggle"><input type="checkbox" id="recapEvening" ${r.evening.enabled ? "checked" : ""}>
       <span>${esc(T("Remind me with this recap at {time} on days I’m at the computer", {time: r.evening.time}))}</span></label>

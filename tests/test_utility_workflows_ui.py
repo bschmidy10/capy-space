@@ -1,10 +1,9 @@
 """Keyboard, reflow and recovery checks on the installed utility views, using in-memory responses."""
 import json
-from pathlib import Path
 import subprocess
 import unittest
 
-import test_capyplugins_ui as plugins_ui
+import browser_fixture
 
 
 DRIVER = r"""
@@ -24,7 +23,7 @@ async function exercise(browser) {
   await page.setContent('<html data-theme="dark"><body><main id="main" tabindex="-1"></main></body></html>');
   await page.addStyleTag({content:cfg.css});
   await page.addStyleTag({path:path.join(cfg.web,'liquid.css')});
-  for (const script of ['i18n','capyfind','capysend','capyplugins','shieldimage','capyshield'])
+  for (const script of ['i18n','capyfind','shieldimage','capyshield'])
     await page.addScriptTag({path:path.join(cfg.web,script + '.js')});
   await page.clock.install();
   await page.evaluate(() => {
@@ -33,10 +32,8 @@ async function exercise(browser) {
     window.setNav = () => { ++navRevision; };
     window.mountWorkspaceFilters = () => {};  // saved filters live in app.js, which this fixture doesn't load
     window.esc = s => String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-    window.openCapyUtility = id => { if (id !== 'capyplugins') throw Error(id); return showCapyPlugins(); };
     window.mountShieldClient = () => {};
-    window.f = {calls:[], unexpected:[], fail:'', hold:'', root:'C:\\Synthetic', long:'Q'.repeat(150),
-      peer:{key:'192.0.2.21:53317',alias:'Fixture receiver',fingerprint:'AA'.repeat(32)}};
+    window.f = {calls:[], unexpected:[], fail:'', hold:'', root:'C:\\Synthetic', long:'Q'.repeat(150)};
     window.capyToolRequest = async (tool, action, body = {}) => {
       const op = tool + '/' + action;
       f.calls.push({op, body:structuredClone(body)});
@@ -54,14 +51,6 @@ async function exercise(browser) {
         }
         case 'find/browse':
           return {path:body.path,parent:'',folders:body.path ? [] : [f.root]};
-        case 'send/status':
-          return {running:!!f.listening,address:'192.0.2.10',port:53317,fingerprint:'BB'.repeat(32),inbox:f.root,
-            interfaces:['192.0.2.10'],peers:[structuredClone(f.peer)],offer:structuredClone(f.offer ?? null)};
-        case 'send/preview':
-          return {selection:'fixture-only',peer:structuredClone(f.peer),size:1234};
-        case 'plugins/status':
-          return {local_plugins:[],
-            plugins:[{id:'plan',label:'Meeting',requests:[{id:'agenda',label:'Agenda',request:'Prepare an agenda.'}]}],providers:[]};
         case 'shield/status': return {protection:{enabled:true,healthy:true},providers:[{id:'fixture',label:'Fixture',
           credential_env:'FIXTURE_CREDENTIAL',model:'demo',models:[{id:'demo',images:false}]}],library:[{id:'agenda',label:'Agenda',request:'Prepare an agenda.'}]};
         case 'shield/preview': return {provider:'Fixture',model:'demo',endpoint:'https://fixture.invalid/'+f.long,
@@ -137,84 +126,6 @@ async function exercise(browser) {
   await key('#findQuery');
   assert.equal(await l('#findResults .mitem').count(),1);
 
-  const action = name => '[data-action="'+name+'"]';
-  await set('fail','send/status');
-  await page.evaluate(() => showCapySend());
-  assert.ok(await l(action('connect')).isDisabled());
-  assert.ok(await l(action('preview')).isDisabled());
-  await set('fail','');
-  await key(action('retry'));
-  await focused('#capy-send h1');
-  await l('[data-address]').fill('192.0.2.21');
-  await l('[data-peer-port]').fill('70000');
-  assert.ok(await l(action('connect')).isDisabled());
-  await l('[data-peer-port]').fill('53317');
-  assert.ok(await l(action('connect')).isEnabled());
-  const input = l('[data-path]');
-  const file = 'C:\\Synthetic\\'+'X'.repeat(100)+'.txt';
-  await input.fill(file);
-  await set('hold','send/preview');
-  await key(action('preview'));
-  await page.waitForFunction(() => typeof f.release === 'function');
-  await input.fill('C:\\Synthetic\\Other.txt');
-  await input.fill(file);
-  await page.evaluate(() => { f.release(); delete f.release; });
-  await page.waitForFunction(() => !document.querySelector('[data-action=preview]').disabled);
-  assert.ok(await l('[data-review]').isHidden());
-  await key(action('preview'));
-  await focused('[data-review] h3');
-  assert.ok(await l('[data-review] h3').evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineWidth === '2px'));
-  assert.equal(await l('[data-review] code').textContent(),'AA'.repeat(32));
-  await fit('Send reviewing a full fingerprint');
-  await key('[data-review] h3','Tab');
-  await focused(action('send'));
-  await key(action('send'),'Tab');
-  await focused(action('dismiss'));
-  await key(action('dismiss'));
-  await focused('[data-path]');
-  assert.ok(await l('[data-review]').isHidden());
-  await set('listening',true);
-  await page.evaluate(() => { f.offer={id:'offer-a',state:'pending',alias:'Fixture sender',address:'192.0.2.22',
-    fingerprint:'DD'.repeat(32),files:[{name:'<img src=x>.txt',size:512}]}; });
-  await key(action('preview'));
-  assert.match(await l('[data-offer]').innerText(),/<img src=x>\.txt/);
-  assert.equal(await l('[data-offer] img').count(),0);
-  await l(action('accept')).focus();
-  await page.clock.runFor(1810);
-  await focused(action('accept'));
-  await page.evaluate(() => { f.oldAccept = document.activeElement; f.offer.id='offer-b'; });
-  await page.clock.runFor(1810);
-  assert.equal(await page.evaluate(() => f.oldAccept.isConnected),false);
-  assert.equal(await l(action('accept')).getAttribute('data-transfer'),'offer-b');
-  await page.evaluate(() => { f.peer.fingerprint='CC'.repeat(32); });
-  await page.clock.runFor(1810);
-  assert.ok(await l('[data-review]').isHidden(), 'Peer identity changed');
-  await set('fail','send/status');
-  await page.clock.runFor(1810);
-  assert.ok(await l(action('retry')).isVisible());
-  assert.ok(await l(action('preview')).isDisabled());
-  await set('fail',''); await key(action('retry'));
-  await set('hold','send/preview');
-  await key(action('preview'));
-  await page.waitForFunction(() => !!f.release);
-  const before = await page.evaluate(() => { main.replaceChildren(); const n=f.calls.length; f.release(); return n; });
-  await page.clock.runFor(4000);
-  assert.equal(await page.evaluate(() => f.calls.length),before);
-
-  await set('fail','plugins/status');
-  await page.evaluate(() => showCapyPlugins());
-  assert.match(await l('#plugin-status').innerText(),/failed/);
-  await set('fail',''); await key('#plugin-retry');
-  await focused('#plugin-title');
-  assert.ok(await l('#plugin-title').evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineWidth === '2px'));
-  assert.ok(await l('#plugin-provider').isHidden());
-  await key('#plugin-cloud');
-  assert.match(await l('#plugin-status').innerText(),/No cloud providers/);
-  assert.ok(await l('#plugin-preview').isDisabled());
-  await fit('Plugin selection');
-  await key('#plugin-back');
-  await focused('#plugin-cloud');
-
   await set('fail','shield/status');
   await page.evaluate(() => showCapyShield());
   assert.match(await l('#shield-policy').innerText(),/unavailable/);
@@ -261,12 +172,12 @@ async function exercise(browser) {
 class UtilityWorkflowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.runtime = plugins_ui.PluginsBrowserTests
+        cls.runtime = browser_fixture.BrowserFixture
         cls.runtime.setUpClass()
 
     def exercise(self, width, forced=False):
         config = dict(self.runtime.config, width=width, forced=forced,
-                      web=str(Path(self.runtime.config["script"]).parent))
+                      web=str(browser_fixture.WEB))
         result = subprocess.run([self.runtime.node, "-e", DRIVER], env=self.runtime.env, text=True,
                                 input=json.dumps(config), capture_output=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)

@@ -23,6 +23,13 @@ from native_smoke import (APP, check, component_process, current_desktop, fixtur
                           private_desktop, required, winfn)
 
 
+class BitmapHeader(ct.Structure):
+    _fields_ = [("size", wt.DWORD), ("width", wt.LONG), ("height", wt.LONG),
+                ("planes", wt.WORD), ("depth", wt.WORD), ("compression", wt.DWORD),
+                ("bytes", wt.DWORD), ("xppm", wt.LONG), ("yppm", wt.LONG),
+                ("used", wt.DWORD), ("important", wt.DWORD)]
+
+
 def contrast(widget, foreground, background):
     def luminance(color):
         channels = [x / 65535 for x in widget.winfo_rgb(color)]
@@ -35,7 +42,6 @@ def contrast(widget, foreground, background):
 def fixture_image(widget, desktop):
     """WM_PRINT only to the known owned widget, using an empty memory DC."""
     from PIL import Image
-    import activeoverlay as ao
     check(current_desktop() == desktop and desktop.startswith("CapyMaterial_"), "Private desktop required")
     hwnd = widget.winfo_id()
     pid = wt.DWORD()
@@ -45,7 +51,7 @@ def fixture_image(widget, desktop):
     check(30 < width < 2600 and 12 < height < 1800, "Unmapped fixture widget")
     dc = required(winfn("gdi32","CreateCompatibleDC",wt.HDC,wt.HDC)(None))
     bits = ct.c_void_p()
-    header = ao.BitmapHeader(size=ct.sizeof(ao.BitmapHeader),width=width,height=-height,planes=1,depth=32)
+    header = BitmapHeader(size=ct.sizeof(BitmapHeader),width=width,height=-height,planes=1,depth=32)
     create = winfn("gdi32","CreateDIBSection",wt.HBITMAP,wt.HDC,ct.c_void_p,wt.UINT,ct.POINTER(ct.c_void_p),wt.HANDLE,wt.DWORD)
     select = winfn("gdi32","SelectObject",wt.HANDLE,wt.HDC,wt.HANDLE)
     bm = old = None

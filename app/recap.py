@@ -2,7 +2,7 @@
 
   * What you worked on: the windows you spent the most time in (from screen history).
   * Where the time went: active time per app and website (the same counting as Where my time went).
-  * Meetings you had, and the promises you made that day, plus anything still due or overdue.
+  * Meetings you had.
 
 It can come as an optional evening notification (Settings › Briefings & notifications, off unless you turn it on,
 at 6 PM unless you choose another time). The notification only says the recap is ready, with counts; the page shows
@@ -49,10 +49,9 @@ def worked_on(rows, bounds) -> list[dict]:
             for e in top[:TOP_WINDOWS] if _minutes(e["seconds"]) >= MIN_WINDOW_MINUTES]
 
 
-def build(c, day: date | None, *, historydb, meeting_list: list[dict], promise_items: list[dict],
+def build(c, day: date | None, *, historydb, meeting_list: list[dict],
           now: datetime | None = None) -> dict:
     """The recap for `day` (default today). `c` is an open History connection inside a grant."""
-    import promises
     now = now or datetime.now()
     day = day or now.date()
     bounds = timereport.day_bounds(day, 1)
@@ -70,17 +69,7 @@ def build(c, day: date | None, *, historydb, meeting_list: list[dict], promise_i
                              "started": m["started"], "duration": m.get("duration", 0), "summary": n.get("summary", ""),
                              "actions": len(n.get("action_items") or []), "status": m.get("status")})
     meetings.sort(key=lambda m: m["started"])
-    made = [promises.public(i, now) for i in promise_items
-            if start <= float(i.get("found") or 0) < end and i.get("status") != "dismissed"]
-    made.sort(key=lambda p: p.get("found") or 0)
-    made_ids = {p["id"] for p in made}
     today = day == now.date()
-    due = []
-    if today:
-        horizon = (day + timedelta(days=1)).isoformat()
-        due = [promises.public(i, now) for i in promise_items
-               if i.get("status") in ("new", "added") and i.get("due") and i["due"][:10] < horizon and i["id"] not in made_ids]
-        due.sort(key=lambda p: p["due"])
     total = _minutes(spent["total"])
     out = {
         "date": day.isoformat(), "today": today,
@@ -96,25 +85,21 @@ def build(c, day: date | None, *, historydb, meeting_list: list[dict], promise_i
                   if _minutes(sec) >= 1],
         "worked_on": windows,
         "meetings": meetings,
-        "promises_made": made,
-        "promises_due": due,
     }
     out["headline"] = headline(out)
     return out
 
 
 def headline(r: dict) -> str:
-    """One line for the notification: counts and app names only, never window titles or promise text."""
-    if not r["minutes"] and not r["meetings"] and not r["promises_made"]:
-        return "A quiet day: nothing in screen history, meetings or promises yet."
+    """One line for the notification: counts and app names only, never window titles."""
+    if not r["minutes"] and not r["meetings"]:
+        return "A quiet day: nothing in screen history or meetings yet."
     bits = []
     if r["minutes"]:
         top = [a["name"] for a in r["apps"][:2]]
         bits.append(f"{fmt(r['minutes'])} active" + (f", mostly in {' and '.join(top)}" if top else "") + ".")
     if r["meetings"]:
         bits.append(f"{len(r['meetings'])} meeting{'s' if len(r['meetings']) != 1 else ''}.")
-    if r["promises_made"]:
-        bits.append(f"{len(r['promises_made'])} new promise{'s' if len(r['promises_made']) != 1 else ''}.")
     return " ".join(bits)
 
 

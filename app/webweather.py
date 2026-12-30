@@ -13,10 +13,27 @@ from datetime import datetime, timedelta, timezone
 import moduleparts
 
 web = moduleparts.owner(__name__)
-__all__ = ["WEATHER_RE", "WMO", "_MONTH_DAY", "_US_REGIONS", "geocode", "weather", "weather_place"]
+__all__ = ["WEATHER_INTENTS", "WEATHER_RE", "WMO", "_MONTH_DAY", "_US_REGIONS", "geocode", "weather", "weather_intent",
+           "weather_place"]
 
 
 # --------------------------------------------------------------------------- weather (Open-Meteo, no key)
+
+WEATHER_INTENTS = [
+    {"name": "advice", "mode": "llm", "pattern": r"\b(should|need|wear|umbrella|jacket|coat|good (day|time)|can i|ok to|safe|walk|run|bike|golf|beach|plan)\b"},
+    {"name": "tomorrow", "mode": "template", "pattern": r"\btomorrow\b"},
+    {"name": "weekend", "mode": "template", "pattern": r"\b(weekend|saturday|sunday)\b"},
+    {"name": "week", "mode": "template", "pattern": r"\b(week|next few days|forecast)\b"},
+]
+
+
+def weather_intent(q: str) -> dict:
+    s = q.lower()
+    for it in WEATHER_INTENTS:
+        if re.search(it["pattern"], s):
+            return it
+    return {"name": "now", "mode": "template"}
+
 
 WMO = {0: ("Clear", "☀️"), 1: ("Mostly clear", "🌤️"), 2: ("Partly cloudy", "⛅"), 3: ("Cloudy", "☁️"), 45: ("Fog", "🌫️"),
        48: ("Freezing fog", "🌫️"), 51: ("Light drizzle", "🌦️"), 53: ("Drizzle", "🌦️"), 55: ("Heavy drizzle", "🌧️"),
@@ -184,8 +201,7 @@ def weather(q: str, home: str = "", units: str = "us") -> dict | None:
         return unavailable
     ask_day = days[ask_i]
     ask_label = ("today" if ask_i == 0 else "tomorrow" if ask_i == 1 else "on " + names.get(ask_day["day"].lower()[:3], ask_day["day"]).title()) if ask_day else ""
-    if ask_day and re.search(r"\b(umbrella|rain ?(coat|jacket|boots|gear)|will it (rain|snow)|is it going to (rain|snow))\b", ql) \
-            and web.spec().get("instant", {}).get("weather", True):
+    if ask_day and re.search(r"\b(umbrella|rain ?(coat|jacket|boots|gear)|will it (rain|snow)|is it going to (rain|snow))\b", ql):
         if ask_day["rain"] is None:
             return {"need": "No precipitation probability is available for that day.", "reason": "absent_evidence"}
         p = ask_day["rain"]
@@ -202,16 +218,15 @@ def weather(q: str, home: str = "", units: str = "us") -> dict | None:
     if not answer and (weekday or iso or named or "day after tomorrow" in ql) and intent.get("mode") != "llm":
         answer = (f"{target:%A, %Y-%m-%d} in {place['name']}: {ask_day['cond'].lower()}, "
                   f"high {ask_day['hi']}{deg}, low {ask_day['lo']}{deg}.")
-    if not answer and intent.get("mode") != "llm" and web.spec().get("instant", {}).get("weather", True):
-        answer = web.templated("weather", intent["name"], facts)  # SIM-written answers win over the built-in ones
-        if not answer and intent["name"] == "tomorrow" and len(days) > 1:
+    if not answer and intent.get("mode") != "llm":
+        if intent["name"] == "tomorrow" and len(days) > 1:
             t = days[1]
             answer = f"Tomorrow in {place['name']}: {t['cond'].lower()}, high {t['hi']}{deg}, low {t['lo']}{deg}, {t['rain']}% chance of {facts['tomorrow.wet']}."
-        elif not answer and intent["name"] == "weekend" and ("sat.hi" in facts or "sun.hi" in facts):
+        elif intent["name"] == "weekend" and ("sat.hi" in facts or "sun.hi" in facts):
             answer = f"This weekend in {place['name']}: " + "; ".join(
                 f"{nm} {facts[k + '.cond']}, high {facts[k + '.hi']}{deg}, low {facts[k + '.lo']}{deg}, {facts[k + '.rain']}% chance of {facts[k + '.wet']}"
                 for nm, k in (("Saturday", "sat"), ("Sunday", "sun")) if k + ".hi" in facts) + "."
-        elif not answer and intent["name"] == "week":
+        elif intent["name"] == "week":
             answer = f"{place['name']} this week: {facts['week.summary']}."
         elif not answer and intent["name"] == "now":
             t = days[0]

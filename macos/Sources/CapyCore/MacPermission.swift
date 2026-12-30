@@ -29,7 +29,7 @@ public enum MacPermission: String, CaseIterable, Sendable {
         case .screenRecording:
             "Screen history, Click to Do, and Ask about my screen."
         case .accessibility:
-            "Active Overlay’s Ask and Do it, and changing Mac settings for you."
+            "Working in app windows when you ask, and changing Mac settings for you."
         case .inputMonitoring:
             "Double-tap ⌘ to open or close Capy Space and hold ⌘ to talk."
         case .microphone:
@@ -39,7 +39,7 @@ public enum MacPermission: String, CaseIterable, Sendable {
         case .automation:
             "Skipping private browser windows and sites you excluded from history."
         case .notifications:
-            "Telling you when an image, a meeting summary or a final score is ready."
+            "Telling you when a meeting summary or an alert is ready."
         }
     }
 

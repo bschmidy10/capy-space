@@ -39,9 +39,6 @@ const SHOT_LOOKUP = /\b(find|show|search|where|which|open|look(ing)? for|pull up
 
 const BRIEF_RE = /^\s*(?:hey,?\s+)?(?:capy,?\s+)?(good morning|morning|gm|brief me|morning brief(?:ing)?|daily brief(?:ing)?|(?:my|today'?s) briefing|what'?s (?:on )?my day|what'?s up today|catch me up)\b/i;
 
-// "what did I promise?" (the same words as promises.ASK_RE on the server)
-const PROMISE_RE = /^\s*(?:hey,?\s+)?(?:capy,?\s+)?(?:what (?:did|have) i (?:promise|commit(?:ted)? to|say i'?d do|agree(?:d)? to do)|(?:show |list )?(?:me )?my (?:promises|commitments|open promises)|promises|what do i owe (?:people|anyone|everyone))\b/i;
-
 // "Tell me when…": Capy decides on the server (alerts.parse) whether it's something to watch or an ordinary question.
 const ALERT_RE = /^\s*(?:(?:hey|ok|okay)[, ]+)?(?:capy[, ]+)?(?:please\s+)?(?:(?:can|could|will|would) you\s+)?(?:please\s+)?(?:(?:tell|notify|alert|ping|remind|warn) me (?:when|once|as soon as|if)|let me know (?:when|once|as soon as|if)|(?:watch|monitor|keep an eye on) (?:this|the|https?:|\S+\.\w))\b/i;
 
@@ -53,7 +50,7 @@ function route(q, priorWeb) {
   const s = q.toLowerCase();
   // Questions about Capy's access must never open a private source just to explain it.
   if (/^(?:(?:hey[, ]+)?capy[, ]+)?(?:what can you do with (?:my )?(?:files|documents|pdfs)|can you (?:see|read|look at) my screen(?: right now)?|are you (?:watching|looking at) my screen)[.?! ]*$/i.test(s.trim())) return "chat";
-  if (BRIEF_RE.test(s) || PROMISE_RE.test(s)) return "chat";  // the morning briefing and promises (built by the server)
+  if (BRIEF_RE.test(s)) return "chat";  // the morning briefing (built by the server)
   if (!/\b(?:my|mine|our|i|we|clipboard|screen|inbox|meetings?|attached|selected|private)\b/.test(s) &&
       (/^(?:(?:hey[, ]+)?capy[, ]+)?(?:(?:can|could|would|will) you )?(?:please )?(?:search (?:the )?(?:web|internet|online)|web search|look (?:it |this |that )?up|check (?:the )?(?:web|internet)|google|browse (?:the )?(?:web|internet)|find (?:on the web|online))\b/.test(s.trim()) ||
        /\b(?:stock|shares?|trading at|exchange rate|headlines?|service status|outages?|(?:latest|current|newest|new) (?:version|release|release notes|prices?|specs?))\b/.test(s))) return "chat";
@@ -66,7 +63,7 @@ function route(q, priorWeb) {
   if (!asksAdvice && settingsHere() && aboutDevice(s.trim()) && /\b(turn (on|off)|switch (on|off)|brightness|volume|mute|unmute|dark mode|light mode|bluetooth|wi-?fi|night (light|shift)|do not disturb|wallpaper|notifications?|settings?|screen (is )?too|too (bright|dim|loud|quiet)|battery|power (mode|saving|saver)|performance mode|max(imum)? performance|save power|uninstall|startup apps|default (app|browser)|text (is )?too small|blur my background|background blur|eye contact|background noise|webcam|camera effects?)\b/.test(s)) return "settings";
   if (SHOT_RE.test(s) && SHOT_LOOKUP.test(s) && !/\b(take|taking|capture|make|how (do|to|can)|turn (on|off)|settings?|shortcut|keyboard)\b/.test(s)) return "shots";
   if ((aboutFiles(s.trim()) || !/\bhow (do|can|to)\b/.test(s)) && !/\bshow me how\b/.test(s) && /\b(find|open|where('?s| is| are)|locate|look for|search for|show me)\b.*\b(file|files|document|pdf|doc|docx|photo|photos|picture|pictures|image|images|screenshot|spreadsheet|presentation|slides|folder|download|installer|zip)\b/.test(s)) return "files";
-  // Match the server's historical_weather_route before sports and generic Recall.
+  // Match the server's historical_weather_route before generic Recall.
   const weatherQuestion = s.trim().replace(/^i (?:was wondering|wonder|want to know|would like to know)\s+/, "");
   if (/\b(was|were|did|had|yesterday|ago|earlier today|last (night|week|weekend|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/.test(weatherQuestion) &&
       /\b(weather|forecast|temperatures?|precipitation|rain(fall|ed|ing|y)?|snow(fall|ed|ing|y)?|humidity|wind (speed|chill)|how (hot|cold|warm|windy)|was it (hot|cold|warm|windy|sunny|cloudy))\b/.test(weatherQuestion) &&
@@ -147,7 +144,6 @@ async function restartChatAnswer(answer) {
   const index = hub.chat.indexOf(answer);
   if (index < 0) return;
   const {question, image} = answer.generation;
-  stopLive(answer);
   const next = {role:"assistant", content:"", html:thinking(), via:answer.via, pinned:answer.pinned,
     privateContext:answer.privateContext, generation:answer.generation, pending:true, request:new AbortController()};
   hub.chat[index] = next;
@@ -205,7 +201,7 @@ async function doChat(msg) {
       if (!line.trim()) continue;
       let ev; try { ev = JSON.parse(line); } catch { throw new Error(T("Capy returned an incomplete reply. Try again.")); }
       if (ev.auto_deep) { msg.via = T("Deep think · automatic"); paint(); }
-      if (ev.private_context || ev.screen || ev.briefing || ev.memory || ev.promises || ev.alert) msg.privateContext = true;
+      if (ev.private_context || ev.screen || ev.briefing || ev.memory || ev.alert) msg.privateContext = true;
       if (ev.web) {  // the live data is here: show the cards right away, the AI's sentence follows
         msg.web = ev.web;
         const w = ev.web, n = (w.sources || []).length;
@@ -218,15 +214,13 @@ async function doChat(msg) {
           msg.via += " · " + T("Checked {time}", {time});
         }
         msg.html = w.research ? `<span class="spinner"></span>Writing the report from ${n} sources…` : null;
-        paint(); watchLive(msg);
+        paint();
       } else if (ev.model_work || ev.grounding) {
         const work = ev.model_work || ev.grounding.work?.at(-1);
         if (workLabel(work)) msg.workLabel = workLabel(work);
         paint();
       } else if (ev.note) {
         msg.note = ev.note;
-      } else if (ev.trace) {
-        msg.trace = ev.trace;
       } else if (ev.screen) {  // 👀 Capy read the window you were using
         msg.screen = ev.screen;
         const asked = hub.chat[hub.chat.indexOf(msg) - 1];
@@ -240,11 +234,6 @@ async function doChat(msg) {
         msg.html = null;
       } else if (ev.briefing) {  // ☀️ the morning briefing's data arrives first; Capy's opener streams after it
         msg.briefing = ev.briefing;
-        msg.via = "";
-        msg.html = null;
-        paint();
-      } else if (ev.promises) {  // "what did I promise?": the list, each with Add to Reminders / To Do
-        msg.promises = ev.promises;
         msg.via = "";
         msg.html = null;
         paint();
@@ -267,7 +256,7 @@ async function doChat(msg) {
     if (done) break;
   }
   if (pendingPaint) cancelAnimationFrame(pendingPaint);
-  if (!msg.content.trim() && !msg.web && !msg.briefing && !msg.promises && !msg.mem?.length && !msg.note) {
+  if (!msg.content.trim() && !msg.web && !msg.briefing && !msg.mem?.length && !msg.note) {
     throw new Error(T("Capy returned an empty reply. Try again."));
   }
   msg.content = (msg.note ? msg.note + "\n\n" : "") + msg.content.replace(/⁣/g, "");

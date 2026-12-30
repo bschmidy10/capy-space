@@ -4,7 +4,7 @@ import os
 import subprocess
 import unittest
 
-import test_capyplugins_ui as plugins_ui
+import browser_fixture
 
 
 BROWSER_TEST = r"""
@@ -127,7 +127,7 @@ async function exercise(page) {
     };
     window._fetch = async (path, options) => {
       if (path.startsWith("/api/device-checks/")) deviceRequests.push(path);
-      if (options.method || !["/api/memory","/api/sim/status"].includes(path)) throw Error(path);
+      if (options.method || path !== "/api/memory") throw Error(path);
       reads.push(path);
       return new Response(null, {status:423});
     };
@@ -209,7 +209,7 @@ async function exercise(page) {
     assert.deepEqual(await page.evaluate(() => writes.at(-1)), {action:"options", mac_window_drag_snap:false});
     assert.equal(await page.evaluate(() => hostMessages.at(-1)), "reload-shortcuts");
     assert.equal(await drag.isChecked(), false);
-    for (const id of ["prefs-power", "pref-voice_name", "pref-sim_proposer", "psave"])
+    for (const id of ["prefs-power", "pref-voice_name", "psave"])
       assert.equal(await get(id).count(), 0, id);
     assert.doesNotMatch(await get("preferences").textContent(), /Copilot key|Windows Hello|Kokoro|Gemma|Inkling/);
     assert.deepEqual(errors, []);
@@ -425,11 +425,10 @@ async function exercise(page) {
     await toggle("selfcheck"); await get("scrun").waitFor();
     assert.deepEqual(await reads(), ["/api/prefs/all","/api/hub/prefs","/api/health",
       "/api/selfcheck","/api/prefs/all"]);
-    await toggle("sim"); await get("simunlock").waitFor();
     await select("answers"); await toggle("memory"); await get("memunlock").waitFor();
     await select("privacy"); await toggle("backup"); await get("bkgo").waitFor();
     await select("features"); await toggle("power"); await get("pwapply").waitFor();
-    assert.deepEqual((await reads()).slice(5), ["/api/sim/status","/api/memory",
+    assert.deepEqual((await reads()).slice(5), ["/api/memory",
       "/api/backup/status","/api/power"]);
   } else {
     const groups = page.locator("#prefSections > button");
@@ -520,16 +519,16 @@ async function exercise(page) {
 class PreferencesBrowserTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.runtime = plugins_ui.PluginsBrowserTests
+        cls.runtime = browser_fixture.BrowserFixture
         cls.runtime.setUpClass()
 
     def exercise(self, fragment="", fail_read=False, case="", shot=""):
         hub = ("workspace-tools.js", "markdown.js", "hub.js", "hub-voice.js", "hub-conversation.js", "hub-web.js", "hub-routing.js")
-        config = dict(self.runtime.config, scripts=[str(plugins_ui.WEB / name) for name in hub], settingsScript=str(plugins_ui.WEB / "settings.js"), i18nScript=str(plugins_ui.WEB / "i18n.js"),
+        config = dict(self.runtime.config, scripts=[str(browser_fixture.WEB / name) for name in hub], settingsScript=str(browser_fixture.WEB / "settings.js"), i18nScript=str(browser_fixture.WEB / "i18n.js"),
                       fragment=fragment, failRead=fail_read, case=case, shot=shot,
-                      deviceScript=str(plugins_ui.WEB / "devicechecks.js"),
-                      css=self.runtime.config["css"] + "\n" + (plugins_ui.WEB / "liquid.css").read_text(encoding="utf-8")
-                      + "\n" + (plugins_ui.WEB / "settings-workspace.css").read_text(encoding="utf-8"))
+                      deviceScript=str(browser_fixture.WEB / "devicechecks.js"),
+                      css=self.runtime.config["css"] + "\n" + (browser_fixture.WEB / "liquid.css").read_text(encoding="utf-8")
+                      + "\n" + (browser_fixture.WEB / "settings-workspace.css").read_text(encoding="utf-8"))
         result = subprocess.run([self.runtime.node, "-e", BROWSER_TEST], env=self.runtime.env,
                                 input=json.dumps(config), text=True, capture_output=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)

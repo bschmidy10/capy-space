@@ -17,7 +17,8 @@ import snippets
 
 MAX_RAW = 64 * 1024**2
 MAX_PACKED = 5 * 1024**2
-STORES = ("projects.dat", "promises.dat", "recipes.bin", snippets.FILE)
+STORES = ("projects.dat", "recipes.bin", snippets.FILE)
+RETIRED = ("promises.dat",)  # stores of removed features: older backups still carry them, and restore skips them
 
 
 def target(root, name):
@@ -73,8 +74,10 @@ def unpack(meta):
     if len(raw) > MAX_RAW or not reader.eof or reader.unused_data:
         raise ValueError("Invalid workspace.")
     items = json.loads(raw)
-    if not isinstance(items, dict) or len(items) > chatarchive.MAX_ARCHIVES + len(STORES):
+    if not isinstance(items, dict) or len(items) > chatarchive.MAX_ARCHIVES + len(STORES) + len(RETIRED):
         raise ValueError("Invalid workspace contents.")
+    for name in RETIRED:
+        items.pop(name, None)
     for name, value in items.items():
         if name == "projects.dat":
             for project in value["projects"]:
@@ -85,9 +88,6 @@ def unpack(meta):
                     projects.clean_ref(link["kind"], link["ref"])
                     if not projects._PID.fullmatch(link["id"]):
                         raise ValueError("Invalid project item.")
-        elif name == "promises.dat":
-            if not isinstance(value["items"], list) or any(not re.fullmatch("[a-f0-9]{12}", i["id"]) for i in value["items"]):
-                raise ValueError("Invalid promises.")
         elif name == snippets.FILE:
             items[name] = snippets._clean_state(value)
         elif name == "recipes.bin":

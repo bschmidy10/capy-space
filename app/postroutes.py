@@ -22,7 +22,6 @@ import meetingroutes
 import moment
 import alertroutes
 import organizeroutes
-import promiseroutes
 import privacy_session
 import recentlydeleted
 import os
@@ -211,21 +210,6 @@ def post(h, c, u, env, app):
             return h._json({"error": "The saved evidence or Capy’s local model is unavailable."}, 503)
         finally:
             moment.SLOT.release()
-    if u.path.startswith("/api/active-overlay/"):
-        if not 0 <= n <= 16384:
-            return h._deny_post(413, b"Request too large", "text/plain")
-        try:
-            request = json.loads(h.rfile.read(n) if n else b"{}")
-            if not isinstance(request, dict):
-                raise ValueError("Expected a JSON object.")
-            response, code = app.active_overlay_request(u.path.removeprefix("/api/active-overlay/"), request, env.cfg, env.embedder, env.stop, env.utilities["grant_id"])
-            return h._json(response, code)
-        except (ValueError, UnicodeError):
-            return h._json({"error": "Invalid companion request."}, 400)
-        except PermissionError:
-            return h._json({"error": "This window is private or no longer available."}, 403)
-        except Exception:
-            return h._json({"error": "The companion could not complete this request."}, 503)
     if u.path in ("/api/shots/save", "/api/shots/stitch"):  # Capy Screenshot: raw PNG bytes, not JSON
         return shot_post(h, u, n, env, app)
     if n > app.MAX_JSON_REQUEST:
@@ -370,9 +354,6 @@ def post(h, c, u, env, app):
             return routed
         routed = meetingroutes.post(h, c, u, body, env, app)
         if routed is not meetingroutes.NOT_HANDLED:
-            return routed
-        routed = promiseroutes.post(h, u, body, env, app)
-        if routed is not promiseroutes.NOT_HANDLED:
             return routed
         routed = alertroutes.post(h, u, body, env, app)
         if routed is not alertroutes.NOT_HANDLED:

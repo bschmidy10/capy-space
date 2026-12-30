@@ -84,7 +84,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var windowSnapper: WindowSnapper?
     private var windowSwitcher: WindowSwitcher?
     private var windowLayoutsItem: NSMenuItem?
-    private var companion: ActiveCompanion?
     private var menuBarIcon: MenuBarIcon?
     private var widgetFeed: WidgetFeed?
     private var serviceWasUp = false
@@ -179,8 +178,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         self.screenshots = screenshots
         let minibar = MiniBarPanel(client: client)
         self.minibar = minibar
-        let companion = ActiveCompanion(client: client)
-        self.companion = companion
 
         let overlay = OverlayController(paths: paths, hub: hub, client: client)
         overlay.onAvailabilityChange = { [weak self] up in self?.availabilityChanged(up) }
@@ -239,7 +236,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         // The launcher's rows: hub pages, and Toolbox commands run the same way as their shortcuts.
         minibar.openView = { [weak self] view in self?.overlay?.show(view: view) }
         minibar.runTool = { tool, shortcut in ToolboxHub.shared.open(tool, shortcut: shortcut) }
-        companion.openHub = { [weak self] view in self?.overlay?.show(view: view) }
         let shelf = DropShelf()
         shelf.onFix = { [weak self] urls in self?.openFileFixes(urls.map(\.path)) }
         dropShelf = shelf
@@ -320,10 +316,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         case .hide, .quit: overlay.hide(restoreFocus: true)
         case .prep: break
         case .captions: captions?.toggle()
-        case .companion: companion?.refresh()
-        case .promiseFound:
-            postActivity("Capy noticed something you promised to do. Ask “what did I promise?” to add it to Reminders.",
-                         view: "home")
         case .recapReady: postActivity("Your day in review is ready.", view: "recap")
         case .alertReady:
             let plain = "Something you asked Capy to watch for just happened."
@@ -413,7 +405,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         callPrompt?.close()
         clickToDo?.close()
         minibar?.hide()
-        companion?.dismiss()
         models?.cancel()
         control?.stop()
         // Give the server time to save meeting notes and stop its model servers.
@@ -968,7 +959,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     private func availabilityChanged(_ up: Bool) {
         if up { supervisor?.markRunning() }
-        companion?.refresh()
         pauseItem?.isEnabled = up
         if !hotkeyTaken && !(models?.isRunning ?? false), up || supervisor?.status == .starting {
             stateItem?.title = up ? "Ready (\(hotkeySpec))" : "Waiting for the Capy Space service…"
@@ -1160,15 +1150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         hotKey = GlobalHotKey(hotkeySpec) { [weak self] in
             MainActor.assumeIsolated {
                 if self?.testing("Main shortcut") == true { return }
-                // With Active Overlay on, the Capy shortcut opens its panel about the window under the pointer, unless
-                // the hub is up and focused: then it closes the hub, as it does without Active Overlay.
-                let hubFocused = self?.overlay?.isInFront ?? false
-                if let companion = self?.companion,
-                   OverlayToggle.shortcutOpensCompanion(companionEnabled: companion.isEnabled, hubOnScreenAndFocused: hubFocused) {
-                    companion.togglePanel()
-                } else {
-                    self?.overlay?.toggle()
-                }
+                self?.overlay?.toggle()
             }
         }
         hotkeyTaken = hotKey == nil
@@ -1733,7 +1715,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 self.callPrompt?.close()
                 self.clickToDo?.close()
                 self.minibar?.hide()
-                self.companion?.dismiss()
                 self.models?.cancel()
                 self.control?.stop()
             }

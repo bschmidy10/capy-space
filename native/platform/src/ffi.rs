@@ -55,8 +55,8 @@ mod tests {
     #[test]
     fn abi_commands_round_trip_without_rewriting_the_view() {
         for wire in ["", "show", "show home", "hide", "prep", "quit", "show agent", "show tools",
-                     "show prefs", "show meetings", "show files", "show clipboard", "show capyplugins",
-                     "show capyshield", "show capysend", "show capyfind"] {
+                     "show prefs", "show meetings", "show files", "show clipboard",
+                     "show capyshield", "show capyfind"] {
             assert_eq!(dispatch(wire.as_bytes(), |cmd| { assert_eq!(cmd.wire(), wire); Ok(()) }), 0);
         }
     }

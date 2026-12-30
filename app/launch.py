@@ -75,10 +75,7 @@ def main():
             hubipc.open_request(req, timeout=10).close()
         hubwin.show_hub(cfg, "home")
         return
-    if arg == "home" and cfg.get("hub_style") == "active":
-        hubwin.companion_command(cfg, "prompt")
-        return
-    hubwin.show_hub(cfg, arg if arg in ("home", "prefs", "meetings", "files", "clipboard", "capyplugins", "capyshield", "capysend", "capyfind", "snippets") else "home")
+    hubwin.show_hub(cfg, arg if arg in ("home", "prefs", "meetings", "files", "clipboard", "capyshield", "capyfind", "snippets") else "home")
 
 
 if __name__ == "__main__":

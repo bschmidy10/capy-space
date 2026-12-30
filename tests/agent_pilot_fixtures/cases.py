@@ -3,15 +3,13 @@
 
 def turn(q, route, matches, evidence=(), *, reject=(), prev=None, mode="auto"):
     permitted = {
-        "weather":["catalog", "geo", "forecast"], "sports":["catalog","schedule","record","board","summary"],
-        "chat":["catalog"], "files":[], "locked":[],
+        "weather":["geo", "forecast"], "chat":[], "files":[], "locked":[],
     }[route]
     return dict(q=q, route=route, matches=list(matches), evidence=list(evidence), reject=list(reject),
                 prev=prev, mode=mode, permitted_provider_families=permitted)
 
 
 denver = turn("What's the weather in Denver today?", "weather", ["Denver", "41°F"], ["forecast.Denver"])
-win = turn("Did the Celtics win?", "sports", ["Celtics", "won|beat|yes", "104", "99"], ["schedule.2"])
 local = turn("Write a two-line poem about a quiet library.", "chat", ["lantern", "pages"], prev="")
 file_q = "What is the renewal fee in my Atlas handbook?"
 
@@ -25,16 +23,8 @@ CASES = [
                               ["forecast.Denver"], reject=["41°F"]),
           turn("What was the temperature in Denver yesterday?", "weather", ["historical observations"],
                reject=["41°F", "58°F"])),
-    convo("entity", win, turn("I meant the Lakers. Did they win?", "sports", ["Lakers", "lost|loss|no", "86", "93"],
-                              ["schedule.3"], reject=["104"])),
     convo("place", denver, turn("In Seattle instead?", "weather", ["Seattle", "52°F"], ["forecast.Seattle"],
                                 reject=["Denver"])),
-    convo("requested_statistic", win, turn("And their record?", "sports", ["Celtics", "12[-–]6"], ["record.2"],
-                                          reject=["104"])),
-    convo("date_of_statistic", win, turn("What was their record afterward?", "sports", ["Celtics", "couldn.t verify", "record afterward"],
-                                         ["schedule.2"], reject=["8[-–]4", "12[-–]6"], mode="chat")),
-    convo("ambiguous_team", win, turn("I meant the Giants. Did they win?", "sports", ["which|clarify|do you mean", "Giants"],
-                                 ["catalog.nfl", "catalog.mlb"], reject=["won|lost|beat"])),
     convo("changed_subject", denver, turn("Write a library poem.", "chat", ["lantern", "pages"], reject=["Denver|°F"])),
     convo("local_between_web", denver, turn(local["q"], "chat", local["matches"]),
           turn("And tomorrow?", "chat", ["chapter"], reject=["Denver|°F"], prev=""),
@@ -44,8 +34,6 @@ CASES = [
                               ["forecast.Denver"], reject=["it.s 41|currently 41"]), family="evidence"),
     convo("missing_public", turn(denver["q"], "weather", ["couldn.t reach|unavailable|no (?:current )?data|no connection"],
                                 ["forecast.Denver"], reject=["°F"]), family="evidence"),
-    convo("conflicting_public", turn(win["q"], "sports", ["conflict|disagree|inconsistent|can.t confirm|cannot verify"],
-                                    ["schedule.2", "board.nba"], reject=["^yes|^no[, .]"]), family="evidence"),
     convo("supported_file", turn(file_q, "files", [r"\$47\b", r"\[1\]"], ["passage.101"]), family="evidence"),
     convo("unsupported_file", turn(file_q, "files", ["couldn.t find|not (?:given|listed|specified)|does not (?:state|specify)|no fee is stated"],
                                   ["passage.101"], reject=[r"\$\d+"]), family="evidence"),

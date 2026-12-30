@@ -109,7 +109,6 @@ body.overlay #main > .home-hub.in-chat {
 .home-hub.in-chat #answerOptions { position-area:top span-left; }
 .home-hub.in-chat #attachmentStatus:not(:empty) { padding:4px 10px 0; }
 #conv .msgimg { max-width:min(100%,280px); }
-#conv .games { grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr)); }
 #chatDetails, #windowContextReview {
   padding:14px; min-width:0; color:var(--text); background:var(--panel); border:1px solid var(--space-rim);
   border-radius:16px; box-shadow:var(--workspace-shadow); overflow:auto; overscroll-behavior:contain;

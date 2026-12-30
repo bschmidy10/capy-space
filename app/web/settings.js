@@ -569,8 +569,8 @@ function renderMorePrefs(p, shortcuts) {
         <select id="pref-density" data-pk="density" class="hkrec" style="width:200px">${[["comfortable", T("Comfortable")], ["compact", T("Compact")]].map(([v, l]) => `<option value="${v}" ${(p.density || "comfortable") === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
       <div class="pref"><div class="pref-copy"><label for="pref-text_size"><b>${TH("Answer text size")}</b></label><span class="muted" style="flex:1">${TH("How big Capy’s answers read")}</span></div>
         <select id="pref-text_size" data-pk="text_size" class="hkrec" style="width:200px">${[["standard", T("Standard")], ["large", T("Large")], ["larger", T("Extra large")]].map(([v, l]) => `<option value="${v}" ${(p.text_size || "standard") === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
-      <div class="pref"><div class="pref-copy"><label for="pref-hub_style"><b>${TH("Window mode")}</b></label><span class="muted" style="flex:1">${windows ? T("Hold your Capy shortcut to switch Active Overlay on or off.") : (p.hub_styles || []).includes("active") ? "Full-screen glass, a resizable window, or Active Overlay, a small Capy that follows your pointer and answers about the window under it." : T("Choose a full-screen overlay or a resizable window.")}</span></div>
-        <select id="pref-hub_style" data-pk="hub_style" data-applied="${esc(p.hub_style || "overlay")}" class="hkrec" style="width:200px">${[["overlay", "Full-screen glass"], ["active", T("Active Overlay")], ["window", "Window"]].filter(([v]) => !p.hub_styles || p.hub_styles.includes(v)).map(([v, l]) => `<option value="${v}" ${(p.hub_style || "overlay") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <div class="pref"><div class="pref-copy"><label for="pref-hub_style"><b>${TH("Window mode")}</b></label><span class="muted" style="flex:1">${TH("Choose a full-screen overlay or a resizable window.")}</span></div>
+        <select id="pref-hub_style" data-pk="hub_style" data-applied="${esc(p.hub_style || "overlay")}" class="hkrec" style="width:200px">${[["overlay", "Full-screen glass"], ["window", "Window"]].map(([v, l]) => `<option value="${v}" ${(p.hub_style || "overlay") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
     </div>
     <div class="prefs"><div class="pref"><div class="pref-copy"><b>${TH("Shortcuts inside Capy")}</b><span class="muted" style="flex:1">${TH("Number keys with {key} open pages, J and K move through lists, and ? lists them all.", {key:/Mac/.test(navigator.platform) ? "⌘" : "Ctrl"})}</span></div>
       <button type="button" class="btn" id="prefShowKeys">${TH("Show all…")}</button></div></div>
@@ -594,8 +594,6 @@ function renderMorePrefs(p, shortcuts) {
         <input id="pref-web_home_city" data-pk="web_home_city" class="hkrec" style="width:220px" placeholder="e.g. Chicago, IL" value="${esc(p.web_home_city || "")}"></div>
       <div class="pref"><div class="pref-copy"><label for="pref-web_units"><b>${TH("Units")}</b></label><span class="muted" style="flex:1">${TH("Weather temperature and wind")}</span></div>
         <select id="pref-web_units" data-pk="web_units" class="hkrec" style="width:200px">${[["us", "°F, mph"], ["metric", "°C, km/h"]].map(([v, l]) => `<option value="${v}" ${(p.web_units || "us") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-      <div class="pref" style="align-items:flex-start"><label for="pref-web_teams"><b>${TH("Teams you follow")}<br><span class="muted" style="font-weight:400">one per line, e.g. Lakers; kept fresh so answers are instant</span></b></label>
-        <textarea id="pref-web_teams" data-pk="web_teams" data-list="1" rows="3" class="hkrec" style="width:340px">${lines(p.web_teams)}</textarea></div>
       <div class="pref" style="align-items:flex-start"><label for="pref-web_topics"><b>${TH("News topics you follow")}<br><span class="muted" style="font-weight:400">one per line, e.g. NASA, AI chips</span></b></label>
         <textarea id="pref-web_topics" data-pk="web_topics" data-list="1" rows="3" class="hkrec" style="width:340px">${lines(p.web_topics)}</textarea></div>
       <div class="pref"><div class="pref-copy"><label for="pref-web_brave_key"><b>${TH("Brave Search API key")}</b></label><span class="muted" style="flex:1">${TH("Optional key for general web searches.")}</span></div>
@@ -616,18 +614,14 @@ function renderMorePrefs(p, shortcuts) {
     </details>
     <details class="pref-sub" id="prefs-briefings"><summary>${TH("Briefings & notifications")}</summary>
     <div class="prefs">
-      ${tog("briefing_auto", T("Brief me the first time I open Capy each morning"), "Weather, your teams, headlines on your topics, what you worked on yesterday, your reminders and promises. Or just say “good morning” anytime")}
+      ${tog("briefing_auto", T("Brief me the first time I open Capy each morning"), "Weather, headlines on your topics, what you worked on yesterday and your reminders. Or just say “good morning” anytime")}
       <div class="pref"><div class="pref-copy"><label for="pref-briefing_time"><b>${TH("Briefing ready at")}</b></label><span class="muted" style="flex:1">${TH("A gentle notification at this time when you’re at your device. Leave blank to turn it off.")}</span></div>
         <input id="pref-briefing_time" data-pk="briefing_time" class="hkrec" style="width:120px" placeholder="07:30" value="${esc(p.briefing_time ?? "07:30")}"></div>
-      ${tog("recap_evening", T("End-of-day recap"), T("A notification when your Day in review is ready: what you worked on, meetings, promises and where the time went. Only on days you’re at your device"))}
+      ${tog("recap_evening", T("End-of-day recap"), T("A notification when your Day in review is ready: what you worked on, meetings and where the time went. Only on days you’re at your device"))}
       <div class="pref"><div class="pref-copy"><label for="pref-recap_time"><b>${TH("Recap ready at")}</b></label><span class="muted" style="flex:1">${TH("When the end-of-day recap arrives, in 24-hour time.")}</span></div>
         <input id="pref-recap_time" data-pk="recap_time" class="hkrec" style="width:120px" placeholder="18:00" value="${esc(p.recap_time ?? "18:00")}"></div>
       ${mac ? tog("activity_quiet_hours", T("Quiet hours"), T("Mute Capy’s notifications between 10 p.m. and 7 a.m. local time."))
-        : tog("nudges", "Nudges", "A toast when your team's game is about to start or ends, and when rain is coming at home. Quiet during Do not disturb, presentations and full screen")}
-      ${tog("promises", T("Keep track of my promises"), `When you say “I’ll send the deck Friday”, Capy offers to add it to ${mac ? "Reminders" : T("To Do")} and lists it in your briefing. Ask “what did I promise?” anytime. Nothing is added until you press Add`)}
-      ${tog("promises_meetings", "…from meetings", T("Your own lines and the action items assigned to you in meeting notes"))}
-      ${tog("promises_screen", "…from mail and chat on screen", T("Lines like “I’ll get back to you tomorrow” that Capy reads in mail and chat windows saved to your history. Capy can’t always tell who wrote them, so it only offers"))}
-      ${tog("promises_notify", "…and tell me when one turns up", T("At most one notification every 20 minutes"))}
+        : tog("nudges", "Nudges", "A toast when rain is coming at home. Quiet during Do not disturb, presentations and full screen")}
     </div>
     <div class="prefs">
       ${tog("dnd", T("Do not disturb"), T("Mute Capy Space notifications."))}
@@ -660,7 +654,7 @@ function renderMorePrefs(p, shortcuts) {
       ${tog("meetings_speakers", T("Tell speakers apart"), T("Labels each voice in the transcript (Speaker 1, Speaker 2…) and names them when the meeting makes it clear. Voice prints stay in memory during the meeting and are never saved"))}
     </div>
     </div></section>
-    <section class="pref-group" id="prefs-features" data-icon="capyplugins" aria-labelledby="prefs-features-title" hidden><h2 id="prefs-features-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("capyplugins")}</span>${TH("Features & power")}</h2>
+    <section class="pref-group" id="prefs-features" data-icon="plug" aria-labelledby="prefs-features-title" hidden><h2 id="prefs-features-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("plug")}</span>${TH("Features & power")}</h2>
     <div class="pref-body">
     <div class="prefs">
       ${windows ? tog("clicktodo", T("Click to Do"), T("Hotkey overlay to act on anything on screen")) : ""}
@@ -727,16 +721,6 @@ function renderMorePrefs(p, shortcuts) {
         <input id="pref-llm_threads" data-pk="llm_threads" type="number" min="0" max="128" value="${p.llm_threads ?? 0}" class="hkrec"></div>
       <p class="muted">${TH("Use 0 for automatic CPU threads. Changes take effect after the Capy service restarts.")}</p>
     </div></details>
-    <details class="pref-sub" id="prefs-sim"><summary>Self-improvement (SIM)</summary>
-    <div class="prefs">
-      ${tog("sim_auto", T("Improve answers by itself"), T("While plugged in and idle, Capy tests changes that could improve its answers."))}
-      ${p.review_model_available !== false ? `<div class="pref"><label for="pref-sim_proposer"><b>${TH("Review method")}</b></label>
-        <select id="pref-sim_proposer" data-pk="sim_proposer" class="hkrec" style="width:230px">${[["hybrid", T("Draft and review")], ["gemma", T("Chat model")], ["inkling", T("Review model")]].map(([v, l]) => `<option value="${v}" ${(p.sim_proposer || "hybrid") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>` : ""}
-      <div class="pref"><div class="pref-copy"><label for="pref-sim_mode"><b>${TH("Keeping fixes")}</b></label><span class="muted" style="flex:1">${TH("Automatic applies fixes that pass quality and privacy checks. Suggest only waits for your approval.")}</span></div>
-        <select id="pref-sim_mode" data-pk="sim_mode" class="hkrec" style="width:230px">${[["auto", "Automatic"], ["suggest", T("Suggest only (I approve)")]].map(([v, l]) => `<option value="${v}" ${(p.sim_mode || "suggest") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-      <div class="pref" style="display:block" id="simbox"><span class="spinner"></span></div>
-    </div>
-    </details>
     </div></section>
     <section id="prefResults" aria-labelledby="prefResultTitle" hidden>
       <div class="pref-results-heading"><h2 id="prefResultTitle">${TH("Search results")}</h2><span role="status"></span></div>
@@ -771,7 +755,7 @@ function renderMorePrefs(p, shortcuts) {
   const loaders = [
     ["prefs-backup", "bkbox", renderBackup], ["prefs-memory", "membox", renderMemory], ["prefs-browser", "browserbox", renderBrowserExtension],
     ["prefs-power", "pwrbox", renderPower], ["prefs-keepawake", "kabox", () => renderKeepAwake()], ["prefs-health", "prefsHealth", renderPrefsHealth],
-    ["prefs-selfcheck", "scbox", renderSelfcheck], ["prefs-sim", "simbox", renderSim],
+    ["prefs-selfcheck", "scbox", renderSelfcheck],
     ["prefs-dashboard", "privacyDash", renderPrivacyDashboard]
   ];
   box.querySelector("#prefPermissions")?.addEventListener("click", () => window.chrome.webview.postMessage("permissions-checkup"));
@@ -930,9 +914,6 @@ function renderMorePrefs(p, shortcuts) {
       saving = false;
       updateActions(hasEdits ? "Saved. Your newer edits still need to be applied."
         : r.changed.length ? T("Preferences applied.") : T("Nothing changed."), hasEdits ? "dirty" : "saved");
-      if (!hasEdits && r.changed.includes("hub_style") && r.hub_style === "active" && typeof OVERLAY !== "undefined" && OVERLAY) {
-        window.chrome.webview.postMessage("hide");
-      }
     } catch (error) {
       if (!box.isConnected) return;
       saving = false;
@@ -1329,7 +1310,7 @@ async function renderBackup() {
   const busy = j.state === "running";
   const mb = (b) => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : (b / 1e6).toFixed(1) + " MB";
   el.innerHTML = `<div class="pref" style="display:block">
-    <div class="muted" style="margin-bottom:10px">Saves screen history, meeting notes, settings, chats, projects, promises, snippets and recipes in one encrypted file. Capy verifies it after writing.
+    <div class="muted" style="margin-bottom:10px">Saves screen history, meeting notes, settings, chats, projects, snippets and recipes in one encrypted file. Capy verifies it after writing.
       Restore fills missing libraries and chats. Existing libraries stay in place. Project links to files and clips are device-specific and omitted on restore.
       The workspace limit is 64 MB or 5 MB compressed.
       You can restore it after reinstalling Capy Space or moving to a new device. Keep the passphrase safe: without it the backup can't be opened by anyone, including you.</div>
@@ -1417,7 +1398,7 @@ async function renderMemory() {
     <div class="memlist">${s.items.map((i) => `<div class="memrow"><span>${esc(i.text)}</span>
       <span class="muted">${i.source === "learned" ? "noted from a chat" : "you told me"} · ${new Date(i.updated * 1000).toLocaleDateString()}</span>
       <button class="btn" type="button" data-memdel="${esc(i.id)}" title="${TH("Forget this")}">✕</button></div>`).join("") ||
-      `<div class="muted">${TH("Nothing yet. Try telling Capy “remember that I prefer metric units” or “my team is the Lakers”.")}</div>`}</div>
+      `<div class="muted">${TH("Nothing yet. Try telling Capy “remember that I prefer metric units” or “I live in Denver”.")}</div>`}</div>
     <div class="row" style="gap:6px;margin-top:8px"><input id="memadd" class="hkrec" style="flex:1" placeholder="${TH("Add something for Capy to remember…")}">
       <button class="btn" type="button" id="memaddbtn">${TH("Remember")}</button>
       <button class="btn danger" type="button" id="memclear" ${s.items.length || prof.length ? "" : "disabled"}>${TH("Forget everything")}</button></div>
@@ -1488,67 +1469,6 @@ async function renderBrowserExtension(shown = null) {
     catch { $("#browserkey").select(); }
   });
 }
-
-// ---------------------------------------------------------------- Self-Improvement Memory (Preferences)
-async function renderSim() {
-  const box = $("#simbox"); if (!box) return;
-  let s;
-  const r = await _fetch("/api/sim/status", { headers: { "X-MyRecall": "1" } }).catch(() => null);  // raw fetch: no unlock prompt just for opening Preferences
-  if (!box.isConnected) return;
-  if (r && r.status === 423) {
-    box.innerHTML = `<span class="muted">${TH("The self-improvement record includes your questions, so it's locked.")}</span>
-      <button class="btn" type="button" id="simunlock" style="margin-left:8px">${TH("Unlock to view")}</button>`;
-    $("#simunlock").addEventListener("click", async () => { await requireUnlock().catch(() => {}); renderSim(); });
-    return;
-  }
-  try { s = await r.json(); } catch (e) { box.innerHTML = `<span class="muted">Couldn't load: ${esc(String(e.message || e))}</span>`; return; }
-  const last = s.rounds.filter((r) => r.round).slice(-1)[0];
-  if (!box.isConnected) return;
-  box.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
-      <span>${TH("Harness")} <b>v${s.version}</b> · ${s.rounds.filter((r) => r.round).length} round(s)${last ? ` · last ${esc(last.date)}: evolve ${esc(last.base)}${last.heldout ? `, held-out ${esc(last.heldout)}` : ""}` : ""}
-        · ${s.pending_reports} 👎 waiting · ${s.user_tests} test(s) made from your 👎 · ${esc(s.suite)}</span>
-      <span class="row" style="gap:6px"><button class="btn go" type="button" id="simrun" ${s.running ? "disabled" : ""}>${s.running ? "Running…" : T("Run a round now")}</button>
-        <button class="btn" type="button" id="simrevert" ${s.version ? "" : "disabled"}>${TH("Undo last change")}</button></span></div>
-    ${s.running ? `<div class="muted" style="margin-top:6px"><span class="spinner"></span>${esc(s.phase)}</div>` : ""}
-    ${s.error ? `<div class="muted" style="margin-top:6px;color:var(--rec)">Last round failed: ${esc(s.error)}</div>` : ""}
-    ${s.pending ? `<div class="simpend"><b>${TH("A fix is waiting for your approval")}</b> (round ${s.pending.round}, evolve ${esc(s.pending.base)} → ${esc(s.pending.entry.passed)}, held-out ${esc(s.pending.heldout || "")})
-      <div>${esc(s.pending.entry.what)}</div><code>${esc(JSON.stringify(s.pending.entry.edits))}</code>
-      <div class="row" style="gap:6px;margin-top:6px"><button class="btn go" type="button" id="simapprove">${TH("Approve")}</button><button class="btn" type="button" id="simreject">${TH("Reject")}</button></div></div>` : ""}
-    ${s.reports?.length ? `<details style="margin-top:8px"><summary>${TH("Recent feedback")}</summary>
-      ${s.reports.filter(x => x.source_id || x.id).map(x => `<div class="pref"><span>${esc((x.q || x.note || "Feedback").slice(0, 140))}</span>
-        <button type="button" class="btn" data-drop-report="${esc(x.source_id || x.id)}">${TH("Remove from learning")}</button></div>`).join("")}
-      <span class="muted" role="status" id="reportStatus"></span></details>` : ""}
-    <details style="margin-top:8px" ${s.problems.length ? "open" : ""}><summary class="muted">Memory: ${s.problems.length} problem(s) diagnosed</summary>
-      ${s.problems.map((p) => `<div class="simp"><b>${esc(p.id)}</b> ${esc(p.name)} <span class="muted">(opened round ${p.opened_round})</span>
-        ${p.attempts.map((a) => `<div class="sima">round ${a.round} · ${esc(a.policy)} · ${esc(a.what)}<br>
-          <span class="muted">predicted ${a.predicted.length}: fixed ${esc(a.fixed.join(", ") || "none")}${a.missed.length ? ` · missed ${esc(a.missed.join(", "))}` : ""} · evolve ${a.passed}/${a.total}</span></div>`).join("")}</div>`).join("") || `<div class="muted">${TH("Empty until the first round finds something to fix.")}</div>`}</details>
-    <details style="margin-top:6px"><summary class="muted">${TH("Rounds")}</summary>${s.rounds.slice().reverse().map((r) => `<div class="sima">${esc(r.date)} · ${r.round ? `round ${r.round}: evolve ${esc(r.base || "")} → ` : ""}${esc(r.event || r.selected_what || "no candidate beat the current harness")}
-      ${(r.candidates || []).length ? `<br><span class="muted">${r.candidates.map((c) => `${esc(c.sample || "")} ${esc(c.problem)} = ${esc(String(c.passed))}${c.screen ? ` (${esc(c.screen)})` : ""}${c.gates_ok === false ? " (broke a privacy gate)" : ""}`).join(" · ")}</span>` : ""}</div>`).join("") || `<div class="muted">${TH("None yet.")}</div>`}</details>`;
-  box.querySelectorAll("[data-drop-report]").forEach(b => b.addEventListener("click", async () => {
-    if (!confirm(T("Remove this answer and its feedback from Capy’s learning data?"))) return;
-    b.disabled = true;
-    try {
-      const r = await api("/api/sim/feedback/remove", {trace: b.dataset.dropReport});
-      if (!r.ok) throw Error(r.error || T("The feedback could not be removed."));
-      hub.chat.filter(m => m.trace === b.dataset.dropReport).forEach(m => { m.trace = null; m.fb = null; });
-      await renderSim();
-    } catch (e) {
-      $("#reportStatus").textContent = e.message || String(e);
-      b.disabled = false;
-    }
-  }));
-  const simAction = async (button, path, body, after = renderSim) => {
-    button.disabled = true;
-    try { await api(path, body); after(); }
-    catch (error) { button.disabled = false; showActionError(button, error, T("That didn’t work. Try again.")); }
-  };
-  $("#simapprove")?.addEventListener("click", (e) => simAction(e.currentTarget, "/api/sim/approve", {}));
-  $("#simreject")?.addEventListener("click", (e) => { const note = prompt(T("Why not? (optional - SIM remembers this)")); if (note === null) return; simAction(e.currentTarget, "/api/sim/reject", { note }); });
-  $("#simrun")?.addEventListener("click", (e) => simAction(e.currentTarget, "/api/sim/run", {}, () => setTimeout(renderSim, 800)));
-  $("#simrevert")?.addEventListener("click", (e) => { if (confirm(T("Undo the last harness change? (Its record stays in the memory.)"))) simAction(e.currentTarget, "/api/sim/revert", {}); });
-  if (s.running) setTimeout(() => { if (document.body.contains(box)) renderSim(); }, 3000);
-}
-
 
 // Per-app and per-website rules as rows (name, days kept, optional check interval).
 // The hidden textarea stays the saved value, "Name | seconds | days", with blank seconds for the usual interval.

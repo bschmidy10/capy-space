@@ -2,8 +2,7 @@
 
 This file is part of the agent module (see moduleparts). Names shared with agent are read through ``agent``, the
 agent module that loaded this file, so a patch or assignment on agent reaches every caller, as when this was one file.
-That includes this file's own functions and classes and the patched settings CURRENT and _POINTED_RECHECK_SECONDS;
-its other constants are used directly.
+That includes this file's own functions and classes and the patched setting CURRENT; its other constants are used directly.
 """
 from __future__ import annotations
 
@@ -34,14 +33,12 @@ class AgentRun:
 
     def __init__(self, task: str, ctx: dict):
         self.task = task.strip()[:1000]
-        self._pointed = ((agent._MacPointedAction if agent.MAC else agent._PointedAction)(ctx) if any(key in ctx for key in
-                         ("active_mode", "active_context", "active_target", "active_think")) else None)
-        self.ctx = {"locked": ctx.get("locked")} if self._pointed else ctx
+        self.ctx = ctx
         self.run_id = uuid.uuid4().hex
         self.goal, self.subject = agent._goal(self.task)
         # An evaluator can ask this one run to measure the planner's actual choice.
         self._model_planning = ctx.get("model_planning") is True
-        self._move_literals = None if self._pointed or self._model_planning else agent._literal_move(task)
+        self._move_literals = None if self._model_planning else agent._literal_move(task)
         self.steps: list[dict] = []
         self.receipts: list[dict] = []
         self.state, self.outcome, self.summary = "thinking", None, ""
@@ -66,8 +63,6 @@ class AgentRun:
             if (self.stopped or self.state != "waiting" or not self.pending or self._decision.is_set()
                     or type(approve) is not bool or decision_id != self.pending["id"]):
                 return False
-            if approve and self._pointed and not self._pointed_available():
-                return False
             self._approved, self.answer = approve, answer
             self._decision.set()
             return True
@@ -76,35 +71,13 @@ class AgentRun:
         with self._lock:
             if self.outcome is None:
                 self.stopped = True
-                if self._pointed:
-                    self._pointed.release()
                 self._decision.set()
-
-    def _pointed_available(self):
-        if self.stopped:
-            return False
-        try:
-            self._pointed.check()
-            return True
-        except agent._PointedRefusal as exc:
-            self._pointed.reason = str(exc)
-            self.stop()
-            return False
 
     def public(self) -> dict:
         with self._lock:
-            hide_pointed = False
-            if self._pointed and self.outcome is None:
-                if self.state == "acting":
-                    # During a write the capture's original text can legitimately
-                    # change. The worker owns postcondition and identity checks.
-                    return {"task": "", "run_id": self.run_id, "state": self.state, "outcome": None,
-                            "summary": "Checking the approved operation.", "receipts": [], "steps": [],
-                            "pending": None, "model_calls": self.model_calls, "elapsed": round(time.time() - self.started)}
-                hide_pointed = not self._pointed_available()
-            if hide_pointed or self._locked():
+            if self._locked():
                 return {"task": "", "run_id": self.run_id, "state": self.state, "outcome": self.outcome,
-                        "summary": (self._pointed.reason or "Task cancelled.") if hide_pointed else f"Unlock with {agent.UNLOCK} to view the task.",
+                        "summary": f"Unlock with {agent.UNLOCK} to view the task.",
                         "receipts": [], "steps": [],
                         "pending": None, "model_calls": self.model_calls, "elapsed": round(time.time() - self.started)}
             return {"task": self.task, "run_id": self.run_id, "state": self.state, "outcome": self.outcome,
@@ -114,9 +87,7 @@ class AgentRun:
 
     def _finish(self, state, summary):
         with self._lock:
-            if self.stopped and self._pointed and self._pointed.reason:
-                state, summary = "refused", self._pointed.reason
-            elif self.stopped:
+            if self.stopped:
                 state, summary = "stopped", "Task cancelled."
                 if self.receipts:
                     summary += " Last observed result: " + self.receipts[-1]["summary"]
@@ -136,12 +107,7 @@ class AgentRun:
         return self._wait()
 
     def _wait(self):
-        if self._pointed:
-            while not self._decision.wait(agent._POINTED_RECHECK_SECONDS):
-                if not self._pointed_available():
-                    break
-        else:
-            self._decision.wait()
+        self._decision.wait()
         with self._lock:
             self.pending = None
             self.state = "thinking"
@@ -164,11 +130,6 @@ class AgentRun:
         self.uia = comtypes.client.CreateObject(self.UIA.CUIAutomation, interface=self.UIA.IUIAutomation)
 
     def _locked(self):
-        if self._pointed:
-            try:
-                return self.ctx["locked"]() is not False
-            except Exception:
-                return True
         return bool(self.ctx.get("locked") and self.ctx["locked"]())
 
     def _complete(self, args):
@@ -198,9 +159,6 @@ class AgentRun:
             self._finish("verification_failed", "I couldn't verify the requested result.")
 
     def _loop(self):
-        if self._pointed:
-            self._pointed.run(self)
-            return
         try:
             if self._locked():
                 self._finish("refused", f"Capy Space is locked. Unlock with {agent.UNLOCK} to start this task.")
@@ -236,8 +194,6 @@ class AgentRun:
                             move_parent_id = parent.st_dev, parent.st_ino
                             self.goal, self.subject = "move_file", self._move_literals
                             direct_call = {"tool": "move_file", "args": {"path": str(source), "to_folder": str(folder)}}
-            if self.goal == "score" and not self._model_planning:
-                direct_call = {"tool": "web_search", "args": {"q": self.task}}
             if self.goal in ("file_field", "file_answer") and not self._model_planning:
                 source = Path(self.subject[0] if self.goal == "file_answer" else self.subject[-1])
                 shieldpolicy.require_local_path(source)
@@ -245,12 +201,6 @@ class AgentRun:
                 if (local_root and source.is_absolute() and ".." not in source.parts
                         and source.resolve().is_relative_to(Path(os.environ["USERPROFILE"]).resolve())):
                     direct_call = {"tool": "read_file", "args": {"path": str(source)}}
-            if self.goal == "score" and "web_search" in self._external_actions and shieldpolicy.enabled():
-                self._finish("refused", "Capy Shield blocks web searches.")
-                return
-            if self.goal == "score" and not self.ctx.get("web_enabled", True):
-                self._finish("refused", "Web answers are off, so I couldn't verify that final score.")
-                return
             mem = self.ctx["memory"](self.task) if not direct_call and not self.goal and self.ctx.get("memory") else ""
             recipe = str(self.ctx.get("recipe") or "")
             self.read_private = bool(mem or recipe)
@@ -463,15 +413,6 @@ class AgentRun:
             summary = "Focused " + title + "."
             return summary, {"window": title, "summary": summary}, (
                 self.goal == tool and self.subject[0].casefold() == title.casefold())
-        if tool == "web_search" and self.goal == "score":
-            # Use the original question and the same privacy-guarded lookup used by
-            # web_search. Preserve the query shown on the outbound approval card.
-            if args.get("q") != self.task:
-                raise ValueError("Search using the exact requested matchup and date.")
-            receipt = agent._score_receipt(self.subject[:2], self.subject[2], self._score_evidence())
-            if not receipt:
-                raise ValueError("No unique final event matched both teams, date and requested score.")
-            return receipt["summary"], receipt, True
         result = self._run(tool, args)
         if tool == "read_file" and self.goal == "file_answer":
             path = Path(args["path"])
@@ -804,14 +745,6 @@ class AgentRun:
         if self.ctx["locked"]():
             return f"screen history is locked (the user must unlock Capy Space with {agent.UNLOCK})"
         return "\n".join(f"- {r['when']} {r['app']}: {r['text'][:200]}" for r in self.ctx["search_history"](q)[:8]) or "nothing found"
-
-    def _score_evidence(self):
-        shieldpolicy.require_unprotected()
-        lookup = self.ctx.get("event_lookup")
-        if lookup is not None:
-            return lookup(self.task)
-        import websearch
-        return websearch.dated_score_evidence(self.task, self.subject[:2], self.subject[2])
 
     def t_web_search(self, q):
         shieldpolicy.require_unprotected()

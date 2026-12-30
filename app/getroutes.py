@@ -114,40 +114,9 @@ def get(h, c, u, qs, env, app):
         if u.path == "/api/alerts":  # "tell me when…"
             import alertroutes
             return alertroutes.get(h, u, env, app)
-        if u.path == "/api/promises":  # "I'll send the deck Friday": promises from meetings and the screen
-            import promiseroutes
-            return promiseroutes.get(h, u, env, app)
         if u.path == "/api/memory":  # Capy's memory (locked with the rest of your personal data)
             import capymem
             return h._json(capymem.public())
-        if u.path == "/api/sim/status":  # self-improvement: harness version, rounds, the SIM record, your reports
-            import sim
-            result = sim.status(env.cfg, {"locked": lambda: app.LOCK.locked(env.cfg)})
-            if app.LOCK.locked(env.cfg) or result.get("locked"):
-                return h._json({"locked": True, "error": "Capy Space is locked"}, 423)
-            return h._json(result)
-        if u.path == "/api/web/live":  # live score cards refresh themselves with this
-            import websearch
-            qs = urllib.parse.parse_qs(u.query)
-            ids = [x for x in (qs.get("ids", [""])[0]).split(",") if x][:20]
-            try:
-                return h._json({"games": websearch.live_games(qs.get("league", [""])[0], ids)})
-            except Exception as e:
-                return h._json({"error": str(e)}, 502)
-        if u.path == "/api/web/img":  # team logos, fetched once and kept locally (the page never talks to ESPN)
-            import hashlib
-            src = urllib.parse.parse_qs(u.query).get("u", [""])[0]
-            if urllib.parse.urlparse(src).netloc not in ("a.espncdn.com", "secure.espncdn.com") or not src.startswith("https://"):
-                return h._send(404, b"", "text/plain")
-            p = app.DATA / "webimg" / (hashlib.sha256(src.encode()).hexdigest()[:24] + ".png")
-            if not p.exists():
-                import websearch
-                r = websearch._S.get(src, timeout=5)
-                if r.status_code != 200 or not r.headers.get("Content-Type", "").startswith("image/"):
-                    return h._send(404, b"", "text/plain")
-                p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_bytes(r.content[:400_000])
-            return h._send(200, p.read_bytes(), "image/png", {"Cache-Control": "max-age=604800"})
         if u.path == "/api/shield/status":
             return h._json(shieldpolicy.status())
         if u.path == "/api/captions/state" and sys.platform == "darwin":
@@ -189,7 +158,7 @@ def get(h, c, u, qs, env, app):
             if any(v is not None for v in narrow.values()):
                 return h._json(historydb.filtered(c, before, limit=limit, **narrow))
             return h._json(historydb.timeline(c, before, limit, before_id))
-        if u.path == "/api/today":  # Ask Capy's Today strip: next meeting, open promises, recent moments
+        if u.path == "/api/today":  # Ask Capy's Today strip: next meeting, recent moments
             import today
             return h._json(today.build(c, env.cfg))
         if u.path == "/api/history/apps":
@@ -385,7 +354,7 @@ def get(h, c, u, qs, env, app):
         if m:
             b = app.file_thumb(int(m.group(1)))
             return h._send(200, b, "image/webp") if b else h._send(404, b"", "text/plain")
-        if u.path in ("/liquid.css", "/tools-workspace.css", "/plugins-workspace.css", "/settings-workspace.css", "/clipboard-workspace.css", "/workspace.css", "/navigation.css", "/overlay-home.css", "/organize.css", "/chat-history.css", "/theme.css", "/tokens.css"):
+        if u.path in ("/liquid.css", "/tools-workspace.css", "/settings-workspace.css", "/clipboard-workspace.css", "/workspace.css", "/navigation.css", "/overlay-home.css", "/organize.css", "/chat-history.css", "/theme.css", "/tokens.css"):
             return h._send(200, (app.WEB_DIR / u.path[1:]).read_bytes(), "text/css; charset=utf-8")
         if u.path in ("/app.js", "/app-images.js", "/app-status.js", "/settings.js", "/hub.js", "/hub-voice.js",
                      "/hub-conversation.js", "/hub-web.js", "/hub-routing.js", "/meetings.js", "/i18n.js", "/translations.js",

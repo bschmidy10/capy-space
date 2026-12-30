@@ -329,29 +329,6 @@ class PolicyTests(unittest.TestCase):
                 self.assertFalse(engine.running.is_set())
                 capture.assert_not_called()
 
-    def test_lan_is_idle_and_stale_approval_is_rejected(self):
-        import capysend
-        ctx = {"data": self.root / "send", "unlocked": lambda: True}
-        with patch.object(capysend, "Runtime", side_effect=AssertionError("LAN identity")), \
-             patch.object(capysend, "interfaces", side_effect=AssertionError("enumerated adapters")):
-            self.assertFalse(capysend.dispatch("status", {}, ctx)["running"])
-            with self.assertRaises(PermissionError):
-                capysend.dispatch("start", {"address": "192.168.0.1"}, ctx)
-        self.assertFalse(ctx["data"].exists())
-        self.policy.set_enabled(False)
-        runtime = object.__new__(capysend.Runtime)
-        runtime.policy_revision = self.policy.revision()
-        runtime.unlocked = lambda: True
-        runtime.closed = Mock(is_set=lambda: False)
-        runtime.check()
-        interrupt = capysend.TransferInterrupt(runtime.policy_revision)
-        self.assertFalse(interrupt.is_set())
-        self.policy.set_enabled(True)
-        self.assertTrue(interrupt.is_set())
-        self.policy.set_enabled(False)
-        with self.assertRaises(PermissionError):
-            runtime.check()
-
 
 if __name__ == "__main__":
     unittest.main()
