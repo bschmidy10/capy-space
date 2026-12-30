@@ -192,7 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         models.onFinished = { [weak self] target, ok in
             guard let self, ok, target == .core || target == .photo || target == .smart else { return }
-            if target == .core {
+            if target == .core, self.models?.onlyFasterAnswers != true {
                 // The restart closes Ask Capy: bring it back if it was open, or say that it's ready.
                 if self.overlay?.isShown == true {
                     self.openAskCapyUntil = Date().addingTimeInterval(60)
@@ -253,6 +253,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
                 self?.models?.offer()  // returns once it's answered; Ask Capy would cover the question
                 if firstAskPending { self?.openFirstAskCapy(restart: false) }
+            }
+        } else if ServiceSupervisor.bundledRuntime != nil, !firstAskPending {
+            // A notification, never a window: a modal alert here would keep Ask Capy from opening. No notifications
+            // allowed: the Help menu has it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                guard let self, self.models?.shouldMentionFasterAnswers() == true else { return }
+                self.postActivity("A 60 MB download makes Capy's answers about twice as fast. Click to see it.",
+                                  view: "faster-answers") {}
             }
         }
 
@@ -384,6 +392,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                                            withCompletionHandler completionHandler: @escaping () -> Void) {
         let view = response.notification.request.content.userInfo["view"] as? String
         DispatchQueue.main.async { [weak self] in
+            if view == "faster-answers" { self?.models?.offer() }
             if let view, ["home", "meetings", "recap", "alerts"].contains(view) { self?.overlay?.show(view: view) }
             completionHandler()
         }
@@ -752,7 +761,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                                        #selector(requestCommandTapPermission))
         add(shortcuts, "Check shortcuts…", #selector(checkShortcuts))
         let download = add(help, "Download AI models…", #selector(downloadModels))
-        download.isHidden = !(models?.canInstall ?? false) || !(models?.modelsMissing ?? false)
+        download.isHidden = !(models?.canInstall ?? false) || !(models?.modelsMissing ?? false || models?.fasterAnswersMissing ?? false)
         modelsItem = download
         imageModelsItem = add(help, "Media setup…", #selector(downloadImageModels))
         refreshModelsItem()
@@ -1011,7 +1020,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     private func refreshModelsItem() {
-        modelsItem?.isHidden = models.map { !$0.canInstall || !$0.modelsMissing || $0.isRunning } ?? true
+        modelsItem?.isHidden = models.map { !$0.canInstall || !($0.modelsMissing || $0.fasterAnswersMissing) || $0.isRunning } ?? true
+        modelsItem?.title = models?.fasterAnswersMissing == true ? "Make answers faster (60 MB)…" : "Download AI models…"
         imageModelsItem?.isHidden = !(models?.canInstall ?? false)
     }
 

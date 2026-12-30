@@ -543,6 +543,23 @@ class SmartChatModel(unittest.TestCase):
             (self.root / "chat-35b" / self.tiers["chat-35b"]["parts"][0]).unlink()  # second part missing
             self.assertEqual(self.llm.smart_tier()["folder"], "chat-26b")
 
+    def test_the_drafter_goes_only_with_the_chat_model_it_belongs_to(self):
+        chat = self.root / "capy-chat-Q4_0.gguf"
+        with patch.object(self.llm, "gguf_paths", side_effect=lambda cfg: (chat, None)):
+            self.assertNotIn("--model-draft", self.llm.command({}, 18181)[0])  # not downloaded
+            draft = self.root / "capy-chat-mtp-Q4_0.gguf"
+            draft.write_bytes(b"GGUF")
+            cmd, _ = self.llm.command({"llamacpp_spec": True}, 18181)
+            self.assertEqual(str(draft), cmd[cmd.index("--model-draft") + 1])
+            self.assertEqual(1, cmd.count("--spec-type"))
+            self.assertEqual("512", cmd[cmd.index("--cache-ram") + 1])
+            self.assertNotIn("--model-draft", self.llm.command({"llm_draft": False}, 18181)[0])
+            chat = self.root / "my-own-model.gguf"
+            self.assertNotIn("--model-draft", self.llm.command({}, 18181)[0])
+            chat = self.root / "capy-chat-Q4_0.gguf"
+            with patch.object(self.llm, "metal", return_value=False):
+                self.assertNotIn("--model-draft", self.llm.command({}, 18181)[0])
+
     def test_legacy_12b_still_used_until_replaced(self):
         old = self.install("chat-12b")
         with patch.object(self.llm, "total_ram", return_value=36 * 2**30):

@@ -242,9 +242,23 @@ def deep_command(folder: Path, port: int, cfg: dict, ram: int) -> list[str]:
 SMALL_CHAT_DIR = Path.home() / ".cache" / "geniex" / "models" / "local" / "capy-chat-small"
 
 
+# Each chat model's drafter (install-mac.sh puts it beside the model, matched to its weights).
+DRAFTED = {"capy-chat-Q4_0.gguf": "capy-chat-mtp-Q4_0.gguf", "capy-chat-small-Q4_0.gguf": "capy-chat-small-mtp-Q4_0.gguf"}
+
+
 def small_model() -> tuple[Path | None, Path | None]:
     m, v = SMALL_CHAT_DIR / "capy-chat-small-Q4_0.gguf", SMALL_CHAT_DIR / "capy-chat-small-mmproj-Q8_0.gguf"
     return (m, v if v.is_file() else None) if m.is_file() else (None, None)
+
+
+def draft_model(cfg, model) -> Path | None:
+    """The small drafter made for Capy's own Gemma chat model (Google's multi-token prediction head, about 60 MB): it
+    guesses the next few words and the chat model checks them together, so answers are the same but come sooner and use
+    less energy. Only beside the model it belongs to, and only measured on Metal."""
+    if cfg.get("llm_draft") is False or not metal() or model is None or model.name not in DRAFTED:
+        return None
+    draft = model.with_name(DRAFTED[model.name])
+    return draft if draft.is_file() else None
 
 
 def gguf_paths(cfg) -> tuple[Path | None, Path | None]:
@@ -368,10 +382,15 @@ def command(cfg, port: int, npu_mode: str = "burst") -> tuple[list[str], dict]:
            "-ngl", "99" if gpu else "0", "--threads", str(threads)]
     if mmproj:
         cmd += ["--mmproj", str(mmproj)]
+    if metal():  # chats llama.cpp keeps to resume quickly: unset, it lets them grow to 8 GB of memory
+        cmd += ["--cache-ram", "512"]
+    draft = draft_model(cfg, model)
+    if draft:
+        cmd += ["--model-draft", str(draft), "--spec-type", "draft-mtp", "--spec-draft-n-max", "3", "--spec-draft-ngl", "99"]
     tier = smart_tier() if smart_active(cfg) else None
     if tier and model == SMART_ROOT / tier["folder"] / tier["model"]:
         cmd += tier["args"]
-    if cfg.get("llamacpp_spec"):
+    if cfg.get("llamacpp_spec") and not draft:
         cmd += ["--spec-type", "ngram-simple"]
     return cmd, env
 

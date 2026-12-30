@@ -60,12 +60,15 @@ def turn_rules(cfg, question, notes=""):
     return (capyguide.turn_rules(question) + writing_guidance(cfg, question) + notes).strip()
 
 
-def working(cfg, question, app, emit):
-    """True, after telling the page, when the model should work this question out before it answers."""
-    if not app.can_work_out(cfg, question):
-        return False
-    emit({"working": True})
-    return True
+def working(cfg, question, app, emit, allowed=True):
+    """How stream_chat should get this question's sum, date or ordering right, if it has one. Tells the page."""
+    if not allowed:
+        return {}
+    how = ({"work_out": True} if app.can_work_out(cfg, question)
+           else {"calculate": True} if app.can_calculate(cfg, question) else {})
+    if how:
+        emit({"working": True})
+    return how
 
 
 def adaptive_reasoning(cfg, question, available):
@@ -212,7 +215,7 @@ def post(h, c, u, body, env, app):
                     answer(env.cfg, [{"role": "user", "content": q}], write,
                                 system=app.chat_system(app.memory_block(env.cfg, "")) + capyguide.guidance(env.cfg),
                                 rules=turn_rules(env.cfg, q, app.memory_notes(env.cfg, q)),
-                                work_out=not deep and working(env.cfg, q, app, emit))
+                                **working(env.cfg, q, app, emit, not deep))
         except Exception as e:
             write(f"\n[error: {e}]")
         return
@@ -295,7 +298,7 @@ def post(h, c, u, body, env, app):
                                        system=app.chat_system() + capyguide.guidance(env.cfg)
                                        + "\nTemporary chat uses only the current conversation. No saved memory or web lookups.",
                                        rules=turn_rules(env.cfg, q),
-                                       work_out=not deep and not has_image and working(env.cfg, q, app, emit))
+                                       **working(env.cfg, q, app, emit, not deep and not has_image))
                 if work:
                     emit({"model_work": work})
                 return
@@ -369,7 +372,7 @@ def post(h, c, u, body, env, app):
                 work = app.stream_chat(env.cfg, msgs, write, deep=deep, ordinary_chat=True, notice=lambda text: emit({"note": text}),
                                    system=app.chat_system(memory) + capyguide.guidance(env.cfg),
                                    rules=turn_rules(env.cfg, q, notes),
-                                   work_out=not deep and not has_image and working(env.cfg, q, app, emit))
+                                   **working(env.cfg, q, app, emit, not deep and not has_image))
             if work:
                 emit({"model_work": work})
         except (ConnectionError, OSError):

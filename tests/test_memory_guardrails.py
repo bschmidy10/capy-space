@@ -245,8 +245,8 @@ class ChatModelIdleWhenPluggedIn(unittest.TestCase):
     def test_zero_keeps_it_loaded(self):
         self.assertFalse(self.unload(600, {"llm_unload_idle_minutes": 0}))
 
-    def test_default_is_an_hour(self):
-        self.assertEqual(60, self.mr.DEFAULT_CONFIG["llm_unload_idle_minutes"])
+    def test_default_is_15_minutes(self):
+        self.assertEqual(15, self.mr.DEFAULT_CONFIG["llm_unload_idle_minutes"])
 
 
 class FileIndexPausesWithoutAModel(unittest.TestCase):

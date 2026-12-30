@@ -42,6 +42,26 @@ final class ModelSetup {
             || !fm.fileExists(atPath: chat.appendingPathComponent("capy-chat-mmproj-Q8_0.gguf").path)
     }
 
+    /// The 60 MB drafter that makes the installed chat model answer faster (llmbackend.draft_model). Installs from before
+    /// it existed don't have it; everything works without it.
+    var fasterAnswersMissing: Bool {
+        #if arch(arm64)
+        let chat = URL(fileURLWithPath: NSHomeDirectory())
+            .appendingPathComponent(".cache/geniex/models/local/capy-chat-vl", isDirectory: true)
+        return !modelsMissing
+            && !FileManager.default.fileExists(atPath: chat.appendingPathComponent("capy-chat-mtp-Q4_0.gguf").path)
+        #else
+        return false
+        #endif
+    }
+    private static let fasterAnswersOffered = "CapyFasterAnswersOffered"
+    /// True the first time only: Capy mentions it once in a notification, and the Help menu keeps offering it.
+    func shouldMentionFasterAnswers() -> Bool {
+        guard canInstall, fasterAnswersMissing, !UserDefaults.standard.bool(forKey: Self.fasterAnswersOffered) else { return false }
+        UserDefaults.standard.set(true, forKey: Self.fasterAnswersOffered)
+        return true
+    }
+
     var canInstall: Bool { FileManager.default.fileExists(atPath: installer.path) }
     /// The smarter chat model this Mac gets (llmbackend.SMART_TIERS and install-mac.sh use the same tiers): Qwen4-35B-A3B
     /// with 48 GB or more, Gemma 4 26B A4B with 32 GB or more.
@@ -182,6 +202,10 @@ final class ModelSetup {
             if target == .voice {
                 alert.informativeText += "\n\nKokoro-82M (Apache-2.0) reads Capy's replies aloud in a natural voice instead of the system voice."
             }
+        } else if fasterAnswersMissing {
+            guard canInstall else { return }
+            alert.messageText = "Make Capy's answers faster?"
+            alert.informativeText = "Capy Space will download 60 MB from Hugging Face (Apache-2.0). Your chat model then answers about twice as fast and uses less energy, with the same answers. Capy verifies the file before use."
         } else {
             guard canInstall, modelsMissing else { return }
             alert.messageText = "Download Capy Space's AI models?"
@@ -202,7 +226,11 @@ final class ModelSetup {
         start(target)
     }
 
+    /// The last core download only added the faster-answers file to a working setup.
+    private(set) var onlyFasterAnswers = false
+
     private func start(_ target: Target) {
+        onlyFasterAnswers = target == .core && fasterAnswersMissing
         let fm = FileManager.default
         try? fm.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
         if !fm.fileExists(atPath: log.path) {
