@@ -1,4 +1,4 @@
-//! Short-lived messages from local shortcuts and voice input to the active overlay.
+//! Short-lived messages from local shortcuts and voice input to the open hub.
 use super::{installed::Installed, json, response};
 use axum::{body::{Body, Bytes}, extract::Request, http::StatusCode, response::Response};
 use capy_session::GrantId;

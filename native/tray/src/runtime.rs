@@ -68,7 +68,7 @@ impl Setup {
             })
     }
     fn overlay(&self, verb: &str) {
-        // Reuse the launcher's host selection, Active Overlay preference, classic mode and exact IPC checks.
+        // Reuse the launcher's host selection, classic mode and exact IPC checks.
         let child =
             Command::new(&self.exe).arg(self.root.join("app/launch.py")).args(["--tray-action",
                                                 verb]).current_dir(&self.root).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(0x08000000).spawn();

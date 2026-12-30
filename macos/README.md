@@ -67,17 +67,6 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   follow-ups keep the previous turn. **Ask about my screen** attaches a picture of the display you were on, taken
   as the bar opens and only when Capy already has Screen Recording. The app you were in stays active; Esc or a
   click elsewhere closes the bar, and **Open in Capy Space** continues in the hub. Locked answers offer Touch ID.
-- **Active Overlay**: choose it in Settings › Window mode. A small Capy follows the pointer
-  (`ActiveCompanion.swift`); ⌥Space or a click on the Capy opens a panel about the window under the pointer, and
-  **Ask** answers from the control at that point (Accessibility) and a picture of that window (Screen Recording),
-  read by the server (`app/activecontext_mac.py`) only when you ask. Either permission alone is enough for Ask.
-  **Do it** proposes one operation on that control (press, select, expand, or fill a field), which runs only after
-  you approve it in the panel; it needs Accessibility. When the task asks you something, type the answer in the
-  panel. Capy checks the same window is still at that point before it sends a question, an approval or an answer.
-  The wake word and `capy:` launches open the same panel. Design notes: [ACTIVE-OVERLAY.md](ACTIVE-OVERLAY.md).
-  The app you point at stays active, and the Capy and panel are kept out of screenshots. On macOS 26 they are
-  Liquid Glass (solid with Reduce Transparency) and follow Settings › Theme; long answers scroll in the panel. The
-  Capy moves only when the pointer does, so it costs nothing while you aren't moving the mouse.
 - **Server control**: the server shows and hides the panel through `data/overlay.sock` (owner-only; callers from
   other user accounts are refused), e.g. after "Open as a window" or the wake word.
 - **Global shortcut:** ⌥Space by default. Change it with `"mac_hotkey": "cmd+shift+space"` in `config.json`
@@ -334,7 +323,7 @@ run with Capy quit. Use repeated `--pid` options for the native app and its serv
 
 ## Not done yet
 
-- Click to Do, the mini bar, the Active Overlay and call detection shipped in 0.1.8 but still need a hands-on pass on
+- Click to Do, the mini bar and call detection shipped in 0.1.8 but still need a hands-on pass on
   a real Mac.
 - Power modes (Windows power plans) have no Mac equivalent yet.
 - Local ad-hoc builds can lose macOS permission grants when rebuilt: remove and re-add Capy Space in System Settings

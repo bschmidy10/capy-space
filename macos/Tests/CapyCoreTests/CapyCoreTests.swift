@@ -147,8 +147,7 @@ final class HotkeySpecTests: XCTestCase {
         XCTAssertEqual(OverlayCommand("show alerts")?.view, "alerts")
         XCTAssertEqual(OverlayCommand("show recap")?.view, "recap")
         XCTAssertNil(OverlayCommand("captions home"))
-        XCTAssertEqual(OverlayCommand("companion")?.verb, .companion)
-        XCTAssertNil(OverlayCommand("companion home"))
+        XCTAssertNil(OverlayCommand("companion"))  // removed with the cursor companion
         XCTAssertEqual(OverlayCommand("dock"), OverlayCommand(verb: .dock))
         XCTAssertNil(OverlayCommand("dock home"))
         XCTAssertEqual(OverlayCommand("dropshelf"), OverlayCommand(verb: .dropShelf))

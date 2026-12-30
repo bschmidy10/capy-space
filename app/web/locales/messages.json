@@ -71,11 +71,6 @@
     "organize.js"
    ]
   },
-  "Active Overlay": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Activity details": {
    "where": [
     "index.html"
@@ -3239,11 +3234,6 @@
   "History waiting": {
    "where": [
     "app-status.js"
-   ]
-  },
-  "Hold your Capy shortcut to switch Active Overlay on or off.": {
-   "where": [
-    "settings.js"
    ]
   },
   "Hold ⌥ and press Tab to see every window, then let go to switch. While it’s open, ⌥⇧← and ⌥⇧→ snap the chosen window to a half and ⌥S puts it beside the window you started from. Change the keys or turn it off in Toolbox.": {

@@ -49,8 +49,7 @@ import capyutilities  # noqa: F401 - controlroutes reads app.capyutilities
 import clipprivacy
 import clipstore
 import recentlydeleted
-from activemode import COMPANION
-from activeoverlay import windows_appearance  # noqa: F401 - getroutes reads app.windows_appearance
+from glasswin import windows_appearance  # noqa: F401 - getroutes reads app.windows_appearance
 import moment  # noqa: F401 - routes and qualification read app.moment
 import history as historydb
 from historyrules import app_history_rules, history_rule_for, rule_site
@@ -162,7 +161,7 @@ DEFAULT_CONFIG = {
     "meetings_calendar": True,            # name meeting notes after the calendar event on at the time, list its attendees
     "dnd": False,                         # Do not disturb: no Capy Space prompts or notifications
     "theme": "auto",                      # "auto" (follow Windows light/dark), "dark" or "light"
-    "hub_style": "overlay",               # full-screen glass, active cursor companion, or classic window
+    "hub_style": "overlay",               # full-screen glass or classic window
     "density": "comfortable",             # "comfortable" or "compact" rows, toolbars and margins
     "text_size": "standard",              # answer text: "standard", "large" or "larger"
     "shield_web": False,                 # Separate public-only search permission while Shield is on.
@@ -277,6 +276,8 @@ def load_config() -> dict:
                 if not isinstance(value, list) or any(not isinstance(entry, str) for entry in value):
                     raise ValueError(f"Invalid privacy setting: {key}")
         cfg.update(saved)
+        if cfg.get("hub_style") == "active":  # the cursor companion, removed
+            cfg["hub_style"] = "overlay"
         if sys.platform == "darwin":
             _keep_legacy_mac_shortcuts(cfg, saved)
         if "clipboard_images" not in saved:
@@ -2264,7 +2265,7 @@ WAKE = WakeWord()
 _agent_start_lock = threading.Lock()
 
 
-def start_agent(task, cfg, embedder, careful=False, *, overrides=None, recipe=None):
+def start_agent(task, cfg, embedder, careful=False, *, recipe=None):
     if not (IS_WINDOWS or sys.platform == "darwin"):  # Windows: UI Automation; Mac: Accessibility (agent_mac.py)
         raise ValueError("\"Do it for me\" is only available on Windows and macOS for now.")
     import agent
@@ -2276,12 +2277,8 @@ def start_agent(task, cfg, embedder, careful=False, *, overrides=None, recipe=No
 
     with _agent_start_lock:
         if agent.CURRENT and agent.CURRENT.state in ("thinking", "waiting", "acting"):
-            if overrides is not None:
-                return None
             agent.CURRENT.stop()
         context = agent_ctx(cfg, embedder, careful=careful)
-        if overrides is not None:
-            context.update(overrides)
         if recipe:  # a saved recipe guides the planner; each change still waits for Approve
             import recipes
             context["recipe"] = recipes.guide(recipe)
@@ -2745,9 +2742,7 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
 PREF_CHOICES = {"capy_personality": ("partner", "companion", "operator"),
                 "low_power": ("auto", "on", "off"), "meetings_detect": ("ask", "auto", "off"), "captions_source": ("system", "mic"), "theme": ("auto", "dark", "light"),
                 "density": ("comfortable", "compact"), "text_size": ("standard", "large", "larger"),
-                "hub_style": ("overlay", "active", "window"), "web_units": ("us", "metric")}
-if not (IS_WINDOWS or sys.platform == "darwin"):  # the companion is pythonw.exe on Windows, the menu-bar app on a Mac
-    PREF_CHOICES["hub_style"] = ("overlay", "window")
+                "hub_style": ("overlay", "window"), "web_units": ("us", "metric")}
 
 
 def get_prefs(cfg: dict) -> dict:
@@ -2758,7 +2753,6 @@ def get_prefs(cfg: dict) -> dict:
         out["web_brave_key"] = MASK  # never handed back to the page
     out["files_roots_effective"] = fileindex.configured_roots(cfg)
     out["config_recovery_required"] = cfg.get("config_recovery_required", False)
-    out["hub_styles"] = list(PREF_CHOICES["hub_style"])  # what this OS offers (no Active Overlay on Linux)
     out["auth_method"] = LOCK._unlocker().name
     out["platform"] = capyplatform.current().name
     out["voice_pack_available"] = tts.available()
@@ -2831,22 +2825,9 @@ def _apply_prefs(cfg, body):
         if v != cfg.get(k):
             changed[k] = v
     if changed:
-        updates = dict(changed)
-        entering_active = changed.get("hub_style") == "active"
-        if entering_active:
-            previous = cfg.get("hub_style", "overlay")
-            updates["hub_previous_style"] = "window" if previous == "window" else "overlay"
-            COMPANION.open(ROOT)
-        try:
-            _persist_prefs(cfg, updates)
-        except Exception:
-            if entering_active:
-                COMPANION.close()
-            raise
+        _persist_prefs(cfg, dict(changed))
         if {"lock_minutes", "lock_with_hello"} & changed.keys():
             LOCK.lock()
-        if "hub_style" in changed and not entering_active:
-            COMPANION.close()
         if "llm_smart" in changed:
             reload_chat_model()
         for name in ("clicktodo", "livecaptions", "fileindex"):
@@ -3469,121 +3450,6 @@ def _port_open(port: int) -> bool:
 # --------------------------------------------------------------------------- web server
 
 
-ACTIVE_OVERLAY_OS = IS_WINDOWS or sys.platform == "darwin"
-
-
-def active_context_module():
-    """Point-bound window context: UI Automation on Windows, the Accessibility API on a Mac."""
-    if IS_WINDOWS:
-        import activecontext
-        return activecontext
-    import activecontext_mac
-    return activecontext_mac
-
-
-def active_overlay_request(action, body, cfg, embedder, stop, grant_id):
-    if not ACTIVE_OVERLAY_OS:
-        return {"error": "The Active Overlay is only available on Windows and macOS."}, 409
-    if action == "toggle-mode":
-        if body:
-            raise ValueError("Mode switch takes no arguments")
-        with _PREF_LOCK:
-            if stop.is_set():
-                return {"error": "Capy Space is stopping."}, 409
-            if LOCK.locked(cfg):
-                return {"locked": True, "error": "Unlock Capy Space to switch modes."}, 423
-            style = "active"
-            if cfg.get("hub_style") == "active":
-                style = "window" if cfg.get("hub_previous_style") == "window" else "overlay"
-            _apply_prefs(cfg, {"hub_style": style})
-            return {"enabled": style == "active", "hub_style": style}, 200
-    with _PREF_LOCK:
-        if cfg.get("hub_style") != "active" or stop.is_set():
-            return {"error": "Active Overlay is off."}, 409
-        if action == "register":
-            COMPANION.register(body.get("instance"), body.get("pid"))
-            return {"ok": True}, 200
-        if action == "open":
-            command = body.get("command", "prompt")
-            if command not in ("prompt", "toggle"):
-                raise ValueError("Invalid command")
-            COMPANION.open(ROOT, command)
-            return {"ok": True}, 200
-    if action == "hub":
-        import hubwin
-        view = body.get("view", "home")
-        if view not in ("home", "prefs", "agent"):
-            raise ValueError("Invalid view")
-        if view != "home" and IS_WINDOWS and not hubwin.OVERLAY_EXE.exists():
-            HUB_INBOX.append({"nav": view, "t": time.time()})
-        threading.Thread(target=hubwin.show_hub, args=(cfg, view), daemon=True).start()
-        return {"ok": True}, 200
-    if action not in ("ask", "act"):
-        return {"error": "Unknown companion action."}, 404
-    if not cfg.get("screen_aware", True):
-        return {"error": "Screen awareness is off in Settings."}, 403
-    if action == "act" and shieldpolicy.enabled():
-        return {"error": "Shield is on. You can ask about this window. Desktop changes are blocked."}, 403
-    question = body.get("question")
-    if (not isinstance(question, str) or not question.strip() or len(question) > 2000
-            or set(body) != {"question", "x", "y", "hwnd", "pid"}):
-        raise ValueError("Invalid question or target")
-    question = question.strip()
-    target = {k: body[k] for k in ("x", "y", "hwnd", "pid")}
-    bounds = {"x": (-2**31, 2**31-1), "y": (-2**31, 2**31-1),
-              "hwnd": (1, 2**63-1), "pid": (1, 2**32-1)}
-    if any(type(v) is not int or not bounds[k][0] <= v <= bounds[k][1] for k, v in target.items()):
-        raise ValueError("Invalid point or window")
-    grant = grant_id()
-    if not grant:
-        return {"error": "Unlock Capy Space to use screen context."}, 423
-    helper_pid = COMPANION.state()["helper_pid"]
-    if not helper_pid:
-        return {"error": "The companion session has ended."}, 409
-
-    def available():
-        return (not stop.is_set() and cfg.get("hub_style") == "active" and cfg.get("screen_aware", True)
-                and COMPANION.state()["helper_pid"] == helper_pid and grant_id() == grant)
-
-    activecontext = active_context_module()
-    policy = {"excluded": excluded, "locked": lambda: not available(), "helper_pid": helper_pid,
-              "grant_id": grant_id}
-    try:
-        captured = activecontext.capture(cfg, target, **policy, want_image=(action == "ask"))
-    except activecontext.BrowserUnavailable as error:
-        return {"error": str(error)}, 403
-    binding = captured["target"]
-
-    def verified():
-        if not available():
-            return False
-        try:
-            captured["verify"]()
-        except (PermissionError, LookupError):
-            return False
-        return True
-
-    def local_model(messages, limit):
-        if not verified():
-            raise PermissionError("The pointed window changed.")
-        reply = trustedlocal.chat(cfg, ROOT, ensure_llm, lambda: _llm_proc, verified, messages, limit)
-        if not verified():
-            raise PermissionError("The pointed window changed.")
-        return reply
-
-    if action == "ask":
-        return {"answer": local_model(activecontext.question_messages(question, captured), 400)}, 200
-    overrides = {"active_mode": "act", "active_context": captured, "active_target": binding,
-                 "locked": lambda: not available(), "memory": lambda _q: "",
-                 "active_think": lambda system, turns: local_model([{"role": "system", "content": system}, *turns], 420)}
-    if not verified():
-        raise PermissionError("Point at the window again.")
-    run = start_agent(question, cfg, embedder, overrides=overrides)
-    if run is None:
-        return {"error": "Finish or stop the current agent task first."}, 409
-    return agent_status(cfg, run), 200
-
-
 def agent_status(cfg, run):
     status = run.public() if run else {"state": "idle", "steps": []}
     if LOCK.locked(cfg):
@@ -3780,9 +3646,6 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
                     return self._json({"error": "Unlock Capy before previewing files."}, 423)
                 except (attachments.Rejected, OSError, ValueError):
                     return self._json({"error": "This file is unavailable for Quick Look."}, 404)
-            if u.path == "/api/active-overlay/status":
-                return self._json({**COMPANION.state(), "enabled": cfg.get("hub_style") == "active",
-                                   "screen_aware": cfg.get("screen_aware", True), "locked": LOCK.locked(cfg)})
             if u.path == "/api/lock/status":
                 return self._json({"locked": LOCK.locked(cfg)})
             if u.path == foreground.ACTIVITY_PATH:
@@ -3908,7 +3771,7 @@ def make_handler(cfg, state: State, embedder: Embedder, token: str, stop: thread
             if self.headers.get("X-MyRecall") != "1":
                 return self._deny_post(403, b"Missing header", "text/plain")  # CSRF guard
             if (LOCKED_PATHS.match(u.path) or LOCKED_EXTRA.match(u.path) or u.path in ("/api/attachments/ask", "/api/files/answer", "/api/open-source-link", "/api/clips/skip-next")
-                    or u.path.startswith("/api/utilities/") or u.path in ("/api/active-overlay/ask", "/api/active-overlay/act")) and LOCK.locked(cfg):
+                    or u.path.startswith("/api/utilities/")) and LOCK.locked(cfg):
                 return self._deny_post(423, b'{"locked":true,"error":"Capy Space is locked"}', "application/json")
             if u.path.startswith("/api/snippets/"):
                 return self._snippets("POST", u)
@@ -4165,11 +4028,6 @@ def main():
                 restart_llm_for_power(cfg)
             except Exception as e:
                 log.info("power modes: %s", e)
-    if ACTIVE_OVERLAY_OS and cfg.get("hub_style") == "active":
-        try:
-            COMPANION.open(ROOT)
-        except OSError:
-            log.exception("Active Overlay could not start")
     if IS_WINDOWS:  # power plans (powercfg) and the overlay host are Windows-only for now
         threading.Thread(target=power_loop, name="power-modes", daemon=True).start()
         import hubwin
@@ -4217,7 +4075,6 @@ def main():
         pass
     finally:
         stop.set()
-        COMPANION.close()
         shutdown = getattr(sys.modules.get("capyfind"), "stop", None)
         if shutdown:
             try:

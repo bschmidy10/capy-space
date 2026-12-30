@@ -569,8 +569,8 @@ function renderMorePrefs(p, shortcuts) {
         <select id="pref-density" data-pk="density" class="hkrec" style="width:200px">${[["comfortable", T("Comfortable")], ["compact", T("Compact")]].map(([v, l]) => `<option value="${v}" ${(p.density || "comfortable") === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
       <div class="pref"><div class="pref-copy"><label for="pref-text_size"><b>${TH("Answer text size")}</b></label><span class="muted" style="flex:1">${TH("How big Capy’s answers read")}</span></div>
         <select id="pref-text_size" data-pk="text_size" class="hkrec" style="width:200px">${[["standard", T("Standard")], ["large", T("Large")], ["larger", T("Extra large")]].map(([v, l]) => `<option value="${v}" ${(p.text_size || "standard") === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
-      <div class="pref"><div class="pref-copy"><label for="pref-hub_style"><b>${TH("Window mode")}</b></label><span class="muted" style="flex:1">${windows ? T("Hold your Capy shortcut to switch Active Overlay on or off.") : (p.hub_styles || []).includes("active") ? "Full-screen glass, a resizable window, or Active Overlay, a small Capy that follows your pointer and answers about the window under it." : T("Choose a full-screen overlay or a resizable window.")}</span></div>
-        <select id="pref-hub_style" data-pk="hub_style" data-applied="${esc(p.hub_style || "overlay")}" class="hkrec" style="width:200px">${[["overlay", "Full-screen glass"], ["active", T("Active Overlay")], ["window", "Window"]].filter(([v]) => !p.hub_styles || p.hub_styles.includes(v)).map(([v, l]) => `<option value="${v}" ${(p.hub_style || "overlay") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <div class="pref"><div class="pref-copy"><label for="pref-hub_style"><b>${TH("Window mode")}</b></label><span class="muted" style="flex:1">${TH("Choose a full-screen overlay or a resizable window.")}</span></div>
+        <select id="pref-hub_style" data-pk="hub_style" data-applied="${esc(p.hub_style || "overlay")}" class="hkrec" style="width:200px">${[["overlay", "Full-screen glass"], ["window", "Window"]].map(([v, l]) => `<option value="${v}" ${(p.hub_style || "overlay") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
     </div>
     <div class="prefs"><div class="pref"><div class="pref-copy"><b>${TH("Shortcuts inside Capy")}</b><span class="muted" style="flex:1">${TH("Number keys with {key} open pages, J and K move through lists, and ? lists them all.", {key:/Mac/.test(navigator.platform) ? "⌘" : "Ctrl"})}</span></div>
       <button type="button" class="btn" id="prefShowKeys">${TH("Show all…")}</button></div></div>
@@ -914,9 +914,6 @@ function renderMorePrefs(p, shortcuts) {
       saving = false;
       updateActions(hasEdits ? "Saved. Your newer edits still need to be applied."
         : r.changed.length ? T("Preferences applied.") : T("Nothing changed."), hasEdits ? "dirty" : "saved");
-      if (!hasEdits && r.changed.includes("hub_style") && r.hub_style === "active" && typeof OVERLAY !== "undefined" && OVERLAY) {
-        window.chrome.webview.postMessage("hide");
-      }
     } catch (error) {
       if (!box.isConnected) return;
       saving = false;

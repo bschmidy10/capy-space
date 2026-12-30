@@ -68,7 +68,7 @@ impl Settings {
             object.get(key).and_then(Value::as_str).filter(|v|allowed.contains(v)).unwrap_or(fallback).to_owned()
         };
         let presentation=json!({"theme":option("theme",&["dark","light","auto"],"auto"),
-            "hub_style":option("hub_style",&["overlay","active","window"],"overlay"),
+            "hub_style":option("hub_style",&["overlay","window"],"overlay"),
             "retention_days":object.get("retention_days").and_then(Value::as_u64).filter(|v|(1..=3650).contains(v)).unwrap_or(30)});
         Ok(Self { port, enabled, minutes,presentation })
     }

@@ -47,13 +47,6 @@ public enum OverlayToggle: Equatable, Sendable {
         return onScreen && focused ? .hide : .focus
     }
 
-    /// With Active Overlay on, the Capy shortcut opens the companion panel about the window under the pointer.
-    /// While the hub itself is up and has the keyboard, the same shortcut closes the hub instead, as it does
-    /// without Active Overlay: the window "under the pointer" is then the one hidden behind Capy.
-    public static func shortcutOpensCompanion(companionEnabled: Bool, hubOnScreenAndFocused: Bool) -> Bool {
-        companionEnabled && !hubOnScreenAndFocused
-    }
-
     /// A show queued while the page loads opens once it's ready, unless it's stale by then. After Capy said it
     /// "isn't ready yet", only a few seconds count, so the hub never pops up long after, in the middle of other work.
     public static func pendingShowIsFresh(age: TimeInterval, explained: Bool) -> Bool {
