@@ -595,12 +595,10 @@ def restore(ctx: dict, path: str, passphrase: str, settings: bool = False) -> di
                 manifest.execute("CREATE TABLE records(n INTEGER PRIMARY KEY, protected BLOB NOT NULL)")
                 config, workspace = _stage_restore(ctx, records, stage, manifest, db, settings, check)
                 import projects
-                import promises
-                with projects._lock, promises._lock:
+                with projects._lock:
                     _publish_restore(ctx, stage, manifest, db, config, check, workspace)
-                    for store in (projects, promises):
-                        if store.PATH.parent == ctx["DATA"] and store.PATH.name in workspace:
-                            store._cache.clear()
+                    if projects.PATH.parent == ctx["DATA"] and projects.PATH.name in workspace:
+                        projects._cache.clear()
             if "on_done" in ctx:
                 ctx["on_done"]()
             JOB.update(state="done", phase="done", seconds=round(time.time() - JOB["started"], 1))

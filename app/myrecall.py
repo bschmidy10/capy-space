@@ -55,7 +55,6 @@ import history as historydb
 from historyrules import app_history_rules, history_rule_for, rule_site
 import foreground
 import meetings
-import promises
 import questionscope
 import workspaces
 from filesearch import (FILEVEC, QUESTION_WORDS, STOPWORDS, FileVectors, file_context, files_db,  # noqa: F401
@@ -186,10 +185,6 @@ DEFAULT_CONFIG = {
     "recap_time": "18:00",                # …at this time, when you're at the computer
     "activity_quiet_hours": True,
     "nudges": True,                       # toasts: your team's game starting / final score, rain coming at home
-    "promises": True,                     # spot "I'll send the deck Friday" and offer it as a reminder (briefing, "what did I promise?")
-    "promises_meetings": True,            # …from your own lines and action items in meeting notes
-    "promises_screen": True,              # …from mail and chat windows in your screen history
-    "promises_notify": True,              # …with a notification when a new one turns up
     "engine_watch": True,                 # once a day: tell me when GenieX ships the faster NPU engine (ggml-hexagon 2.0)
     "screen_aware": True,                 # "what's this error?" -> Capy reads the window you were using (not private ones)
     "backup_folder": "",                  # where backups go (empty: Documents\MyRecall Backups)
@@ -989,12 +984,6 @@ def capture_loop(cfg, state: State, stop: threading.Event):
                     if not privacy_session.permitted(state, epoch):
                         continue
                     save_frame(c, cfg, img, fg, text)
-                try:  # "I'll send the deck Friday" in a mail or chat window: offer it as a reminder (no model call)
-                    with privacy_session.gate:
-                        if privacy_session.permitted(state, epoch):
-                            promises.from_screen(cfg, text, fg)
-                except Exception as e:
-                    log.info("promises from screen: %s", e)
                 unchanged = 0
                 last_small, last_words, last_title = small, words, fg["title"]
                 state.last_capture = time.time()
@@ -2776,8 +2765,6 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "sim_auto": (bool, None, None), "sim_proposer": (str, None, None), "sim_mode": (str, None, None),
     "capy_memory": (bool, None, None), "capy_learn": (bool, None, None),
     "briefing_auto": (bool, None, None), "briefing_time": (str, None, None), "recap_evening": (bool, None, None), "recap_time": (str, None, None), "nudges": (bool, None, None), "engine_watch": (bool, None, None),
-    "promises": (bool, None, None), "promises_meetings": (bool, None, None), "promises_screen": (bool, None, None),
-    "promises_notify": (bool, None, None),
     "screen_aware": (bool, None, None),
     "activity_quiet_hours": (bool, None, None),
     "backup_folder": (str, None, None), "model_updates": (bool, None, None), "clipboard_history": (bool, None, None),
@@ -3354,10 +3341,8 @@ def briefing_ctx(cfg) -> dict:
         if not cfg.get("capy_memory", True):
             return []
         return [{"id": i["id"], "text": i["text"]} for i in capymem.load()["items"] if i["text"].startswith("Reminder:")][:6]
-    def open_promises():
-        return promises.for_briefing() if cfg.get("promises", True) else []
     return {"unlocked": lambda: not LOCK.locked(cfg), "day_summary": lambda: day_summary(cfg), "reminders": reminders,
-            "promises": open_promises, "promise_target": promises.target_name, "recap_headline": lambda: recap_headline(cfg),
+            "recap_headline": lambda: recap_headline(cfg),
             "llm": lambda p: llm_once(cfg, p), "name": lambda: capymem.profile().get("name") if cfg.get("capy_memory", True) else ""}
 
 
@@ -3368,8 +3353,7 @@ def recap_headline(cfg) -> str | None:
     if grant is None:
         return None
     with historydb.grant(lambda: LOCK.grant_id(cfg), expected=grant), closing(db()) as c:
-        return recap.build(c, None, historydb=historydb, meeting_list=meetings.all_meetings(),
-                           promise_items=promises.load()["items"])["headline"]
+        return recap.build(c, None, historydb=historydb, meeting_list=meetings.all_meetings())["headline"]
 
 
 def memory_block(cfg, q: str) -> str:

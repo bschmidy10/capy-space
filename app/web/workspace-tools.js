@@ -25,60 +25,6 @@ window.capyWork = (()=>{
     showShellDialog(d);
     return d;
   }
-  async function follow(task="",owner="") {
-    const attempt=++generation;
-    if (!window.capyUnlocked || chatUnlocked===false) {
-      try { await requireUnlock(); } catch { return; }
-    }
-    if (attempt!==generation || !capyOnScreen()) return;
-    const d=show(T("Follow-ups"),'<form><label>'+TH("Waiting for")+
-      '<input name="owner" class="hkrec" required maxlength="80" autocomplete="off"></label><label>'+TH("What do you need?")+
-      '<input name="task" class="hkrec" required maxlength="200" autocomplete="off"></label><label>'+TH("Check back on")+
-      '<input type="date" name="due" class="hkrec"></label><button class="btn go" type="submit">'+TH("Add follow-up")+
-      '</button></form><div class="assist-body"></div>');
-    const form=d.querySelector("form"), body=d.querySelector(".assist-body"), status=d.querySelector("[role=status]");
-    form.elements.task.value=String(task || "").slice(0,200);
-    form.elements.owner.value=String(owner || "").slice(0,80);
-    form.elements.owner.focus();
-    let revision=0;
-    async function refresh(change, button) {
-      const rev=++revision;
-      if (button) button.disabled=true;
-      status.textContent="";
-      try {
-        if (change) {
-          await quietApi("/api/promises/waiting",change);
-          if (change.task) form.reset();
-        }
-        if (current!==d || !d.open) return;
-        const {waiting=[]}=await quietApi("/api/promises");
-        if (current!==d || !d.open || rev!==revision) return;
-        body.replaceChildren();
-        if (!waiting.length) body.textContent=T("No outstanding follow-ups.");
-        for (const item of waiting) {
-          const block=document.createElement("section");
-          block.innerHTML='<h3>'+esc(item.source.label)+'</h3><p>'+esc(item.task)+'</p><div class="row">'+
-            '<strong class="'+(item.overdue?"overdue":"muted")+'">'+esc(item.due_label)+'</strong>'+
-            '<button class="btn sm" type="button" data-delay>'+TH("Snooze until tomorrow")+'</button>'+
-            '<button class="btn sm" type="button" data-done>'+TH("Done")+'</button></div>';
-          block.querySelector("[data-delay]").onclick=e=>{
-            const next=new Date();
-            next.setDate(next.getDate()+1);
-            next.setMinutes(next.getMinutes()-next.getTimezoneOffset());
-            refresh({id:item.id,due:next.toISOString().slice(0,10)},e.currentTarget);
-          };
-          block.querySelector("[data-done]").onclick=e=>refresh({id:item.id,done:true},e.currentTarget);
-          body.append(block);
-        }
-      } catch(e) { if (e.status===423 && current===d) close(); else status.textContent=e.message; }
-      finally { if (button) button.disabled=false; }
-    }
-    form.onsubmit=e=>{
-      e.preventDefault();
-      if (!form.querySelector("button").disabled) refresh(Object.fromEntries(new FormData(form)),form.querySelector("button"));
-    };
-    await refresh();
-  }
   function analyze(text) {
     const n=text.trim().split(/\s+/).length;
     if (n<20) return 0;
@@ -142,5 +88,5 @@ window.capyWork = (()=>{
       TH("Refresh")+'</button></div><dl>'+items.map(([k,v])=>'<div><dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd></div>').join("")+
       '</dl><span class="muted">'+esc(power.what || T("Storage changes are sampled when you open Health."))+'</span></div>';
   }
-  return {follow,writing,analyze,describe,resources};
+  return {writing,analyze,describe,resources};
 })();

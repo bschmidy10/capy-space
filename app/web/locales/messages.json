@@ -41,7 +41,7 @@
     "aiaccess.js"
    ]
   },
-  "A notification when your Day in review is ready: what you worked on, meetings, promises and where the time went. Only on days you’re at your device": {
+  "A notification when your Day in review is ready: what you worked on, meetings and where the time went. Only on days you’re at your device": {
    "where": [
     "settings.js"
    ]
@@ -107,11 +107,6 @@
    "where": [
     "hub-conversation.js",
     "hub.js"
-   ]
-  },
-  "Add follow-up": {
-   "where": [
-    "workspace-tools.js"
    ]
   },
   "Add reminder": {
@@ -596,11 +591,6 @@
   "Asks for: {names}": {
    "where": [
     "snippets.js"
-   ]
-  },
-  "At most one notification every 20 minutes": {
-   "where": [
-    "settings.js"
    ]
   },
   "At {time}": {
@@ -1163,11 +1153,6 @@
   "Check against sources": {
    "where": [
     "work-assist.js"
-   ]
-  },
-  "Check back on": {
-   "where": [
-    "workspace-tools.js"
    ]
   },
   "Check Capy Shield": {
@@ -2266,7 +2251,7 @@
     "ui.js"
    ]
   },
-  "Day in review is built from your screen history, meeting notes and promises on this computer.": {
+  "Day in review is built from your screen history and meeting notes on this computer.": {
    "where": [
     "organize.js"
    ]
@@ -2550,8 +2535,7 @@
    "where": [
     "hub-conversation.js",
     "organize.js",
-    "work-assist.js",
-    "workspace-tools.js"
+    "work-assist.js"
    ]
   },
   "Done.": {
@@ -2800,7 +2784,7 @@
     "features.js"
    ]
   },
-  "Everyone from your meeting notes. Open someone to see your meetings with them, what you promised each other and messages that mention them.": {
+  "Everyone from your meeting notes. Open someone to see your meetings with them, their action items and messages that mention them.": {
    "where": [
     "organize.js"
    ]
@@ -3087,12 +3071,6 @@
   "Folders to index": {
    "where": [
     "settings.js"
-   ]
-  },
-  "Follow-ups": {
-   "where": [
-    "home-layout.js",
-    "workspace-tools.js"
    ]
   },
   "For": {
@@ -3569,11 +3547,6 @@
     "settings.js"
    ]
   },
-  "Keep track of my promises": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Keeping fixes": {
    "where": [
     "settings.js"
@@ -3701,11 +3674,6 @@
    ]
   },
   "Limit screen history to": {
-   "where": [
-    "settings.js"
-   ]
-  },
-  "Lines like “I’ll get back to you tomorrow” that Capy reads in mail and chat windows saved to your history. Capy can’t always tell who wrote them, so it only offers": {
    "where": [
     "settings.js"
    ]
@@ -3928,11 +3896,6 @@
     "features.js"
    ]
   },
-  "Mark done": {
-   "where": [
-    "organize.js"
-   ]
-  },
   "Markdown export requested.": {
    "where": [
     "hub-conversation.js"
@@ -4012,7 +3975,7 @@
     "toolsview.js"
    ]
   },
-  "Meetings, promises and messages that involve one person.": {
+  "Meetings, action items and messages that involve one person.": {
    "where": [
     "index.html"
    ]
@@ -4400,19 +4363,9 @@
     "meetings.js"
    ]
   },
-  "No new promises.": {
+  "No one by that name in your meetings. Press Look up to search your messages for “{name}”.": {
    "where": [
     "organize.js"
-   ]
-  },
-  "No one by that name in your meetings. Press Look up to search your promises and messages for “{name}”.": {
-   "where": [
-    "organize.js"
-   ]
-  },
-  "No outstanding follow-ups.": {
-   "where": [
-    "workspace-tools.js"
    ]
   },
   "No people yet": {
@@ -4511,17 +4464,7 @@
     "settings.js"
    ]
   },
-  "Not a promise of yours": {
-   "where": [
-    "hub-conversation.js"
-   ]
-  },
   "Not helpful": {
-   "where": [
-    "hub-conversation.js"
-   ]
-  },
-  "Not mine": {
    "where": [
     "hub-conversation.js"
    ]
@@ -4567,7 +4510,7 @@
     "settings.js"
    ]
   },
-  "Nothing coming up. Meetings, promises and what you worked on show up here.": {
+  "Nothing coming up. Meetings and what you worked on show up here.": {
    "where": [
     "overlay-home.js"
    ]
@@ -4621,11 +4564,6 @@
   "Nothing yet. Try telling Capy “remember that I prefer metric units” or “my team is the Lakers”.": {
    "where": [
     "settings.js"
-   ]
-  },
-  "Nothing you promised involves them.": {
-   "where": [
-    "organize.js"
    ]
   },
   "Now": {
@@ -4814,12 +4752,6 @@
   "Open navigation": {
    "where": [
     "index.html"
-   ]
-  },
-  "Open promises": {
-   "where": [
-    "overlay-home.js",
-    "work-assist.js"
    ]
   },
   "Open public plugin library": {
@@ -5503,17 +5435,6 @@
     "ui.js"
    ]
   },
-  "Promises": {
-   "where": [
-    "work-assist.js"
-   ]
-  },
-  "Promises you made": {
-   "where": [
-    "hub-conversation.js",
-    "organize.js"
-   ]
-  },
   "Proofread this text": {
    "where": [
     "overlay-home.js"
@@ -5708,7 +5629,7 @@
     "organize.js"
    ]
   },
-  "Recap one day: what you worked on, meetings, promises and where the time went.": {
+  "Recap one day: what you worked on, meetings and where the time went.": {
    "where": [
     "index.html"
    ]
@@ -6758,11 +6679,6 @@
     "settings.js"
    ]
   },
-  "See all": {
-   "where": [
-    "overlay-home.js"
-   ]
-  },
   "See all alerts": {
    "where": [
     "alerts.js"
@@ -6821,11 +6737,6 @@
   "Send or clear your draft before starting another question.": {
    "where": [
     "hub-conversation.js"
-   ]
-  },
-  "Send or clear your draft first.": {
-   "where": [
-    "overlay-home.js"
    ]
   },
   "Send to Apple Notes": {
@@ -7137,11 +7048,6 @@
     "snippets.js"
    ]
   },
-  "Snooze until tomorrow": {
-   "where": [
-    "workspace-tools.js"
-   ]
-  },
   "Some recent activity couldn’t be loaded.": {
    "where": [
     "hub.js"
@@ -7270,11 +7176,6 @@
   "Stay unlocked": {
    "where": [
     "settings.js"
-   ]
-  },
-  "Still due": {
-   "where": [
-    "organize.js"
    ]
   },
   "Stop": {
@@ -7693,6 +7594,11 @@
     "alerts.js"
    ]
   },
+  "Their action items": {
+   "where": [
+    "organize.js"
+   ]
+  },
   "Theme": {
    "where": [
     "settings.js"
@@ -7803,11 +7709,6 @@
     "app.js"
    ]
   },
-  "To Do": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "To install the extension, follow the README in the browser-extension folder of the Capy Space source.": {
    "where": [
     "settings.js"
@@ -7853,12 +7754,6 @@
   "Touch ID or Mac password": {
    "where": [
     "ui.js"
-   ]
-  },
-  "Track follow-up": {
-   "where": [
-    "hub-conversation.js",
-    "meetings.js"
    ]
   },
   "Transcript copied.": {
@@ -8084,7 +7979,7 @@
     "app.js"
    ]
   },
-  "Unlock Capy Space to add what you worked on yesterday, your reminders and your promises.": {
+  "Unlock Capy Space to add what you worked on yesterday and your reminders.": {
    "where": [
     "hub-conversation.js"
    ]
@@ -8124,7 +8019,7 @@
     "overlay-home.js"
    ]
   },
-  "Unlock Capy to see your meetings, promises and recent moments.": {
+  "Unlock Capy to see your meetings and recent moments.": {
    "where": [
     "overlay-home.js"
    ]
@@ -8346,11 +8241,6 @@
     "ui.js"
    ]
   },
-  "Waiting for": {
-   "where": [
-    "workspace-tools.js"
-   ]
-  },
   "Waiting for a capturable window.": {
    "where": [
     "app-status.js"
@@ -8492,19 +8382,9 @@
     "settings.js"
    ]
   },
-  "What did I promise?": {
-   "where": [
-    "overlay-home.js"
-   ]
-  },
   "What did I work on today?": {
    "where": [
     "overlay-home.js"
-   ]
-  },
-  "What do you need?": {
-   "where": [
-    "workspace-tools.js"
    ]
   },
   "What does this code do?": {
@@ -8786,11 +8666,6 @@
     "meetings.js"
    ]
   },
-  "You promised": {
-   "where": [
-    "organize.js"
-   ]
-  },
   "You were just in {app} · {title}": {
    "where": [
     "first-run.js"
@@ -8823,11 +8698,6 @@
    ]
   },
   "Your own limits for plugged in and on battery.": {
-   "where": [
-    "settings.js"
-   ]
-  },
-  "Your own lines and the action items assigned to you in meeting notes": {
    "where": [
     "settings.js"
    ]
@@ -8938,11 +8808,6 @@
   "{date} or {date:YYYY-MM-DD}, {date+3d} for three days from now (d, w, m, y). {time} or {time:HH:mm}. {clipboard} for what you copied. {cursor} for where the caret ends up. {field:Name} or {field:Name=default} asks before typing, and {choice:When=today|tomorrow} gives a pick list. An AI snippet rewrites the text you copied with the local model: copy, then type its trigger.": {
    "where": [
     "snippets.js"
-   ]
-  },
-  "{name} promised": {
-   "where": [
-    "organize.js"
    ]
   },
   "{n} kept their names: fix the names marked in the preview and try again.": {

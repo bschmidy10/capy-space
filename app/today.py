@@ -1,4 +1,4 @@
-"""Ask Capy's Today strip: the next meeting, open promises and the last few moments from screen history.
+"""Ask Capy's Today strip: the next meeting and the last few moments from screen history.
 
 Everything here is already on this device and locked with the rest of your personal data. The route only answers
 while Capy is unlocked; nothing is sent anywhere and no model runs.
@@ -11,7 +11,6 @@ import history as historydb
 
 MOMENT_HOURS = 24
 MOMENTS = 3
-PROMISES = 3
 
 
 def moments(c, now: float, limit: int = MOMENTS) -> list[dict]:
@@ -34,10 +33,5 @@ def moments(c, now: float, limit: int = MOMENTS) -> list[dict]:
 def build(c, cfg: dict, now: float | None = None) -> dict:
     now = time.time() if now is None else now
     import meetingcalendar
-    import promises
     meeting = meetingcalendar.next_event(now) if cfg.get("meetings_calendar", True) else None
-    open_promises = []
-    if cfg.get("promises", True):
-        open_promises = [{"id": p["id"], "task": p["task"], "due_label": p["due_label"], "overdue": p["overdue"]}
-                         for p in promises.for_briefing(limit=PROMISES)]
-    return {"meeting": meeting, "promises": open_promises, "moments": moments(c, now)}
+    return {"meeting": meeting, "moments": moments(c, now)}

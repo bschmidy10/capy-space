@@ -75,7 +75,6 @@ function transport({today, windowSource}) {
         "/api/search": [{id:42, title:"Maya design", ts:now-120, app:"Test"}],
         "/api/meetings": [{id:"prior", title:"Design review with Maya", status:"done", started:now-1000}],
         "/api/meetings/prior": {notes:{decisions:["Reuse the deck"], open_questions:["Which slide?"]}},
-        "/api/promises": {promises:[{task:"Send Maya the deck"}]},
         "/api/clips": [{id:3, text:"Copied from Maya", ts:now-55, app:"Test"}],
       };
       if (p in sources) return fixture.locked ? locked() : Response.json(sources[p]);
@@ -113,8 +112,6 @@ function transport({today, windowSource}) {
 
 const TODAY = now => ({
   meeting: {title:"Design review with Maya", start:now + 35 * 60, end:now + 65 * 60, people:3, now:false, source:"Calendar"},
-  promises: [{id:"1".repeat(12), task:"Send Maya the deck", due_label:"due Friday", overdue:false},
-             {id:"2".repeat(12), task:"Review the Q4 budget", due_label:"overdue since Tuesday", overdue:true}],
   moments: [{id:41, ts:now - 300, app:"Figma", title:"Overlay home"}, {id:40, ts:now - 2400, app:"Mail", title:"Re: Offsite plans"}],
 });
 
@@ -179,7 +176,6 @@ const cases = {
     const dialog = page.locator(".work-assist");
     await dialog.getByText("Reuse the deck").waitFor();
     await dialog.getByText("Maya.pdf", {exact:true}).waitFor();
-    await dialog.getByText("Send Maya the deck", {exact:true}).waitFor();
     await dialog.getByText("Copied from Maya").waitFor();
     await page.evaluate(() => { fixture.locked=true; syncCapyChatAccess(false,true); });
     assert.equal(await dialog.count(), 0);
@@ -213,9 +209,8 @@ const cases = {
     const strip = page.locator(".ov-today");
     await strip.getByText("Design review with Maya").waitFor();
     assert.match(await strip.textContent(), /In 35 minutes · 3 other people/);
-    assert.equal(await strip.locator(".ov-today-dot.overdue").count(), 1);
     assert.deepEqual(await strip.locator("[data-ov-ask]").allTextContents().then(t => t.map(s => s.trim())),
-      ["Summarize this page", "What are the key points on this page?", "What did I promise?"]);
+      ["Summarize this page", "What are the key points on this page?", "What did I work on today?"]);
     await scanAxe(page, "Today strip");
     await shot(page, "today");
     // A moment opens Screen history at that snapshot; the meeting opens Meeting notes.
@@ -296,7 +291,7 @@ const cases = {
 
   async resume(browser) {
     const {page, errors} = await open(browser, {windowSource:{app:"Safari", title:"Initial page"}});
-    const previews = ".ov-clip, [data-ov-moment], [data-ov-meeting], [data-ov-promises]";
+    const previews = ".ov-clip, [data-ov-moment], [data-ov-meeting]";
     await page.locator("#firstRun").getByText(/Initial page/).waitFor();
     await page.locator(".ov-today").getByText("Design review with Maya").waitFor();
     await page.locator("#hubq").fill("Unsent draft");

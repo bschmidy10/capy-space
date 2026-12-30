@@ -5,11 +5,12 @@ import types
 import unittest
 from contextlib import closing
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 import answeractions  # noqa: E402
 import meetings  # noqa: E402
+import reminders  # noqa: E402
 
 
 class Handler:
@@ -43,12 +44,10 @@ class RouteTests(unittest.TestCase):
 
     def test_reminder_uses_the_confirmed_text(self):
         with patch.object(answeractions.sys, "platform", "darwin"), \
-                patch.object(answeractions.promises, "_to_reminders", return_value={"to": "Reminders", "message": "ok"}) as add:
+                patch.object(answeractions.reminders, "to_reminders", return_value={"to": "Reminders", "message": "ok"}) as add:
             code, body = self.post("/api/answers/reminder", {"task": "  Leave for\nthe airport ", "notes": "You asked Capy: when?"})
         self.assertEqual((code, body["message"]), (200, "ok"))
-        item = add.call_args.args[0]
-        self.assertEqual(item["task"], "Leave for the airport")
-        self.assertEqual(item["quote"], "You asked Capy: when?")
+        add.assert_called_once_with("Leave for the airport", "Found by Capy Space: You asked Capy: when?")
 
     def test_reminder_needs_text_and_respects_shield(self):
         self.assertEqual(self.post("/api/answers/reminder", {"task": "   "})[0], 400)
@@ -85,11 +84,37 @@ class RouteTests(unittest.TestCase):
 
     def test_targets_name_what_works_here(self):
         with patch.object(answeractions.sys, "platform", "darwin"), \
-                patch.object(answeractions.promises, "target_name", return_value="Reminders"):
+                patch.object(answeractions.reminders, "target_name", return_value="Reminders"):
             self.assertEqual(answeractions.targets(), {"reminders": "Reminders", "open_app": True})
         with patch.object(answeractions.sys, "platform", "win32"), \
-                patch.object(answeractions.promises, "target_name", return_value="To Do"):
+                patch.object(answeractions.reminders, "target_name", return_value="To Do"):
             self.assertEqual(answeractions.targets(), {"reminders": "To Do", "open_app": False})
+
+
+class ReminderTests(unittest.TestCase):
+    def test_reminders_get_the_text_as_arguments(self):
+        done = types.SimpleNamespace(returncode=0, stdout="x-apple-reminder://1\n", stderr="")
+        with patch.object(reminders.subprocess, "run", return_value=done) as run:
+            self.assertEqual(reminders.to_reminders("Send the deck", "From a chat")["to"], "Reminders")
+        self.assertEqual(run.call_args.args[0], ["/usr/bin/osascript", "-", "Send the deck", "From a chat"])
+        self.assertNotIn("Send the deck", run.call_args.kwargs["input"])
+
+    def test_refusal_explains_the_fix(self):
+        done = types.SimpleNamespace(returncode=1, stdout="", stderr="Not authorized to send Apple events to Reminders. (-1743)")
+        with patch.object(reminders.subprocess, "run", return_value=done), self.assertRaisesRegex(RuntimeError, "Automation"):
+            reminders.to_reminders("Send the deck", "")
+
+    def test_windows_without_outlook_copies_and_opens_to_do(self):
+        clip = types.SimpleNamespace(restore_entry=Mock(return_value=True))
+        with patch.object(reminders, "_outlook_task", return_value=False), patch.dict(sys.modules, clipboard=clip), \
+                patch.object(reminders.os, "startfile", create=True) as start:
+            self.assertTrue(reminders.to_todo("Send the deck", "")["copied"])
+        start.assert_called_once_with(reminders.TODO_APP)
+        clip.restore_entry.assert_called_once_with("text", "Send the deck", None)
+
+    def test_windows_with_outlook(self):
+        with patch.object(reminders, "_outlook_task", return_value=True):
+            self.assertIn("Outlook", reminders.to_todo("Send the deck", "")["message"])
 
 
 class MeetingMomentTests(unittest.TestCase):

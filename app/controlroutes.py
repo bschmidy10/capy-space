@@ -176,6 +176,7 @@ def post(h, c, u, body, env, app):
         with closing(app.db()) as history:
             deleted = app.delete_frames(history, "1=1")
             recentlydeleted.empty(history, app.FRAMES, "moment")
+            (app.DATA / "promises.dat").unlink(missing_ok=True)  # lines an older version noticed on screen (feature removed)
             return h._json({"deleted": deleted})
     if u.path == "/api/shutdown":  # clean stop (used by the tray): helpers are terminated in main()
         env.stop.set()

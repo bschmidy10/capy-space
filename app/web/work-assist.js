@@ -86,14 +86,10 @@ window.capyAssist = (() => {
       let intro = "";
       if (mode === "prep" || mode === "resume") {
         const match = lists.find(x=>x.kind==="meeting")?.rows[0];
-        const [detail,tasks] = await Promise.all([
-          mode === "prep" && match ? request("/api/meetings/"+encodeURIComponent(match.ref.id)).catch(()=>{ failures.push(T("Meeting notes")); }) : null,
-          request("/api/promises").catch(()=>{ failures.push(T("Promises")); })
-        ]);
+        const detail = mode === "prep" && match ?
+          await request("/api/meetings/"+encodeURIComponent(match.ref.id)).catch(()=>{ failures.push(T("Meeting notes")); }) : null;
         if (!current()) return;
-        intro = notes(match,detail) + noteBlock(T("Open promises"), (tasks?.promises || [])
-          .filter(p=>!terms.length || score([p.task,p.source?.label].join(" "),terms))
-          .map(p=>[p.task,p.due_label].filter(Boolean).join(" · ")));
+        intro = notes(match,detail);
       }
       body.innerHTML = intro;
       let found = 0;

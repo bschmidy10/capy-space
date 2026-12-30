@@ -15,7 +15,6 @@ import history as historydb  # noqa: E402
 import organizeroutes  # noqa: E402
 import people  # noqa: E402
 import projects  # noqa: E402
-import promises  # noqa: E402
 import recap  # noqa: E402
 
 DAY = date(2026, 12, 16)
@@ -54,9 +53,6 @@ class Store(unittest.TestCase):
         self.enterContext(patch.object(projects, "PATH", root / "projects.dat"))
         self.enterContext(patch.object(projects, "_cache", {}))
         self.enterContext(patch.object(projects, "_crypto", lambda data, protect: data[::-1]))
-        self.enterContext(patch.object(promises, "PATH", root / "promises.dat"))
-        self.enterContext(patch.object(promises, "_cache", {}))
-        self.enterContext(patch.object(promises, "_crypto", lambda data, protect: data))
         self.root = root
 
 
@@ -156,24 +152,20 @@ class PeopleTests(Store):
         dana = d[0]
         self.assertEqual((dana["meetings"], dana["email"], dana["last"]), (2, "dana@x.com", T0))
 
-    def test_profile_collects_meetings_promises_and_messages(self):
-        promises.record([{"task": "Send Dana the deck", "due": "2026-12-18"}], {"kind": "screen", "label": "Slack"})
-        promises.record([{"task": "Book the room", "due": ""}], {"kind": "meeting", "label": "Pricing sync", "meeting": "a" * 12})
-        promises.record([{"task": "Call the bank", "due": ""}], {"kind": "screen", "label": "Mail"})
+    def test_profile_collects_meetings_actions_and_messages(self):
         c = history_db()
         frame(c, T0 + 10, "Slack", "dana-lee (DM)", "Dana Lee: can you send the deck?")
         frame(c, T0 + 20, "Slack", "dana-lee (DM)", "Dana Lee: thanks!")  # same window: listed once
         frame(c, T0 + 30, "Code", "notes.md", "Dana Lee wrote this")  # not mail or chat
         frame(c, T0 + 40, "Google Chrome", "Inbox", "From Dana Lee", site="mail.google.com")
-        p = people.profile("Dana Lee", self.meetings, promises.load()["items"],
-                           lambda name: people.messages_from_history(c, name, None, historydb), now=datetime(2026, 12, 16))
+        p = people.profile("Dana Lee", self.meetings,
+                           lambda name: people.messages_from_history(c, name, None, historydb))
         self.assertEqual([m["title"] for m in p["meetings"]], ["Pricing sync", "1:1"])
-        self.assertEqual(sorted(x["task"] for x in p["promises"]), ["Book the room", "Send Dana the deck"])
-        self.assertEqual([a["task"] for a in p["their_promises"]], ["Send the revised quote"])
+        self.assertEqual([a["task"] for a in p["actions"]], ["Send the revised quote"])
         self.assertEqual([(m["app"], m["title"]) for m in p["messages"]], [("Gmail", "Inbox"), ("Slack", "dana-lee (DM)")])
         self.assertIn("[[Dana Lee]]", p["messages"][1]["snippet"])
         self.assertEqual(p["email"], "dana@x.com")
-        none = people.profile("Nobody Here", self.meetings, [], None)
+        none = people.profile("Nobody Here", self.meetings, None)
         self.assertEqual((none["meetings"], none["messages_available"]), ([], False))
 
     def test_names_are_checked(self):
@@ -192,11 +184,9 @@ class RecapTests(Store):
         frame(c, T0 + 2400, "Capy Space", "Capy Space")
         frame(c, T0 + 2460, "loginwindow", "")
         frame(c, T0 - 86400, "Code", "yesterday.py")
-        promises.record([{"task": "Send the deck", "due": "2026-12-16"}], {"kind": "screen", "label": "Slack"}, now=T0 + 100)
-        promises.record([{"task": "Old one", "due": "2026-12-10"}], {"kind": "screen", "label": "Mail"}, now=T0 - 86400 * 5)
         ms = [meeting("a" * 12, T0 + 3600, "Pricing sync", [("Dana Lee", "")], summary="Agreed on 40k."),
               meeting("b" * 12, T0 - 86400, "Yesterday")]
-        r = recap.build(c, DAY, historydb=historydb, meeting_list=ms, promise_items=promises.load()["items"],
+        r = recap.build(c, DAY, historydb=historydb, meeting_list=ms,
                         now=datetime(2026, 12, 16, 18, 30))
         self.assertTrue(r["today"])
         self.assertEqual((r["previous"], r["next"]), ("2026-12-15", None))
@@ -206,14 +196,12 @@ class RecapTests(Store):
         self.assertEqual(r["apps"][0]["name"], "VS Code")
         self.assertEqual(r["sites"], [{"site": "docs.google.com", "minutes": 5}])
         self.assertEqual([m["title"] for m in r["meetings"]], ["Pricing sync"])
-        self.assertEqual([p["task"] for p in r["promises_made"]], ["Send the deck"])
-        self.assertEqual([p["task"] for p in r["promises_due"]], ["Old one"])
-        self.assertEqual(r["headline"], "26m active, mostly in VS Code and Google Chrome. 1 meeting. 1 new promise.")
+        self.assertEqual(r["headline"], "26m active, mostly in VS Code and Google Chrome. 1 meeting.")
         self.assertNotIn("projects.py", r["headline"])
-        past = recap.build(c, date(2026, 12, 15), historydb=historydb, meeting_list=ms, promise_items=[],
+        past = recap.build(c, date(2026, 12, 15), historydb=historydb, meeting_list=ms,
                            now=datetime(2026, 12, 16, 18, 30))
-        self.assertEqual((past["today"], past["next"], past["promises_due"]), (False, "2026-12-16", []))
-        quiet = recap.build(history_db(), DAY, historydb=historydb, meeting_list=[], promise_items=[],
+        self.assertEqual((past["today"], past["next"]), (False, "2026-12-16"))
+        quiet = recap.build(history_db(), DAY, historydb=historydb, meeting_list=[],
                             now=datetime(2026, 12, 16, 18, 30))
         self.assertTrue(quiet["headline"].startswith("A quiet day"))
 
@@ -285,7 +273,7 @@ class RouteTests(Store):
         return h.sent
 
     def test_locked_and_unrelated_paths(self):
-        self.assertIs(organizeroutes.get(FakeHandler(), types.SimpleNamespace(path="/api/promises"), {}, self.env, self.app),
+        self.assertIs(organizeroutes.get(FakeHandler(), types.SimpleNamespace(path="/api/alerts"), {}, self.env, self.app),
                       organizeroutes.NOT_HANDLED)
         self.locked = True
         for method, path in (("GET", "/api/projects"), ("GET", "/api/people"), ("GET", "/api/recap"),
