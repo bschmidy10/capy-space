@@ -121,6 +121,10 @@ const cfg = JSON.parse(fs.readFileSync(0,'utf8'));
     assert.equal(await page.evaluate(() => document.activeElement.id), 'snipTrigger');
     await page.waitForFunction(() => document.querySelector('#snipPreview').textContent === 'Use {braces} in code');
     await shot('snippets-from-clipboard');
+    await get('#snipName').fill('Braces');
+    await page.keyboard.press('Control+Enter');
+    await says('in any app');
+    assert.match(await get('#snipList').textContent(), /Use \{braces\} in code/);
 
     await page.setViewportSize({width:360,height:760});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));

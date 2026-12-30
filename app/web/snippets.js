@@ -390,8 +390,8 @@ async function showSnippets(initialQuery = "", draft = null) {
   }
 
   // A body on one line for the list, with placeholders as [Name] or [date] rather than their full syntax.
-  const oneLine = text => text.replace(/\{(?:field|choice|multiline|pickdate|optional):([^{}=]+)[^{}]*\}/g, "[$1]")
-    .replace(/\{end\}/g, "").replace(/\{([a-z]+)[^{}]*\}/g, "[$1]").replace(/\{\{/g, "{").replace(/\}\}/g, "}").replace(/\s+/g, " ").trim();
+  const oneLine = text => text.replace(/(?<!\{)\{(?:field|choice|multiline|pickdate|optional):([^{}=]+)[^{}]*\}/g, "[$1]")
+    .replace(/\{end\}/g, "").replace(/(?<!\{)\{([a-z]+)[^{}]*\}/g, "[$1]").replace(/\{\{/g, "{").replace(/\}\}/g, "}").replace(/\s+/g, " ").trim();
   function renderList() {
     const q = search.value.trim().toLowerCase();
     const shown = items.filter(s => (!scope.value || s.group?.name === scope.value) &&

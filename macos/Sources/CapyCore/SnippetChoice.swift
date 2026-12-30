@@ -77,8 +77,8 @@ public struct SnippetChoice: Equatable {
 
     /// A body on one line, with placeholders as [Name] or [date] rather than their full syntax.
     static func oneLine(_ body: String) -> String {
-        let steps = [("\\{(?:field|choice|multiline|pickdate|optional):([^{}=]+)[^{}]*\\}", "[$1]"), ("\\{end\\}", ""),
-                     ("\\{([a-z]+)[^{}]*\\}", "[$1]"), ("\\{\\{", "{"), ("\\}\\}", "}"), ("\\s+", " ")]
+        let steps = [("(?<!\\{)\\{(?:field|choice|multiline|pickdate|optional):([^{}=]+)[^{}]*\\}", "[$1]"), ("\\{end\\}", ""),
+                     ("(?<!\\{)\\{([a-z]+)[^{}]*\\}", "[$1]"), ("\\{\\{", "{"), ("\\}\\}", "}"), ("\\s+", " ")]
         let text = steps.reduce(String(body.prefix(400))) {
             $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression)
         }
