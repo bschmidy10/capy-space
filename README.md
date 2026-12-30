@@ -127,7 +127,7 @@ original working name). It asks before every download and shows its source and s
 
 | Model | Used for | Size | License |
 |---|---|---|---|
-| [Gemma 4 E4B](https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF) (Q4_0 + vision projector; on a Mac, [Google's QAT Q4_0](https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf)) | chat, reading screenshots | ~4.9 GB (Mac 5.7 GB) | Apache-2.0 |
+| [Gemma 4 E4B](https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF) (Q4_0 + vision projector; on a Mac, [Google's QAT Q4_0](https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf)) | chat, reading screenshots | ~4.9 GB (Mac 5.7 GB, plus a 60 MB drafter that makes answers faster) | Apache-2.0 |
 | [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf) (QAT Q4_0, on Macs with 8 GB of memory) | chat, reading screenshots | ~3.9 GB | Apache-2.0 |
 | [EmbeddingGemma 300M](https://huggingface.co/ggml-org/embeddinggemma-300M-GGUF) | search by meaning | 318 MB | [Gemma Terms of Use](https://ai.google.dev/gemma/terms) |
 | [EmbeddingGemma 2](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF) + projector (optional) | photo search by look | 825 MB | Apache-2.0 |

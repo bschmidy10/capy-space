@@ -14,5 +14,8 @@ Building needs a checkout and Capy's Python packages. `run` and `speed` need onl
 can be built in one place and asked on another machine. To compare with an older version of the app, copy this folder
 into its checkout and build there. `report` judges saved answers again after a check in `cases.py` changes.
 
+`energy.py` asks the same questions on a Mac and adds the GPU's energy and the server's memory. `calculate.py` measures
+the calculator in `app/workings.py` on sums, dates and orderings.
+
 The questions are few and the model samples at Capy's own temperature, so a difference of two or three answers is noise.
 `qualification/answer_regression.py` is the check that runs in CI.

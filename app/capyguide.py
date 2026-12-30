@@ -203,7 +203,7 @@ def wants_advice(question):
 _CALENDAR = re.compile(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b", re.I)
 _WORK_OUT = re.compile(r"\b(?:how (?:much|many|long|far|old|late|early)|what (?:time|date|day|percent(?:age)?)|when (?:do|does|did|is|"
                        r"will|am|should)|total|in all|altogether|add (?:these|them|up)|sum of|average|percent(?:age)?|"
-                       r"cheaper|split|left(?: over)?|remaining|original price|each (?:person|of us|pay))\b", re.I)
+                       r"cheaper|better (?:deal|value|price)|what(?:'s| is| was| are| will be) (?:the|my|our) (?:new|final|total|full|original)|what do (?:i|we) (?:owe|pay)|split|left(?: over)?|remaining|original price|each (?:person|of us|pay))\b", re.I)
 _COMPARED = re.compile(r"\b(?:older|younger|taller|shorter|faster|slower|heavier|lighter|earlier|later|before|after|ahead of|"
                        r"behind) (?:than )?[A-Z]")
 _WHO = re.compile(r"\b(?:who|which)\b", re.I)

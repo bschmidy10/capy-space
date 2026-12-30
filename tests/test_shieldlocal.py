@@ -251,6 +251,29 @@ class Inference(unittest.TestCase):
         self.assertEqual(["43"], output)
         self.assertEqual([True, False], ["chat_template_kwargs" in body for body in sent])
 
+    def test_a_sum_is_done_by_the_calculator_and_told_to_the_model(self):
+        sent = []
+
+        def model(formula):
+            def reply(req, write, timings, _started):
+                sent.append(json.loads(req.data))
+                write(formula if len(sent) == 1 else "answer")
+                timings["first"] = 0.1
+            return reply
+        for formula, told in (("time('13:05') - time('9:47')", "3 hours 18 minutes"), ("I can't", None)):
+            sent.clear()
+            output = []
+            with patch.object(mr, "_stream_body", model(formula)):
+                mr.stream_chat(self.cfg, [{"role": "user", "content": "how long"}], output.append, system="real",
+                               rules="Be kind.", calculate=True)
+            self.assertEqual(["answer"], output)  # the calculation itself is never shown
+            self.assertEqual("real", sent[1]["messages"][0]["content"])
+            last = sent[1]["messages"][-1]["content"]
+            self.assertIn("Be kind.", str(last))
+            self.assertEqual(bool(told), "exact result" in str(last))
+            if told:
+                self.assertIn(told, str(last))
+
     def test_helper_payload_rebuilt_without_tool_or_remote_media(self):
         req = self.req(tools=[{"type": "function"}], proxy="http://fixture.invalid", messages=[
             {"role": "tool", "content": "private-tool"}, {"role": "assistant", "tool_calls": [], "content": [

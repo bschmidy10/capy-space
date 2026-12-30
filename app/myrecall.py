@@ -128,7 +128,7 @@ DEFAULT_CONFIG = {
     "idle_pause_seconds": 300,         # stop capturing after this long without keyboard/mouse input
     "input_free_recheck_seconds": 60,  # with no input since the last check, skip screenshots for up to this long
     "llm_unload_on_battery_minutes": 5,   # on battery, free the chat model after this long unused (0 = keep it loaded)
-    "llm_unload_idle_minutes": 60,     # plugged in, free the chat model after this long unused (0 = keep it loaded)
+    "llm_unload_idle_minutes": 15,     # plugged in, free the chat model after this long unused (0 = keep it loaded)
     "memory_limit_mb": 0,              # restart the Capy service above this footprint (0 = automatic, see memguard.py)
     "retention_days": 30,
     "history_max_gb": 20,              # screen history never grows past this; the oldest snapshots go first (0 = no limit)
@@ -1344,7 +1344,7 @@ def _ensure_llm_locked(cfg) -> str | None:
         log.info("chat model not started: %s", e)
         return llmbackend.setup_message(cfg)
     shieldlocal.engine(cmd[0], port)
-    for flag in ("-m", "--mmproj"):
+    for flag in ("-m", "--mmproj", "--model-draft"):
         if flag in cmd:
             shieldlocal.model_file(cmd[cmd.index(flag) + 1])
     if not Path(cmd[0]).exists():
@@ -1358,6 +1358,9 @@ def _ensure_llm_locked(cfg) -> str | None:
             HEALTH["chat_model_load_s"] = round(time.monotonic() - started, 1)
             log.info("chat model ready %.1f s after it was started", HEALTH["chat_model_load_s"])
             return None
+        if _llm_proc.poll() is not None and "--model-draft" in cmd:
+            log.warning("the chat model exited while starting with its drafter: starting it without")
+            return _ensure_llm_locked(dict(cfg, llm_draft=False))
         if _llm_proc.poll() is not None and llmbackend.choose(cfg) == "llamacpp" and cfg.get("llama_gpu_dirs") != []:
             log.info("GPU build of llama.cpp exited while starting: falling back to the CPU build")
             return _ensure_llm_locked(dict(cfg, llama_gpu_dirs=[]))
@@ -2183,7 +2186,7 @@ def llm_idle_unload(cfg, now: float | None = None) -> bool:
     seconds for the model to load. GenieX manages this itself (--keepalive). Only a server Capy started is stopped."""
     global _llm_proc
     plugged_in = power.mode(cfg) == "full"
-    # Plugged in, the model still goes after llm_unload_idle_minutes (an hour by default): an idle chat model holds
+    # Plugged in, the model still goes after llm_unload_idle_minutes (15 by default; it loads again in 3 to 5 s): an idle chat model holds
     # 5-11 GB of unified memory that the rest of the Mac could use.
     minutes = cfg.get("llm_unload_idle_minutes", 0) if plugged_in else cfg.get("llm_unload_on_battery_minutes", 5)
     now = time.time() if now is None else now
@@ -3147,11 +3150,20 @@ def can_work_out(cfg, question) -> bool:
                 and llmbackend.local_url(cfg["llm_url"]) and llmbackend.choose(cfg) == "llamacpp" and power.mode(cfg) != "saver")
 
 
+def can_calculate(cfg, question) -> bool:
+    """Have Capy's own code do this question's sum, date or ordering (workings.py). The model only writes the
+    calculation, which takes well under a second more, so this is on by default."""
+    import llmbackend
+    return bool(cfg.get("llm_calculate", True) and capyguide.needs_working(question)
+                and llmbackend.local_url(cfg["llm_url"]) and llmbackend.choose(cfg) == "llamacpp")
+
+
 def stream_chat(cfg, messages: list, write, system: str | None = None, limit: int = 4000, deep: bool = False,
-                max_tokens: int = 900, ordinary_chat: bool = False, notice=None, rules: str = "", work_out: bool = False):
+                max_tokens: int = 900, ordinary_chat: bool = False, notice=None, rules: str = "", work_out: bool = False,
+                calculate: bool = False):
     """`system` should be the same text for every message of a chat, so llama.cpp can reuse what it already read.
     What only this question needs goes in `rules`, which follow the question. `work_out` lets the model think before it
-    answers (see can_work_out)."""
+    answers (see can_work_out). `calculate` has Capy's code work the numbers out first (see can_calculate)."""
     import llmbackend
     asked = time.perf_counter()
     short = max_tokens
@@ -3163,6 +3175,7 @@ def stream_chat(cfg, messages: list, write, system: str | None = None, limit: in
         limit = None  # already fitted to the model's context
         if notice and shieldlocal.was_cut(messages):
             notice("Your message was too long to read in full, so this answer uses its beginning and end.")
+    question = messages
     messages = capyguide.beside_question(messages, rules)
     system = system or (chat_system() + capyguide.guidance(cfg))
     if deep and (deep_available() or _port_open(DEEP_PORT)):
@@ -3175,16 +3188,30 @@ def stream_chat(cfg, messages: list, write, system: str | None = None, limit: in
         write(err)
         return {"status": "unavailable"}
     proc = _llm_proc
-    msgs = [{"role": "system", "content": system}] + shieldlocal.messages(messages[-12:], limit)
+    def prompt(turns):
+        return [{"role": "system", "content": system}] + shieldlocal.messages(turns[-12:], limit)
+
+    def post(body):
+        return urllib.request.Request(cfg["llm_url"].rstrip("/") + "/chat/completions", json.dumps(body).encode(),
+                                      {"Content-Type": "application/json"})
+    msgs = prompt(messages)
     def request(thinking):
         body = {"model": cfg["llm_model"], "messages": msgs, "max_tokens": max_tokens if thinking else short,
                 "temperature": 0.6, "stream": True}
         if thinking:
             body["chat_template_kwargs"] = {"enable_thinking": True}
-        return urllib.request.Request(cfg["llm_url"].rstrip("/") + "/chat/completions", json.dumps(body).encode(),
-                                      {"Content-Type": "application/json"})
+        return post(body)
     t0 = time.perf_counter(); tm = {}
     try:
+        if calculate and not work_out:
+            import workings
+            line: list = []
+            _stream_body(post({"model": cfg["llm_model"], "messages": prompt(capyguide.beside_question(question, workings.ASK)),
+                               "max_tokens": workings.TOKENS, "temperature": 0, "stream": True}), line.append, {}, t0)
+            result = workings.work_out("".join(line))
+            if result:
+                rules = (rules + " " + workings.rule("".join(line), result)).strip()
+                msgs = prompt(capyguide.beside_question(question, rules))
         _stream_body(request(work_out), write, tm, t0)
         if work_out and "first" not in tm:  # it thought until it ran out of room: answer straight away instead
             _stream_body(request(False), write, tm, t0)
@@ -3194,7 +3221,7 @@ def stream_chat(cfg, messages: list, write, system: str | None = None, limit: in
         if tm.get("first"):
             if "first_word_s" not in HEALTH:  # the first answer since start, model load included
                 HEALTH["first_word_s"] = round(t0 - asked + tm["first"], 2)
-            if not work_out:  # thinking first is meant to take longer; it says nothing about how ready Capy was
+            if not work_out and not calculate:  # working it out first is meant to take longer; it says nothing about how ready Capy was
                 record_first_word(t0 - asked + tm["first"])
         log.info("llm: %d msgs, system %d chars, history %d chars | prompt %s tok in %s ms, wrote %s tok | first word %.2fs",
                  len(msgs), len(system), sum(len(json.dumps(m["content"])) for m in msgs[1:]), tm.get("prompt_n"),

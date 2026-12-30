@@ -47,6 +47,11 @@ E2B_SHA="fa401b55b07ee70a54c6dae3903c783a6e65064312529ea57175cb5f8dec6634"
 E2B_PTQ_SHA="8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52"
 E2B_PROJ_URL="$HF/gemma-4-E2B-it-GGUF/resolve/main/mmproj-gemma-4-E2B-it-Q8_0.gguf"
 E2B_PROJ_SHA="042cc2561806cd3b5cb5efb25cab76911e3100c43cc09d854904f921924b1429"
+# Google's multi-token prediction head for each size (60 MB, Apache-2.0): same answers, about twice as fast on Metal.
+E4B_MTP_URL="$HF/gemma-4-E4B-it-GGUF/resolve/8903cb408c7df39cde2ed15fac397e6d7be92951/mtp-gemma-4-E4B-it-Q4_0.gguf"
+E4B_MTP_SHA="d19a11e4fd5019967d9296f77f4d3e139c8903909f70c3a9cf009c9af4b9b88d"
+E2B_MTP_URL="$HF/gemma-4-E2B-it-GGUF/resolve/2a8538c2e2d4687953a86c422c7c623cfd022880/mtp-gemma-4-E2B-it-Q4_0.gguf"
+E2B_MTP_SHA="718d3a44057924d5840c65a0aeedf7929366adeeda92a2006955ccabaf645ef4"
 # The smarter chat model (tiers in app/llmbackend.py SMART_TIERS). 32 GB or more: Gemma 4 26B A4B, Google's own QAT
 # Q4_0 build and its vision projector. 48 GB or more: Qwen4-35B-A3B as Unsloth's UD-Q4_K_XL in two parts (the second
 # is an n-gram embedding table llama.cpp reads from disk on demand) with its F16 vision projector. Both pinned.
@@ -165,6 +170,8 @@ if [ "$SMALL_ONLY" = 1 ]; then
   PROGRESS="$ROOT/data/setup-progress.tsv"
   [ -s "$small" ] || get_file "$E2B_URL" "$small" "low-power chat model Gemma 4 E2B (Apache-2.0)" "$E2B_SHA" || exit 1
   [ -s "$small_proj" ] || get_file "$E2B_PROJ_URL" "$small_proj" "Gemma 4 E2B vision projector" "$E2B_PROJ_SHA" || exit 1
+  [ "$(uname -m)" != arm64 ] || [ -s "$small_dir/capy-chat-small-mtp-Q4_0.gguf" ] ||
+    get_file "$E2B_MTP_URL" "$small_dir/capy-chat-small-mtp-Q4_0.gguf" "Gemma 4 E2B faster answers" "$E2B_MTP_SHA" || true
   echo "Low-power model ready."
   exit 0
 fi
@@ -280,6 +287,7 @@ EMBED="$MODELS/embeddinggemma-300M-Q8_0.gguf"
 VOICE="$MODELS/speaker-campplus/campplus_sv_en_voxceleb_16k.onnx"
 CHAT="$CHAT_DIR/capy-chat-Q4_0.gguf"
 CHAT_PROJ="$CHAT_DIR/capy-chat-mmproj-Q8_0.gguf"
+CHAT_MTP="$CHAT_DIR/capy-chat-mtp-Q4_0.gguf"
 PHOTO="$MODELS/embeddinggemma-2-Q8_0.gguf"; PHOTO_PROJ="$MODELS/mmproj-embeddinggemma-2-Q8_0.gguf"
 
 chat_models() {
@@ -314,6 +322,15 @@ chat_models() {
   fi
 }
 
+# The drafter that belongs to the installed chat weights. Optional: without it Capy answers the same, only slower.
+chat_drafter() {
+  [ "$ARCH" = arm64 ] && [ -f "$CHAT" ] && [ ! -f "$CHAT_MTP" ] || return 0
+  case "$(file_sha "$CHAT")" in
+    "$E2B_SHA"|"$E2B_PTQ_SHA") get_file "$E2B_MTP_URL" "$CHAT_MTP" "Gemma 4 E2B faster answers" "$E2B_MTP_SHA" ;;
+    "$E4B_SHA"|"$E4B_PTQ_SHA") get_file "$E4B_MTP_URL" "$CHAT_MTP" "Gemma 4 E4B faster answers" "$E4B_MTP_SHA" ;;
+  esac
+}
+
 models_section() {
   # --- models (same sources as install.ps1) --------------------------------------------------------------------------
   mkdir -p "$MODELS" "$CHAT_DIR"
@@ -326,6 +343,7 @@ models_section() {
     fi
   fi
   chat_models || true
+  chat_drafter || true
   if [ ! -f "$VOICE" ]; then
     mkdir -p "$(dirname "$VOICE")"
     get_file "$VOICE_URL" "$VOICE" "meeting voice labels CAM++ (Apache-2.0, 28 MB)" "$VOICE_SHA" || true
@@ -354,6 +372,7 @@ status "llama.cpp (Metal)" "$([ -x "$BIN/llama-server" ] && echo ok || echo miss
 status "search model" "$([ -f "$EMBED" ] && echo ok || echo missing)"
 status "chat model" "$([ -f "$CHAT" ] && echo "ok ($(basename "$CHAT"))" || { [ "$RAM_GB" -gt 0 ] && [ "$RAM_GB" -le 8 ] && echo 'missing (Gemma 4 E2B, about 3.9 GB with its vision part)' || echo 'missing (Gemma 4 E4B, about 5.7 GB with its vision part)'; })"
 status "chat vision projector" "$([ -f "$CHAT_PROJ" ] && echo ok || echo missing)"
+status "faster answers" "$([ -f "$CHAT_MTP" ] && echo ok || echo 'missing (60 MB)')"
 status "meeting voice labels" "$([ -f "$VOICE" ] && echo ok || echo 'missing (28 MB)')"
 status "photo search (optional)" "$([ -f "$PHOTO" ] && [ -f "$PHOTO_PROJ" ] && echo ok || echo 'not installed (825 MB, optional)')"
 status "natural voice (optional)" "$([ -s "$VOICE" ] && [ -s "$VOICE_PACK" ] && echo ok || echo 'not installed (354 MB, optional)')"

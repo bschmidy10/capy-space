@@ -118,7 +118,7 @@ class CapyGuide(unittest.TestCase):
         fake = SimpleNamespace(DEEP_WORDS=app.DEEP_WORDS, stream_chat=stream, chat_system=app.chat_system,
                                memory_block=lambda cfg, q: "\nprofile" + q, memory_notes=lambda cfg, q: "\nnote",
                                memory_command=lambda cfg, q: None, quick_private_route=lambda q: "",
-                               public_answer=lambda *a: None, can_work_out=lambda cfg, q: False, review_model_available=lambda: False, log=app.log,
+                               public_answer=lambda *a: None, can_work_out=lambda cfg, q: False, can_calculate=lambda cfg, q: False, review_model_available=lambda: False, log=app.log,
                                excluded=None, LOCK=None)
         chat = []
         for q in ("Hi there, Capy", "Draft an email to Marco", "Should I take the job?"):
