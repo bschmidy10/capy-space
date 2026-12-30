@@ -81,9 +81,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var minibar: MiniBarPanel?
     /// Shake while dragging files (Toolbox "dropshelf").
     private var dropShelf: DropShelf?
-    private var windowSnapper: WindowSnapper?
-    private var windowSwitcher: WindowSwitcher?
-    private var windowLayoutsItem: NSMenuItem?
     private var menuBarIcon: MenuBarIcon?
     private var widgetFeed: WidgetFeed?
     private var serviceWasUp = false
@@ -182,7 +179,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let overlay = OverlayController(paths: paths, hub: hub, client: client)
         overlay.onAvailabilityChange = { [weak self] up in self?.availabilityChanged(up) }
         self.overlay = overlay
-        setUpWindowSnapper(overlay: overlay, client: client)
         setUpMenuBarIcon(overlay: overlay, client: client, clickToDo: clickToDo)
 
         // The server is this app's child: it starts with the app and stops when you quit it.
@@ -803,10 +799,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             panel.runTile = { [weak self] tile in self?.runHubTile(tile) }
             panel.quickAsk = { [weak self] text in self?.minibar?.show(typed: text) }
             panel.askShortcut = { [weak self] in self?.minibarSpec?.description }
-            panel.windowMenu = { [weak self] in
-                guard let snapper = self?.windowSnapper, snapper.settings.enabled else { return nil }
-                return snapper.makeMenu()
-            }
             panel.isShowing = { [weak self] tile in tile.action == .captions && self?.captions?.isShown == true }
             panel.open = { [weak self] view in self?.overlay?.show(view: view) }
             panel.showMenu = { [weak self] in self?.showStatusMenu() }
@@ -1073,10 +1065,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             item.tag = index
             item.toolTip = tile.shortcut.isEmpty ? tile.summary : tile.summary + " (" + tile.shortcut + ")"
             item.image = image
-            if tile.id == "snap", let snapper = windowSnapper, snapper.settings.enabled {
-                item.action = nil
-                item.submenu = snapper.makeMenu()
-            }
             menu.addItem(item)
             if tile.id == "screenshot", let screenshots {
                 let history = NSMenuItem(title: "Recent Screenshots", action: nil, keyEquivalent: "")
@@ -1238,10 +1226,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 item.keyEquivalentModifierMask = modifierMask(spec)
             }
         }
-        // Window snapping: its shortcuts are the Toolbox's ("snap.<id>"); this applies its other settings.
-        windowSnapper?.apply(config: config)
-        windowSwitcher?.apply(config: config)
-        windowLayoutsItem?.isHidden = windowSnapper?.settings.enabled != true
         return failed
     }
 
@@ -1262,51 +1246,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         guard let client else { return }
         Task {
             do { _ = try await pasteNextFromStack(client: client) } catch { NSSound.beep() }
-        }
-    }
-
-    // MARK: Window snapping
-
-    private func setUpWindowSnapper(overlay: OverlayController, client: HubClient) {
-        let snapper = WindowSnapper(dataFolder: paths.root.appendingPathComponent("data"))
-        snapper.log = { [weak overlay] message in overlay?.log(message) }
-        snapper.onNeedsPermission = { [weak self] in self?.windowSnappingNeedsPermission() }
-        snapper.notify = { [weak self] message in self?.postActivity(message, view: "prefs") }
-        snapper.setAutoRestore = { [weak client] on in
-            client?.call("/api/windows/layouts", body: ["action": "options", "window_layouts_autorestore": on]) { _ in }
-        }
-        snapper.attach(to: ToolboxHub.shared)
-        snapper.apply(config: try? Data(contentsOf: paths.config))
-        overlay.onWindowLayouts = { [weak snapper] command, reply in
-            guard let snapper else { return }
-            snapper.handle(command, reply: reply)
-        }
-        snapper.onLayoutsChanged = { [weak overlay, weak snapper] in
-            guard let overlay, let snapper else { return }
-            overlay.deliver(snapper.report())
-        }
-        windowSnapper = snapper
-
-        // The window switcher (⌥Tab) snaps the window it has chosen through the same snapper.
-        let switcher = WindowSwitcher()
-        switcher.snapper = snapper
-        switcher.log = { [weak overlay] message in overlay?.log(message) }
-        switcher.onNeedsPermission = { [weak self] in self?.windowSnappingNeedsPermission(feature: "The window switcher") }
-        switcher.attach(to: ToolboxHub.shared)
-        switcher.apply(config: try? Data(contentsOf: paths.config))
-        windowSwitcher = switcher
-    }
-
-    private func windowSnappingNeedsPermission(feature: String = "Window snapping") {
-        let alert = NSAlert()
-        alert.messageText = "\(feature) needs Accessibility"
-        alert.informativeText = "To move and bring forward other apps’ windows, allow Capy Space under System Settings → Privacy & Security → Accessibility. You can turn \(feature.lowercased()) off in Capy’s Settings › Toolbox instead."
-        alert.addButton(withTitle: "Open Settings")
-        alert.addButton(withTitle: "Not Now")
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn,
-           let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
         }
     }
 

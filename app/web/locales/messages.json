@@ -240,11 +240,6 @@
     "settings.js"
    ]
   },
-  "Allow Accessibility for Capy Space in System Settings so it can move windows.": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Allow once": {
    "where": [
     "aiaccess.js"
@@ -2573,11 +2568,6 @@
     "hub-conversation.js"
    ]
   },
-  "Drag a window by its title bar to an edge for a half, a corner for a quarter, the top to fill the screen.": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Duration": {
    "where": [
     "index.html"
@@ -2591,11 +2581,6 @@
   "e.g. Open TextEdit and write a shopping list: eggs, milk, bread · Rename my newest screenshots by what’s in them": {
    "where": [
     "features.js"
-   ]
-  },
-  "Each window’s picture instead of its app icon. Needs Screen Recording for Capy Space.": {
-   "where": [
-    "settings.js"
    ]
   },
   "Earlier": {
@@ -3222,11 +3207,6 @@
     "app-status.js"
    ]
   },
-  "Hold ⌥ and press Tab to see every window, then let go to switch. While it’s open, ⌥⇧← and ⌥⇧→ snap the chosen window to a half and ⌥S puts it beside the window you started from. Change the keys or turn it off in Toolbox.": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Home city": {
    "where": [
     "settings.js"
@@ -3334,11 +3314,6 @@
    "plural": "In {count} minutes"
   },
   "Include a verified window in a local answer. Recording exclusions apply.": {
-   "where": [
-    "settings.js"
-   ]
-  },
-  "Include minimized and hidden windows": {
    "where": [
     "settings.js"
    ]
@@ -5090,11 +5065,6 @@
     "settings.js"
    ]
   },
-  "Press ⌃⌥ with an arrow to snap the front window to half the screen. ⌃⌥U, I, J and K snap corners, ⌃⌥D, F and G snap thirds, ⌃⌥Return fills the screen, and ⌃⌥Delete puts it back. Change the keys in Toolbox.": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Preview": {
    "where": [
     "features.js",
@@ -5580,11 +5550,6 @@
     "hub.js",
     "organize.js",
     "settings.js"
-   ]
-  },
-  "Remove an app and the files it left behind, with undo.": {
-   "where": [
-    "index.html"
    ]
   },
   "Remove Capy Space from this Mac": {
@@ -6672,11 +6637,6 @@
     "hub.js"
    ]
   },
-  "Show window previews": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Show {name} in Screen history for this day": {
    "where": [
     "organize.js"
@@ -6740,11 +6700,6 @@
   "Smallest": {
    "where": [
     "filefix.js"
-   ]
-  },
-  "Snap by dragging to a screen edge": {
-   "where": [
-    "settings.js"
    ]
   },
   "Snapshot": {
@@ -7345,11 +7300,6 @@
     "first-run.js"
    ]
   },
-  "They come after the windows on screen.": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "This file may have changed since the passage was indexed.": {
    "where": [
     "features.js"
@@ -7632,12 +7582,6 @@
   },
   "Undock the side panel": {
    "where": [
-    "ui.js"
-   ]
-  },
-  "Uninstall apps": {
-   "where": [
-    "index.html",
     "ui.js"
    ]
   },
@@ -8253,19 +8197,9 @@
     "settings.js"
    ]
   },
-  "Window snapping": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Window source": {
    "where": [
     "hub-conversation.js"
-   ]
-  },
-  "Window switcher": {
-   "where": [
-    "settings.js"
    ]
   },
   "Window titles containing": {

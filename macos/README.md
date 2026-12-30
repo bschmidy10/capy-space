@@ -12,14 +12,14 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   while Ask Capy was closed; one field, **Quick Ask or search clipboard…**, where typing filters your clipboard
   history right under it, ↓ chooses a clip, and **Return** hands the text to Quick Ask; a Control Center-style grid of
   every switched-on tool, each captioned with its one name (Click to Do, Snippets, Screenshot, Scrolling screenshot,
-  Live captions, Meeting notes, Window layouts, Quick file fixes, Drop shelf, Keep awake; Screen
-  history has its own switch, and rarely used tools such as Uninstall apps are in the menu's **Tools** only); the
+  Live captions, Meeting notes, Quick file fixes, Drop shelf, Keep awake; Screen
+  history has its own switch, so it is in the menu's **Tools** only); the
   clipboard; screen history's switch; and **Open Capy Space**.
   The grid is read from Settings › Toolbox (`GET /api/toolbox`, ordered by `MenuBarHub` in CapyCore), so a tool added
   to `app/toolbox_tools` shows up by itself; **Customize…** opens Settings › Toolbox. The last list is cached, so the
   grid is there the moment the popover opens. Tiles act on the first click and tint while their tool is on (Keep
-  awake, Live captions, meeting notes); click Keep awake to toggle it, right-click it for a time limit, and click
-  Window layouts for saved layouts. ⌘, opens Settings. Right-click or Control-click the icon (or **⋯**) for the menu:
+  awake, Live captions, meeting notes); click Keep awake to toggle it, right-click it for a time limit. ⌘, opens
+  Settings. Right-click or Control-click the icon (or **⋯**) for the menu:
   the service's state, **Open Capy Space**, **Quick Ask…**, **Tools**, **Show Capy Space as** (Full-screen
   overlay, Window, Side panel), **Pause screen history**, **Settings…**, **Help** (version, **Check for updates…**,
   permissions, keyboard shortcuts, setup, Troubleshooting) and **Quit**.

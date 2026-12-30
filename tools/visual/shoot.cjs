@@ -27,7 +27,7 @@ const PAGES = {
   "recap": "recap", "filefix": "filefix", "keepawake": "keepawake", "tools": "tools", "prefs": "prefs",
   "capyshield": "capyshield",
   "agent": "agent", "talk": "talk",
-  "whatsnew": "whatsnew", "appcleaner": "appcleaner", "captions": "captions", "clicktodo": "clicktodo",
+  "whatsnew": "whatsnew", "captions": "captions", "clicktodo": "clicktodo",
 };
 const only = args.pages ? new Set(args.pages.split(",")) : null;
 

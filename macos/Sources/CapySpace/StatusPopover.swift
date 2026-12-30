@@ -129,8 +129,6 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     var quickAsk: ((String) -> Void)?
     /// How Quick Ask's shortcut reads ("⌃⌥Space"), or nil when it has none.
     var askShortcut: (() -> String?)?
-    /// Window snapping's layouts menu, shown from its tile (nil when snapping is off).
-    var windowMenu: (() -> NSMenu?)?
     /// Whether a core tile's feature is on screen right now (Live captions), so its tile shows as on.
     var isShowing: ((HubTile) -> Bool)?
     /// The local service's state, for the banner.
@@ -433,11 +431,6 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         case .tool("keep-awake"):
             keepAwake.toggle()
             return
-        case .tool("snap"):
-            if let menu = windowMenu?() {
-                menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.isFlipped ? sender.bounds.maxY + 4 : -4), in: sender)
-                return
-            }
         default:
             break
         }

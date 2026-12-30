@@ -15,7 +15,7 @@ NOT_HANDLED = object()
 
 
 def post(h, c, u, body, env, app):
-    if u.path.startswith(("/api/keepawake/", "/api/appcleaner/")):  # toolbox: keep awake, app uninstaller
+    if u.path.startswith("/api/keepawake/"):  # toolbox: keep awake
         import toolboxroutes
         routed = toolboxroutes.post(h, u, body, env, app)
         if routed is not toolboxroutes.NOT_HANDLED:

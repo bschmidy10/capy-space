@@ -18,8 +18,8 @@ final class GlobalHotKey {
         self.init(keyCode: spec.keyCode, modifiers: spec.modifiers, action: action)
     }
 
-    /// A raw Carbon key code and modifier mask. The window switcher uses this for keys it holds only while it is
-    /// open, some with no modifier at all (Esc), which HotkeySpec rightly refuses for a standing shortcut.
+    /// A raw Carbon key code and modifier mask. The overlay uses this for Esc, which it holds only while it is
+    /// open and which has no modifier, which HotkeySpec rightly refuses for a standing shortcut.
     init?(keyCode: UInt32, modifiers: UInt32, action: @escaping () -> Void) {
         self.action = action
         id = Self.nextID
