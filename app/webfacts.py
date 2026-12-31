@@ -181,15 +181,17 @@ def wikidata_fact(q: str) -> dict | None:
         return None
     j = web.fetch("https://www.wikidata.org/w/api.php", {"action": "wbsearchentities", "search": fq["ent"], "language": "en",
                                                      "format": "json", "limit": 4, "type": "item"}, ttl=86400, timeout=4, disk=True)
-    candidates = [c for c in j.get("search", []) if fq["ent"].casefold() in
-                  {str(c.get("label", "")).casefold(), str((c.get("match") or {}).get("text", "")).casefold()}]
-    if len(candidates) != 1:
-        return None
-    cand = candidates[0]
-    try:
-        e = web._wd_entity(cand["id"])
+    def plain(name):  # "Apple" is listed as "Apple Inc."
+        return re.sub(r",? (?:inc|corp|corporation|company|co|ltd|llc|plc|group)\.?$", "", str(name or "").casefold())
+    candidates = [c for c in j.get("search", []) if plain(fq["ent"]) in {plain(c.get("label")), plain((c.get("match") or {}).get("text"))}]
+    try:  # "Apple" is a fruit, a company and a record label: only one of them has a CEO
+        entities = [job.result() for job in [web.POOL.submit(web._wd_entity, c["id"]) for c in candidates]]
     except (KeyError, requests.RequestException):
         return None
+    holders = [(c, e) for c, e in zip(candidates, entities) if any(e.get("claims", {}).get(prop) for prop in fq["props"])]
+    if len(holders) != 1:
+        return None
+    cand, e = holders[0]
     for prop in fq["props"]:
         claims = e.get("claims", {}).get(prop, [])
         eligible = [c for c in claims if c.get("rank") in ("preferred", "normal") and c.get("mainsnak", {}).get("datavalue")]

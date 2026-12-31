@@ -230,7 +230,7 @@ class PublicEvidenceTests(unittest.TestCase):
     def test_weather_and_prices_use_an_ordinary_search(self):
         w = self.web
         found = {"sources": [{"n": 1, "title": "Result", "url": "https://example.org/", "site": "example.org"}],
-                 "context": "[1] Result", "read": 1}
+                 "context": "[1] Result $1", "read": 1}
         for q, prefs, sent in (("What's the weather in Dallas tomorrow?", {}, "Dallas weather tomorrow"),
                                ("What's the weather?", {"web_home_city": "Austin, TX"}, "Austin TX weather today"),
                                ("Weather in Dallas", {"web_units": "metric"}, "Dallas weather today celsius"),
