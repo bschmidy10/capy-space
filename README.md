@@ -145,8 +145,10 @@ original working name). It asks before every download and shows its source and s
 **Mac**
 
 - **⌥Space** opens Capy over your screen (or brings it forward), **⌃⌥V** the clipboard and **⇧⌘S** a screenshot; or
-  use the menu-bar icon. Click to Do, Live captions, Quick Ask and Scrolling screenshot get shortcuts in Settings ›
+  use the menu-bar icon. Click to Do, Live captions and Scrolling screenshot get shortcuts in Settings ›
   Appearance & shortcuts.
+- **⌃⌥A** opens Quick Ask, one bar that finds apps, files, clips, snippets and the words in your screenshots. Start with
+  `clip`, `snip`, `shot` or `file` to search only those
 - Turn on **Double-tap ⌘** to open or close Capy Space, or **Hold ⌘ to talk**, in Help › Keyboard shortcuts.
   To choose a window, click **Add current window** in Ask Capy.
 - **Show Capy Space as › Side panel** in the menu keeps Capy as a narrow column beside your apps

@@ -13,6 +13,7 @@ final class LauncherTests: XCTestCase {
            "action": {"type": "open", "path": "/Applications/Safari.app"}},
           {"id": "calc:2*21", "kind": "calc", "title": "42", "action": {"type": "copy", "text": "42"}},
           {"id": "clip:7", "kind": "clip", "title": "invoice", "action": {"type": "clip", "id": 7}},
+          {"id": "snippet:a", "kind": "snippet", "title": "Signature", "action": {"type": "snippet", "trigger": ";sig"}},
           {"id": "capy:tools", "kind": "command", "title": "Tools", "action": {"type": "hub", "view": "tools"}},
           {"id": "tool:snap.left", "kind": "command", "title": "Left Half", "action": {"type": "tool", "tool": "snap", "command": "left"}},
           {"id": "settings:theme", "kind": "settings", "title": "Appearance",
@@ -23,7 +24,7 @@ final class LauncherTests: XCTestCase {
         """#)
         XCTAssertEqual(r?.pending, true)
         XCTAssertEqual(r?.items.map(\.action), [
-            .open(path: "/Applications/Safari.app"), .copy("42"), .clip(id: 7), .hub(view: "tools", question: nil),
+            .open(path: "/Applications/Safari.app"), .copy("42"), .clip(id: 7), .snippet(trigger: ";sig"), .hub(view: "tools", question: nil),
             .tool(id: "snap", command: "left"),
             .openURL("x-apple.systempreferences:com.apple.Appearance-Settings.extension"), .info, .ask("why"),
         ])
@@ -39,6 +40,7 @@ final class LauncherTests: XCTestCase {
           {"id": "c", "title": "Script", "action": {"type": "open", "url": "file:///tmp/x.command"}},
           {"id": "d", "title": "Bad tool", "action": {"type": "tool", "tool": "../etc", "command": "x"}},
           {"id": "e", "title": "Bad clip", "action": {"type": "clip", "id": -1}},
+          {"id": "e2", "title": "No trigger", "action": {"type": "snippet", "trigger": ""}},
           {"id": "f", "title": "Unknown", "action": {"type": "shell", "cmd": "rm"}},
           {"id": "g", "title": "Kept", "action": {"type": "ask", "q": "ok"}}
         ]}

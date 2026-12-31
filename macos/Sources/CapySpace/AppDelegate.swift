@@ -302,6 +302,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         snippets.log = { [weak overlay] message in overlay?.log(message) }
         snippets.start()
         self.snippets = snippets
+        minibar?.insertSnippet = { [weak snippets] trigger in snippets?.insert(trigger) }
         overlay.log("Hold Command to talk: \(voiceModeEnabled ? commandStatus.rawValue : CommandTapState.off.rawValue)")
 
         clickToDo.log = { [weak overlay] message in overlay?.log(message) }

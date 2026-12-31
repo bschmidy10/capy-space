@@ -77,11 +77,13 @@ final class LauncherRowView: NSView {
     override func accessibilityPerformPress() -> Bool { onClick?(); return onClick != nil }
 
     static func image(for item: Launcher.Item) -> NSImage? {
-        if case .open(let path) = item.action { return NSWorkspace.shared.icon(forFile: path) }
+        if case .open(let path) = item.action, item.kind != "shot" { return NSWorkspace.shared.icon(forFile: path) }
         let symbol: String
         switch item.kind {
         case "calc": symbol = "equal.circle"
         case "clip": symbol = "doc.on.clipboard"
+        case "snippet": symbol = "text.cursor"
+        case "shot": symbol = "camera.viewfinder"
         case "settings": symbol = "gearshape"
         case "ask": symbol = "bubble.left"
         default: symbol = "command"
@@ -90,16 +92,16 @@ final class LauncherRowView: NSView {
     }
 }
 
-/// Quick Ask, the mini bar on the Mac: a launcher and ask box that floats over any app (⌃⌥Space by default, `mac_minibar_hotkey`),
+/// Quick Ask, the mini bar on the Mac: a launcher and ask box that floats over any app (⌃⌥A by default, `mac_minibar_hotkey`),
 /// the counterpart of app/minibar.py's Tk bar on Windows. As you type it lists apps, files, math and unit or currency
-/// answers, clipboard history and every Toolbox command (GET /api/launcher, app/launcher.py); ↑↓ pick, Enter runs,
+/// answers, clipboard history, snippets, screenshots and every Toolbox command (GET /api/launcher, app/launcher.py); ↑↓ pick, Enter runs,
 /// ⌘1 to ⌘9 run a row straight away, and the last row is always Ask Capy. Answers stream from the server's /api/quick, follow-ups keep the
 /// previous turn, and "Ask about my screen" attaches a picture of the display you were on. The app you were using
 /// stays active the whole time, so Esc or a click elsewhere puts you straight back. "Open in Capy Space" continues
 /// the question in the full hub.
 @MainActor
 final class MiniBarPanel: NSObject, NSWindowDelegate, NSTextFieldDelegate {
-    private static let askHint = "Open apps, files, math, clipboard or ask Capy · Esc to close"
+    private static let askHint = "Find apps, files, clips, snippets and screenshots, or ask Capy · Esc to close"
     private static let launchHint = "↑↓ to choose · Enter to open · ⌘1–9 · Esc to close"
     /// Finder's "Summarize with Capy": the same request as the Windows Explorer menu (app/minibar.py PROMPTS).
     static let summarizePrompt = "Summarize this file in a few bullet points: what it is, the key points, important dates, "
@@ -130,6 +132,9 @@ final class MiniBarPanel: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     var openView: ((String) -> Void)?
     /// Runs a Toolbox tool or one of its shortcuts: (tool id, shortcut id or "").
     var runTool: ((String, String) -> Void)?
+
+    /// Puts a snippet in the app you were in (SnippetExpander.insert).
+    var insertSnippet: ((String) -> Void)?
 
     // The launcher's list.
     private var items: [Launcher.Item] = []
@@ -558,6 +563,9 @@ final class MiniBarPanel: NSObject, NSWindowDelegate, NSTextFieldDelegate {
             hide()
         case .clip(let id):
             pasteClip(id)
+        case .snippet(let trigger):
+            hide()
+            insertSnippet?(trigger)
         case .hub(let view, let question):
             hide()
             if let question { openInCapy?(question) } else if let view { openView?(view) }
