@@ -164,21 +164,23 @@ def _weather_terms(q):
     place = web.weather_place(q)
     if not place or web.historical_weather_route(q) or re.search(r"\b(?:record|average|usually|typical|climate)\b", q, re.I):
         return q, (), "", (), None
-    today = _today_in(place)
+    today, here = datetime.now().date(), _today_in(place)
     place = place.replace(",", "")
     period = WEATHER_PERIOD_RE.search(q)
     if not period and re.search(r"\b(?:now|currently|current|at the moment|outside)\b", q, re.I):
-        return f"{place} current weather", (f"{place} weather",), "current currently now conditions temperature feels like", (today,), today
+        return f"{place} current weather", (f"{place} weather",), "current currently now conditions temperature feels like", (here,), here
     when = re.sub(r"^next ", "", period[0].lower()) if period else "today"
     ahead = {"today": [0], "tomorrow": [1], "day after tomorrow": [2],
              "this weekend": [d for d in range(7) if (today + timedelta(days=d)).weekday() >= 5]}.get(when)
     if ahead is None:
         ahead = [d for d in range(7) if f"{today + timedelta(days=d):%A}".lower() == when]
-    days = " ".join(f"{today + timedelta(days=d):%A %a %b} {(today + timedelta(days=d)).day}" for d in ahead)
+    # "Today" is the day it is there; "tomorrow" and "Friday" are the ones on your calendar, unless they're over there.
+    dates = (here,) if ahead == [0] else tuple(sorted({max(today + timedelta(days=d), here) for d in ahead}))
+    days = " ".join(f"{d:%A %a %b} {d.day}" for d in dates)
     more = [f"{place} weather", f"{place} weather forecast", f"{place} hourly weather" if ahead in ([0], [1]) else f"{place} 10 day weather"]
     search = f"{place} weather {when}"
     return (search, tuple(x for x in more if x != search), f"{days} high low rain temperature".lower(),
-            tuple(today + timedelta(days=d) for d in ahead), today)
+            dates, here)
 
 
 def followup_query(q: str, prev: str) -> str:

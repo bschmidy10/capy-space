@@ -86,6 +86,14 @@ class PublicEvidenceTests(unittest.TestCase):
         self.assertTrue(self.web._about_days("Fri, Jan 1", [date(2027, 1, 1)], wed))
         self.assertIsNone(self.web._about_days("Humidity", [thu], wed))
 
+    def test_today_is_the_date_there_and_tomorrow_the_date_here(self):
+        route = sys.modules[self.web.system_prompt.__module__]
+        here = datetime.now().date()
+        with patch.object(route, "_today_in", return_value=here + timedelta(days=1)):
+            for q, day in (("weather in Paris today", 1), ("weather in Paris tomorrow", 1), ("weather in Paris now", 1)):
+                *_, days, there = route._weather_terms(q)
+                self.assertEqual(((here + timedelta(days=day),), here + timedelta(days=1)), (days, there), q)
+
     def test_page_layouts_keep_figures_beside_their_labels(self):
         filler = "<p>" + "Forecast discussion for the region with plenty of words. " * 5 + "</p>"
         page = self.web.page_text("https://x.example", filler + "<div>Fri</div><div>Jan 1</div><div>77°</div><div>51°</div>"
