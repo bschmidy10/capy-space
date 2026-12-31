@@ -3242,7 +3242,7 @@ def stream_chat(cfg, messages: list, write, system: str | None = None, limit: in
         _stream_body(request(work_out), write, tm, t0)
         if work_out and "first" not in tm:  # it thought until it ran out of room: answer straight away instead
             _stream_body(request(False), write, tm, t0)
-        return dict(llmbackend.runtime_profile(proc, cfg["llm_url"], tm.get("model")), phase="answer",
+        return dict(llmbackend.runtime_profile(proc, cfg["llm_url"], tm.get("model")), phase="answer", finish=tm.get("finish"),
                     ms=round((time.perf_counter() - t0) * 1000))
     finally:
         if tm.get("first"):
@@ -3271,6 +3271,8 @@ def _stream_body(req, write, tm: dict, t0: float):
                 if j.get("timings"):
                     tm.update(j["timings"])
                 delta = j["choices"][0].get("delta", {}).get("content") if j.get("choices") else None
+                if j.get("choices") and j["choices"][0].get("finish_reason"):
+                    tm["finish"] = j["choices"][0]["finish_reason"]
             except Exception:
                 continue
             if delta and "first" not in tm:

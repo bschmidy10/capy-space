@@ -28,6 +28,8 @@ with a Snapdragon X Elite. Reports from other machines are welcome.
   battery or with macOS Low Power Mode
 - **Capy Shield**: keep private details out of web searches, block other web requests and microphone or system-audio
   recording, and swap personal details for labels before a question you approve goes to a cloud model or another AI app
+- **Fix selected text** (⌃⌥F on a Mac): select text in any app, then fix, shorten, translate or answer it with the
+  local model, and see the result before it replaces anything
 - **Screenshots** (⇧⌘S on a Mac, Ctrl+Alt+S on Windows): capture an area or a window, mark it up (arrows, boxes,
   highlights, blur, text, numbered steps), measure pixels, pick colors, copy the text in a shot, pin a shot above every
   app, or capture a long page while it scrolls (Ctrl+Alt+R; on a Mac, set a shortcut in Settings). Each shot is copied, saved to Pictures › Capy

@@ -81,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var minibar: MiniBarPanel?
     /// Shake while dragging files (Toolbox "dropshelf").
     private var dropShelf: DropShelf?
+    private var textFixer: TextFixer?
     private var menuBarIcon: MenuBarIcon?
     private var widgetFeed: WidgetFeed?
     private var serviceWasUp = false
@@ -236,6 +237,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         shelf.onFix = { [weak self] urls in self?.openFileFixes(urls.map(\.path)) }
         dropShelf = shelf
         ToolboxHub.shared.handle("dropshelf") { [weak shelf] in shelf?.toggle() }
+        let fixer = TextFixer(client: client)
+        fixer.onNeedsPermission = { [weak self] in self?.openPermissionsCheckup() }
+        textFixer = fixer
         // The desktop widget reads a snapshot this app keeps current (only while a widget is on the desktop).
         if let feed = WidgetFeed(client: client) {
             feed.log = { [weak overlay] message in overlay?.log(message) }
@@ -329,6 +333,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             }
         case .clickToDo: openClickToDo()
         case .dropShelf: dropShelf?.toggle()
+        case .textFix: fixSelectedText()
         case .screenshot: takeScreenshot()
         case .scrollshot: takeScrollingScreenshot()
         case .dock: overlay.toggleSidePanel()
@@ -1122,6 +1127,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in self?.runHubTile(tile) }
     }
 
+    /// From the shortcut, the hub's tile or the launcher. The last two close first, so the app with the selection has
+    /// the keyboard again.
+    private func fixSelectedText() {
+        statusPopover?.close()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.textFixer?.toggle() }
+    }
+
     @objc private func toggleMinibar() {
         statusPopover?.close()
         minibar?.toggle()
@@ -1210,6 +1222,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         toolbox.client = client
         toolbox.log = { [weak self] line in self?.overlay?.log(line) }
         toolbox.openPage = { [weak self] page in self?.overlay?.toggle(view: page) }
+        toolbox.handle("textfix") { [weak self] in self?.fixSelectedText() }
         toolbox.handle("clipboard.next") { [weak self] in self?.pasteNextFromStackKey() }
         // The hub's and launcher's Screenshot tiles capture straight away, with no trip through the server.
         toolbox.handle("screenshot") { [weak self] in self?.takeScreenshot() }

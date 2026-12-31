@@ -50,6 +50,17 @@ memory and are never stored or sent; only a matched trigger reaches Capy. On a M
 and **Accessibility** for Capy Space. On Windows a small helper (`snippets_win.py`) watches the keyboard and types the
 text; new lines go in as Shift+Enter so chat apps don't send a half-written message.
 
+## Fix selected text (Mac)
+
+Select text in any app and press **⌃⌥F**. Choose **Fix spelling and grammar**, **Make it shorter**, a tone, a language or
+**Draft a reply**, or type what you want ("turn this into bullet points"). Capy shows the new text first: **Return** puts
+it in place of your selection, **⌘C** copies it and **Esc** leaves everything as it was. For a reply, Return copies it.
+
+The local model does the work, so the text stays on your Mac, and Capy doesn't save it. It takes up to 8,000 characters
+at a time and never reads password fields. It needs **Accessibility** for Capy Space. In apps that don't share their
+selection, Capy copies it, reads it and puts your clipboard back. If the selection changes while Capy works, the new
+text is copied instead of pasted. Change the shortcut or turn the tool off in **Settings → Toolbox**.
+
 ## Quick file fixes
 
 Open **Tools → Quick file fixes**, or type “shrink”, “convert” or “rename” in the launcher. You can also select files in Finder or Explorer and right-click. On a Mac, choose **Quick Actions** or **Services**, then **Quick fix with Capy**, **Shrink with Capy** or **Add to Capy drop shelf**. On Windows, choose **Capy Space → Quick fix** or **Shrink**. Windows 11 shows these under **Show more options**.
