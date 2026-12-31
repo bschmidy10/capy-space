@@ -98,7 +98,7 @@ Press **⇧⌘S** on a Mac or **Ctrl+Alt+S** on Windows. The screen under the po
 - **Esc** or a right-click cancels.
 
 Each shot is copied to the clipboard, saved as a PNG in **Pictures › Capy Screenshots**, and listed in Clipboard
-history. A preview in the corner offers **Edit**, **Copy text** and **Pin**, and goes away after a few seconds. On a
+history. A preview in the corner offers **Edit**, **Copy text**, **Pin**, **Ask Capy**, **Calendar** and **Copy table**, and goes away after a few seconds. On a
 Mac it also has **Copy image**, which works with Capy Shield on too, and you can drag its picture into any app, such as
 an email or a chat.
 
@@ -123,6 +123,10 @@ In the Mac editor, **F** draws freehand, **O** spotlights a rectangle, and **C**
 **Image → Upload PNG to S3** uses a presigned HTTPS PUT link for a single upload, only after destination review with Shield off. No permanent AWS keys are needed. Copy text also reads QR codes without opening their links.
 
 **Copy text** reads the shot on this device (Vision on a Mac, Windows OCR) and copies the text.
+
+On a Mac, **Ask Capy** opens the shot with Click to Do's actions: ask about it, summarize or translate it, or search for
+it. **Calendar** reads the event in it and asks before adding it. **Copy table** copies the table in it, ready to paste
+into a spreadsheet.
 
 On a Mac the other keys are Shottr's too: **⇧⌘1** captures the whole screen at once, **⌃⌥⌘O** copies the text (and
 QR codes) in an area without saving a shot, and **⌃`** reopens the last shot in the editor. Change any of them in

@@ -63,6 +63,57 @@ public enum ScreenText {
         }.joined(separator: "\n")
     }
 
+    /// The table in the text, as rows of equally many cells; nil when the text isn't laid out as one. Vision may read a
+    /// row as one line or as a line for each cell, so a wide gap between two words starts a new cell either way.
+    public static func table(_ lines: [ScreenLine]) -> [[String]]? {
+        struct Cell { var text: String; var box: CGRect }
+        var cells: [Cell] = []
+        for line in lines {
+            var open: Cell?
+            for word in line.words {
+                if let last = open, word.box.minX - last.box.maxX <= max(word.box.height, last.box.height) {
+                    open = Cell(text: last.text + " " + word.text, box: last.box.union(word.box))
+                } else {
+                    if let open { cells.append(open) }
+                    open = Cell(text: word.text, box: word.box)
+                }
+            }
+            if let open { cells.append(open) }
+        }
+        var rows: [[Cell]] = []
+        for cell in cells.sorted(by: { $0.box.midY < $1.box.midY }) {
+            if let first = rows.last?.first, abs(cell.box.midY - first.box.midY) < min(cell.box.height, first.box.height) * 0.6 {
+                rows[rows.count - 1].append(cell)
+            } else {
+                rows.append([cell])
+            }
+        }
+        // Titles above and notes below have one cell. A lone cell between rows of several belongs to the table.
+        guard let top = rows.firstIndex(where: { $0.count > 1 }), let bottom = rows.lastIndex(where: { $0.count > 1 }) else { return nil }
+        rows = Array(rows[top...bottom])
+        let full = rows.filter { $0.count > 1 }
+        guard full.count > 1, full.count * 2 >= rows.count else { return nil }
+        // A column is a stretch of the width that cells share.
+        var columns: [ClosedRange<CGFloat>] = []
+        for box in full.joined().map(\.box).sorted(by: { $0.minX < $1.minX }) {
+            if let last = columns.last, box.minX < last.upperBound {
+                columns[columns.count - 1] = last.lowerBound...max(last.upperBound, box.maxX)
+            } else {
+                columns.append(box.minX...max(box.minX, box.maxX))
+            }
+        }
+        guard columns.count > 1 else { return nil }
+        return rows.map { row in
+            var out = Array(repeating: "", count: columns.count)
+            for cell in row.sorted(by: { $0.box.minX < $1.box.minX }) {
+                func shared(_ column: ClosedRange<CGFloat>) -> CGFloat { min(column.upperBound, cell.box.maxX) - max(column.lowerBound, cell.box.minX) }
+                let best = columns.indices.max { shared(columns[$0]) < shared(columns[$1]) } ?? 0
+                out[best] += (out[best].isEmpty ? "" : " ") + cell.text.replacingOccurrences(of: "\t", with: " ")
+            }
+            return out
+        }
+    }
+
     /// The block under a point, smallest first when blocks overlap.
     public static func block(at point: CGPoint, in blocks: [TextBlock], slop: CGFloat = 4) -> Int? {
         blocks.indices.filter { blocks[$0].box.insetBy(dx: -slop, dy: -slop).contains(point) }
