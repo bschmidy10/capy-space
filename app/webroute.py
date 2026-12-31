@@ -28,7 +28,7 @@ web = moduleparts.owner(__name__)
 log = logging.getLogger("web")
 __all__ = ["EXPLICIT_RE", "FACT_RE", "FOLLOWUP_RE", "GroundedRequest", "LIVE_RE", "PERSONAL_RE", "RESEARCH_RE",
            "WEATHER_FOLLOWUP_RE", "WEATHER_PERIOD", "WEATHER_PERIOD_RE", "_CREATIVE", "_TENURE_FOLLOWUP", "_fx_like",
-           "_ground_result", "_turn_lock", "agent_read", "agent_search", "classify",
+           "_ground_result", "_search_again", "_turn_lock", "agent_read", "agent_search", "classify",
            "followup_query", "grounded_lookup", "historical_weather_route", "is_followup", "keep_fresh",
            "live_public_kind", "lookup", "prior_turn", "public_followup", "research_queries", "resolve_request",
            "standalone", "system_prompt", "weather_followup"]
@@ -145,6 +145,31 @@ def weather_followup(weather, q, prev):
     if not precip and re.search(r"\bumbrella\b", prev, re.I):
         topic = "will I need an umbrella"
     return f"{topic} {when} in {place}" if place else f"{topic} {when}"
+
+
+def _search_for_answer(q, prefs, protected, deep=False, queries=None, more=(), look_for="", days=(), today=None):
+    if protected:
+        return publicweb.snippets(web, q, deep, more, look_for, days, today)
+    return web.gather(q, deep=deep, queries=queries, brave_key=prefs.get("web_brave_key", ""), more=more, look_for=look_for, days=days, today=today)
+
+
+def _agreed(fact, found):
+    """Whether at least half of the sources about a job name the person Wikidata gives (or there are none to compare)."""
+    names = [n.rsplit(" ", 1)[-1].casefold() for n in re.split(r", | and ", fact["facts"]["who"])]
+    blocks = [b.casefold() for b in found["context"].split("\n\n") if b.strip()]
+    return 2 * sum(1 for b in blocks if any(n in b for n in names)) >= len(blocks)
+
+
+def _search_again(q, prefs, protected, found):
+    """One more search in other words, for results that can't hold the answer. The words come from the same question, so
+    they hold nothing Shield took out."""
+    for words in web.other_words(q)[:2]:
+        again = (publicweb.snippets(web, words, False, look_for=q) if protected else
+                 web.gather(words, brave_key=prefs.get("web_brave_key", ""), look_for=q))
+        log.info("second search: %d source(s)", len(again["sources"]))
+        if again["sources"] and not web.lacks_answer(q, again):
+            return again
+    return found
 
 
 def _today_in(place):
@@ -283,9 +308,13 @@ def lookup(q: str, prefs: dict | None = None, deep: bool = False, explicit: bool
             out["context"] = r.get("text", "").strip()
         if (not r or (not out["context"] and not out["need"])) and not deep and kind in ("web", "markets"):
             try:  # "who is the ceo of…", "population of…": a structured, current answer beats news snippets
-                f = web.wikidata_fact(q)
-            except (requests.RequestException, KeyError, ValueError, TypeError, IndexError, AttributeError):
+                f = web.POOL.submit(web.wikidata_fact, q).result(timeout=4)
+            except (TimeoutError, requests.RequestException, KeyError, ValueError, TypeError, IndexError, AttributeError):
                 f = None
+            if f and f["facts"].get("who") and not _agreed(f, g := _search_for_answer(q, prefs, protected)):
+                f = None  # editors can be late with a new CEO: what most of the pages found say is asked instead
+                out["sources"], out["context"], out["read"] = g["sources"], g["context"], g["read"]
+                out["kind"], r = "web", {"context": g["context"]}
             if f:
                 out.update(kind="web", answer=f["answer"], context=f["context"], sources=f["sources"], facts=f["facts"],
                            intent="fact")
@@ -295,8 +324,9 @@ def lookup(q: str, prefs: dict | None = None, deep: bool = False, explicit: bool
             qs = None
             if deep and llm and not protected:
                 qs = web.research_queries(q, llm)
-            g = (publicweb.snippets(web, q, deep, more, look_for, days, today) if protected else
-                 web.gather(q, deep=deep, queries=qs, brave_key=prefs.get("web_brave_key", ""), more=more, look_for=look_for, days=days, today=today))
+            g = _search_for_answer(q, prefs, protected, deep, qs, more, look_for, days, today)
+            if not deep and not weather and web.lacks_answer(q, g):
+                g = _search_again(q, prefs, protected, g)
             out["sources"], out["context"], out["read"] = g["sources"], g["context"], g["read"]
     except web.PrivacyError:
         raise
@@ -308,7 +338,7 @@ def lookup(q: str, prefs: dict | None = None, deep: bool = False, explicit: bool
     if weather:
         out["weather"] = True  # lets "and tomorrow?" or "in Denver?" follow
         tonight = "tonight, " if re.search(r"\btonight\b", asked, re.I) else ""
-        out["days"] = [f"{tonight}{d:%A, %B} {d.day}" for d in days]
+        out["days"] = [f"{tonight}{d:%A, %B} {d.day}, {d.year}" for d in days]
     out["ms"] = round(1000 * (time.perf_counter() - t0))
     log.info("web %s: %d card(s), %d source(s), %d chars in %d ms", out["kind"], len(out["cards"]), len(out["sources"]),
              len(out["context"]), out["ms"])
@@ -472,7 +502,7 @@ def _calendar(now):
     """The days a source may name, so "Friday" and "Jan 1" are matched by looking, not by counting."""
     names = {-1: "yesterday", 0: "today", 1: "tomorrow"}
     days = ((d, now + timedelta(days=d)) for d in range(-1, 7))
-    return "; ".join(f"{names[d] + ' = ' if d in names else ''}{day:%A, %B} {day.day}" for d, day in days)
+    return "; ".join(f"{names[d] + ' = ' if d in names else ''}{day:%A, %B} {day.day}, {day.year}" for d, day in days)
 
 
 def system_prompt(q: str, info: dict, voice: bool = False, deep: bool = False) -> str:
@@ -488,6 +518,8 @@ def system_prompt(q: str, info: dict, voice: bool = False, deep: bool = False) -
          "asked about: tonight is not tomorrow, and a gain over a week, month or year is not today's. Never mix days in one answer. "
          "If sources only give another day or period, say you couldn't confirm the one asked about. A page's current price, score or "
          "conditions with no date beside it is its latest: give it as the latest listed. Give the unit with every number (°F or °C, $, %).\n"
+         "A source's heading may give its date. For anything that can change, trust the newest source. When an old article says something "
+         "will happen by a date that has passed, say it was due then, not that it is still to come.\n"
          "Check every source for the answer before saying it isn't there.\n"
          "Start straight with the substance: no greeting, no introducing yourself, no 'here is what I found'.\n")
     if voice:
@@ -504,6 +536,9 @@ def system_prompt(q: str, info: dict, voice: bool = False, deep: bool = False) -
               "only if the user asked for a list). Cite sources inline like [1] after the facts they support.\n")
     if info.get("q") and info["q"].casefold() != q.strip().casefold():
         s += f"The user is following up. Their full question is: {info['q']} Answer the full question, and only with what a source says about it.\n"
+    if re.search(r"\b(?:price|cost|how much)\b", q, re.I):
+        s += ("For the price of a product, start with what its maker or a store asks for a new one now. If you give a used, refurbished, "
+              "bundle or monthly price, say that it is one.\n")
     if info.get("days"):
         s += (f"The weather is asked for {' and '.join(info['days'])}, the date in that place. Answer for that day only: the high and "
               "low, rain and conditions. Take a day's figures from the one source that says most about it, and leave the other forecasts out. A chance of rain is a percentage; a small number such as 0.05 is inches.\n")

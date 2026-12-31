@@ -176,7 +176,8 @@ class PublicWebTests(unittest.TestCase):
         with search, patch.object(self.web, "fetch", side_effect=AssertionError("single-topic source")):
             for q in ("Nvidia stock price", "bitcoin price today", "100 usd to eur", "how is the stock market doing"):
                 self.assertEqual(self.lookup(q)["kind"], "web", q)
-                self.assertEqual(asked.pop(), q)
+                self.assertEqual(asked[0], q)
+                asked.clear()
 
     def test_other_replies_to_which_city_are_not_sent_as_a_place(self):
         with patch.object(self.web, "fetch", side_effect=AssertionError("Not a place")):
@@ -222,7 +223,8 @@ class PublicWebTests(unittest.TestCase):
                          ("when does Target open on New Year's Day?", "Target hours on New Year's Day"),
                          ("what time does the dmv close in dallas", "dmv hours in dallas"),
                          ("how much is a tesla model 3?", "tesla model 3 price"),
-                         ("who is the president of france", "who is the president of france")):
+                         ("who is the president of france", "president of france"),
+                         ("explain photosynthesis", "explain photosynthesis")):
             self.assertEqual(self.pw.engine_terms(q), words)
 
     def test_score_headlines_count_as_evidence(self):

@@ -264,7 +264,7 @@ class Grounding(unittest.TestCase):
                 self.assertIn("couldn't find source evidence", "".join(row.get("t", "") for row in rows))
                 meta = next(row.get("web") or row.get("grounding") for row in rows if "web" in row or "grounding" in row)
                 self.assertEqual(meta["turn"], turn)
-            self.assertEqual(2, search.call_count)
+            self.assertEqual(3, search.call_count)  # the first checks the name against pages
 
     def test_paraphrase_and_multipart_keep_separate_citations(self):
         choose = lambda question, choices, work: choices[1]

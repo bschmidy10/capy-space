@@ -185,6 +185,7 @@ def post(h, c, u, body, env, app):
             elif kind == "settings":
                 write(f"Open the “{extra.get('title') or 'matching'}” setting in Capy Space to review it.")
             elif kind == "web":
+                import webcheck
                 import websearch
                 info = app.public_answer(env.cfg, q, prev, deep)
                 if not info:
@@ -196,8 +197,10 @@ def post(h, c, u, body, env, app):
                     if info.get("need") or info.get("answer"):
                         write(info.get("need") or info["answer"])
                     else:
-                        answer(env.cfg, [{"role": "user", "content": info.get("q") or q}], write,
-                               system=websearch.system_prompt(q, info) + capyguide.style(env.cfg))
+                        asked = info.get("q") or q
+                        webcheck.checked(lambda out, more: answer(env.cfg, [{"role": "user", "content": asked}], out,
+                                                                  system=websearch.system_prompt(q, info) + more + capyguide.style(env.cfg)),
+                                         write, info.get("context") or "", asked)
                         if info.get("sources"):
                             write("\n\nSources: " + " · ".join(s["site"] for s in info["sources"][:5]))
             else:
@@ -265,6 +268,7 @@ def post(h, c, u, body, env, app):
             write(f"\n[error: {e}]")
         return
     if u.path == "/api/webchat":  # chat that goes online by itself for live questions; NDJSON events
+        import webcheck
         import websearch
         msgs = body.get("messages", [])
         last = msgs[-1]["content"] if msgs else ""
@@ -365,10 +369,15 @@ def post(h, c, u, body, env, app):
                     write(info["answer"])
                     return
                 # A follow-up such as "when did he start?" is asked in full, as it was searched.
-                work = app.stream_chat(env.cfg, [{"role": "user", "content": info.get("q") or q}], write,
-                                   system=websearch.system_prompt(q, info, deep=research) + capyguide.style(env.cfg),
-                                   limit=4000, deep=deep, max_tokens=1400 if research else 260,
-                                   temperature=0.2)  # facts from the sources, the same each time
+                asked = info.get("q") or q
+
+                def ask(out, more):
+                    return app.stream_chat(env.cfg, [{"role": "user", "content": asked}], out,
+                                           system=websearch.system_prompt(q, info, deep=research) + more + capyguide.style(env.cfg),
+                                           limit=4000, deep=deep, max_tokens=1400 if research else 260,
+                                           temperature=0.2)  # facts from the sources, the same each time
+                # A long research answer is shown as it is written; a short one once its figures are checked.
+                work = ask(write, "") if research else webcheck.checked(ask, write, info.get("context") or "", asked)
             else:
                 if not deep and env.cfg.get("llm_adaptive") and adaptive_reasoning(env.cfg, q, app.review_model_available):
                     deep = True

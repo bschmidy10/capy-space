@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 import http.client
 import json
 import logging
@@ -53,8 +53,16 @@ _SPORT = re.compile(r"\b(?:scores?|standings|playoffs?|next (?:home )?game|last 
                     r"(?:game|season) (?:start|record)|(?:do|will|are) .{1,52} play(?:ing)? (?:tonight|today|tomorrow)|(?:did .+ (?:win|lose)|how did .+ do (?:last night|today|yesterday))|(?:won|win|lost|beat|playing|game).*(?:game|night|today|tonight|yesterday)|"
                     r"(?:nhl|nba|nfl|mlb|wnba|mls) (?:schedule|games?|results?))\b", re.I)
 
-# Opening hours, and picks for a named place ("best pizza in Dallas").
+# Opening hours, what's next, a named product's details, and picks for a named place ("best pizza in Dallas").
+_HOLIDAY = (r"(?:new year['’]?s?|christmas|thanksgiving|easter|(?:labor|memorial|independence|presidents['’]?|mlk|veterans|columbus) day|"
+            r"juneteenth|(?:the )?(?:4th|fourth) of july|july 4(?:th)?|black friday)")
 _VENUE = re.compile(
+    r"^(?!how many|.*\b(?:office|work(?:ing)?|sleep|screen|billable|credit|meeting) hours)(?:what(?:['’]s| are| is)? )?(?:the )?[\w.'’& -]{2,50}? hours"
+    r"(?: (?:on|for|today|tonight|tomorrow|this|over|in|near)\b.{0,40})?[?.! ]*$|"
+    rf"\b(?:open|opens|close|closes|closed)\b.{{0,24}}\b{_HOLIDAY}|"
+    r"^(?!.*\b(?:this|that|his|her|its|their|asking|total)\b)(?:the )?[\w.'’-]+(?: [\w.'’-]+){1,6} (?:price|msrp)[?. ]*$|"
+    r"^when(?:['’]s| is| are) (?:the )?next (?!.*\b(?:meeting|appointment|call|event|reminder|alarm|backup|stand-?up|class|shift|flight|task|deadline)\b)|"
+    r"\b[a-z]{2,} ?[a-z]?\d{1,4}\b.{0,20}\b(?:battery life|specs?|price|cost|weight|dimensions|release date|warranty|features)\b|"
     r"\bwhat time (?:do|does|will|is) .{2,60}\b(?:open|close)\b|\bwhen (?:do|does|will) (?:the )?[\w.'’& -]{2,50} (?:open|close)\b|"
     r"\b(?:opening|closing|store|business|holiday) hours\b|\bis [\w.'’& -]{2,50} open (?:on|today|tonight|tomorrow|late|now)\b|"
     r"\b(?:best|top|good|great|cheap|find|recommend|where|any|nice)\b.{0,30}\b(?:restaurants?|pizza|pizzerias?|sushi|barbecue|bbq|burgers?|"
@@ -411,6 +419,12 @@ _REPHRASE = [(re.compile(p + r"[?!. ]*$", re.I), r) for p, r in (
     (r"^did (?:the )?(.{2,50}?) (?:win|lose)( last night| yesterday| today| tonight)?", r"\1 game final score\2"),
     (r"^(?:when|who|what time) (?:do|does|are|is) (?:the )?(.{2,50}?) play(?:ing)?(?: next| today| tonight| tomorrow)?", r"\1 schedule next game"),
     (r"^(?:what time|when) (?:do|does|will|is) (?:the )?(.{2,50}?) (?:open|close)s?( today| tonight| tomorrow| (?:on|in) [\w'’., ]{3,40})?", r"\1 hours\2"),
+    (r"^who won (?:the )?(?:most recent|latest|last) (.{2,50}?)", r"\1 winner"),
+    (r"^who(?:['’]s| is| are) (?:the )?(?:current )?([a-z ]{3,40} of .{2,40}?)(?: now| today| right now)?", r"\1"),
+    (r"^when (?:do|does|will|is|are) (?:the )?next (.{2,50}?) (?:start|begin)s?", r"when do the \1 start"),
+    (r"^(?:what(?:['’]s| is) )?(?:the )?(?:current )?average (?:price of )?([a-z]+)(?: price| cost)s?\b(?: (?:in|for) (?:the )?(?:us|usa|united states|america))?(?: today| now| right now)?", r"\1 prices average"),
+    (r"^what (?:are|is) (?:the )?(.{2,50}?)(?:['’]s?)? hours(?: (?:on|for) (.{3,40}?))?", r"\1 \2 hours"),
+    (r"^(?:is|are|will) (?:the )?(.{2,50}?) (?:be )?open(?: on)? ((?:today|tonight|tomorrow|new|christ|thanks|easter|labor|memorial|independence|july|sun|mon|tue|wed|thu|fri|sat)[\w'’ ]{0,30}?)", r"\1 \2 hours"),
     (r"^(?:the )?([a-z]+) (?:opening )?hours in (?!the |january|february|march|april|may|june|july|august|sept|octo|nove|dece)([\w'’., ]{3,40}?)", r"\2 \1 hours"),
     (r"^when did (.{2,40}?) (?:become|take over as|start as) (?:the )?(.{2,60}?)", r"\1 \2"),
     (r"^how much (?:is|does|do|are) (?:an? |the )?(.{2,60}?)(?: cost)?", r"\1 price"),
@@ -422,7 +436,13 @@ def engine_terms(q):
     for pattern, words in _REPHRASE:
         m = pattern.match(q)
         if m:
-            return " ".join(m.expand(words).split())
+            q = " ".join(m.expand(words).split())
+            break
+    if re.search(r"\bhours\b", q):  # "Costco hours tomorrow" finds the usual ones when tomorrow is a holiday
+        day = datetime.now() + timedelta(days=bool(re.search(r"\btomorrow\b", q, re.I)))
+        holiday = {(1, 1): "new year's day", (7, 4): "july 4", (12, 24): "christmas eve", (12, 25): "christmas day",
+                   (12, 31): "new year's eve"}.get((day.month, day.day))
+        q = re.sub(r"\b(?:today|tomorrow)\b", holiday, q, flags=re.I) if holiday else re.sub(r" (today|tomorrow) hours$", r" hours \1", q)
     return q
 
 
@@ -443,6 +463,11 @@ def _add_pages(web, query, sources, blocks, deep, days=(), today=None):
     read.sort(key=lambda r: r[0])
     if days:
         read = [(i, dict(page, text=web.only_days(page["text"], days, today))) for i, page in read]
+    for i, page in read:
+        head, _, rest = blocks[i].partition("\n")
+        if page.get("date"):
+            head = head.partition(", from 20")[0] + web.age_note(page["date"])
+        blocks[i] = head + web.used_note(query, page["text"]) + "\n" + rest
     for n, passage in web.passages(query, [page for _, page in read], k=10 if deep else 5, per_page=2):
         blocks[read[n][0]] += "\n...\n" + passage[:1000]
     return len(read)
@@ -487,10 +512,15 @@ def snippets(web, q, deep, more=(), look_for="", days=(), today=None):
             seen.add(url)
             n = len(sources) + 1
             sources.append(dict(_source(u.hostname.removeprefix("www."), url, title), n=n))
-            blocks.append(f"[{n}] {title} ({u.hostname})\n" + " ".join(snippet.split())[:750])
+            blocks.append(f"[{n}] {title} ({u.hostname}){web.age_note(snippet=snippet)}\n" + " ".join(snippet.split())[:750])
             if n >= limit:
                 break
         except (ValueError, TypeError, AttributeError, KeyError):
             continue
     read = _add_pages(web, f"{query} {look_for}".strip(), sources, blocks, deep, days, today)
+    if not deep:
+        sources, blocks = web.without_old(q, sources, blocks)
+    best = web.one_forecast(blocks, days, today) if days and not deep else None
+    if best is not None:  # one forecast, so that two that disagree can't be blended
+        sources, blocks = [dict(sources[best], n=1)], [web.for_days(blocks[best], days)]
     return {"sources": sources, "context": "\n\n".join(blocks), "read": read}

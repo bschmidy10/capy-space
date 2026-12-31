@@ -25,7 +25,7 @@ import shieldpolicy
 
 web = moduleparts.owner(__name__)
 log = logging.getLogger("web")
-__all__ = ["EMBED", "JUNK", "PREFS", "SKIP_SITES", "_Text", "_bing_url", "_fast_search", "_lines_together", "_needs_fresh_page", "_wordings", "bing",
+__all__ = ["EMBED", "JUNK", "PREFS", "SKIP_SITES", "_Text", "_bing_url", "_fast_search", "_lines_together", "_plain_change", "age_note", "lacks_answer", "one_forecast", "other_words", "page_date", "used_note", "for_days", "without_old", "_needs_fresh_page", "_wordings", "bing",
            "brave", "gather", "instant", "news_results", "page_text", "passages", "personalize", "read", "_about_days", "_with_unit", "exact_first", "fewer_words", "only_days", "forecasts_first", "relevant", "search_all",
            "search_terms", "wiki_pages"]
 
@@ -71,18 +71,20 @@ def bing(q: str, n: int = 8) -> list[dict]:
     return out
 
 
+# Words for what is asked, not about what: "ps5 price" is about the PS5, and Priceline isn't.
+_ASKED = frozenset("price prices cost costs hours open opens close closes closed specs specifications msrp battery life".split())
 _LOOSE = frozenset("last next night tonight yesterday tomorrow week weekend win won lose lost beat play plays playing played game final score schedule".split())
 
 
 def relevant(r: dict, q: str) -> bool:
     """Keep a result only if it's actually about the question (engines sometimes answer a looser query)."""
-    terms = [w for w in web._words(q) if w not in web.STOP]
+    terms = [w.replace("’", "'").removesuffix("'s") for w in web._words(q) if w not in web.STOP]
     # "did the Cowboys win last night": a result says "beat" and a date, not the words of the question
-    terms = [w for w in terms if w not in _LOOSE] or terms
+    terms = [w for w in terms if w not in _LOOSE | _ASKED] or terms
     if not terms:
         return True
-    hay = (r.get("title", "") + " " + r.get("snippet", "") + " " + r.get("url", "")).lower()
-    hits = sum(1 for t in terms if t in hay)
+    hay = (r.get("title", "") + " " + r.get("snippet", "") + " " + r.get("url", "")).lower().replace("’", "'")
+    hits = sum(1 for t in terms if re.search(rf"(?<![a-z0-9]){re.escape(t)}" if len(t) < 4 or t.isdigit() else re.escape(t), hay))
     return hits >= max(1, math.ceil(0.6 * len(terms)))
 
 
@@ -279,13 +281,29 @@ def only_days(text: str, days, today) -> str:
         about = web._about_days(lead[0], days, today) if lead else None
         # The sentence or two under a day's figures describe that day.
         skip = 3 if about is False else 0 if about else max(0, skip - 1)
-        if section and not skip:
+        if about:  # Weather Underground writes "Tonight | Fri 01/01" on a Thursday
+            line = re.sub(r"^(today|tonight|tomorrow)[ |,]+[A-Za-z]{3} \d\d/\d\d\b", r"\1", line, flags=re.I)
+        if section and not skip and "Almanac for" not in line:  # averages and records beside the forecast's own figures
             kept.append(line)
     return "\n".join(kept)
 
 
+def _plain_change(text: str) -> str:
+    """"-3.44 (-2.46%)" as "down 3.44 in value, which is 2.46 percent", so the two can't be swapped."""
+    def words(m):
+        value, percent = (x.lstrip("+-\u2212$") for x in m.groups())
+        return f"{'down' if m[1][0] != '+' else 'up'} {value} in value, which is {percent}%"
+    return re.sub(r"(?<![\w.,])([+\u2212-]\$?\d[\d,]*\.\d+)\s*\(([+\u2212-]?\d+(?:\.\d+)?)\s?%\)", words, text)
+
+
 def _with_unit(text: str) -> str:
-    """Write the unit on bare degrees when the rest of the page shows which one it uses."""
+    """Write the unit on bare degrees when the rest of the page shows which one it uses, or shows both ("8° 46°")."""
+    def both(m):
+        a, b = int(m[1]), int(m[2])
+        c, f = (a, b) if round(a * 1.8 + 32) == b else (b, a) if round(b * 1.8 + 32) == a else (None, None)
+        return m[0] if c is None else f"{c}°C ({f}°F)"
+    if not re.search(r"°\s?F\b", text) or re.search(r"celsius|°\s?C\b", text, re.I):
+        text = re.sub(r"(?<![\d.])(-?\d{1,3})\s?°[ |/]*(-?\d{1,3})\s?°(?!\s?[CF]\b)", both, text)
     metric = re.search(r"celsius|°\s?C\b|\bkm/h\b", text, re.I)
     us = re.search(r"fahrenheit|°\s?F\b|\bmph\b", text, re.I)
     if bool(metric) == bool(us):
@@ -352,11 +370,75 @@ def page_text(url: str, text: str, plain: bool = False) -> dict | None:
         except Exception:
             pass
         title, blocks = p.title.strip() or url, web._lines_together(p.blocks)
+    dated = "" if plain else page_date(text)
     keep = [b for b in blocks if (len(b) > 60 or b.startswith("## ") or (len(b) > 5 and re.search(r"\d", b))) and not (len(b) < 200 and JUNK.search(b))]
-    body = web._with_unit("\n".join(dict.fromkeys(keep))[:60000])
+    body = _plain_change("\n".join(dict.fromkeys(keep))[:60000])
+    body = web._with_unit(re.sub(r"°([FC])(?=-?\d)", r"°\1 / ", body, flags=re.I))  # "76°f55°f": the high and the low run together
     if len(body) < 200:
         return None
-    return {"url": url, "title": title[:200], "text": body}
+    return {"url": url, "title": title[:200], "text": body, "date": dated or ("" if plain else _said_date(body))}
+
+
+_PUBLISHED = re.compile(
+    r"""(?:dateModified|datePublished)["']\s*:\s*["'](?P<a>20\d\d-\d\d-\d\d)|"""
+    r"""<meta[^>]+(?:article:(?:published|modified)_time|og:updated_time|itemprop=["']date(?:Published|Modified))[^>]*?content=["'](?P<b>20\d\d-\d\d-\d\d)|"""
+    r"""<meta[^>]+content=["'](?P<c>20\d\d-\d\d-\d\d)[^>]*(?:article:(?:published|modified)_time|og:updated_time)""", re.I)
+
+
+def page_date(raw: str) -> str:
+    """The latest day the page itself says it was published or changed (2026-04-20), or ""."""
+    today = f"{datetime.now():%Y-%m-%d}"
+    return max((d for m in _PUBLISHED.finditer(raw) if (d := m["a"] or m["b"] or m["c"]) <= today), default="")
+
+
+def _said_date(text: str) -> str:
+    """The day a page's own text says it was updated ("Last updated: April 10, 2025"), for pages that give no other date."""
+    m = re.search(r"\bupdated(?: on)?:? ([A-Z][a-z]{2})[a-z]*\.? (\d{1,2}), (20\d\d)", text[:20000], re.I)
+    try:
+        return f"{datetime.strptime(' '.join(m.groups()), '%b %d %Y'):%Y-%m-%d}" if m else ""
+    except ValueError:
+        return ""
+
+
+def used_note(q: str, text: str) -> str:
+    """", mostly used ones" for a price question's source that sells those."""
+    said = len(re.findall(r"\b(?:used|pre-?owned|second-?hand|resale|trade-?in)\b", text, re.I))
+    return ", mostly used ones" if _PRICE.search(q) and said >= 5 and said > len(text) / 1500 else ""
+
+
+def without_old(q: str, sources: list[dict], blocks: list[str]) -> tuple[list[dict], list[str]]:
+    """For a question about now, leave out pages from last year when at least two newer ones were read. For a price, leave out
+    used ones when another source gives a price, unless used ones are asked for."""
+    if _PRICE.search(q) and not re.search(r"\b(?:used|refurbished|second-?hand|resale|trade-?in)\b", q, re.I):
+        used = [", mostly used ones" in b.partition("\n")[0] for b in blocks]
+        if any(used) and any(re.search(r"[$€£]\s?\d[\d,]+", b) for b, u in zip(blocks, used) if not u):
+            sources, blocks = _keep(sources, blocks, [not u for u in used])
+    if not (web._needs_fresh_page(q) or web.publicweb._VENUE.search(q)):
+        return sources, blocks
+    old = [bool(re.search(r", from [\d-]+, (?:1\d|2\d) months old|, from [\d-]+, \d+ years? old", b.partition("\n")[0])) for b in blocks]
+    if not any(old) or sum(1 for b, o in zip(blocks, old) if not o and "\n...\n" in b) < 2:
+        return sources, blocks
+    return _keep(sources, blocks, [not o for o in old])
+
+
+def _keep(sources, blocks, wanted):
+    kept = [(s, b) for s, b, w in zip(sources, blocks, wanted) if w]
+    return ([dict(s, n=n) for n, (s, _) in enumerate(kept, 1)], [f"[{n}]" + b.partition("]")[2] for n, (_, b) in enumerate(kept, 1)])
+
+
+def age_note(date: str = "", snippet: str = "") -> str:
+    """", 8 months old" for a source's heading, from the page's own date or the one in front of a search result's text."""
+    try:
+        if not date:
+            m = re.match(r"([A-Z][a-z]{2} \d{1,2}, 20\d\d) ·", snippet)
+            date = f"{datetime.strptime(m[1], '%b %d, %Y'):%Y-%m-%d}" if m else ""
+        days = (datetime.now() - datetime.strptime(date, "%Y-%m-%d")).days
+    except ValueError:
+        return ""
+    if days < 45:
+        return f", from {date}"
+    old = f"{round(days / 30.4)} months" if days < 700 else f"{round(days / 365)} years"
+    return f", from {date}, {old} old and maybe out of date"
 
 
 SKIP_SITES = re.compile(r"(weather\.com|accuweather\.com|youtube\.com|youtu\.be|tiktok\.com|facebook\.com|instagram\.com|twitter\.com|x\.com|pinterest\.|"
@@ -397,11 +479,12 @@ def passages(q: str, pages: list[dict], k: int, size: int = 650, per_page: int =
             chunks.append((i, buf.strip()))
     if not chunks:
         return []
-    toks = [Counter(web._words(c)) for _, c in chunks]
+    # A page's title belongs to its first lines: "Federal Funds Rate" over "2026-12-30: 4.14".
+    toks = [Counter(web._words(c) + (web._words(pages[i].get("title") or "") if not j or chunks[j - 1][0] != i else [])) for j, (i, c) in enumerate(chunks)]
     n = len(chunks)
     idf = {t: math.log(1 + n / (1 + sum(1 for c in toks if t in c))) for t in set(terms)}
     avg = sum(sum(c.values()) for c in toks) / n
-    wants_num = re.search(r"\b(how (many|much|old|long|tall|far)|when|what time|score|price|cost|date|year|percent)\b", q.lower())
+    wants_num = re.search(r"\b(how (many|much|old|long|tall|far)|when|what time|score|price|cost|date|year|percent|rates?|population)\b", q.lower())
     wants_price = _PRICE.search(q)
     scored = []
     for j, ((i, c), tf) in enumerate(zip(chunks, toks)):
@@ -414,6 +497,10 @@ def passages(q: str, pages: list[dict], k: int, size: int = 650, per_page: int =
             s += 0.3
         if wants_price and re.search(r"[$€£]\s?\d|\b\d+\.\d\d\b", c):
             s += 1
+        if re.search(r"\brates?\b", q, re.I) and re.search(r"\d\.\d+(?:\s?%| \| percent|\b.{0,3}percent)", c, re.I):
+            s += 2
+        if wants_price and " in value, which is " in c:
+            s += 2  # the quote itself, which holds few of the question's words
         if wants_num and (not j or chunks[j - 1][0] != i):
             s += 0.5  # a page about one thing states its main figure at the top
         scored.append((s, j, i, c))
@@ -519,6 +606,70 @@ def fewer_words(q: str, hits: list[dict]) -> list[dict]:
     return web._wordings([x for x in dict.fromkeys(tries) if x.lower() != q.lower()])
 
 
+_TIME_OF_DAY = r"\b\d{1,2}(?::\d\d)?\s?[ap]\.?m\b|\b24 hours\b|\b(?:is|are|be) (?:open|closed)\b"
+_SHOWS = (  # what an answer to such a question has to contain
+    (_PRICE, r"[$€£]\s?\d|\b\d[\d,]*\.\d\d\b"),
+    (re.compile(r"\bhours\b|\b(?:open|close)s?\b", re.I), _TIME_OF_DAY),
+)
+
+
+def lacks_answer(q: str, found: dict) -> bool:
+    """Whether the results can't hold the answer: a price question without an amount, opening hours without a time."""
+    pages = "\n\n".join(b for b in found["context"].split("\n\n") if "news.google.com" not in b.partition("\n")[0])  # not headlines
+    return not found["read"] or any(asked.search(q) and not re.search(shown, pages, re.I) for asked, shown in _SHOWS)
+
+
+def other_words(q: str) -> list[str]:
+    """The same question for a second search, most likely wording first."""
+    plain = web.publicweb.engine_terms(q)
+    named = re.search(r"\b([A-Za-z]{2,}) ([A-Za-z]{0,2}\d{1,4}[A-Za-z]{0,2})\b", plain)
+    if named and not _PRICE.search(q):  # Bing answers "galaxy s26 battery life" with galaxies, and "s26 battery life" with the phone
+        return list(dict.fromkeys([plain[named.start(2):] if re.search("[A-Za-z]", named[2]) else named[0], named[0]]))
+    words = [w for w in _WHEN.sub(" ", plain).strip(" ?!.").split() if w.lower().strip(",'") not in web.STOP]
+    about = " ".join(w for w in words if w.lower() not in _ASKED)
+    if not about or not any(asked.search(q) for asked, _ in _SHOWS):
+        return []
+    return [f"{about} current price", about] if _PRICE.search(q) else [f"{about} hours", f"{about} store hours today"]
+
+
+def _day_temps(text: str, days, today) -> int:
+    """How many temperatures a page gives under or beside the name of an asked day. A page about now needs no name for today."""
+    n, section, under = 0, today in days, 0
+    for line in text.split("\n"):
+        if line.startswith("## ") or line == "...":
+            section, under = web._about_days(line, days, today) or today in days, 0
+            continue
+        lead = _LEAD.match(line)
+        under = 4 if lead and web._about_days(lead[0], days, today) else max(0, under - 1)
+        if section or under:
+            n += len(re.findall(r"\d\s?°|\b(?:high|low)\b\D{0,12}\d", line, re.I))
+    return n
+
+
+def one_forecast(blocks: list[str], days, today) -> int | None:
+    """The index of the source to take the asked days from: one that gives the temperatures, preferably with a chance of rain
+    close to what the other sources give, so that one odd forecast isn't the one that is quoted."""
+    chances, full = {}, []
+    for i, block in enumerate(blocks):
+        read = block.partition("\n...\n")[2]
+        found = [int(n) for n in re.findall(r"(\d{1,3})\s?%", read)]
+        if found:
+            chances[i] = max(found)
+        temps = _day_temps(read, days, today)
+        if temps >= 2 * len(days):
+            full.append((i, min(temps, 4 * len(days))))
+    if not full:
+        return None
+    usual = sorted(chances.values())[(len(chances) - 1) // 2] if chances else 0
+    return min(full, key=lambda f: (f[0] not in chances, abs(chances.get(f[0], 0) - usual) > 25, -f[1], f[0]))[0]
+
+
+def for_days(block: str, days) -> str:
+    """The chosen forecast as source 1, its heading saying which dates it is quoted for ("Friday" alone names no date)."""
+    head, _, rest = block.partition("]")[2].partition("\n")
+    return f"[1]{head}, the forecast for {' and '.join(f'{d:%A, %B} {d.day}, {d.year}' for d in days)}\n{rest}"
+
+
 def _wordings(more) -> list[dict]:
     """Bing results for other wordings of the same question."""
     out = []
@@ -614,12 +765,17 @@ def gather(q: str, deep: bool = False, queries: list[str] | None = None, brave_k
         if not evidence:
             continue
         n = len(cited) + 1
-        header = f"[{n}] {r['title']} - {r['site']}\n"
+        header = f"[{n}] {r['title']} - {r['site']}{web.age_note((r.get('_page') or {}).get('date', ''), r.get('snippet') or '')}{web.used_note(q, (r.get('_page') or {}).get('text', ''))}\n"
         if cap <= len(header):
             break
         block = header + evidence[:cap - len(header)]
         blocks.append(block)
         cited.append({"n": n, "title": r["title"], "url": r["url"], "site": r["site"]})
         cap -= len(block) + 2
+    if not deep:
+        cited, blocks = web.without_old(q, cited, blocks)
+    best = web.one_forecast(blocks, days, today) if days and not deep else None
+    if best is not None:
+        cited, blocks = [dict(cited[best], n=1)], [web.for_days(blocks[best], days)]
     return {"sources": cited, "context": "\n\n".join(blocks), "read": len(pages),
             "ms": round(1000 * (time.perf_counter() - t0))}
