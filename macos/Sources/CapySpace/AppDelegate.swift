@@ -171,6 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         self.clickToDo = clickToDo
         let screenshots = ScreenshotTool(client: client)
+        screenshots.onAsk = { [weak clickToDo] image, calendar in clickToDo?.open(shot: image, calendar: calendar) }
         screenshots.onNeedsPermission = { [weak self] in self?.clickToDoNeedsPermission(feature: "Screenshots") }
         screenshots.log = { [weak self] in self?.overlay?.log($0) }
         self.screenshots = screenshots

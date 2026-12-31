@@ -130,6 +130,8 @@ final class ScreenshotTool {
     private var editors: [ShotEditorWindow] = []
     private var pins: [PinnedShotPanel] = []
     var onNeedsPermission: (() -> Void)?
+    /// Ask Capy about a shot, or with true add the event in it to Calendar (ClickToDo.open(shot:calendar:)).
+    var onAsk: ((CGImage, Bool) -> Void)?
     var log: ((String) -> Void)?
     /// The Take Screenshot action (Shortcuts, Spotlight, Siri) waiting for this capture's result.
     private var shortcutWaiter: CheckedContinuation<ShortcutShot, Never>?
@@ -409,10 +411,16 @@ final class ScreenshotTool {
         panel.onCopyText = { [weak self, weak panel] in
             self?.copyText(image) { panel?.show(note: $0) }
         }
+        wireActions(panel, image)
         panel.onClosed = { [weak self, weak panel] in if self?.preview === panel { self?.preview = nil } }
         preview = panel
         panel.present()
         return panel
+    }
+
+    private func wireActions(_ panel: ShotPreviewPanel, _ image: CGImage) {
+        panel.onAsk = { [weak self] calendar in self?.onAsk?(image, calendar) }
+        panel.onCopyTable = { [weak self, weak panel] in self?.copyTable(image) { panel?.show(note: $0) } }
     }
 
     private func noteFrontApp() {
@@ -478,6 +486,7 @@ final class ScreenshotTool {
         panel.onEdit = { [weak self] in self?.edit(image, scale: scale) }
         panel.onPin = { [weak self] in self?.pin(image, scale: scale) }
         panel.onCopyText = { [weak self, weak panel] in self?.copyText(image) { panel?.show(note: $0) } }
+        wireActions(panel, image)
         panel.onClosed = { [weak self, weak panel] in if self?.preview === panel { self?.preview = nil } }
         preview = panel
         panel.present()
@@ -501,6 +510,19 @@ final class ScreenshotTool {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
             done("Copied \(text.split(whereSeparator: \.isWhitespace).count) words")
+        }
+    }
+
+    /// Reads the table in the shot on this Mac and copies it as tab-separated lines, which spreadsheets paste into cells.
+    func copyTable(_ image: CGImage, done: @escaping (String) -> Void) {
+        Task {
+            let lines = await Task.detached(priority: .userInitiated) { ClickToDo.recognize(image) }.value
+            guard let rows = ScreenText.table(lines) else { return done("No table found in this shot") }
+            let state = await client.request("/api/clicktodo/state", body: [:])
+            if state?["shield"] as? Bool == true { return done("Capy Shield is on: table not copied") }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(rows.map { $0.joined(separator: "\t") }.joined(separator: "\n"), forType: .string)
+            done("Copied \(rows.count) rows, \(rows[0].count) columns")
         }
     }
 
@@ -811,7 +833,7 @@ final class CaptureView: NSView {
 // MARK: - Preview
 
 /// A thumbnail in the bottom-right corner after each shot: Copy image puts it on the clipboard and closes, the picture
-/// drags into any app and opens the editor on a click, and Edit, Copy text and Pin are below. Goes away by itself unless hovered.
+/// drags into any app and opens the editor on a click, and Edit, Copy text, Pin, Ask Capy, Calendar and Copy table are below. Goes away by itself unless hovered.
 @MainActor
 final class ShotPreviewPanel: NSPanel {
     private let image: CGImage
@@ -824,6 +846,9 @@ final class ShotPreviewPanel: NSPanel {
     var onEdit: (() -> Void)?
     var onPin: (() -> Void)?
     var onCopyText: (() -> Void)?
+    var onCopyTable: (() -> Void)?
+    /// Ask Capy about the shot, or with true read an event from it.
+    var onAsk: ((Bool) -> Void)?
     var onClosed: (() -> Void)?
 
     init(image: CGImage, note text: String) {
@@ -865,7 +890,16 @@ final class ShotPreviewPanel: NSPanel {
         ])
         buttons.arrangedSubviews.last?.setAccessibilityLabel("Close")
         buttons.spacing = 6
-        let stack = NSStackView(views: [thumb, note, copy, buttons])
+        let ask = Self.button("Ask Capy", self, #selector(askCapy))
+        ask.toolTip = "Ask, translate or summarize what’s in this shot"
+        let calendar = Self.button("Calendar", self, #selector(addToCalendar))
+        calendar.toolTip = "Add the event in this shot to Calendar"
+        calendar.setAccessibilityLabel("Add to calendar")
+        let table = Self.button("Copy table", self, #selector(copyTable))
+        table.toolTip = "Copy the table in this shot, ready to paste into a spreadsheet"
+        let more = NSStackView(views: [ask, calendar, table])
+        more.spacing = 6
+        let stack = NSStackView(views: [thumb, note, copy, buttons, more])
         stack.orientation = .vertical
         stack.spacing = 8
         stack.edgeInsets = NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
@@ -944,6 +978,9 @@ final class ShotPreviewPanel: NSPanel {
     }
 
     @objc private func copyText() { guard !copying else { return }; note.stringValue = "Reading text…"; timer?.invalidate(); onCopyText?() }
+    @objc private func copyTable() { guard !copying else { return }; note.stringValue = "Reading the table…"; timer?.invalidate(); onCopyTable?() }
+    @objc private func askCapy() { guard !copying else { return }; close(); onAsk?(false) }
+    @objc private func addToCalendar() { guard !copying else { return }; close(); onAsk?(true) }
     @objc private func dismissPreview() { close() }
 
     override func close() {
