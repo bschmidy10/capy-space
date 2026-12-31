@@ -154,6 +154,8 @@ def _weather_terms(q):
         return q, (), ""
     place = place.replace(",", "")
     period = WEATHER_PERIOD_RE.search(q)
+    if not period and re.search(r"\b(?:now|currently|current|at the moment|outside)\b", q, re.I):
+        return f"{place} current weather", (f"{place} weather today",), "current currently now conditions temperature feels like"
     when = re.sub(r"^next ", "", period[0].lower()) if period else "today"
     today = datetime.now()
     ahead = {"today": [0], "tomorrow": [1], "day after tomorrow": [2],

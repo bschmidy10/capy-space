@@ -11,6 +11,7 @@ from typing import Callable
 from datetime import datetime
 import http.client
 import json
+import logging
 import re
 import ssl
 import time
@@ -24,6 +25,7 @@ import shieldpolicy
 import webprivacy
 
 
+log = logging.getLogger("web")
 _STATUS = {"github": ("GitHub", "www.githubstatus.com"), "cloudflare": ("Cloudflare", "www.cloudflarestatus.com")}
 _PATHS = {
     **{host: r"/api/v2/status\.json" for _, host in _STATUS.values()},
@@ -450,8 +452,14 @@ def _search(web, query, deep):
     extra.append((words, web.POOL.submit(_duck, web, words)))
     hits = web.search_all(query, "", deep)
     wait([job for _, job in extra], timeout=1.5)
-    found = [[h for h in job.result() or [] if web.relevant(h, q)] if job.done() and not job.exception() else [] for q, job in extra]
-    return (found[0][:5] if len(found) > 1 else []) + hits + found[-1]
+    found = []
+    for q, job in extra:
+        error = job.exception() if job.done() else "timeout"
+        raw = [] if error else job.result() or []
+        found.append([h for h in raw if web.relevant(h, q)])
+        log.info("extra search: %d of %d results kept%s", len(found[-1]), len(raw),
+                 "" if not error else f" ({error if isinstance(error, str) else type(error).__name__})")
+    return web.exact_first((found[0][:5] if len(found) > 1 else []) + hits + found[-1], query)
 
 
 def snippets(web, q, deep, more=(), look_for=""):
@@ -461,7 +469,7 @@ def snippets(web, q, deep, more=(), look_for=""):
     sources, blocks, seen = [], [], set()
     hits = _search(web, query, deep)
     if more:
-        hits = web.forecasts_first(hits + web._wordings(more))
+        hits = web.forecasts_first(hits + web._wordings(more), "10 day" in " ".join(more))
     for hit in hits:
         try:
             url = hit["url"]
