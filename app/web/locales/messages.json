@@ -46,11 +46,6 @@
     "settings.js"
    ]
   },
-  "A smaller Capy": {
-   "where": [
-    "features.js"
-   ]
-  },
   "Access changed. Unlock Capy and choose the item again.": {
    "where": [
     "hub.js"
@@ -380,11 +375,6 @@
     "first-run.js"
    ]
   },
-  "Answers from the model on your computer start sooner. On a Mac, a small one-time download also makes them about twice as fast.": {
-   "where": [
-    "features.js"
-   ]
-  },
   "Any app": {
    "where": [
     "app.js"
@@ -480,11 +470,6 @@
   "Ask a cloud AI safely": {
    "where": [
     "app-status.js"
-   ]
-  },
-  "Ask a cloud AI with Shield on. Capy replaces the personal details it finds with labels, and shows you the exact request before you send it.": {
-   "where": [
-    "features.js"
    ]
   },
   "Ask about a saved item": {
@@ -959,11 +944,6 @@
     "first-run.js"
    ]
   },
-  "Capy now searches the web with Shield on, too. It leaves private details out of the search. Turn off the globe in Ask Capy to stop automatic searches.": {
-   "where": [
-    "features.js"
-   ]
-  },
   "Capy reads the shot on this device and puts a few words before the date in the file name.": {
    "where": [
     "settings.js"
@@ -987,6 +967,11 @@
   "Capy searches the web and reads the top pages it finds. With Shield on, it leaves out private details such as phone numbers, addresses, people from your meetings and your Always hide list. Attached windows and temporary chats stay on this device. The globe in Ask Capy is the same switch.": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Capy searches the web by itself for more questions, such as opening hours and prices, and checks figures against the pages it read.": {
+   "where": [
+    "features.js"
    ]
   },
   "Capy Shield": {
@@ -1048,11 +1033,6 @@
   "Capy suggested this. Change it to anything you like.": {
    "where": [
     "snippets.js"
-   ]
-  },
-  "Capy uses a built-in calculator for sums and dates, so it gets more of them right.": {
-   "where": [
-    "features.js"
    ]
   },
   "Capy watches a web page or an open window and tells you once when something happens. In Ask Capy, say “tell me when this page changes” or “let me know when the export finishes”.": {
@@ -3061,6 +3041,11 @@
     "features.js"
    ]
   },
+  "Fix text in any app": {
+   "where": [
+    "features.js"
+   ]
+  },
   "Fix the names marked above first.": {
    "where": [
     "filefix.js"
@@ -3404,6 +3389,11 @@
   "In person": {
    "where": [
     "meetings.js"
+   ]
+  },
+  "In the clipboard list, press ⌥F to do the same with a clip, or ⌥N to keep it as a snippet.": {
+   "where": [
+    "features.js"
    ]
   },
   "In {count} minute": {
@@ -4555,12 +4545,12 @@
     "index.html"
    ]
   },
-  "On a Mac, click a window or drag an area to capture it. Then copy the picture, or change any mark you made.": {
+  "On a Mac, a screenshot's preview can ask Capy about it, add its event to your calendar or copy its table.": {
    "where": [
     "features.js"
    ]
   },
-  "On a Mac, so are Uninstall apps, window snapping and the ⌥Tab window switcher.": {
+  "On a Mac, select text in any app and press ⌃⌥F to fix, shorten, translate or answer it. You see the new text before it replaces anything.": {
    "where": [
     "features.js"
    ]
@@ -4615,6 +4605,11 @@
   "One app name per line": {
    "where": [
     "settings.js"
+   ]
+  },
+  "One bar now finds snippets and screenshots too, next to apps, files and clips. On a Mac, press ⌃⌥A to open it.": {
+   "where": [
+    "features.js"
    ]
   },
   "One click repeats a task that worked. Capy still asks before each change.": {
@@ -5135,11 +5130,6 @@
     "workspace-tools.js"
    ]
   },
-  "Plugins, Capy Send, People, promise tracking, sports scores and the cursor companion are gone.": {
-   "where": [
-    "features.js"
-   ]
-  },
   "Port": {
    "where": [
     "settings.js"
@@ -5505,6 +5495,11 @@
   "Quick access updated for this visit. Browser storage is unavailable.": {
    "where": [
     "toolsview.js"
+   ]
+  },
+  "Quick Ask": {
+   "where": [
+    "features.js"
    ]
   },
   "Quick copy": {
@@ -6189,6 +6184,11 @@
     "features.js"
    ]
   },
+  "Saved screenshots get a name from what's in them. You can turn this off in Settings.": {
+   "where": [
+    "features.js"
+   ]
+  },
   "Saved to memory": {
    "where": [
     "hub-conversation.js"
@@ -6371,16 +6371,10 @@
   },
   "Search": {
    "where": [
-    "features.js",
     "index.html"
    ]
   },
   "Search again or choose All clips.": {
-   "where": [
-    "features.js"
-   ]
-  },
-  "Search by meaning now includes long snapshots, clips and files it used to miss. Capy adds your earlier snapshots and clips by itself.": {
    "where": [
     "features.js"
    ]
@@ -7421,11 +7415,6 @@
     "settings.js"
    ]
   },
-  "The Snippets page is simpler and suggests triggers. On a Mac, type ;; to search your snippets from any app.": {
-   "where": [
-    "features.js"
-   ]
-  },
   "The source could not be opened.": {
    "where": [
     "hub-conversation.js",
@@ -7520,6 +7509,11 @@
   "this text": {
    "where": [
     "snippets.js"
+   ]
+  },
+  "This works with Capy Shield on, too. It leaves private details out of the search. Turn off the globe in Ask Capy to stop automatic searches.": {
+   "where": [
+    "features.js"
    ]
   },
   "This would go off before you finish typing {other} (“{name}”). Try something different.": {
@@ -8124,11 +8118,6 @@
     "alerts.js"
    ]
   },
-  "Weather, stock, crypto and currency questions use web search. When Capy asks which city you mean, just reply with its name.": {
-   "where": [
-    "features.js"
-   ]
-  },
   "Web": {
    "where": [
     "hub-web.js"
@@ -8344,6 +8333,11 @@
   "When the end-of-day recap arrives, in 24-hour time.": {
    "where": [
     "settings.js"
+   ]
+  },
+  "When you copy the same text a third time, Capy offers to keep it as a snippet.": {
+   "where": [
+    "features.js"
    ]
   },
   "When you plug in a set of displays with a saved layout, its windows go back where they were.": {

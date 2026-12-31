@@ -834,18 +834,16 @@ async function showAgent(task = "") {
 }
 
 // ---------------------------------------------------------------- onboarding tour + what's new
-const UPDATE_KEY = "release-0.1.48";
+const UPDATE_KEY = "release-0.1.51";
 const RECENT_UPDATES = [
-  [T("Web answers"), [T("Capy now searches the web with Shield on, too. It leaves private details out of the search. Turn off the globe in Ask Capy to stop automatic searches."),
-    T("Weather, stock, crypto and currency questions use web search. When Capy asks which city you mean, just reply with its name.")]],
-  [T("Search"), [T("Search by meaning now includes long snapshots, clips and files it used to miss. Capy adds your earlier snapshots and clips by itself.")]],
-  [T("Ask Capy"), [T("Answers from the model on your computer start sooner. On a Mac, a small one-time download also makes them about twice as fast."),
-    T("Capy uses a built-in calculator for sums and dates, so it gets more of them right.")]],
-  ["Capy Shield", [T("Ask a cloud AI with Shield on. Capy replaces the personal details it finds with labels, and shows you the exact request before you send it.")]],
-  [T("Screenshots and snippets"), [T("On a Mac, click a window or drag an area to capture it. Then copy the picture, or change any mark you made."),
-    T("The Snippets page is simpler and suggests triggers. On a Mac, type ;; to search your snippets from any app.")]],
-  [T("A smaller Capy"), [T("Plugins, Capy Send, People, promise tracking, sports scores and the cursor companion are gone."),
-    T("On a Mac, so are Uninstall apps, window snapping and the ⌥Tab window switcher.")]],
+  [T("Fix text in any app"), [T("On a Mac, select text in any app and press ⌃⌥F to fix, shorten, translate or answer it. You see the new text before it replaces anything."),
+    T("In the clipboard list, press ⌥F to do the same with a clip, or ⌥N to keep it as a snippet.")]],
+  [T("Quick Ask"), [T("One bar now finds snippets and screenshots too, next to apps, files and clips. On a Mac, press ⌃⌥A to open it.")]],
+  [T("Screenshots and snippets"), [T("On a Mac, a screenshot's preview can ask Capy about it, add its event to your calendar or copy its table."),
+    T("Saved screenshots get a name from what's in them. You can turn this off in Settings."),
+    T("When you copy the same text a third time, Capy offers to keep it as a snippet.")]],
+  [T("Web answers"), [T("Capy searches the web by itself for more questions, such as opening hours and prices, and checks figures against the pages it read."),
+    T("This works with Capy Shield on, too. It leaves private details out of the search. Turn off the globe in Ask Capy to stop automatic searches.")]],
 ];
 const TOUR = [
   [T("Navigate Capy Space"), T("Use the sidebar or open Go to to find a page or tool."), null],
