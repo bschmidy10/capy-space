@@ -48,6 +48,7 @@ import attachments
 import capyutilities  # noqa: F401 - controlroutes reads app.capyutilities
 import clipprivacy
 import clipstore
+import clipsuggest
 import recentlydeleted
 from glasswin import windows_appearance  # noqa: F401 - getroutes reads app.windows_appearance
 import moment  # noqa: F401 - routes and qualification read app.moment
@@ -1914,7 +1915,11 @@ def make_clip_handler(cfg, state, source=None):
         with privacy_session.gate, closing(db()) as c:
             if not privacy_session.permitted(state, epoch) or privacy_session.remote(fg):
                 return
-            clipstore.record(c, kind, text, payload, time.time(), fg["app"], fg.get("title"), encrypt)
+            now = time.time()
+            clip = clipstore.record(c, kind, text, payload, now, fg["app"], fg.get("title"), encrypt)
+            if clip and kind in ("text", "rich"):
+                with c:
+                    clipsuggest.note(c, clip, now)
         EMBED_WAKE.set()
     return store
 

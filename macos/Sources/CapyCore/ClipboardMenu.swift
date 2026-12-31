@@ -218,6 +218,25 @@ public enum ClipboardMenu {
     /// ⌘1–⌘9 paste straight into the app you were in, as in Maccy; ⇧ drops formatting.
     public static func numberPick(shift: Bool) -> Pick { Pick(paste: true, plain: shift) }
 
+    /// Text copied again and again that isn't a snippet yet (app/clipsuggest.py).
+    public struct Suggestion: Equatable, Sendable {
+        public let id: Int64
+        public let text: String
+        public let copies: Int
+
+        public init?(json: Any?) {
+            guard let json = json as? [String: Any], let id = ClipboardMenu.integer(json["id"]), id > 0,
+                  let text = json["text"] as? String, !text.isEmpty, let copies = ClipboardMenu.integer(json["copies"]) else { return nil }
+            self.id = id
+            self.text = text
+            self.copies = Int(copies)
+        }
+
+        public var question: String { "You’ve copied “\(ClipboardMenu.preview(text, limit: 40))” \(copies) times. Keep it as a snippet?" }
+    }
+
+    public static func declineSnippetPath(_ id: Int64) -> String { "/api/clips/\(id)/no-snippet" }
+
     /// What to say after "Make a Snippet" (a /api/snippets/quick reply).
     public static func snippetNote(from reply: [String: Any]?) -> String {
         guard let typed = reply?["typed"] as? String, !typed.isEmpty else {

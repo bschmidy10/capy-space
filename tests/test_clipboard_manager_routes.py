@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import Mock, patch
 
@@ -68,6 +69,19 @@ class ClipboardManagerTests(unittest.TestCase):
     def record(self, kind, text, payload=None, ts=5):
         with closing(mr.db()) as c:
             return clipstore.record(c,kind,text,payload,ts,"Demo","Test",mr.encrypt)
+
+    def test_offers_text_that_keeps_being_copied_until_told_no(self):
+        import clipsuggest
+        text, now = "1 Main Street, Springfield", time.time()
+        for ago in (900, 600, 300):
+            cid = self.record("text", text, ts=now - ago)
+            with closing(mr.db()) as c, c:
+                clipsuggest.note(c, cid, now - ago)
+        self.assertEqual(self.request("GET","clips/manager")[1]["suggest"], {"id":cid,"text":text,"copies":3})
+        self.assertNotIn("suggest", self.request("GET","clips/manager?q=main")[1])
+        self.assertEqual(self.request("POST",f"clips/{cid}/no-snippet",{"x":1})[0],400)
+        self.assertEqual(self.request("POST",f"clips/{cid}/no-snippet",{}),(200,{"ok":True}))
+        self.assertNotIn("suggest", self.request("GET","clips/manager")[1])
 
     def test_guards_skip_next_and_disabled_media_default(self):
         self.assertFalse(mr.DEFAULT_CONFIG["clipboard_media"])

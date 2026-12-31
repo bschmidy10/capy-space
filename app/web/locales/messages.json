@@ -4409,6 +4409,7 @@
   },
   "Not now": {
    "where": [
+    "features.js",
     "first-run.js",
     "ui.js"
    ]
@@ -4532,6 +4533,11 @@
   "Off. No AI app can search Capy.": {
    "where": [
     "aiaccess.js"
+   ]
+  },
+  "Okay. Capy won’t ask about that one again.": {
+   "where": [
+    "features.js"
    ]
   },
   "Older": {
@@ -8532,6 +8538,11 @@
   "Your snippets": {
    "where": [
     "snippets.js"
+   ]
+  },
+  "You’ve copied “{text}” {count} times. Keep it as a snippet?": {
+   "where": [
+    "features.js"
    ]
   },
   "{app} wants to search your {what}": {
