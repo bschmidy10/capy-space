@@ -380,6 +380,12 @@ def post(h, c, u, env, app):
             return h._json({"shield": shieldpolicy.enabled(), "langs": __import__("clickactions").LANGS})
         if u.path == "/api/clicktodo/action":  # the Mac overlay's AI actions (Windows runs them in clicktodo.py)
             return app.clicktodo_action(h, env.cfg, body)
+        if u.path == "/api/textfix":  # text selected in another app (TextFixer.swift), rewritten by the local model
+            import textfix
+            try:
+                return h._json(textfix.run(env.cfg, body, app.stream_chat))
+            except ValueError as exc:
+                return h._json({"error": str(exc)}, 400)
         if u.path == "/api/hub/trigger":
             what = str(body.get("what"))
             if what == "clicktodo" and sys.platform == "darwin":

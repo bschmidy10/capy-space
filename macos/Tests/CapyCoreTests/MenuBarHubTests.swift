@@ -50,10 +50,10 @@ final class MenuBarHubTests: XCTestCase {
     func testKnownToolsFillTheGridBeforeTheServiceAnswers() {
         let tiles = MenuBarHub.tiles(tools: MenuBarHub.knownTools,
                                      core: MenuBarHub.coreTiles(clickToDo: HotkeySpec("ctrl+option+q"), captions: HotkeySpec("ctrl+option+l")))
-        XCTAssertEqual(tiles.count, 9)
+        XCTAssertEqual(tiles.count, 10)
         XCTAssertFalse(tiles.contains { $0.id == "history" })
         let grid = MenuBarHub.grid(tiles)
-        XCTAssertEqual(grid.map(\.count), [4, 4, 1])
+        XCTAssertEqual(grid.map(\.count), [4, 4, 2])
         XCTAssertEqual(MenuBarHub.grid(Array(tiles.prefix(5))).map(\.count), [4, 1])
         XCTAssertTrue(MenuBarHub.grid([]).isEmpty)
         for tile in tiles {

@@ -152,6 +152,7 @@ final class HotkeySpecTests: XCTestCase {
         XCTAssertNil(OverlayCommand("dock home"))
         XCTAssertEqual(OverlayCommand("dropshelf"), OverlayCommand(verb: .dropShelf))
         XCTAssertNil(OverlayCommand("dropshelf home"))
+        XCTAssertEqual(OverlayCommand("textfix"), OverlayCommand(verb: .textFix))
         XCTAssertEqual(OverlayCommand("show filefix"), OverlayCommand(verb: .show, view: "filefix"))
         XCTAssertEqual(OverlayCommand("hide"), OverlayCommand(verb: .hide))
         XCTAssertNil(OverlayCommand("hide prefs"))

@@ -62,6 +62,7 @@ public enum MenuBarHub {
     public static let symbols: [String: String] = [
         "screenshot": "camera.viewfinder",
         "scrollshot": "arrow.down.doc",
+        "textfix": "text.badge.checkmark",
         "snippets": "text.cursor",
         "filefix": "wand.and.stars",
         "dropshelf": "tray.and.arrow.down",
@@ -76,6 +77,7 @@ public enum MenuBarHub {
     /// One name per destination, the same in the hub, the menu and the web app (DESIGN.md: Naming). The Toolbox's own
     /// name is used for a tool that isn't listed.
     public static let canonicalNames: [String: String] = [
+        "textfix": "Fix selected text",
         "snippets": "Snippets",
         "screenshot": "Screenshot",
         "scrollshot": "Scrolling screenshot",
@@ -87,6 +89,8 @@ public enum MenuBarHub {
     /// The tools in app/toolbox_tools at the time of writing, with their default shortcuts: what the grid shows
     /// before the service has answered once (the first open after installing). The service's list replaces it.
     public static var knownTools: [[String: Any]] { [
+        ["id": "textfix", "name": "Fix selected text", "summary": "Select text in any app, then fix, shorten, translate or answer it.",
+         "on": true, "label": "⌃⌥F", "page": "", "order": 25],
         ["id": "snippets", "name": "Text snippets", "summary": "Type a short trigger like ;sig and Capy types the rest.",
          "on": true, "label": "Off", "page": "snippets", "order": 30],
         ["id": "screenshot", "name": "Screenshot", "summary": "Capture an area or window, mark it up, copy its text or pin it on top.",

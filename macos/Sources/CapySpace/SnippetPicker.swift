@@ -149,10 +149,10 @@ final class SnippetPicker: NSObject, NSWindowDelegate, NSTextFieldDelegate {
 }
 
 /// One snippet: its name, the start of its text, and what to type next time.
-private final class SnippetRowView: NSView {
+final class SnippetRowView: NSView {
     var onClick: (() -> Void)?
 
-    init(_ choice: SnippetChoice, selected: Bool) {
+    init(_ choice: SnippetChoice, selected: Bool, height: CGFloat = 42) {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = CapyDesign.Radius.control
@@ -176,14 +176,14 @@ private final class SnippetRowView: NSView {
             view.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true
         }
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 42),
+            heightAnchor.constraint(equalToConstant: height),
             text.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             text.trailingAnchor.constraint(lessThanOrEqualTo: shortcut.leadingAnchor, constant: -12),
             shortcut.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
         ])
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel("\(choice.title), \(choice.shortcut)")
+        setAccessibilityLabel(choice.shortcut.isEmpty ? choice.title : "\(choice.title), \(choice.shortcut)")
         setAccessibilitySelected(selected)
     }
 

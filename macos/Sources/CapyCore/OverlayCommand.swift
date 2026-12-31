@@ -23,6 +23,8 @@ public struct OverlayCommand: Equatable, Sendable {
         case clickToDo = "clicktodo"
         /// Show or hide the drop shelf (the launcher's "Show drop shelf", app/toolbox_tools/dropshelf.py).
         case dropShelf = "dropshelf"
+        /// Fix the text selected in the app in front (app/toolbox_tools/textfix.py).
+        case textFix = "textfix"
         /// Capy Screenshot: capture an area or window, or start a scrolling capture.
         case screenshot
         case scrollshot = "scrollshot"
