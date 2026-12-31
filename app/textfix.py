@@ -66,7 +66,9 @@ def request(action: str, text: str, language: str = "", instruction: str = "") -
             raise ValueError("Say how to change the text.")
         if len(wanted) > MAX_INSTRUCTION:
             raise ValueError("Use a shorter instruction.")
-        task = f"Change the text this way: {wanted}\nIf that makes a bulleted list, start each item with •. Output only the new text."
+        # Only when they ask for one: told about bullets every time, the model adds them to plain rewrites.
+        bullets = "If that makes a bulleted list, start each item with •. " if re.search(r"\b(list|bullet)", wanted, re.I) else ""
+        task = f"Change the text this way: {wanted}\n{bullets}Output only the new text."
     elif action in ACTIONS:
         task = ACTIONS[action]
     else:
