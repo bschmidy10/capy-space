@@ -46,7 +46,7 @@ RestartApplications=no
 DirExistsWarning=no
 
 [Messages]
-WelcomeLabel2=This sets up Capy Space, your private, on-device assistant, for your Windows account.%n%nYour screen history and settings stay on this PC. Nothing is sent anywhere without you asking.
+WelcomeLabel2=This sets up Capy Space, your private, on-device assistant, for your Windows account.%n%nYour screen history and settings stay on this PC. Capy searches the web for some questions, and you can turn automatic searches off in Ask Capy.
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
