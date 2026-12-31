@@ -13,6 +13,7 @@ import json
 import math
 import meetings
 import power
+import os
 import re
 import secrets
 import shieldpolicy
@@ -373,7 +374,7 @@ def get(h, c, u, qs, env, app):
 
 
 def launcher_search(query, env, app):
-    """Launcher results. Clipboard history and files only appear while Capy is unlocked, like their own pages."""
+    """Launcher results. Clipboard history, snippets, screenshots and files only appear while Capy is unlocked, like their own pages."""
     import capyfind
     import launcher
     grant = env.utilities["grant_id"]()
@@ -395,4 +396,18 @@ def launcher_search(query, env, app):
             return []
         return [{"name": r["name"], "path": r["path"], "kind": r["kind"]} for r in found.get("results", [])]
 
-    return launcher.instance(app.DATA).search(query, env.cfg, unlocked, clips=clips, files=files)
+    def snips():
+        import snippetroutes
+        return snippetroutes.store(app.DATA).searchable(env.cfg) if env.utilities["grant_id"]() == grant else []
+
+    def shots(q, limit):
+        import screenshots
+        import shieldpolicy
+        if not screenshots.enabled(env.cfg) or env.utilities["grant_id"]() != grant:
+            return []
+        shielded = shieldpolicy.enabled()
+        found = [r for r in screenshots.search(q, limit) if r["match"] != "some"]
+        rows = [{**r, "path": screenshots.path_of(r["id"])} for r in found]
+        return [{**r, "path": None if shielded else r["path"]} for r in rows if r["path"] and os.path.exists(r["path"])]
+
+    return launcher.instance(app.DATA).search(query, env.cfg, unlocked, clips=clips, files=files, snippets=snips, shots=shots)

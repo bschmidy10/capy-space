@@ -33,9 +33,9 @@ import nativeglass
 
 FONT = "Segoe UI"
 _SCALE = [1.0]
-ASK_HINT = "Open apps, files, math, clipboard or ask Capy · Esc to close"
+ASK_HINT = "Find apps, files, clips, snippets and screenshots, or ask Capy · Esc to close"
 LAUNCH_HINT = "↑↓ to choose · Enter to open · Ctrl+1–9 · Esc to close"
-ICONS = {"app": "▣", "file": "📄", "calc": "=", "clip": "📋", "command": "⌘", "settings": "⚙", "ask": "💬"}
+ICONS = {"app": "▣", "file": "📄", "calc": "=", "clip": "📋", "snippet": "✂", "shot": "🖼", "command": "⌘", "settings": "⚙", "ask": "💬"}
 
 
 def P(n: float) -> int:
@@ -493,6 +493,8 @@ class MiniBar:
             self.hide()
         elif kind == "clip":
             self._paste_clip(action.get("id"))
+        elif kind == "snippet":
+            self._copy_snippet(str(action.get("trigger", ""))[:64])
         elif kind == "hub":
             view, q = action.get("view"), action.get("q")
             self.hide()
@@ -521,6 +523,20 @@ class MiniBar:
         except Exception:
             pass
         self.hide()
+
+    def _copy_snippet(self, trigger):
+        """Copies a snippet's text, ready to paste. One that asks for fill-ins or presses keys opens in Snippets."""
+        try:
+            with _req("/api/snippets/expand", {"trigger": trigger, "picker": True}) as r:
+                reply = json.loads(r.read())
+        except Exception:
+            reply = {}
+        if reply.get("status") == "ok":
+            self.root.clipboard_clear()
+            self.root.clipboard_append(str(reply.get("text", "")))
+        self.hide()
+        if reply.get("status") != "ok":
+            threading.Thread(target=_open_hub_view, args=("snippets", None), daemon=True).start()
 
     def _button(self, text, cmd, primary=False):
         b = self.skin.button(self.btns, text, cmd, primary=primary,

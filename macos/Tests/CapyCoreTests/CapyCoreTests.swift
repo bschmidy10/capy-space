@@ -120,11 +120,11 @@ final class HotkeySpecTests: XCTestCase {
     }
 
     func testMinibarHotkeyConfig() {
-        XCTAssertNil(HotkeySpec.minibarFromConfig(data: nil))  // off by default: ⌃⌥Space is macOS's input-source switch
+        XCTAssertEqual(HotkeySpec.minibarFromConfig(data: nil)?.description, "⌃⌥A")  // ⌃⌥Space is macOS's input-source switch
         XCTAssertEqual(HotkeySpec.minibarFromConfig(data: Data(#"{"mac_minibar_hotkey": "ctrl+option+a"}"#.utf8))?.description, "⌃⌥A")
         XCTAssertNil(HotkeySpec.minibarFromConfig(data: Data(#"{"mac_minibar_hotkey": "off"}"#.utf8)))
         XCTAssertEqual(HotkeySpec.minibarFromConfig(data: Data(#"{"mac_minibar_hotkey": "cmd+shift+a"}"#.utf8))?.description, "⇧⌘A")
-        XCTAssertNil(HotkeySpec.minibarFromConfig(data: Data(#"{"mac_minibar_hotkey": "a"}"#.utf8)))  // invalid: the default
+        XCTAssertEqual(HotkeySpec.minibarFromConfig(data: Data(#"{"mac_minibar_hotkey": "a"}"#.utf8))?.description, "⌃⌥A")  // invalid: the default
         XCTAssertNil(HotkeySpec.minibarFromConfig(data: Data(#"{"toolbox": {"launcher": {"on": false}}}"#.utf8)))
     }
 

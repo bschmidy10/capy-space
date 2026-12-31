@@ -235,6 +235,16 @@ class Store:
         live = sorted(trigger_map(state["snippets"])) if on else []
         return {"enabled": on, "version": state["version"], "triggers": live}
 
+    def searchable(self, cfg: dict | None = None) -> list[dict]:
+        """The snippets the launcher can offer in any app: switched on, and not kept to certain apps."""
+        state = self.load()
+        if not (state["enabled"] and toolbox_on(cfg)):
+            return []
+        usage = self._usage(state)
+        return [{"id": s["id"], "trigger": s["trigger"], "name": s.get("name", ""), "body": s["body"],
+                 "typed": s.get("group", {}).get("prefix", "") + s["trigger"], "uses": usage.get(s["id"], [0])[0]}
+                for s in state["snippets"] if s["enabled"] and permitted(s, ())]
+
     def find(self, trigger: str, cfg: dict | None = None) -> dict | None:
         state = self.load()
         if not (state["enabled"] and toolbox_on(cfg)):
