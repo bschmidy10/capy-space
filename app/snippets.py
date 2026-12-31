@@ -307,6 +307,22 @@ class Store:
             self._write(state)
             return clean
 
+    def quick(self, text: str) -> tuple[dict, bool]:
+        """Keep some text as a snippet with a trigger Capy picks. (the snippet, True when it is new)."""
+        text = text.replace("\r\n", "\n").strip()
+        if not text:
+            raise SnippetError("There’s no text to save.")
+        body = text.replace("{", "{{").replace("}", "}}")  # the person's braces, not placeholders
+        with _lock:
+            items = self.load()["snippets"]
+            same = next((s for s in items if s["body"].strip() == body), None)
+            if same:
+                return same, False
+            trigger = suggest_trigger(text, items)
+            if not trigger:
+                raise SnippetError("Capy couldn’t think of a trigger. Add this one on the Snippets page.")
+            return self.save({"trigger": trigger, "name": " ".join(text.split())[:40], "body": body}), True
+
     def delete(self, snippet_id: str):
         with _lock:
             state = json.loads(json.dumps(self.load()))
@@ -729,6 +745,43 @@ class TriggerMatcher:
                 self.reset()
                 return candidate
         return None
+
+
+_SKIP = frozenset("a an the my our your to for of and hi hello hey dear i we you".split())
+
+
+def suggest_trigger(text: str, items: list) -> str:
+    """A short trigger worth remembering: "Home address…" gives ;home. "" when every idea clashes with a snippet
+    already here. Mirrors suggestTrigger in web/snippets.js."""
+    plain = text.strip()
+    if re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", plain):
+        words = ["email"]
+    elif re.fullmatch(r"(https?://|www\.)\S+", plain, re.I):
+        words = ["link"]
+    elif re.fullmatch(r"\+?[\d\s().-]{7,20}", plain):
+        words = ["phone"]
+    else:
+        found = re.findall(r"[^\W_]+", unicodedata.normalize("NFC", plain[:400]).lower())
+        words = [w for w in found if w not in _SKIP] or found
+    if not words:
+        return ""
+    short, more = words[0][:6], len(words) > 1
+    tries = [short] + (["".join(w[0] for w in words[:4]), short + words[1][0]] if more else [])
+    tries += [f"{n}{short}" for n in range(2, 40)]  # the number leads: ;home would fire inside ;home2
+    taken = {key for s in items for key in typed_keys(s)} | {s["trigger"] for s in items}
+    for trigger in (";" + word for word in tries):
+        if trigger in taken or not _TRIGGER.fullmatch(trigger):
+            continue
+        matcher = TriggerMatcher(taken | {trigger})
+        if all(_fires_whole(matcher, key) for key in {trigger} | {k for k in taken if trigger in k}):
+            return trigger
+    return ""
+
+
+def _fires_whole(matcher, key: str) -> bool:
+    """Typing `key` sets off `key` itself, not a shorter trigger inside it."""
+    matcher.reset()
+    return next((hit for hit in map(matcher.feed, key) if hit), None) == key
 
 
 # --------------------------------------------------------------------------- expansion

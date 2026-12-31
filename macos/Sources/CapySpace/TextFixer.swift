@@ -37,16 +37,39 @@ final class TextFixer {
                 panel.showMessage("Select some text first, then try again.")
                 return
             }
-            panel.show(text: text, ask: { [client] action in
-                await withCheckedContinuation { resume in
-                    client.call("/api/textfix", body: action.body(text: text), includeErrors: true, patient: true) {
-                        resume.resume(returning: $0)
-                    }
-                }
-            }, replace: { [weak self] result in
+            show(text, put: .replace) { [weak self] result in
                 self?.replace(text, with: result, in: target, shared: shared?.isEmpty == false)
-            })
+            }
         }
+    }
+
+    /// The same panel for a clip from the clipboard list. Return pastes the new text into `target`, the app the list
+    /// opened over, or copies it when there is none or Accessibility isn't allowed.
+    func open(clip text: String, in target: NSRunningApplication?) {
+        let target = AXIsProcessTrusted() ? target : nil
+        show(text, put: target == nil ? .copyOnly : .paste) { [weak self] result in
+            guard let self, let target else { return }
+            Task {
+                try? await Task.sleep(for: .milliseconds(80))
+                guard !IsSecureEventInputEnabled(), !SnippetExpander.focusIsPassword(),
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier else {
+                    Self.copy(result)
+                    self.panel.showMessage("Capy couldn’t paste there, so it copied the new text instead.")
+                    return
+                }
+                await SnippetExpander.paste(result)
+            }
+        }
+    }
+
+    private func show(_ text: String, put: TextFixPanel.Put, done: @escaping (String) -> Void) {
+        panel.show(text: text, put: put, ask: { [client] action in
+            await withCheckedContinuation { resume in
+                client.call("/api/textfix", body: action.body(text: text), includeErrors: true, patient: true) {
+                    resume.resume(returning: $0)
+                }
+            }
+        }, replace: done)
     }
 
     private func replace(_ original: String, with result: String, in target: NSRunningApplication, shared: Bool) {
@@ -127,9 +150,11 @@ private final class TextFixWindow: NSPanel {
 /// active app, so the selection stays where it is.
 @MainActor
 private final class TextFixPanel: NSObject, NSWindowDelegate, NSTextFieldDelegate {
+    /// What the first button does with the new text.
+    enum Put { case replace, paste, copyOnly }
     private enum Stage { case hidden, choosing, working, result, message }
 
-    private static let visibleRows = 8
+    private static let visibleRows = 10
     private static let width: CGFloat = 520
     private static let inner: CGFloat = width - 24
 
@@ -150,6 +175,7 @@ private final class TextFixPanel: NSObject, NSWindowDelegate, NSTextFieldDelegat
     private var top: CGFloat = 0
     private var result = ""
     private var replaces = true
+    private var put = Put.replace
     private var task: Task<Void, Never>?
     private var ask: (@MainActor (TextFixAction) async -> [String: Any]?)?
     private var replace: ((String) -> Void)?
@@ -230,8 +256,9 @@ private final class TextFixPanel: NSObject, NSWindowDelegate, NSTextFieldDelegat
         ])
     }
 
-    func show(text: String, ask: @escaping @MainActor (TextFixAction) async -> [String: Any]?, replace: @escaping (String) -> Void) {
+    func show(text: String, put: Put, ask: @escaping @MainActor (TextFixAction) async -> [String: Any]?, replace: @escaping (String) -> Void) {
         close()
+        self.put = put
         self.ask = ask
         self.replace = replace
         entry.stringValue = ""
@@ -320,7 +347,7 @@ private final class TextFixPanel: NSObject, NSWindowDelegate, NSTextFieldDelegat
             let reply = await ask(action)
             guard let self, !Task.isCancelled, self.stage == .working else { return }
             if let text = reply?["text"] as? String, !text.isEmpty {
-                self.showResult(text, replaces: action.replaces)
+                self.showResult(text, replaces: self.put == .paste || (self.put == .replace && action.replaces))
             } else {
                 self.stage = .message
                 self.hint.stringValue = reply?["error"] as? String ?? "Capy Space isn’t ready yet. Try again in a moment."
@@ -347,12 +374,13 @@ private final class TextFixPanel: NSObject, NSWindowDelegate, NSTextFieldDelegat
             resultHeight?.constant = min(max(height, 24), 260)
             view.scrollToBeginningOfDocument(nil)
         }
-        let put = (replaces ? AccentButton.self : NSButton.self).init(title: "Replace", target: self, action: #selector(replacePressed))
+        let place = (replaces ? AccentButton.self : NSButton.self).init(title: put == .paste ? "Paste" : "Replace", target: self, action: #selector(replacePressed))
         let copy = (replaces ? NSButton.self : AccentButton.self).init(title: "Copy", target: self, action: #selector(copyPressed))
-        (replaces ? put : copy).keyEquivalent = "\r"
-        buttons.setViews(replaces ? [put, copy] : [copy, put], in: .leading)
-        hint.stringValue = replaces ? "Return to replace your selection · ⌘C to copy · Esc to leave it as it was"
-            : "Return to copy the reply · Esc to close"
+        (replaces ? place : copy).keyEquivalent = "\r"
+        buttons.setViews(put == .copyOnly ? [copy] : replaces ? [place, copy] : [copy, place], in: .leading)
+        hint.stringValue = !replaces ? "Return to copy it · Esc to close"
+            : put == .paste ? "Return to paste it · ⌘C to copy · Esc to close"
+            : "Return to replace your selection · ⌘C to copy · Esc to leave it as it was"
         layout()
         announce(text)
     }

@@ -6,7 +6,7 @@ import CapyCore
 /// pins first, then newest first), all from the same store as the Clipboard page. Type to search; ↑↓ choose; Return
 /// copies; ⌥Return copies and pastes into the app you were in; ⇧ copies as plain text; ⌘1–⌘9 paste the first nine;
 /// ⌥P pins; ⌥S adds a clip to the paste stack (Paste next pastes them one by one); ⌥⌫ in an empty search deletes the
-/// arrowed clip, with Undo. Right-click a row for the same commands.
+/// arrowed clip, with Undo; ⌥F fixes, translates or summarizes a clip; ⌥N keeps it as a snippet. Right-click a row for the same commands.
 ///
 /// In the full hub the search is the hub's one field at the top ("Quick Ask or search clipboard", `use(field:)`):
 /// typed text filters the clips, ↓ moves into them, and Return with no clip chosen hands the text to Quick Ask.
@@ -26,7 +26,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
     private let hint = NSTextField(labelWithString: ClipboardMenuView.defaultHint)
     private var automaticPaste = false
     private var previewEnabled = true
-    private static let defaultHint = "↩ Copy    ⌘1 Paste    ⇧ Plain    ⌥P Pin    ⌥S Stack"
+    private static let defaultHint = "↩ Copy    ⌘1 Paste    ⇧ Plain    ⌥P Pin    ⌥F Fix…"
     private let imagesButton = NSButton(title: "Copied images aren’t saved. Turn on in Clipboard settings…", target: nil, action: nil)
     private let undoButton = NSButton(title: "Undo", target: nil, action: nil)
     private var expanded = false
@@ -66,6 +66,8 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
     var onPicked: ((ClipboardMenu.Pick) -> Void)?
     /// Opens Capy Space on a page ("clipboard").
     var open: ((String) -> Void)?
+    /// Fix, translate or summarize this clip's text (TextFixer).
+    var onFix: ((String) -> Void)?
     /// Escape in an empty search: close the popover.
     var onCancel: (() -> Void)?
     /// The view's height changed (the popover follows it).
@@ -353,7 +355,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         if onAsk != nil, !query.trimmingCharacters(in: .whitespaces).isEmpty, arrowedID == nil {
             hint.stringValue = entries.isEmpty ? "↩ Quick Ask" : "↩ Quick Ask    ↓ Choose a clip    ⌘1 Paste"
         } else {
-            hint.stringValue = automaticPaste ? "↩ Paste    ⌥↩ Copy    ⇧ Plain    ⌥P Pin    ⌥S Stack" : Self.defaultHint
+            hint.stringValue = automaticPaste ? "↩ Paste    ⌥↩ Copy    ⇧ Plain    ⌥P Pin    ⌥F Fix…" : Self.defaultHint
         }
     }
 
@@ -494,7 +496,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         }
     }
 
-    /// Key presses the popover routes here before the search field sees them: ⌘1–⌘9 and ⌥P.
+    /// Key presses the popover routes here before the search field sees them: ⌘1–⌘9 and ⌥ with a letter.
     func handleKeyEquivalent(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if flags == .control, event.keyCode == 49, selectedEntry != nil {
@@ -514,6 +516,14 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         }
         if flags == .option, event.charactersIgnoringModifiers?.lowercased() == "s", let entry = selectedEntry {
             toggleStack(entry)
+            return true
+        }
+        if flags == .option, event.charactersIgnoringModifiers?.lowercased() == "f", let entry = selectedEntry {
+            fix(entry)
+            return true
+        }
+        if flags == .option, event.charactersIgnoringModifiers?.lowercased() == "n", let entry = selectedEntry {
+            keepAsSnippet(entry)
             return true
         }
         if flags == .option, event.charactersIgnoringModifiers?.lowercased() == "p", let entry = selectedEntry {
@@ -539,6 +549,25 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
                 self.apply(reply)
             } else {
                 self.show(note: reply?["error"] as? String ?? "Capy Space couldn’t copy that clip. Try again.")
+            }
+        }
+    }
+
+    private func fix(_ entry: ClipboardEntry) {
+        guard let text = entry.words else { show(note: "That clip has no text to work with."); return }
+        onFix?(text)
+    }
+
+    /// Capy picks the trigger; the note says what to type. It can be renamed on the Snippets page.
+    private func keepAsSnippet(_ entry: ClipboardEntry) {
+        guard !busy else { return }
+        guard let text = entry.words else { show(note: "That clip has no text to work with."); return }
+        busy = true
+        client.call("/api/snippets/quick", body: ["text": text], includeErrors: true) { [weak self] reply in
+            guard let self else { return }
+            self.busy = false
+            if reply?["locked"] as? Bool == true { self.apply(reply) } else {
+                self.show(note: ClipboardMenu.snippetNote(from: reply))
             }
         }
     }
@@ -651,6 +680,11 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         add(expanded ? "Hide Preview" : "Show Preview  ⌃Space", #selector(menuPreview(_:)))
         add("Paste", #selector(menuPaste(_:)))
         if entry.kind != .image && entry.kind != .files { add("Paste as Plain Text", #selector(menuPastePlain(_:))) }
+        if entry.words != nil {
+            menu.addItem(.separator())
+            add("Fix, Translate or Summarize…  ⌥F", #selector(menuFix(_:)))
+            add("Make a Snippet  ⌥N", #selector(menuSnippet(_:)))
+        }
         menu.addItem(.separator())
         add(entry.pinned ? "Unpin" : "Pin", #selector(menuPin(_:)))
         add(stack.contains(entry.id) ? "Remove from Paste Stack" : "Add to Paste Stack", #selector(menuStack(_:)))
@@ -681,6 +715,8 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
     @objc private func menuCopy(_ item: NSMenuItem) { pick(row: item.tag, .init(paste: false, plain: false)) }
     @objc private func menuPaste(_ item: NSMenuItem) { pick(row: item.tag, .init(paste: true, plain: false)) }
     @objc private func menuPastePlain(_ item: NSMenuItem) { pick(row: item.tag, .init(paste: true, plain: true)) }
+    @objc private func menuFix(_ item: NSMenuItem) { if entries.indices.contains(item.tag) { fix(entries[item.tag]) } }
+    @objc private func menuSnippet(_ item: NSMenuItem) { if entries.indices.contains(item.tag) { keepAsSnippet(entries[item.tag]) } }
     @objc private func menuPin(_ item: NSMenuItem) { if entries.indices.contains(item.tag) { pin(entries[item.tag]) } }
     @objc private func menuDelete(_ item: NSMenuItem) { if entries.indices.contains(item.tag) { delete(entries[item.tag]) } }
     @objc private func menuOpen(_ item: NSMenuItem) { openClipboard() }

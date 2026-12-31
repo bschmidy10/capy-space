@@ -53,8 +53,13 @@ text; new lines go in as Shift+Enter so chat apps don't send a half-written mess
 ## Fix selected text (Mac)
 
 Select text in any app and press **⌃⌥F**. Choose **Fix spelling and grammar**, **Make it shorter**, a tone, a language or
-**Reply yes**, **Reply no** or **Reply that you’ll get back to them**, or type what you want ("turn this into bullet points"). Capy shows the new text first: **Return** puts
-it in place of your selection, **⌘C** copies it and **Esc** leaves everything as it was. For a reply, Return copies it.
+**Reply yes**, **Reply no**, **Reply that you’ll get back to them**, summarize or explain it, make a table that
+pastes into a spreadsheet, or type what you want ("turn this into bullet points"). Capy shows the new text first: **Return** puts
+it in place of your selection, **⌘C** copies it and **Esc** leaves everything as it was. For a
+reply, a summary or an explanation, Return copies it.
+
+It works on clips too: in the clipboard list (**⌃⌥V**), choose a clip and press **⌥F**, or right-click it. **⌥N** keeps the
+clip as a snippet and tells you what to type.
 
 The local model does the work, so the text stays on your Mac, and Capy doesn't save it. It takes up to 8,000 characters
 at a time and never reads password fields. It needs **Accessibility** for Capy Space. In apps that don't share their
