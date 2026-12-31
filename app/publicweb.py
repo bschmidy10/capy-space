@@ -11,6 +11,7 @@ from typing import Callable
 from datetime import datetime
 import http.client
 import json
+import logging
 import re
 import ssl
 import time
@@ -24,6 +25,7 @@ import shieldpolicy
 import webprivacy
 
 
+log = logging.getLogger("web")
 _STATUS = {"github": ("GitHub", "www.githubstatus.com"), "cloudflare": ("Cloudflare", "www.cloudflarestatus.com")}
 _PATHS = {
     **{host: r"/api/v2/status\.json" for _, host in _STATUS.values()},
@@ -409,6 +411,8 @@ _REPHRASE = [(re.compile(p + r"[?!. ]*$", re.I), r) for p, r in (
     (r"^did (?:the )?(.{2,50}?) (?:win|lose)( last night| yesterday| today| tonight)?", r"\1 game final score\2"),
     (r"^(?:when|who|what time) (?:do|does|are|is) (?:the )?(.{2,50}?) play(?:ing)?(?: next| today| tonight| tomorrow)?", r"\1 schedule next game"),
     (r"^(?:what time|when) (?:do|does|will|is) (?:the )?(.{2,50}?) (?:open|close)s?( today| tonight| tomorrow| (?:on|in) [\w'’., ]{3,40})?", r"\1 hours\2"),
+    (r"^(?:the )?([a-z]+) (?:opening )?hours in (?!the |january|february|march|april|may|june|july|august|sept|octo|nove|dece)([\w'’., ]{3,40}?)", r"\2 \1 hours"),
+    (r"^when did (.{2,40}?) (?:become|take over as|start as) (?:the )?(.{2,60}?)", r"\1 \2"),
     (r"^how much (?:is|does|do|are) (?:an? |the )?(.{2,60}?)(?: cost)?", r"\1 price"),
 )]
 
@@ -422,7 +426,7 @@ def engine_terms(q):
     return q
 
 
-def _add_pages(web, query, sources, blocks, deep):
+def _add_pages(web, query, sources, blocks, deep, days=(), today=None):
     """Open the top results and add their matching passages to the source blocks. Returns how many were read."""
     from concurrent.futures import wait
     check = _active.get()
@@ -437,6 +441,8 @@ def _add_pages(web, query, sources, blocks, deep):
         job.cancel()
     read = [(jobs[job], job.result()) for job in done if not job.exception() and job.result()]
     read.sort(key=lambda r: r[0])
+    if days:
+        read = [(i, dict(page, text=web.only_days(page["text"], days, today))) for i, page in read]
     for n, passage in web.passages(query, [page for _, page in read], k=10 if deep else 5, per_page=2):
         blocks[read[n][0]] += "\n...\n" + passage[:1000]
     return len(read)
@@ -450,18 +456,24 @@ def _search(web, query, deep):
     extra.append((words, web.POOL.submit(_duck, web, words)))
     hits = web.search_all(query, "", deep)
     wait([job for _, job in extra], timeout=1.5)
-    found = [[h for h in job.result() or [] if web.relevant(h, q)] if job.done() and not job.exception() else [] for q, job in extra]
-    return (found[0][:5] if len(found) > 1 else []) + hits + found[-1]
+    found = []
+    for q, job in extra:
+        error = job.exception() if job.done() else "timeout"
+        raw = [] if error else job.result() or []
+        found.append([h for h in raw if web.relevant(h, q)])
+        log.info("extra search: %d of %d results kept%s", len(found[-1]), len(raw),
+                 "" if not error else f" ({error if isinstance(error, str) else type(error).__name__})")
+    return web.exact_first((found[0][:5] if len(found) > 1 else []) + hits + found[-1], query)
 
 
-def snippets(web, q, deep, more=(), look_for=""):
+def snippets(web, q, deep, more=(), look_for="", days=(), today=None):
     """Parallel, keyless public searches, then the passages of the top pages that match the question."""
     query = web.search_terms(terms(q))
     limit = 10 if deep else 6
     sources, blocks, seen = [], [], set()
     hits = _search(web, query, deep)
     if more:
-        hits = web.forecasts_first(hits + web._wordings(more))
+        hits = web.forecasts_first(hits + web._wordings(more), "10 day" in " ".join(more))
     for hit in hits:
         try:
             url = hit["url"]
@@ -480,5 +492,5 @@ def snippets(web, q, deep, more=(), look_for=""):
                 break
         except (ValueError, TypeError, AttributeError, KeyError):
             continue
-    read = _add_pages(web, f"{query} {look_for}".strip(), sources, blocks, deep)
+    read = _add_pages(web, f"{query} {look_for}".strip(), sources, blocks, deep, days, today)
     return {"sources": sources, "context": "\n\n".join(blocks), "read": read}

@@ -143,7 +143,7 @@ class PublicWebTests(unittest.TestCase):
     def _searched(self):
         """Ordinary web search, recording the questions it gets."""
         asked = []
-        def search(web, q, deep, more=(), look_for=""):
+        def search(web, q, deep, more=(), look_for="", days=(), today=None):
             asked.append(q)
             return {"sources": [{"n": 1, "site": "example.org", "title": "Weather", "url": "https://example.org/"}],
                     "context": "[1] Sunny", "read": 1}

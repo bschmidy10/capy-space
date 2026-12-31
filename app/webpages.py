@@ -15,18 +15,22 @@ import math
 import re
 import time
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlparse
 
 import moduleparts
+import requests
 import shieldpolicy
 
 web = moduleparts.owner(__name__)
 log = logging.getLogger("web")
-__all__ = ["EMBED", "JUNK", "PREFS", "SKIP_SITES", "_Text", "_bing_url", "_fast_search", "_needs_fresh_page", "_wordings", "bing",
-           "brave", "gather", "instant", "news_results", "page_text", "passages", "personalize", "read", "forecasts_first", "relevant", "search_all",
+__all__ = ["EMBED", "JUNK", "PREFS", "SKIP_SITES", "_Text", "_bing_url", "_fast_search", "_lines_together", "_needs_fresh_page", "_wordings", "bing",
+           "brave", "gather", "instant", "news_results", "page_text", "passages", "personalize", "read", "_about_days", "_with_unit", "exact_first", "fewer_words", "only_days", "forecasts_first", "relevant", "search_all",
            "search_terms", "wiki_pages"]
+
+
+_WEEKDAYS = r"(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?"
 
 
 def _bing_url(u: str) -> str:
@@ -43,8 +47,13 @@ def _bing_url(u: str) -> str:
 
 
 def bing(q: str, n: int = 8) -> list[dict]:
-    page = web.fetch("https://www.bing.com/search", {"q": q, "setlang": "en", "cc": "US", "count": 15}, ttl=600, as_json=False,
-                 headers=web.BROWSER, timeout=4)
+    def ask():
+        return web.fetch("https://www.bing.com/search", {"q": q, "setlang": "en", "cc": "US", "count": 15}, ttl=600, as_json=False,
+                         headers=web.BROWSER, timeout=4)
+    try:
+        page = ask()
+    except requests.RequestException:  # one dropped request shouldn't lose the answer
+        page = ask()
     out = []
     for blk in page.split('<li class="b_algo"')[1:]:
         a = re.search(r'<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', blk, re.S)
@@ -75,6 +84,23 @@ def relevant(r: dict, q: str) -> bool:
     hay = (r.get("title", "") + " " + r.get("snippet", "") + " " + r.get("url", "")).lower()
     hits = sum(1 for t in terms if t in hay)
     return hits >= max(1, math.ceil(0.6 * len(terms)))
+
+
+_PRICE = re.compile(r"\b(?:prices?|costs?|how much (?:is|does|do|are))\b", re.I)
+
+
+def exact_first(results: list[dict], q: str) -> list[dict]:
+    """A number in the question is part of the name (iPhone 17, Model 3): results without it go last. For a price, results
+    that show one go first."""
+    if _PRICE.search(q):
+        results = sorted(results, key=lambda r: not re.search(r"[$€£]\s?\d", r.get("snippet", "")))
+    numbers = re.findall(r"(?<![\w$.])\d{1,4}(?![\w%°.,:/-]*\d)", q)
+    if not numbers:
+        return results
+    def missing(r):
+        text = f"{r.get('title', '')} {r.get('snippet', '')} {r.get('url', '')}"
+        return any(not re.search(rf"(?<!\d){n}(?!\d)", text) for n in numbers)
+    return sorted(results, key=missing)
 
 
 def brave(q: str, key: str, n: int = 10) -> list[dict]:
@@ -144,10 +170,12 @@ class _Text(HTMLParser):
             "select", "figure", "menu", "dialog"}
     BLOCK = {"p", "h1", "h2", "h3", "h4", "li", "td", "th", "blockquote", "pre", "article", "section", "div", "br", "tr", "dd",
              "dt", "figcaption", "main", "table", "ul", "ol"}
+    CELL_PART = {"p", "div", "br", "section", "h4"}
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.skip, self.blocks, self.cur, self.title, self.in_title = 0, [], [], "", False
+        self.row, self.heads, self.cells = False, [], []  # the open table row, the table's column names, the row's cells
 
     def handle_starttag(self, tag, attrs):
         if tag in self.SKIP:
@@ -155,8 +183,16 @@ class _Text(HTMLParser):
         elif tag == "title":
             self.in_title = True
         elif tag in ("td", "th"):  # a table row stays together: "Regular | $2.95", "Sunday | 10 AM - 6 PM"
-            self.cur.append(" | " if self.cur else "")
+            if not self.row:
+                self._flush()
+            self.row = True
+            self._cell()
+            self.cells.append([tag, ""])
+        elif self.row and tag in self.CELL_PART and len("".join(self.cur)) < 200:
+            self.cur.append(" ")  # a box inside a cell is still that cell
         elif tag in self.BLOCK:
+            if tag == "table":
+                self.heads = []
             self._flush()
         if tag in ("h1", "h2", "h3"):
             self.cur.append("## ")
@@ -166,6 +202,8 @@ class _Text(HTMLParser):
             self.skip = max(0, self.skip - 1)
         elif tag == "title":
             self.in_title = False
+        elif self.row and tag in self.CELL_PART and len("".join(self.cur)) < 200:
+            self.cur.append(" ")
         elif tag in self.BLOCK and tag not in ("td", "th"):
             self._flush()
 
@@ -175,8 +213,25 @@ class _Text(HTMLParser):
         elif not self.skip:
             self.cur.append(data)
 
+    def _cell(self):
+        text = re.sub(r"\s+", " ", "".join(self.cur)).strip()
+        self.cur = []
+        if self.cells:
+            self.cells[-1][1] = text
+
     def _flush(self):
-        t = re.sub(r"\s+", " ", "".join(self.cur)).strip()
+        if self.row:
+            self._cell()
+            cells, names = self.cells, [text for _, text in self.cells]
+            self.row, self.cells = False, []
+            if len(cells) > 1 and all(tag == "th" for tag, _ in cells):
+                self.heads = names
+            elif len(cells) > 2 and len(cells) == len(self.heads):
+                # Each figure keeps its column's name: "Energy | YTD: +37.28% | Daily: -0.71%"
+                names = names[:1] + [f"{h}: {x}" if h and x and len(h) < 40 else x for h, x in zip(self.heads[1:], names[1:])]
+            t = " | ".join(x for x in names if x)
+        else:
+            t = re.sub(r"\s+", " ", "".join(self.cur)).strip()
         self.cur = []
         if t and t != "##":
             self.blocks.append(t)
@@ -184,6 +239,80 @@ class _Text(HTMLParser):
 
 JUNK = re.compile(r"(?i)(cookie|subscribe|sign up|sign in|log in|newsletter|advertisement|all rights reserved|©|privacy policy|"
                   r"terms of (use|service)|accept all|enable javascript|skip to (main )?content|share this|follow us)")
+
+
+_DAY_LABEL = re.compile(rf"(?:{_WEEKDAYS}|to(?:day|night|morrow)|this (?:morning|afternoon|evening)|now)\b", re.I)
+_MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+_DATE = re.compile(rf"\b(?P<mon>{'|'.join(_MONTHS)})[a-z]*\.? (?P<d>\d{{1,2}})(?!\d)|\b(?P<d2>\d{{1,2}}) (?P<mon2>{'|'.join(_MONTHS)})[a-z]*\b|"
+                   r"(?<![\d/])(?P<m>\d{1,2})/(?P<d3>\d{1,2})(?![\d/])", re.I)
+_LEAD = re.compile(rf"(?:(?:{_WEEKDAYS}|to(?:day|night|morrow)|this (?:morning|afternoon|evening)|night|{_DATE.pattern.replace('?P<', '?P<_')}|20\d\d)"
+                   r"(?:[\s|,:.\u2013\u2014-]+|$))+", re.I)
+
+
+def _about_days(label, days, today):
+    """Whether a label ("Tomorrow", "Fri 01/01") names one of the days: True, False, or None when it names no day. "Tomorrow"
+    wins over a date beside it: Weather Underground writes the next day's date there each evening."""
+    said = []
+    if re.search(r"\b(?:today|tonight|this (?:morning|afternoon|evening))\b", label, re.I):
+        said.append(today in days)
+    if re.search(r"\btomorrow\b", label, re.I):
+        said.append(today + timedelta(days=1) in days)
+    if said:
+        return any(said)
+    for m in _DATE.finditer(label):
+        month = int(m["m"]) if m["m"] else _MONTHS.index((m["mon"] or m["mon2"]).lower()) + 1
+        said.append(any((d.month, d.day) == (month, int(m["d"] or m["d2"] or m["d3"])) for d in days))
+    said += [any(f"{d:%a}".lower() == m[0][:3].lower() for d in days) for m in re.finditer(rf"\b{_WEEKDAYS}\b", label, re.I)]
+    return all(said) if said else None
+
+
+def only_days(text: str, days, today) -> str:
+    """A forecast page without the sections and lines about other days, so the wrong day's figures can't be quoted."""
+    kept, section, skip = [], True, 0
+    for line in text.split("\n"):
+        if line.startswith("## "):
+            section, skip = web._about_days(line, days, today) is not False, 0
+            if section:
+                kept.append(line)
+            continue
+        lead = _LEAD.match(line)
+        about = web._about_days(lead[0], days, today) if lead else None
+        # The sentence or two under a day's figures describe that day.
+        skip = 3 if about is False else 0 if about else max(0, skip - 1)
+        if section and not skip:
+            kept.append(line)
+    return "\n".join(kept)
+
+
+def _with_unit(text: str) -> str:
+    """Write the unit on bare degrees when the rest of the page shows which one it uses."""
+    metric = re.search(r"celsius|°\s?C\b|\bkm/h\b", text, re.I)
+    us = re.search(r"fahrenheit|°\s?F\b|\bmph\b", text, re.I)
+    if bool(metric) == bool(us):
+        return text
+    return re.sub(r"(\d)\s?°(?!\s?(?:[CFNSEW]\b|cels|fahr|north|south|east|west))", r"\1°C" if metric else r"\1°F", text, flags=re.I)
+
+
+def _lines_together(blocks):
+    """Pages lay out a forecast or a price as many tiny boxes ("Fri", "Jan 1", "77°", "51°"). Put neighbours on one line,
+    starting a new one at each day, so a figure stays beside the label it belongs to."""
+    out, run = [], []
+
+    def close():
+        # A menu is short lines too, but few of them hold a number.
+        together = sum(bool(re.search(r"\d", x)) for x in run) * 4 >= len(run)
+        out.extend([" | ".join(run)] if run and together else run)
+        run.clear()
+    for b in blocks:
+        if len(b) > 40 or b.startswith("## ") or " | " in b:
+            close()
+            out.append(b)
+            continue
+        if run and (sum(map(len, run)) > 240 or _DAY_LABEL.match(b) and any(re.search(r"\d", x) for x in run)):
+            close()
+        run.append(b)
+    close()
+    return out
 
 
 def _needs_fresh_page(q):
@@ -222,9 +351,9 @@ def page_text(url: str, text: str, plain: bool = False) -> dict | None:
             p.close()
         except Exception:
             pass
-        title, blocks = p.title.strip() or url, p.blocks
+        title, blocks = p.title.strip() or url, web._lines_together(p.blocks)
     keep = [b for b in blocks if (len(b) > 60 or b.startswith("## ") or (len(b) > 5 and re.search(r"\d", b))) and not (len(b) < 200 and JUNK.search(b))]
-    body = "\n".join(dict.fromkeys(keep))[:60000]
+    body = web._with_unit("\n".join(dict.fromkeys(keep))[:60000])
     if len(body) < 200:
         return None
     return {"url": url, "title": title[:200], "text": body}
@@ -254,11 +383,15 @@ def passages(q: str, pages: list[dict], k: int, size: int = 650, per_page: int =
     terms = [w for w in web._words(q) if w not in web.STOP] or web._words(q)
     chunks = []
     for i, p in enumerate(pages):
-        buf = ""
+        buf = head = ""
         for para in p["text"].split("\n"):
-            if len(buf) + len(para) > size and buf:
+            section = para.startswith("## ")
+            if buf and (len(buf) + len(para) > size or section and len(buf) > size / 3):
                 chunks.append((i, buf.strip()))
-                buf = ""
+                # The rest of a section keeps its heading, which is often the only place that names the day or period.
+                buf = "" if section or not head else head + "\n"
+            if section:
+                head = para[:120]
             buf += para + "\n"
         if buf.strip():
             chunks.append((i, buf.strip()))
@@ -269,6 +402,7 @@ def passages(q: str, pages: list[dict], k: int, size: int = 650, per_page: int =
     idf = {t: math.log(1 + n / (1 + sum(1 for c in toks if t in c))) for t in set(terms)}
     avg = sum(sum(c.values()) for c in toks) / n
     wants_num = re.search(r"\b(how (many|much|old|long|tall|far)|when|what time|score|price|cost|date|year|percent)\b", q.lower())
+    wants_price = _PRICE.search(q)
     scored = []
     for j, ((i, c), tf) in enumerate(zip(chunks, toks)):
         ln = sum(tf.values())
@@ -278,6 +412,10 @@ def passages(q: str, pages: list[dict], k: int, size: int = 650, per_page: int =
         s += 0.15 / (1 + i)  # better-ranked results first on ties
         if wants_num and re.search(r"\d", c):
             s += 0.3
+        if wants_price and re.search(r"[$€£]\s?\d|\b\d+\.\d\d\b", c):
+            s += 1
+        if wants_num and (not j or chunks[j - 1][0] != i):
+            s += 0.5  # a page about one thing states its main figure at the top
         scored.append((s, j, i, c))
     scored.sort(reverse=True)
     if rerank and web.EMBED and len(scored) > k:
@@ -325,6 +463,7 @@ def search_all(q: str, brave_key: str = "", deep: bool = False) -> list[dict]:
             got[name] = []
     ia = got["ia"] if isinstance(got["ia"], dict) else None
     web_hits = got.get("brave") or [r for r in got["bing"] if web.relevant(r, q)]
+    web_hits += [] if got.get("brave") else web.fewer_words(q, web_hits)
     wiki_hits = [r for r in got["wiki"] if web.relevant({"title": r["title"], "snippet": r["_page"]["text"][:3000]}, q)]
     recent = web.LIVE_RE.search(q.lower()) or len(web_hits) < 3
     out = ([ia] if ia else []) + web_hits[:6] + wiki_hits[:1 if web_hits else 2] + (got["news"] if recent else got["news"][:2]) + wiki_hits[1:]
@@ -333,7 +472,7 @@ def search_all(q: str, brave_key: str = "", deep: bool = False) -> list[dict]:
         if r["url"] not in seen:
             seen.add(r["url"])
             res.append(r)
-    return res
+    return exact_first(res, q)
 
 
 def _fast_search(q: str, brave_key: str, n_pages: int, t0: float) -> tuple[list[dict], dict]:
@@ -347,6 +486,7 @@ def _fast_search(q: str, brave_key: str, n_pages: int, t0: float) -> tuple[list[
         log.info("engine %s: %s", "brave" if brave_key else "bing", type(e).__name__)
         raw = []
     web_hits = raw if brave_key else [r for r in raw if web.relevant(r, q)]
+    web_hits += [] if brave_key else web.fewer_words(q, web_hits)
     reads = {}
     for r in [r for r in web_hits if not SKIP_SITES.search(r["url"])][:n_pages]:
         reads[web.POOL.submit(web.read, r["url"], 2.5, fresh=web._needs_fresh_page(q))] = r
@@ -361,7 +501,22 @@ def _fast_search(q: str, brave_key: str, n_pages: int, t0: float) -> tuple[list[
         if r["url"] not in seen:
             seen.add(r["url"])
             res.append(r)
-    return res, reads
+    return exact_first(res, q), reads
+
+
+_WHEN = re.compile(rf"\b(?:{_WEEKDAYS}|today|tonight|tomorrow|yesterday|this|next|last|week(?:end)?|morning|afternoon|evening|now)s?\b", re.I)
+
+
+def fewer_words(q: str, hits: list[dict]) -> list[dict]:
+    """Bing answers only the first word of a question it finds too specific ("costco hours on sunday" finds costco.com,
+    "costco hours" finds the hours). When few results fit, ask again without the day and without the last word."""
+    if len([h for h in hits if not h.get("_noread")]) >= 3:
+        return []
+    short = _WHEN.sub(" ", web.publicweb.engine_terms(q)).strip(" ?!.")
+    words = [w for w in short.split() if w.lower().strip(",") not in web.STOP]
+    placed = re.search(r"\b(?:in|near|at|around)\s+\S+$", short)  # "best tacos in Austin" is nothing without Austin
+    tries = [" ".join(words[:n]) for n in (len(words), len(words) - 1) if n >= 2 and not (placed and n < len(words))]
+    return web._wordings([x for x in dict.fromkeys(tries) if x.lower() != q.lower()])
 
 
 def _wordings(more) -> list[dict]:
@@ -375,17 +530,23 @@ def _wordings(more) -> list[dict]:
     return out
 
 
-def forecasts_first(results: list[dict]) -> list[dict]:
-    """Weather results, one per address: forecast pages, then headlines and the rest, then sites that can't be read here."""
+def forecasts_first(results: list[dict], ahead: bool = False) -> list[dict]:
+    """Weather results, one per address: forecast pages, then headlines and the rest, then sites that can't be read here.
+    For a day past tomorrow (ahead), pages that list many days come first."""
     def rank(r):
-        return (2 if SKIP_SITES.search(r["url"]) else
-                0 if not r.get("_noread") and re.search(r"weather|forecast", r["title"] + r["url"], re.I) and "wikipedia" not in r["url"] else 1)
+        words = r["title"] + " " + r["url"]
+        if SKIP_SITES.search(r["url"]):
+            return 3
+        if r.get("_noread") or "wikipedia" in r["url"] or not re.search(r"weather|forecast", words, re.I):
+            return 2
+        return 0 if not ahead or re.search(r"\b(?:5|7|8|10|14|15)[- ]?day|extended", words, re.I) else 1
     return sorted({r["url"]: r for r in results}.values(), key=rank)
 
 
-def gather(q: str, deep: bool = False, queries: list[str] | None = None, brave_key: str = "", more=(), look_for: str = "") -> dict:
+def gather(q: str, deep: bool = False, queries: list[str] | None = None, brave_key: str = "", more=(), look_for: str = "",
+           days=(), today=None) -> dict:
     """Search, read the best pages in parallel within a time budget, keep the matching passages. `more` is other wordings
-    of the search, and `look_for` words that mark the right passage."""
+    of the search, `look_for` words that mark the right passage, and `days` the only dates a forecast may be quoted for."""
     t0 = time.perf_counter()
     q = web.search_terms(q)
     queries = [web.search_terms(x) for x in queries] if queries else [q]
@@ -405,7 +566,7 @@ def gather(q: str, deep: bool = False, queries: list[str] | None = None, brave_k
             except Exception as e:
                 log.warning("search: %s", type(e).__name__)
     if more:
-        results = forecasts_first(results + _wordings(more))
+        results = forecasts_first(results + _wordings(more), "10 day" in " ".join(more))
         seen = {r["url"] for r in results}
         budget += time.perf_counter() - t0
     local = [] if web._needs_fresh_page(q) else web.STORE.find_pages(q, 6 * 3600, 2)
@@ -437,7 +598,8 @@ def gather(q: str, deep: bool = False, queries: list[str] | None = None, brave_k
             break
     sources = results[: (12 if deep else 6)]
     pages = [r["_page"] for r in sources if r.get("_page")]
-    picks = web.passages(f"{q} {look_for}".strip(), pages, k=14 if deep else 5, per_page=3 if deep else 2,
+    about = [dict(p, text=web.only_days(p["text"], days, today)) for p in pages] if days else pages
+    picks = web.passages(f"{q} {look_for}".strip(), about, k=14 if deep else 5, per_page=3 if deep else 2,
                      rerank=deep)
     by_page: dict[int, list[str]] = {}
     for i, c in picks:

@@ -1,6 +1,6 @@
 """Synthetic public evidence. Each test gets a disposable cache and fixture providers."""
 from contextlib import ExitStack
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import importlib.util
 import os
 from pathlib import Path
@@ -52,19 +52,80 @@ class PublicEvidenceTests(unittest.TestCase):
         w = self.web
         self.office([tenure("Q2", 2002, 2007), tenure("Q2", 2024)])
         found = w.grounded_lookup(w.resolve_request("Who is the CEO of Cedar Works?"), {})
-        self.assertIn("since 2024", found["answer"])
-        self.assertNotIn("2002", found["answer"])
+        self.assertNotRegex(found["answer"] + found["context"], r"\d{4}")  # one record can't confirm a start date
         self.assertIsInstance(found.get("turn"), str)
-        reply = w.grounded_lookup(w.resolve_request("When did they take office?", found["turn"]), {})
-        self.assertIn("Dana Vale", reply["answer"])
-        self.assertIn("2024", reply["answer"])
-        self.assertEqual(reply["sources"], found["sources"])
+        with patch.object(w, "gather", return_value={"sources": [{"n": 1}], "context": "[1] Vale took over in 2024.", "read": 1}) as gather:
+            reply = w.grounded_lookup(w.resolve_request("When did they take office?", found["turn"]), {})
+        self.assertEqual("When did Dana Vale become CEO of Cedar Works?", gather.call_args.args[0])
+        self.assertIn("2024", reply["context"])
         self.assertEqual(reply["turn"], found["turn"])
         with patch.object(w.time, "time", return_value=w.time.time() + 1801):
             expired = w.grounded_lookup(w.resolve_request("When did they start?", reply["turn"]), {})
             self.assertEqual(expired["outcome"], "ambiguous_identity")
         fresh = w.resolve_request("Who is the CEO of Copper Tools?", found["turn"])
         self.assertFalse(fresh.prior)
+
+    def test_a_section_keeps_its_heading_and_days_stay_apart(self):
+        filler = "Winds light and variable with a few passing clouds over the valley floor.\n"
+        text = "## Thursday\nHigh 72 rain 80%\n" + filler * 4 + "## Friday\nHigh 77 rain 10%\n" + filler * 12 + "Evening low 51 rain 5%\n"
+        found = [c for _, c in self.web.passages("friday high low rain", [{"text": text}], 5, per_page=5)]
+        self.assertFalse([c for c in found if "High 72" in c and "High 77" in c])
+        self.assertTrue(next(c for c in found if "low 51" in c).startswith("## Friday"))
+
+    def test_forecast_pages_keep_only_the_asked_day(self):
+        wed, thu = date(2026, 12, 30), date(2026, 12, 31)
+        text = ("Wed, Dec 30, 2026\nTonight | Thu 12/31 | Low 36°F | 81%\nClearing after evening rain. Chance of rain 80%.\n"
+                "## Hourly - Thursday, December 31\nHigh near 44°F\n## Hourly - Friday, January 1\nHigh near 38°F\n"
+                "## Thursday Night\nLow 34°F\n## Boise\nHumidity 76%")
+        self.assertEqual("## Hourly - Thursday, December 31\nHigh near 44°F\n## Thursday Night\nLow 34°F\n## Boise\nHumidity 76%",
+                         self.web.only_days(text, [thu], wed))
+        # "Tomorrow" wins over the date beside it; a later Friday isn't this one.
+        self.assertTrue(self.web._about_days("Tomorrow | Fri 01/01", [thu], wed))
+        self.assertTrue(self.web._about_days("Tonight | Thu 12/31", [wed], wed))
+        self.assertFalse(self.web._about_days("Fri, Jan 8", [date(2027, 1, 1)], wed))
+        self.assertTrue(self.web._about_days("Fri, Jan 1", [date(2027, 1, 1)], wed))
+        self.assertIsNone(self.web._about_days("Humidity", [thu], wed))
+
+    def test_today_is_the_date_there_and_tomorrow_the_date_here(self):
+        route = sys.modules[self.web.system_prompt.__module__]
+        here = datetime.now().date()
+        with patch.object(route, "_today_in", return_value=here + timedelta(days=1)):
+            for q, day in (("weather in Paris today", 1), ("weather in Paris tomorrow", 1), ("weather in Paris now", 1)):
+                *_, days, there = route._weather_terms(q)
+                self.assertEqual(((here + timedelta(days=day),), here + timedelta(days=1)), (days, there), q)
+
+    def test_page_layouts_keep_figures_beside_their_labels(self):
+        filler = "<p>" + "Forecast discussion for the region with plenty of words. " * 5 + "</p>"
+        page = self.web.page_text("https://x.example", filler + "<div>Fri</div><div>Jan 1</div><div>77°</div><div>51°</div>"
+                                  "<div>Sat</div><div>70°</div><h2>High 77°F</h2>"
+                                  "<div>Shop</div><div>Hours</div><div>Blog</div><div>Store</div><div>About</div><div>Top 10</div>")["text"]
+        self.assertIn("Fri | Jan 1 | 77°F | 51°F\nSat | 70°F", page)
+        self.assertNotIn("Blog", page)
+        table = ("<table><tr><th>Sector</th><th>YTD</th><th>Daily %</th></tr><tr><td><div>Energy</div></td>"
+                 "<td><div>+37.28</div></td><td><div>-0.71</div></td></tr></table>")
+        self.assertIn("Energy | YTD: +37.28 | Daily %: -0.71", self.web.page_text("https://x.example", filler + table)["text"])
+
+    def test_bare_degrees_get_a_unit_only_when_the_page_uses_one(self):
+        unit = self.web._with_unit
+        self.assertEqual("between 5°C and 17°C, wind 13 km/h", unit("between 5° and 17°, wind 13 km/h"))
+        self.assertEqual("High 77°F, 51.5° North, 9 mph", unit("High 77°, 51.5° North, 9 mph"))
+        for text in ("Celsius4° Fahrenheit40°", "High 77°"):
+            self.assertEqual(text, unit(text))
+
+    def test_a_search_that_finds_little_is_asked_again_in_fewer_words(self):
+        with patch.object(self.web, "_wordings", side_effect=lambda x: x):
+            for q, tries in (("when does costco open on sunday", ["costco hours"]), ("iphone 17 pro specs", ["iphone 17 pro"]),
+                             ("museum hours in Dallas", ["Dallas museum hours", "Dallas museum"]), ("best tacos in Austin", ["best tacos Austin"])):
+                self.assertEqual(tries, self.web.fewer_words(q, []), q)
+            self.assertEqual([], self.web.fewer_words("costco hours", [{}] * 3))
+        hits = [{"title": "iPhone"}, {"title": "iPhone 17 Pro"}]
+        self.assertEqual(hits[::-1], self.web.exact_first(hits, "iphone 17 pro specs"))
+
+    def test_the_prompt_names_the_days(self):
+        prompt = self.web.system_prompt("Weather on Friday?", {"kind": "web", "context": "[1] x"})
+        ahead = datetime.now() + timedelta(days=1)
+        self.assertIn(f"tomorrow = {ahead:%A, %B} {ahead.day}", prompt)
+        self.assertIn("couldn't confirm", prompt)
 
     def test_future_successor_is_not_the_current_holder(self):
         w = self.web
