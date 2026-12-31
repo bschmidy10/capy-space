@@ -52,19 +52,31 @@ class PublicEvidenceTests(unittest.TestCase):
         w = self.web
         self.office([tenure("Q2", 2002, 2007), tenure("Q2", 2024)])
         found = w.grounded_lookup(w.resolve_request("Who is the CEO of Cedar Works?"), {})
-        self.assertIn("since 2024", found["answer"])
-        self.assertNotIn("2002", found["answer"])
+        self.assertNotRegex(found["answer"] + found["context"], r"\d{4}")  # one record can't confirm a start date
         self.assertIsInstance(found.get("turn"), str)
-        reply = w.grounded_lookup(w.resolve_request("When did they take office?", found["turn"]), {})
-        self.assertIn("Dana Vale", reply["answer"])
-        self.assertIn("2024", reply["answer"])
-        self.assertEqual(reply["sources"], found["sources"])
+        with patch.object(w, "gather", return_value={"sources": [{"n": 1}], "context": "[1] Vale took over in 2024.", "read": 1}) as gather:
+            reply = w.grounded_lookup(w.resolve_request("When did they take office?", found["turn"]), {})
+        self.assertEqual("When did Dana Vale become CEO of Cedar Works?", gather.call_args.args[0])
+        self.assertIn("2024", reply["context"])
         self.assertEqual(reply["turn"], found["turn"])
         with patch.object(w.time, "time", return_value=w.time.time() + 1801):
             expired = w.grounded_lookup(w.resolve_request("When did they start?", reply["turn"]), {})
             self.assertEqual(expired["outcome"], "ambiguous_identity")
         fresh = w.resolve_request("Who is the CEO of Copper Tools?", found["turn"])
         self.assertFalse(fresh.prior)
+
+    def test_a_section_keeps_its_heading_and_days_stay_apart(self):
+        filler = "Winds light and variable with a few passing clouds over the valley floor.\n"
+        text = "## Thursday\nHigh 72 rain 80%\n" + filler * 4 + "## Friday\nHigh 77 rain 10%\n" + filler * 12 + "Evening low 51 rain 5%\n"
+        found = [c for _, c in self.web.passages("friday high low rain", [{"text": text}], 5, per_page=5)]
+        self.assertFalse([c for c in found if "High 72" in c and "High 77" in c])
+        self.assertTrue(next(c for c in found if "low 51" in c).startswith("## Friday"))
+
+    def test_the_prompt_names_the_days(self):
+        prompt = self.web.system_prompt("Weather on Friday?", {"kind": "web", "context": "[1] x"})
+        ahead = datetime.now() + timedelta(days=1)
+        self.assertIn(f"tomorrow = {ahead:%A, %B} {ahead.day}", prompt)
+        self.assertIn("couldn't confirm", prompt)
 
     def test_future_successor_is_not_the_current_holder(self):
         w = self.web

@@ -244,9 +244,11 @@ class Grounding(unittest.TestCase):
 
     def test_office_term_followup_survives_chat_and_quick_ndjson(self):
         sources = [{"title": "Cedar Works - Wikidata", "url": "https://example.invalid/cedar", "site": "example.invalid"}]
-        fact = {"answer": "Cedar Works' CEO is Dana Vale (since 2024). [1]", "context": "Cedar Works CEO: Dana Vale.",
-                "sources": sources, "facts": {"entity":"Cedar Works","role":"CEO","who":"Dana Vale","since":"2024"}}
-        with patch.object(web, "wikidata_fact", return_value=fact) as fetch:
+        fact = {"answer": "Cedar Works' CEO is Dana Vale. [1]", "context": "Cedar Works CEO: Dana Vale.",
+                "sources": sources, "facts": {"entity":"Cedar Works","role":"CEO","who":"Dana Vale"}}
+        nothing = {"sources": [], "context": "", "read": 0}
+        with patch.object(web, "wikidata_fact", side_effect=lambda q: fact if web.fact_question(q) else None), \
+                patch.object(web, "gather", return_value=nothing) as search:
             status, raw, _ = self.http("/api/webchat", {"messages":[{"role":"user","content":"Who is the CEO of Cedar Works?"}]})
             self.assertEqual(status, 200)
             rows = [json.loads(line) for line in raw.splitlines()]
@@ -258,11 +260,11 @@ class Grounding(unittest.TestCase):
                                                   "messages":[{"role":"user","content":q}]})
                 self.assertEqual(status, 200)
                 rows = [json.loads(line) for line in raw.splitlines()]
-                self.assertIn("Dana Vale's current term as CEO of Cedar Works began in 2024. [1]",
-                              "".join(row.get("t", "") for row in rows))
+                self.assertEqual("When did Dana Vale become CEO of Cedar Works?", search.call_args.args[0])
+                self.assertIn("couldn't find source evidence", "".join(row.get("t", "") for row in rows))
                 meta = next(row.get("web") or row.get("grounding") for row in rows if "web" in row or "grounding" in row)
                 self.assertEqual(meta["turn"], turn)
-            fetch.assert_called_once()
+            self.assertEqual(2, search.call_count)
 
     def test_paraphrase_and_multipart_keep_separate_citations(self):
         choose = lambda question, choices, work: choices[1]

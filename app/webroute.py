@@ -334,9 +334,11 @@ def resolve_request(q, token=None, scope="public"):
         return req
     if isinstance(token, str) and re.fullmatch(r"[a-f0-9]{32}", token) and _TENURE_FOLLOWUP.fullmatch(req.query):
         req.detail = "tenure_start"
-        if prior.get("kind") == "office":
+        facts = prior.get("facts") or {}
+        if prior.get("kind") == "office" and facts.get("who"):
             req.prior = prior
             req.prior_token = token
+            req.query = f"When did {facts['who']} become {facts['role']} of {facts['entity']}?"
         return req
     place = _place_for(req.query, prior)
     if place:
@@ -408,19 +410,10 @@ def _shielded_lookup(req, prefs, requested, deep):
 
 def _answer(req, prefs, *, explicit, deep, llm):
     started = time.monotonic()
-    if req.detail == "tenure_start":
-        facts = req.prior.get("facts", {})
-        who, since = facts.get("who"), facts.get("since")
-        if not who:
-            info = web._ground_result(need="Which person and position did you mean?", reason="ambiguous_identity", kind="web")
-        elif not since:
-            info = web._ground_result(need=f"The cited source doesn't give a verified start date for {who}'s current term.",
-                                  reason="absent_evidence", kind="web")
-        else:
-            info = web._ground_result(f"{who}'s current term as {facts['role']} of {facts['entity']} began in {since}. [1]",
-                                  kind="web", sources=req.prior["sources"], facts=facts, intent="fact")
+    if req.detail == "tenure_start" and not req.prior:
+        info = web._ground_result(need="Which person and position did you mean?", reason="ambiguous_identity", kind="web")
     else:
-        info = web.lookup(req.query, prefs, deep=deep, explicit=explicit, llm=llm)
+        info = web.lookup(req.query, prefs, deep=deep, explicit=explicit or bool(req.detail), llm=llm)
     if not info:
         return None
     if not info.get("answer") and not info.get("need") and not info.get("context"):
@@ -456,6 +449,13 @@ def research_queries(q: str, llm) -> list[str]:
         return [q]
 
 
+def _calendar(now):
+    """The days a source may name, so "Friday" and "Jan 1" are matched by looking, not by counting."""
+    names = {-1: "yesterday", 0: "today", 1: "tomorrow"}
+    days = ((d, now + timedelta(days=d)) for d in range(-1, 7))
+    return "; ".join(f"{names[d] + ' = ' if d in names else ''}{day:%A, %B} {day.day}" for d, day in days)
+
+
 def system_prompt(q: str, info: dict, voice: bool = False, deep: bool = False) -> str:
     now = datetime.now()
     has_card = bool(info.get("cards"))
@@ -464,6 +464,10 @@ def system_prompt(q: str, info: dict, voice: bool = False, deep: bool = False) -
          f"{now:%I:%M %p}".replace(" 0", " ") + " local time.\n"
          "Use ONLY the information below for anything that changes over time (scores, news, prices, weather, dates, who holds a job). "
          "If it doesn't answer the question, say what you did find and that you couldn't confirm the rest. Never invent numbers.\n"
+         f"Dates: {_calendar(now)}.\n"
+         "Every figure belongs to the day or period its source gives beside it. Use a figure only if that is the day or period "
+         "asked about: tonight is not tomorrow, and a gain over a week, month or year is not today's. Never mix days in one answer. "
+         "If no source gives the day asked about, say you couldn't confirm it. Give the unit with every number (°F or °C, $, %).\n"
          "Start straight with the substance: no greeting, no introducing yourself, no 'here is what I found'.\n")
     if voice:
         s += ("This will be spoken: at most 45 words in one to three short sentences, "

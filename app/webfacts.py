@@ -227,17 +227,15 @@ def wikidata_fact(q: str) -> dict | None:
                 lab = None
             if not lab:
                 return None
-            starts = {web._wd_year(x, "P580") for x in best if x["mainsnak"]["datavalue"]["value"] == v}
-            people.append((lab, starts.pop() if len(starts) == 1 else ""))
+            people.append(lab)
         if not people or (len(people) != 1 and fq["say"] != "founder"):
             return None
         role = fq["say"] if fq["say"] != "leader" else {"P169": "CEO", "P6": "head of government", "P35": "head of state",
                                                         "P488": "chair"}[prop]
-        names = [p for p, _ in people]
-        who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
-        since = people[0][1] if len(people) == 1 and people[0][1] else ""
+        # No start date: one editor's entry can't confirm it. "When did they start?" searches the web instead.
+        who = people[0] if len(people) == 1 else ", ".join(people[:-1]) + " and " + people[-1]
         poss = f"{name}'" if name.endswith("s") else f"{name}'s"
-        ans = f"{poss} {role}{'s are' if len(people) > 1 else ' is'} {who}" + (f" (since {since})." if since else ".")
-        return {"answer": ans + " [1]", "context": f"Wikidata: {role} of {name} ({cand.get('description', '')}): {who}"
-                + (f", in office since {since}" if since else ""), "sources": src, "facts": {"who": who, "since": since, "entity": name, "role": role}}
+        ans = f"{poss} {role}{'s are' if len(people) > 1 else ' is'} {who}."
+        return {"answer": ans + " [1]", "context": f"Wikidata: {role} of {name} ({cand.get('description', '')}): {who}",
+                "sources": src, "facts": {"who": who, "entity": name, "role": role}}
     return None

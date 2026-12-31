@@ -254,11 +254,15 @@ def passages(q: str, pages: list[dict], k: int, size: int = 650, per_page: int =
     terms = [w for w in web._words(q) if w not in web.STOP] or web._words(q)
     chunks = []
     for i, p in enumerate(pages):
-        buf = ""
+        buf = head = ""
         for para in p["text"].split("\n"):
-            if len(buf) + len(para) > size and buf:
+            section = para.startswith("## ")
+            if buf and (len(buf) + len(para) > size or section and len(buf) > size / 3):
                 chunks.append((i, buf.strip()))
-                buf = ""
+                # The rest of a section keeps its heading, which is often the only place that names the day or period.
+                buf = "" if section or not head else head + "\n"
+            if section:
+                head = para[:120]
             buf += para + "\n"
         if buf.strip():
             chunks.append((i, buf.strip()))
