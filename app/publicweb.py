@@ -411,6 +411,7 @@ _REPHRASE = [(re.compile(p + r"[?!. ]*$", re.I), r) for p, r in (
     (r"^did (?:the )?(.{2,50}?) (?:win|lose)( last night| yesterday| today| tonight)?", r"\1 game final score\2"),
     (r"^(?:when|who|what time) (?:do|does|are|is) (?:the )?(.{2,50}?) play(?:ing)?(?: next| today| tonight| tomorrow)?", r"\1 schedule next game"),
     (r"^(?:what time|when) (?:do|does|will|is) (?:the )?(.{2,50}?) (?:open|close)s?( today| tonight| tomorrow| (?:on|in) [\w'’., ]{3,40})?", r"\1 hours\2"),
+    (r"^(?:the )?([a-z]+) (?:opening )?hours in (?!the |january|february|march|april|may|june|july|august|sept|octo|nove|dece)([\w'’., ]{3,40}?)", r"\2 \1 hours"),
     (r"^how much (?:is|does|do|are) (?:an? |the )?(.{2,60}?)(?: cost)?", r"\1 price"),
 )]
 
@@ -424,7 +425,7 @@ def engine_terms(q):
     return q
 
 
-def _add_pages(web, query, sources, blocks, deep):
+def _add_pages(web, query, sources, blocks, deep, days=(), today=None):
     """Open the top results and add their matching passages to the source blocks. Returns how many were read."""
     from concurrent.futures import wait
     check = _active.get()
@@ -439,6 +440,8 @@ def _add_pages(web, query, sources, blocks, deep):
         job.cancel()
     read = [(jobs[job], job.result()) for job in done if not job.exception() and job.result()]
     read.sort(key=lambda r: r[0])
+    if days:
+        read = [(i, dict(page, text=web.only_days(page["text"], days, today))) for i, page in read]
     for n, passage in web.passages(query, [page for _, page in read], k=10 if deep else 5, per_page=2):
         blocks[read[n][0]] += "\n...\n" + passage[:1000]
     return len(read)
@@ -462,7 +465,7 @@ def _search(web, query, deep):
     return web.exact_first((found[0][:5] if len(found) > 1 else []) + hits + found[-1], query)
 
 
-def snippets(web, q, deep, more=(), look_for=""):
+def snippets(web, q, deep, more=(), look_for="", days=(), today=None):
     """Parallel, keyless public searches, then the passages of the top pages that match the question."""
     query = web.search_terms(terms(q))
     limit = 10 if deep else 6
@@ -488,5 +491,5 @@ def snippets(web, q, deep, more=(), look_for=""):
                 break
         except (ValueError, TypeError, AttributeError, KeyError):
             continue
-    read = _add_pages(web, f"{query} {look_for}".strip(), sources, blocks, deep)
+    read = _add_pages(web, f"{query} {look_for}".strip(), sources, blocks, deep, days, today)
     return {"sources": sources, "context": "\n\n".join(blocks), "read": read}

@@ -365,7 +365,8 @@ def post(h, c, u, body, env, app):
                     return
                 work = app.stream_chat(env.cfg, [{"role": "user", "content": q}], write,
                                    system=websearch.system_prompt(q, info, deep=research) + capyguide.style(env.cfg),
-                                   limit=4000, deep=deep, max_tokens=1400 if research else 260)
+                                   limit=4000, deep=deep, max_tokens=1400 if research else 260,
+                                   temperature=0.2)  # facts from the sources, the same each time
             else:
                 if not deep and env.cfg.get("llm_adaptive") and adaptive_reasoning(env.cfg, q, app.review_model_available):
                     deep = True

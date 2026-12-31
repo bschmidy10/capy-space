@@ -15,18 +15,22 @@ import math
 import re
 import time
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlparse
 
 import moduleparts
+import requests
 import shieldpolicy
 
 web = moduleparts.owner(__name__)
 log = logging.getLogger("web")
 __all__ = ["EMBED", "JUNK", "PREFS", "SKIP_SITES", "_Text", "_bing_url", "_fast_search", "_lines_together", "_needs_fresh_page", "_wordings", "bing",
-           "brave", "gather", "instant", "news_results", "page_text", "passages", "personalize", "read", "exact_first", "forecasts_first", "relevant", "search_all",
+           "brave", "gather", "instant", "news_results", "page_text", "passages", "personalize", "read", "_about_days", "_with_unit", "exact_first", "fewer_words", "only_days", "forecasts_first", "relevant", "search_all",
            "search_terms", "wiki_pages"]
+
+
+_WEEKDAYS = r"(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?"
 
 
 def _bing_url(u: str) -> str:
@@ -43,8 +47,13 @@ def _bing_url(u: str) -> str:
 
 
 def bing(q: str, n: int = 8) -> list[dict]:
-    page = web.fetch("https://www.bing.com/search", {"q": q, "setlang": "en", "cc": "US", "count": 15}, ttl=600, as_json=False,
-                 headers=web.BROWSER, timeout=4)
+    def ask():
+        return web.fetch("https://www.bing.com/search", {"q": q, "setlang": "en", "cc": "US", "count": 15}, ttl=600, as_json=False,
+                         headers=web.BROWSER, timeout=4)
+    try:
+        page = ask()
+    except requests.RequestException:  # one dropped request shouldn't lose the answer
+        page = ask()
     out = []
     for blk in page.split('<li class="b_algo"')[1:]:
         a = re.search(r'<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', blk, re.S)
@@ -226,8 +235,54 @@ JUNK = re.compile(r"(?i)(cookie|subscribe|sign up|sign in|log in|newsletter|adve
                   r"terms of (use|service)|accept all|enable javascript|skip to (main )?content|share this|follow us)")
 
 
-_DAY_LABEL = re.compile(r"(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|to(?:day|night|morrow)|this (?:morning|afternoon|evening)|"
-                        r"overnight|now)\b", re.I)
+_DAY_LABEL = re.compile(rf"(?:{_WEEKDAYS}|to(?:day|night|morrow)|this (?:morning|afternoon|evening)|overnight|now)\b", re.I)
+_MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+_DATE = re.compile(rf"\b(?P<mon>{'|'.join(_MONTHS)})[a-z]*\.? (?P<d>\d{{1,2}})(?!\d)|\b(?P<d2>\d{{1,2}}) (?P<mon2>{'|'.join(_MONTHS)})[a-z]*\b|"
+                   r"(?<![\d/])(?P<m>\d{1,2})/(?P<d3>\d{1,2})(?![\d/])", re.I)
+_LEAD = re.compile(rf"(?:(?:{_WEEKDAYS}|to(?:day|night|morrow)|this (?:morning|afternoon|evening)|night|{_DATE.pattern.replace('?P<', '?P<_')}|20\d\d)"
+                   r"(?:[\s|,:.\u2013\u2014-]+|$))+", re.I)
+
+
+def _about_days(label, days, today):
+    """Whether a label ("Tomorrow | Fri 01/01") names one of the days: True, False, or None when it names no day.
+    A label that contradicts itself is False: its figures can't be trusted."""
+    said = []
+    for m in _DATE.finditer(label):
+        month = int(m["m"]) if m["m"] else _MONTHS.index((m["mon"] or m["mon2"]).lower()) + 1
+        said.append(any((d.month, d.day) == (month, int(m["d"] or m["d2"] or m["d3"])) for d in days))
+    said += [any(f"{d:%a}".lower() == m[0][:3].lower() for d in days) for m in re.finditer(rf"\b{_WEEKDAYS}\b", label, re.I)]
+    if re.search(r"\b(?:today|tonight|this (?:morning|afternoon|evening))\b", label, re.I):
+        said.append(today in days)
+    if re.search(r"\btomorrow\b", label, re.I):
+        said.append(today + timedelta(days=1) in days)
+    return all(said) if said else None
+
+
+def only_days(text: str, days, today) -> str:
+    """A forecast page without the sections and lines about other days, so the wrong day's figures can't be quoted."""
+    kept, section, skip = [], True, 0
+    for line in text.split("\n"):
+        if line.startswith("## "):
+            section, skip = web._about_days(line, days, today) is not False, 0
+            if section:
+                kept.append(line)
+            continue
+        lead = _LEAD.match(line)
+        about = web._about_days(lead[0], days, today) if lead else None
+        # The sentence or two under a day's figures describe that day.
+        skip = 3 if about is False else 0 if about else max(0, skip - 1)
+        if section and not skip:
+            kept.append(line)
+    return "\n".join(kept)
+
+
+def _with_unit(text: str) -> str:
+    """Write the unit on bare degrees when the rest of the page shows which one it uses."""
+    metric = re.search(r"\bcelsius\b|°\s?C\b|\bkm/h\b", text, re.I)
+    us = re.search(r"\bfahrenheit\b|°\s?F\b|\bmph\b", text, re.I)
+    if bool(metric) == bool(us):
+        return text
+    return re.sub(r"(\d)\s?°(?!\s?[CFNSEW]\b)", r"\1°C" if metric else r"\1°F", text)
 
 
 def _lines_together(blocks):
@@ -289,7 +344,7 @@ def page_text(url: str, text: str, plain: bool = False) -> dict | None:
             pass
         title, blocks = p.title.strip() or url, web._lines_together(p.blocks)
     keep = [b for b in blocks if (len(b) > 60 or b.startswith("## ") or (len(b) > 5 and re.search(r"\d", b))) and not (len(b) < 200 and JUNK.search(b))]
-    body = "\n".join(dict.fromkeys(keep))[:60000]
+    body = web._with_unit("\n".join(dict.fromkeys(keep))[:60000])
     if len(body) < 200:
         return None
     return {"url": url, "title": title[:200], "text": body}
@@ -397,6 +452,7 @@ def search_all(q: str, brave_key: str = "", deep: bool = False) -> list[dict]:
             got[name] = []
     ia = got["ia"] if isinstance(got["ia"], dict) else None
     web_hits = got.get("brave") or [r for r in got["bing"] if web.relevant(r, q)]
+    web_hits += [] if got.get("brave") else web.fewer_words(q, web_hits)
     wiki_hits = [r for r in got["wiki"] if web.relevant({"title": r["title"], "snippet": r["_page"]["text"][:3000]}, q)]
     recent = web.LIVE_RE.search(q.lower()) or len(web_hits) < 3
     out = ([ia] if ia else []) + web_hits[:6] + wiki_hits[:1 if web_hits else 2] + (got["news"] if recent else got["news"][:2]) + wiki_hits[1:]
@@ -419,6 +475,7 @@ def _fast_search(q: str, brave_key: str, n_pages: int, t0: float) -> tuple[list[
         log.info("engine %s: %s", "brave" if brave_key else "bing", type(e).__name__)
         raw = []
     web_hits = raw if brave_key else [r for r in raw if web.relevant(r, q)]
+    web_hits += [] if brave_key else web.fewer_words(q, web_hits)
     reads = {}
     for r in [r for r in web_hits if not SKIP_SITES.search(r["url"])][:n_pages]:
         reads[web.POOL.submit(web.read, r["url"], 2.5, fresh=web._needs_fresh_page(q))] = r
@@ -434,6 +491,19 @@ def _fast_search(q: str, brave_key: str, n_pages: int, t0: float) -> tuple[list[
             seen.add(r["url"])
             res.append(r)
     return exact_first(res, q), reads
+
+
+_WHEN = re.compile(rf"\b(?:{_WEEKDAYS}|today|tonight|tomorrow|yesterday|this|next|last|week(?:end)?|morning|afternoon|evening|now)s?\b", re.I)
+
+
+def fewer_words(q: str, hits: list[dict]) -> list[dict]:
+    """Bing answers only the first word of a question it finds too specific ("costco hours on sunday" finds costco.com,
+    "costco hours" finds the hours). When few results fit, ask again without the day and without the last word."""
+    if len([h for h in hits if not h.get("_noread")]) >= 3:
+        return []
+    words = [w for w in _WHEN.sub(" ", q).strip(" ?!.").split() if w.lower().strip(",") not in web.STOP]
+    tries = [" ".join(words[:n]) for n in (len(words), len(words) - 1) if n >= 2]
+    return web._wordings([x for x in dict.fromkeys(tries) if x.lower() != q.lower()])
 
 
 def _wordings(more) -> list[dict]:
@@ -460,9 +530,10 @@ def forecasts_first(results: list[dict], ahead: bool = False) -> list[dict]:
     return sorted({r["url"]: r for r in results}.values(), key=rank)
 
 
-def gather(q: str, deep: bool = False, queries: list[str] | None = None, brave_key: str = "", more=(), look_for: str = "") -> dict:
+def gather(q: str, deep: bool = False, queries: list[str] | None = None, brave_key: str = "", more=(), look_for: str = "",
+           days=(), today=None) -> dict:
     """Search, read the best pages in parallel within a time budget, keep the matching passages. `more` is other wordings
-    of the search, and `look_for` words that mark the right passage."""
+    of the search, `look_for` words that mark the right passage, and `days` the only dates a forecast may be quoted for."""
     t0 = time.perf_counter()
     q = web.search_terms(q)
     queries = [web.search_terms(x) for x in queries] if queries else [q]
@@ -514,7 +585,8 @@ def gather(q: str, deep: bool = False, queries: list[str] | None = None, brave_k
             break
     sources = results[: (12 if deep else 6)]
     pages = [r["_page"] for r in sources if r.get("_page")]
-    picks = web.passages(f"{q} {look_for}".strip(), pages, k=14 if deep else 5, per_page=3 if deep else 2,
+    about = [dict(p, text=web.only_days(p["text"], days, today)) for p in pages] if days else pages
+    picks = web.passages(f"{q} {look_for}".strip(), about, k=14 if deep else 5, per_page=3 if deep else 2,
                      rerank=deep)
     by_page: dict[int, list[str]] = {}
     for i, c in picks:

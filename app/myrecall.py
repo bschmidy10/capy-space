@@ -3187,7 +3187,7 @@ def can_calculate(cfg, question) -> bool:
 
 def stream_chat(cfg, messages: list, write, system: str | None = None, limit: int = 4000, deep: bool = False,
                 max_tokens: int = 900, ordinary_chat: bool = False, notice=None, rules: str = "", work_out: bool = False,
-                calculate: bool = False):
+                calculate: bool = False, temperature: float = 0.6):
     """`system` should be the same text for every message of a chat, so llama.cpp can reuse what it already read.
     What only this question needs goes in `rules`, which follow the question. `work_out` lets the model think before it
     answers (see can_work_out). `calculate` has Capy's code work the numbers out first (see can_calculate)."""
@@ -3224,7 +3224,7 @@ def stream_chat(cfg, messages: list, write, system: str | None = None, limit: in
     msgs = prompt(messages)
     def request(thinking):
         body = {"model": cfg["llm_model"], "messages": msgs, "max_tokens": max_tokens if thinking else short,
-                "temperature": 0.6, "stream": True}
+                "temperature": temperature, "stream": True}
         if thinking:
             body["chat_template_kwargs"] = {"enable_thinking": True}
         return post(body)
