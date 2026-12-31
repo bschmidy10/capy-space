@@ -388,7 +388,11 @@ final class ScreenshotTool {
             }
             if !shielded {
                 let path = json?["path"] as? String
-                panel?.file = { path.map { URL(fileURLWithPath: $0) } ?? Self.temporaryFile(png) }
+                // The server may have given the file a better name since (app/shotname.py).
+                panel?.file = {
+                    if let path, FileManager.default.fileExists(atPath: path) { return URL(fileURLWithPath: path) }
+                    return Self.temporaryFile(png)
+                }
             }
             if let panel, self.preview === panel { panel.show(note: note) }
             if markUp { editor?.show(status: "\(note). Mark it up, then press Return to copy it again and close.") }

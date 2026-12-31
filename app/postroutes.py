@@ -521,6 +521,9 @@ def shot_post(h, u, n, env, app):
                 clip = clipstore.record(c, "image", shots.history_label(image), raw, now, "Capy Screenshot", None,
                                         app.encrypt)
             env.state.skip_next_clip()
+        if path and not privacy_session.until(env.state):
+            import shotname
+            shotname.later(path, env.cfg, lambda: app.running_model(env.cfg))
         return h._json({"ok": True, "path": str(path) if path else None, "clip": clip, "shield": shieldpolicy.enabled(),
                         "size": [image.width, image.height]})
     except (ValueError, app.UnidentifiedImageError, app.Image.DecompressionBombError) as exc:

@@ -151,6 +151,7 @@ DEFAULT_CONFIG = {
     "scrollshot_hotkey": "ctrl+alt+r",    # scrolling capture
     "screenshot_save": True,              # also save each shot as a PNG in screenshot_folder
     "screenshot_folder": "",              # empty: Pictures/Capy Screenshots
+    "screenshot_names": True,             # name each saved shot after what's in it (shotname.py)
     "screenshot_history": True,           # list each shot in clipboard history
     "livecaptions": True,
     "captions_hotkey": "ctrl+alt+l",
@@ -2756,7 +2757,7 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "llm_adaptive": (bool, None, None),
     "llm_context_tokens": (int, 4096, 32768), "llm_threads": (int, 0, 128), "llm_smart": (bool, None, None),
     "exclude_processes": (list, None, None), "exclude_title_keywords": (list, None, None), "app_history_rules": (list, None, None),
-    "screenshots": (bool, None, None), "screenshot_save": (bool, None, None), "screenshot_history": (bool, None, None),
+    "screenshots": (bool, None, None), "screenshot_save": (bool, None, None), "screenshot_history": (bool, None, None), "screenshot_names": (bool, None, None),
     "screenshot_folder": (str, None, None),
     "clicktodo": (bool, None, None), "livecaptions": (bool, None, None), "fileindex": (bool, None, None), "files_index_code": (bool, None, None), "screenshot_search": (bool, None, None),
     "files_roots": (list, None, None), "captions_translate_to": (str, None, None), "captions_source": (str, None, None),
@@ -3470,6 +3471,14 @@ def llm_once(cfg, prompt: str) -> str:
     stream_chat(cfg, [{"role": "user", "content": prompt}], out.append,
                 system="Follow the requested output format exactly. No explanations.", limit=4000)
     return "".join(out)
+
+
+def running_model(cfg):
+    """llm_once for small background jobs, or None unless the chat model is already loaded and power isn't short."""
+    import power
+    if power.mode(cfg) == "saver" or not _port_open(shieldlocal.chat_config(cfg)):
+        return None
+    return lambda prompt: llm_once(cfg, prompt)
 
 
 def stream_deep(messages: list, write, system: str | None, limit: int, effort: str = "medium"):

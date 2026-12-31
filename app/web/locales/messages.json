@@ -964,6 +964,11 @@
     "features.js"
    ]
   },
+  "Capy reads the shot on this device and puts a few words before the date in the file name.": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Capy returned an empty reply. Try again.": {
    "where": [
     "hub-routing.js"
@@ -4052,6 +4057,11 @@
   "Name pattern": {
    "where": [
     "filefix.js"
+   ]
+  },
+  "Name screenshots by what’s in them": {
+   "where": [
+    "settings.js"
    ]
   },
   "Name this filter": {

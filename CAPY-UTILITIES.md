@@ -101,7 +101,8 @@ Press **⇧⌘S** on a Mac or **Ctrl+Alt+S** on Windows. The screen under the po
 - **Esc** or a right-click cancels.
 
 Each shot is copied to the clipboard, saved as a PNG in **Pictures › Capy Screenshots**, and listed in Clipboard
-history. A preview in the corner offers **Edit**, **Copy text**, **Pin**, **Ask Capy**, **Calendar** and **Copy table**, and goes away after a few seconds. On a
+history. A few seconds later the file gets a name from what's in it, such as "Delta receipt 2026-12-31 at 14.03.22.png".
+Turn that off with **Name screenshots by what’s in them** in Settings. A preview in the corner offers **Edit**, **Copy text**, **Pin**, **Ask Capy**, **Calendar** and **Copy table**, and goes away after a few seconds. On a
 Mac it also has **Copy image**, which works with Capy Shield on too, and you can drag its picture into any app, such as
 an email or a chat.
 
