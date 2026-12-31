@@ -122,7 +122,7 @@ function mountFirstRun(home, revision, result, retry) {
     const percent = Number.isFinite(setup.percent) ? setup.percent : null;
     title.textContent = downloading ? T("Capy is getting ready") : T("Capy needs its chat model");
     // The percentage stays out of the live region, so a screen reader doesn't read every step.
-    const line = !downloading ? T("Most answers need it. It runs on this device, so your questions stay here.")
+    const line = !downloading ? T("Most answers need it, and it runs on this device. Capy also searches the web for some questions. The globe in Ask Capy turns automatic searches off.")
       : T("The chat model is downloading. You can keep working, and Capy will be ready when it’s done.");
     if (status.textContent !== line) status.textContent = line;
     bar.hidden = !downloading;

@@ -214,7 +214,7 @@ final class ModelSetup {
             • Chat: Gemma 4 \(small ? "E2B (about 3.9 GB)" : "E4B (about 5.7 GB)"), Apache-2.0
             • Search: EmbeddingGemma 300M (about 330 MB), under Google's Gemma Terms of Use (ai.google.dev/gemma/terms)
 
-            Each file is checked against a pinned SHA-256 before it's used. After that, nothing you ask leaves your Mac.
+            Each file is checked against a pinned SHA-256 before it's used. After that, Capy writes its answers on this Mac. For some questions, such as news or opening hours, it also searches the web. The globe in Ask Capy turns automatic searches off.
             """
         }
         alert.addButton(withTitle: "Accept and Download")
