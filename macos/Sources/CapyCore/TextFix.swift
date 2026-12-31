@@ -26,7 +26,9 @@ public struct TextFixAction: Equatable, Sendable {
         TextFixAction(id: "shorten", title: "Make it shorter", words: "shorten cut trim concise"),
         TextFixAction(id: "formal", title: "Make it more formal", words: "professional polite"),
         TextFixAction(id: "friendly", title: "Make it friendlier", words: "casual warm"),
-        TextFixAction(id: "reply", title: "Draft a reply", words: "answer respond"),
+        TextFixAction(id: "reply_yes", title: "Reply yes", words: "draft a answer respond accept agree"),
+        TextFixAction(id: "reply_no", title: "Reply no", words: "draft a answer respond decline"),
+        TextFixAction(id: "reply_later", title: "Reply that you’ll get back to them", words: "draft a answer respond"),
     ] + languages.map { TextFixAction(id: "translate", title: "Translate to \($0)", words: "language", language: $0) }
 
     /// The rows for what's typed: actions with every word typed at the start of one of theirs, then the typed words
@@ -48,7 +50,7 @@ public struct TextFixAction: Equatable, Sendable {
     }
 
     /// A reply goes somewhere else, so Return copies it. Everything else takes the selection's place.
-    public var replaces: Bool { id != "reply" }
+    public var replaces: Bool { !id.hasPrefix("reply_") }
 
     /// The selection on one line, to show what Capy is about to work on.
     public static func excerpt(_ text: String, limit: Int = 90) -> String {

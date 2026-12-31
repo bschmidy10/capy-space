@@ -129,7 +129,7 @@ private final class TextFixWindow: NSPanel {
 private final class TextFixPanel: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     private enum Stage { case hidden, choosing, working, result, message }
 
-    private static let visibleRows = 7
+    private static let visibleRows = 8
     private static let width: CGFloat = 520
     private static let inner: CGFloat = width - 24
 
@@ -185,6 +185,8 @@ private final class TextFixPanel: NSObject, NSWindowDelegate, NSTextFieldDelegat
         entry.font = .systemFont(ofSize: 18)
         entry.placeholderString = "What should Capy do with it?"
         entry.setAccessibilityLabel("What should Capy do with the selected text?")
+        entry.usesSingleLineMode = true  // a long instruction scrolls sideways instead of wrapping out of sight
+        entry.cell?.isScrollable = true
         entry.delegate = self
         for label in [excerpt, hint] {
             label.font = .systemFont(ofSize: CapyDesign.TextSize.caption)
@@ -336,17 +338,17 @@ private final class TextFixPanel: NSObject, NSWindowDelegate, NSTextFieldDelegat
         stage = .result
         if let view = resultScroll.documentView as? NSTextView {
             view.string = text
-            var height: CGFloat = 60
-            if let manager = view.layoutManager, let container = view.textContainer {
-                container.containerSize = NSSize(width: Self.inner, height: .greatestFiniteMagnitude)
-                manager.ensureLayout(for: container)
-                height = manager.usedRect(for: container).height + 8
-            }
+            // Measured apart from the view, which is narrower when macOS always shows scroll bars.
+            let bar = NSScroller.preferredScrollerStyle == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+            let room = NSSize(width: Self.inner - 2 * (view.textContainer?.lineFragmentPadding ?? 5) - bar, height: .greatestFiniteMagnitude)
+            let font = NSFont.systemFont(ofSize: CapyDesign.TextSize.body)
+            let height = ceil((text as NSString).boundingRect(with: room, options: [.usesLineFragmentOrigin, .usesFontLeading],
+                                                              attributes: [.font: font]).height) + 8
             resultHeight?.constant = min(max(height, 24), 260)
             view.scrollToBeginningOfDocument(nil)
         }
-        let put = NSButton(title: "Replace", target: self, action: #selector(replacePressed))
-        let copy = NSButton(title: "Copy", target: self, action: #selector(copyPressed))
+        let put = (replaces ? AccentButton.self : NSButton.self).init(title: "Replace", target: self, action: #selector(replacePressed))
+        let copy = (replaces ? NSButton.self : AccentButton.self).init(title: "Copy", target: self, action: #selector(copyPressed))
         (replaces ? put : copy).keyEquivalent = "\r"
         buttons.setViews(replaces ? [put, copy] : [copy, put], in: .leading)
         hint.stringValue = replaces ? "Return to replace your selection · ⌘C to copy · Esc to leave it as it was"
@@ -386,6 +388,7 @@ private final class TextFixPanel: NSObject, NSWindowDelegate, NSTextFieldDelegat
         default:
             break
         }
+        if stage == .working, flags.isEmpty { return true }  // a held Return would beep until the answer comes
         if stage == .result, flags == .command, event.charactersIgnoringModifiers?.lowercased() == "c" {
             copyPressed()
             return true

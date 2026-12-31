@@ -23,6 +23,7 @@ final class TextFixTests: XCTestCase {
         XCTAssertEqual(body["language"] as? String, "Spanish")
         XCTAssertEqual(body["text"] as? String, "Hi")
         XCTAssertTrue(spanish.replaces)
+        XCTAssertEqual(TextFixAction.matching("draft a reply").dropLast().map(\.id), ["reply_yes", "reply_no", "reply_later"])
         XCTAssertFalse(TextFixAction.matching("reply")[0].replaces)
     }
 

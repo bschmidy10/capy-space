@@ -53,7 +53,7 @@ text; new lines go in as Shift+Enter so chat apps don't send a half-written mess
 ## Fix selected text (Mac)
 
 Select text in any app and press **⌃⌥F**. Choose **Fix spelling and grammar**, **Make it shorter**, a tone, a language or
-**Draft a reply**, or type what you want ("turn this into bullet points"). Capy shows the new text first: **Return** puts
+**Reply yes**, **Reply no** or **Reply that you’ll get back to them**, or type what you want ("turn this into bullet points"). Capy shows the new text first: **Return** puts
 it in place of your selection, **⌘C** copies it and **Esc** leaves everything as it was. For a reply, Return copies it.
 
 The local model does the work, so the text stays on your Mac, and Capy doesn't save it. It takes up to 8,000 characters

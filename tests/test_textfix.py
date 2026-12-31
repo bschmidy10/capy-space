@@ -28,7 +28,7 @@ class TextFixTest(unittest.TestCase):
     def test_wrapping_the_model_adds_is_removed_but_the_persons_quotes_stay(self):
         self.assertEqual(textfix.tidy("hi", '<text>"Hello."</text>', "fix"), "Hello.")
         self.assertEqual(textfix.tidy('"hi"', '"Hello."', "fix"), '"Hello."')
-        self.assertEqual(textfix.tidy("Lunch?\n", "Yes, noon works.", "reply"), "Yes, noon works.")
+        self.assertEqual(textfix.tidy("Lunch?\n", "Yes, noon works.", "reply_yes"), "Yes, noon works.")
 
     def test_a_cut_off_rewrite_is_never_offered(self):
         got = textfix.run({}, {"action": "fix", "text": "a long text"}, model("a long", finish="length"))
