@@ -32,7 +32,8 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   hub, with the same list) on a search field over your recent
   clips (text, files and copied images, pins first). Type to search, ↑↓ to choose, **Return** to copy, **⌥Return**
   to copy and paste into the app you were in (needs Accessibility), **⇧** for plain text, **⌘1–⌘9** to paste one of
-  the first nine, **⌥P** to pin, **⌥S** to add a clip to the paste stack and **⌥⌫** (with the search empty) to
+  the first nine, **⌥P** to pin, **⌥S** to add a clip to the paste stack, **⌥F** to fix,
+  translate or summarize a clip (Return pastes the new text), **⌥N** to keep it as a snippet, and **⌥⌫** (with the search empty) to
   delete the clip you arrowed to, with **Undo**. **⌥⇧letter** pastes a visible pin by its assigned letter (up to 26).
   Clipboard settings let you swap Return and Option-Return, hide hover previews, add excluded pasteboard types,
   and set the active polling interval from 100 to 2,000 ms. **⌃⌥⇧V** pastes the stack's clips one by one into the app in front. Right-click a clip for the same commands. It reads the same history as
@@ -74,7 +75,7 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   needs no Accessibility or Input Monitoring permission. If another app already owns the shortcut, the menu says so.
   It means "bring Capy to me": it hides Capy only when Capy is on screen and has the keyboard, and otherwise brings
   the overlay, window or side panel forward. A shortcut or tile for another page switches to that page. A new install
-  has three global shortcuts on (⌥Space, ⌃⌥V clipboard, ⇧⌘S screenshot); Click to Do, Live Captions, Quick Ask and
+  has four global shortcuts on (⌥Space, ⌃⌥V clipboard, ⌃⌥A Quick Ask, ⇧⌘S screenshot); Click to Do, Live Captions and
   Scrolling screenshot are off until set in Settings, and an install upgraded from before keeps the ones it had.
   **Check Shortcuts…** also names clashes with macOS's own shortcuts (input sources, Spotlight) and with VoiceOver's ⌃⌥.
 - **Keyboard focus**. The full overlay waits until Capy Space is the frontmost app, its panel is the key window

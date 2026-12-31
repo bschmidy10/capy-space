@@ -813,6 +813,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             }
             panel.runTile = { [weak self] tile in self?.runHubTile(tile) }
             panel.quickAsk = { [weak self] text in self?.minibar?.show(typed: text) }
+            panel.fixClip = { [weak self] text, app in self?.textFixer?.open(clip: text, in: app) }
             panel.askShortcut = { [weak self] in self?.minibarSpec?.description }
             panel.isShowing = { [weak self] tile in tile.action == .captions && self?.captions?.isShown == true }
             panel.open = { [weak self] view in self?.overlay?.show(view: view) }

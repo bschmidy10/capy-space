@@ -127,6 +127,8 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     var runTile: ((HubTile) -> Void)?
     /// Opens Quick Ask (the mini bar) with the field's text typed in.
     var quickAsk: ((String) -> Void)?
+    /// Opens the Fix panel (TextFixer) on a clip's text, to paste into the app the popover opened over.
+    var fixClip: ((String, NSRunningApplication?) -> Void)?
     /// How Quick Ask's shortcut reads ("⌃⌥Space"), or nil when it has none.
     var askShortcut: (() -> String?)?
     /// Whether a core tile's feature is on screen right now (Live captions), so its tile shows as on.
@@ -177,6 +179,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
             self.open?(view)
         }
         clipboard.onPicked = { [weak self] choice in self?.picked(choice) }
+        clipboard.onFix = { [weak self] text in self?.fix(text) }
         clipboard.onCancel = { [weak self] in self?.close() }
         clipboard.onQueryChange = { [weak self] in self?.queryChanged() }
         historySwitch.controlSize = .small
@@ -328,6 +331,22 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         toolsHeader?.isHidden = typing
         toolsGrid.isHidden = typing
         resize()
+    }
+
+    /// Closes the popover and gives the app behind it the keyboard back first, so the new text can go there.
+    private func fix(_ text: String) {
+        let target = previousApp.flatMap { $0.isTerminated ? nil : $0 }
+        handedOff = true
+        close()
+        target?.activate(options: [])
+        Task { @MainActor [fixClip] in
+            if let target {
+                for _ in 0..<20 where NSWorkspace.shared.frontmostApplication?.processIdentifier != target.processIdentifier {
+                    try? await Task.sleep(for: .milliseconds(25))
+                }
+            }
+            fixClip?(text, target)
+        }
     }
 
     private func picked(_ choice: ClipboardMenu.Pick) {

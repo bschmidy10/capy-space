@@ -151,6 +151,36 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(self.store.triggers()["triggers"], [";ok"])  # the last good list stays
 
 
+class QuickTests(unittest.TestCase):
+    """Keeping a clip as a snippet, with a trigger Capy picks."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.box = snippets.Store(Path(tmp.name))
+
+    def test_picks_a_trigger_and_keeps_braces_literal(self):
+        saved, new = self.box.quick("  The office {main} address\r\n1 Main Street\n")
+        self.assertEqual((saved["trigger"], new), (";office", True))
+        self.assertEqual(snippets.render(saved["body"])["text"], "The office {main} address\n1 Main Street")
+        self.assertEqual(self.box.quick("The office {main} address\n1 Main Street"), (saved, False))
+        with self.assertRaises(snippets.SnippetError):
+            self.box.quick(" \n")
+
+    def test_suggestions_never_get_in_each_others_way(self):
+        def item(trigger, **group):
+            return {"trigger": trigger, "id": trigger, "enabled": True, **({"group": group} if group else {})}
+        suggest = snippets.suggest_trigger
+        self.assertEqual(suggest("ann@example.com", []), ";email")
+        self.assertEqual(suggest("https://example.com/a", []), ";link")
+        self.assertEqual(suggest("+1 (555) 010-0100", []), ";phone")
+        self.assertEqual(suggest("...", []), "")
+        self.assertEqual(suggest("home base", [item(";home")]), ";hb")
+        self.assertEqual(suggest("home", [item(";home")]), ";2home")
+        self.assertNotIn(suggest("home base", [item(";ho")]), (";home", ";homeb"))  # ;ho would fire first
+        self.assertEqual(suggest("home", [item(";homework")]), ";2home")  # ;home would fire inside ;homework
+
+
 class ExpandTests(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -257,6 +287,9 @@ class RouteTests(unittest.TestCase):
         code, saved = self.call("POST", "/api/snippets/save", {"snippet": {"trigger": ";hi", "body": "Hello"}})
         self.assertEqual(code, 200)
         self.assertIn(";hi", saved["triggers"])
+        code, quick = self.call("POST", "/api/snippets/quick", {"text": "Home address"})
+        self.assertEqual((code, quick["typed"], quick["new"]), (200, ";home", True))
+        self.assertEqual(self.call("POST", "/api/snippets/quick", {})[0], 400)
         code, bad = self.call("POST", "/api/snippets/save", {"snippet": {"trigger": "x", "body": "Hello"}})
         self.assertEqual(code, 400)
         self.assertIn("trigger", bad["error"])

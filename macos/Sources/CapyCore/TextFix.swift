@@ -29,6 +29,9 @@ public struct TextFixAction: Equatable, Sendable {
         TextFixAction(id: "reply_yes", title: "Reply yes", words: "draft a answer respond accept agree"),
         TextFixAction(id: "reply_no", title: "Reply no", words: "draft a answer respond decline"),
         TextFixAction(id: "reply_later", title: "Reply that you’ll get back to them", words: "draft a answer respond"),
+        TextFixAction(id: "summarize", title: "Summarize", words: "summary bullet key points tldr"),
+        TextFixAction(id: "explain", title: "Explain", words: "meaning what code error"),
+        TextFixAction(id: "table", title: "Make a table for a spreadsheet", words: "cells columns rows excel numbers"),
     ] + languages.map { TextFixAction(id: "translate", title: "Translate to \($0)", words: "language", language: $0) }
 
     /// The rows for what's typed: actions with every word typed at the start of one of theirs, then the typed words
@@ -49,8 +52,9 @@ public struct TextFixAction: Equatable, Sendable {
         ["action": id, "text": text, "language": language, "instruction": instruction]
     }
 
-    /// A reply goes somewhere else, so Return copies it. Everything else takes the selection's place.
-    public var replaces: Bool { !id.hasPrefix("reply_") }
+    /// A reply, a summary or an explanation goes somewhere else, so Return copies it. Everything else takes the
+    /// selection's place.
+    public var replaces: Bool { !id.hasPrefix("reply_") && !["summarize", "explain"].contains(id) }
 
     /// The selection on one line, to show what Capy is about to work on.
     public static func excerpt(_ text: String, limit: Int = 90) -> String {
