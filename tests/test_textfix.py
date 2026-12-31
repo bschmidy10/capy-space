@@ -36,6 +36,16 @@ class TextFixTest(unittest.TestCase):
         self.assertEqual(got, {"text": "Name\tPrice\nTea\t$3\nCake\t"})
         self.assertIn("table", textfix.run({}, {"action": "table", "text": "hi"}, model("No idea."))["error"])
 
+    def test_nothing_to_tabulate_is_said_instead_of_a_one_row_table(self):
+        for reply in ("No table.", "| No table |", "| Note |\n|---|"):
+            with self.subTest(reply=reply):
+                self.assertIn("table", textfix.run({}, {"action": "table", "text": "hi"}, model(reply))["error"])
+
+    def test_the_language_is_kept_with_the_wording_that_works(self):
+        for action in ("fix", "shorten", "formal", "friendly", "summarize", "explain"):
+            with self.subTest(action=action):
+                self.assertIn("Keep the language it is written in", textfix.ACTIONS[action])
+
     def test_a_cut_off_rewrite_is_never_offered(self):
         got = textfix.run({}, {"action": "fix", "text": "a long text"}, model("a long", finish="length"))
         self.assertNotIn("text", got)
