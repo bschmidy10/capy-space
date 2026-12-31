@@ -286,11 +286,11 @@ def only_days(text: str, days, today) -> str:
 
 def _with_unit(text: str) -> str:
     """Write the unit on bare degrees when the rest of the page shows which one it uses."""
-    metric = re.search(r"\bcelsius\b|°\s?C\b|\bkm/h\b", text, re.I)
-    us = re.search(r"\bfahrenheit\b|°\s?F\b|\bmph\b", text, re.I)
+    metric = re.search(r"celsius|°\s?C\b|\bkm/h\b", text, re.I)
+    us = re.search(r"fahrenheit|°\s?F\b|\bmph\b", text, re.I)
     if bool(metric) == bool(us):
         return text
-    return re.sub(r"(\d)\s?°(?!\s?[CFNSEW]\b)", r"\1°C" if metric else r"\1°F", text)
+    return re.sub(r"(\d)\s?°(?!\s?(?:[CFNSEW]\b|cels|fahr|north|south|east|west))", r"\1°C" if metric else r"\1°F", text, flags=re.I)
 
 
 def _lines_together(blocks):

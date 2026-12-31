@@ -105,6 +105,13 @@ class PublicEvidenceTests(unittest.TestCase):
                  "<td><div>+37.28</div></td><td><div>-0.71</div></td></tr></table>")
         self.assertIn("Energy | YTD: +37.28 | Daily %: -0.71", self.web.page_text("https://x.example", filler + table)["text"])
 
+    def test_bare_degrees_get_a_unit_only_when_the_page_uses_one(self):
+        unit = self.web._with_unit
+        self.assertEqual("between 5°C and 17°C, wind 13 km/h", unit("between 5° and 17°, wind 13 km/h"))
+        self.assertEqual("High 77°F, 51.5° North, 9 mph", unit("High 77°, 51.5° North, 9 mph"))
+        for text in ("Celsius4° Fahrenheit40°", "High 77°"):
+            self.assertEqual(text, unit(text))
+
     def test_a_search_that_finds_little_is_asked_again_in_fewer_words(self):
         with patch.object(self.web, "_wordings", side_effect=lambda x: x):
             for q, tries in (("when does costco open on sunday", ["costco hours"]), ("iphone 17 pro specs", ["iphone 17 pro"]),
