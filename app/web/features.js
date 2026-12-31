@@ -820,12 +820,14 @@ async function showAgent(task = "") {
 }
 
 // ---------------------------------------------------------------- onboarding tour + what's new
-const UPDATE_KEY = "release-0.1.47";
+const UPDATE_KEY = "release-0.1.48";
 const RECENT_UPDATES = [
+  [T("Web answers"), [T("Capy now searches the web with Shield on, too. It leaves private details out of the search. Turn off the globe in Ask Capy to stop automatic searches."),
+    T("Weather, stock, crypto and currency questions use web search. When Capy asks which city you mean, just reply with its name.")]],
+  [T("Search"), [T("Search by meaning now includes long snapshots, clips and files it used to miss. Capy adds your earlier snapshots and clips by itself.")]],
   [T("Ask Capy"), [T("Answers from the model on your computer start sooner. On a Mac, a small one-time download also makes them about twice as fast."),
     T("Capy uses a built-in calculator for sums and dates, so it gets more of them right.")]],
-  ["Capy Shield", [T("Capy now searches the web with Shield on, too. It leaves private details out of the search. Turn off the globe in Ask Capy to stop automatic searches."),
-    T("Ask a cloud AI with Shield on. Capy replaces the personal details it finds with labels, and shows you the exact request before you send it.")]],
+  ["Capy Shield", [T("Ask a cloud AI with Shield on. Capy replaces the personal details it finds with labels, and shows you the exact request before you send it.")]],
   [T("Screenshots and snippets"), [T("On a Mac, click a window or drag an area to capture it. Then copy the picture, or change any mark you made."),
     T("The Snippets page is simpler and suggests triggers. On a Mac, type ;; to search your snippets from any app.")]],
   [T("A smaller Capy"), [T("Plugins, Capy Send, People, promise tracking, sports scores and the cursor companion are gone."),

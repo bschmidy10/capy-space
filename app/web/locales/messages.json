@@ -6355,10 +6355,16 @@
   },
   "Search": {
    "where": [
+    "features.js",
     "index.html"
    ]
   },
   "Search again or choose All clips.": {
+   "where": [
+    "features.js"
+   ]
+  },
+  "Search by meaning now includes long snapshots, clips and files it used to miss. Capy adds your earlier snapshots and clips by itself.": {
    "where": [
     "features.js"
    ]
@@ -8102,6 +8108,11 @@
     "alerts.js"
    ]
   },
+  "Weather, stock, crypto and currency questions use web search. When Capy asks which city you mean, just reply with its name.": {
+   "where": [
+    "features.js"
+   ]
+  },
   "Web": {
    "where": [
     "hub-web.js"
@@ -8109,6 +8120,7 @@
   },
   "Web answers": {
    "where": [
+    "features.js",
     "settings.js"
    ]
   },
