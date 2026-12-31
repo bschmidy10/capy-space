@@ -557,15 +557,14 @@ function renderMorePrefs(p, shortcuts) {
     </div>
     <details class="pref-sub" id="prefs-web"><summary>${TH("Web answers")}</summary>
     <div class="prefs">
-      ${tog("web_auto", T("Go online for live questions"), T("When Shield permits, Capy sends your question or lookup terms to a web service."))}
-      ${tog("shield_web", T("Allow public searches with Shield on"), T("Capy may send public questions or terms to approved search and data providers. Leave private details out. Attachments and temporary chats stay local. The globe beside Add current window controls this permission."))}
-      <div class="pref"><div class="pref-copy"><label for="pref-web_home_city"><b>${TH("Home city")}</b></label><span class="muted" style="flex:1">${TH("For weather when you don't name a place")}</span></div>
+      ${tog("web_auto", T("Go online for live questions"), T("Capy searches the web and reads the top pages it finds. With Shield on, it leaves out private details such as phone numbers, addresses, people from your meetings and your Always hide list. Attached windows and temporary chats stay on this device. The globe in Ask Capy is the same switch."))}
+      <div class="pref"><div class="pref-copy"><label for="pref-web_home_city"><b>${TH("Home city")}</b></label><span class="muted" style="flex:1">${TH("For weather when you don't name a place. With Shield on, Capy asks for the city instead of sending this one.")}</span></div>
         <input id="pref-web_home_city" data-pk="web_home_city" class="hkrec" style="width:220px" placeholder="e.g. Chicago, IL" value="${esc(p.web_home_city || "")}"></div>
-      <div class="pref"><div class="pref-copy"><label for="pref-web_units"><b>${TH("Units")}</b></label><span class="muted" style="flex:1">${TH("Weather temperature and wind")}</span></div>
+      <div class="pref"><div class="pref-copy"><label for="pref-web_units"><b>${TH("Units")}</b></label><span class="muted" style="flex:1">${TH("Temperature and wind in weather answers and the morning briefing")}</span></div>
         <select id="pref-web_units" data-pk="web_units" class="hkrec" style="width:200px">${[["us", "°F, mph"], ["metric", "°C, km/h"]].map(([v, l]) => `<option value="${v}" ${(p.web_units || "us") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       <div class="pref" style="align-items:flex-start"><label for="pref-web_topics"><b>${TH("News topics you follow")}<br><span class="muted" style="font-weight:400">one per line, e.g. NASA, AI chips</span></b></label>
         <textarea id="pref-web_topics" data-pk="web_topics" data-list="1" rows="3" class="hkrec" style="width:340px">${lines(p.web_topics)}</textarea></div>
-      <div class="pref"><div class="pref-copy"><label for="pref-web_brave_key"><b>${TH("Brave Search API key")}</b></label><span class="muted" style="flex:1">${TH("Optional key for general web searches.")}</span></div>
+      <div class="pref"><div class="pref-copy"><label for="pref-web_brave_key"><b>${TH("Brave Search API key")}</b></label><span class="muted" style="flex:1">${TH("Optional key for general web searches. Not used while Shield is on.")}</span></div>
         <input id="pref-web_brave_key" data-pk="web_brave_key" type="password" class="hkrec" style="width:220px" autocomplete="off" value="${esc(p.web_brave_key || "")}"></div>
       <div class="pref"><div class="pref-copy"><b>${TH("Web cache")}</b><span class="muted" style="flex:1">${TH("Cached pages and places used by web answers.")}</span></div>
         <button class="btn" type="button" id="webclear">${TH("Clear web cache")}</button><span role="status" id="webclearStatus"></span></div>

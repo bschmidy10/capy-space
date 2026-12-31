@@ -230,7 +230,11 @@ def post(h, c, u, env, app):
             if link.scheme not in ("http", "https") or not link.hostname or link.username is not None or link.password is not None:
                 return h._json({"error": "Unsupported source link."}, 400)
             if shieldpolicy.enabled():
-                return h._json({"error": "Shield blocks opening this external source while protection is on."}, 403)
+                import webprivacy
+                if not webprivacy.may_open(url):
+                    return h._json({"error": "Shield didn't open this link because it isn't from a recent web search. Search again to open it."}, 403)
+                capyplatform.open_path(url)
+                return h._json({"ok": True})
             with shieldpolicy.unprotected_operation():
                 capyplatform.open_path(url)
             return h._json({"ok": True})

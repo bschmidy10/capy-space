@@ -188,15 +188,15 @@ class Grounding(unittest.TestCase):
                 with self.subTest(q=q, allow_web=allow_web):
                     self.assertEqual(mr.quick_route(q, self.turn, allow_web=allow_web), expected)
 
-    def test_historical_public_weather_abstains_before_forecast_or_recall(self):
-        with patch.object(web, "fetch", side_effect=AssertionError("historical question reached a provider")), \
+    def test_historical_public_weather_is_searched_and_never_reaches_recall(self):
+        with patch.object(web, "fetch", side_effect=web.requests.RequestException("offline")), \
              patch.object(mr, "life_sources", side_effect=AssertionError("public question reached Recall")):
             for path in ("/api/quick", "/api/webchat"):
                 q = "What was the wind speed in Seattle on Tuesday?"
                 status, raw, _ = self.http(path, {"q": q, "messages": [{"role": "user", "content": q}], "events": True})
                 self.assertEqual(status, 200)
                 rows = [json.loads(line) for line in raw.splitlines()]
-                self.assertIn("historical observations", "".join(row.get("t", "") for row in rows))
+                self.assertIn("couldn't find source evidence", "".join(row.get("t", "") for row in rows))
         with patch.object(web, "grounded_lookup", side_effect=AssertionError("private question reached web lookup")):
             for q, route, _ in self.WEATHER_ROUTES:
                 if route == "recall" and ("forecast" in q or "screen" in q):

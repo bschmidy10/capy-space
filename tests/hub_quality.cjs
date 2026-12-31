@@ -43,7 +43,7 @@ async function home(page) {
     document.querySelector(".nav").append(shield);
     dispatchEvent(new Event("capy-shield-protection"));
   });
-  await textIs(page, "#draftSourcePolicy", "Shield restricts web lookups");
+  await textIs(page, "#draftSourcePolicy", "Web searches leave out private details");
   await q.fill("Fixture draft");
   await q.dispatchEvent("keydown", {key:"Enter", isComposing:true, bubbles:true});
   assert.equal(await q.inputValue(), "Fixture draft");

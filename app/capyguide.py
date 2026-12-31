@@ -170,13 +170,11 @@ def about(question, cfg, *, temporary=False):
         if temporary:
             return "Web search is off in temporary chat. I can work with text you paste here."
         import shieldpolicy
-        if shieldpolicy.enabled():
-            if cfg.get("shield_web") is True:
-                return ("Shield is on and public search is enabled. Try “Search the web for the latest macOS release”. "
-                        "I haven't tested your connection with this answer.")
-            return "Capy Shield is on. Turn on the globe beside Add current window to allow public searches."
         if not cfg.get("web_auto", True):
             return "Automatic web answers are off. I haven't checked a live source."
+        if shieldpolicy.enabled():
+            return ("Yes. Shield is on, so I leave private details such as phone numbers, addresses and your Always hide list "
+                    "out of what I search for. I haven't tested your connection with this answer.")
         return ("I can look up public information and show sources. I haven't tested your connection "
                 "or visited a site for this answer.")
     if re.fullmatch(r"what can you do with (?:my )?(?:files|documents|pdfs)", q):

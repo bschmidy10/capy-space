@@ -3,7 +3,7 @@
 // Loaded after hub-conversation.js.
 
 // ---------------------------------------------------------------- live web answers: cards, sources
-const WEB_LABEL = { weather: T("Weather · Open-Meteo"), news: T("News · Google News"), markets: T("Markets"), web: T("Web") };
+const WEB_LABEL = { news: T("News · Google News"), web: T("Web") };
 // Keep destinations inert until a user click clears the server-side policy.
 const sourceLink = url => /^https?:\/\//i.test(url || "")
   ? `href="#" data-source-url="${esc(url)}"` : `aria-disabled="true"`;
@@ -26,10 +26,6 @@ function webCards(cards) {
       <div class="wdays">${c.days.map((d) => `<div><span>${esc(d.day)}</span><b>${d.icon}</b><span>${d.hi}° <i>${d.lo}°</i></span><span class="rain">${d.rain ?? 0}%</span></div>`).join("")}</div></div>`;
     if (c.type === "news") return `<div class="wcard"><div class="wh">📰 ${esc(c.title)}</div><div class="news">${c.items.map((n) =>
       `<a ${sourceLink(n.url)}><b>${esc(n.title)}</b><span>${esc(n.source)}${n.age ? " · " + esc(n.age) : ""}</span></a>`).join("")}</div></div>`;
-    if (c.type === "quote") return `<div class="wcard"><div class="quotes">${c.items.map((x) => `<div class="quote"><span class="qn">${esc(x.name)} <i>${esc(x.symbol)}</i></span>
-        <b>${Number(x.price).toLocaleString([], { maximumFractionDigits: x.price < 10 ? 4 : 2 })} <small>${esc(x.currency)}</small></b>
-        ${x.pct != null ? `<span class="${x.pct >= 0 ? "up" : "down"}">${x.change != null ? (x.change >= 0 ? "+" : "") + x.change + " " : ""}(${x.pct >= 0 ? "+" : ""}${x.pct}%)</span>` : ""}
-        <span class="muted">${esc(x.note || (x.time ? "as of " + x.time : ""))}</span></div>`).join("")}</div></div>`;
     return "";
   }).join("");
 }

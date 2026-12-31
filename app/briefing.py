@@ -100,7 +100,7 @@ def build(cfg: dict, ctx: dict, intro: bool = True) -> dict:
     def weather():
         if not city:
             return None
-        return w.weather(f"weather in {city}", city, cfg.get("web_units", "us"))
+        return w.weather(city, cfg.get("web_units", "us"))
 
     def headlines():
         topics = (cfg.get("web_topics") or [])[:3]
@@ -127,8 +127,8 @@ def build(cfg: dict, ctx: dict, intro: bool = True) -> dict:
             log.info("briefing %s: %s", k, e)
             res[k] = None
     wr = res.get("weather")
-    if wr and wr.get("cards"):
-        c = wr["cards"][0]
+    if wr:
+        c = wr
         cards.append(c)
         t = c["days"][0] if c.get("days") else {}
         lines.append(f"Weather in {c['place']}: {c['temp']}{c['deg']} and {c['cond'].lower()} now; today high {t.get('hi')}{c['deg']}, "
@@ -292,7 +292,7 @@ def nudge_loop(get_cfg, make_ctx, idle_seconds, stop: threading.Event):
                 city = cfg.get("web_home_city")
                 today = now.strftime("%Y-%m-%d")
                 if city and not shieldpolicy.enabled() and st.get("rain") != today and 6 <= now.hour <= 20:
-                    c = (w.weather(f"weather in {city}", city, cfg.get("web_units", "us")) or {}).get("cards", [{}])[0]
+                    c = w.weather(city, cfg.get("web_units", "us")) or {}
                     for h in (c.get("hours") or [])[:2]:  # the next ~4 hours
                         if (h.get("rain") or 0) >= 60:
                             wet = "Snow" if "❄" in (h.get("icon") or "") or "🌨" in (h.get("icon") or "") else "Rain"

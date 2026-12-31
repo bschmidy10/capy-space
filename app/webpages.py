@@ -24,8 +24,8 @@ import shieldpolicy
 
 web = moduleparts.owner(__name__)
 log = logging.getLogger("web")
-__all__ = ["EMBED", "JUNK", "PREFS", "SKIP_SITES", "_Text", "_bing_url", "_fast_search", "_needs_fresh_page", "bing",
-           "brave", "gather", "instant", "news_results", "passages", "personalize", "read", "relevant", "search_all",
+__all__ = ["EMBED", "JUNK", "PREFS", "SKIP_SITES", "_Text", "_bing_url", "_fast_search", "_needs_fresh_page", "_wordings", "bing",
+           "brave", "gather", "instant", "news_results", "page_text", "passages", "personalize", "read", "forecasts_first", "relevant", "search_all",
            "search_terms", "wiki_pages"]
 
 
@@ -154,6 +154,8 @@ class _Text(HTMLParser):
             self.skip += 1
         elif tag == "title":
             self.in_title = True
+        elif tag in ("td", "th"):  # a table row stays together: "Regular | $2.95", "Sunday | 10 AM - 6 PM"
+            self.cur.append(" | " if self.cur else "")
         elif tag in self.BLOCK:
             self._flush()
         if tag in ("h1", "h2", "h3"):
@@ -164,7 +166,7 @@ class _Text(HTMLParser):
             self.skip = max(0, self.skip - 1)
         elif tag == "title":
             self.in_title = False
-        elif tag in self.BLOCK:
+        elif tag in self.BLOCK and tag not in ("td", "th"):
             self._flush()
 
     def handle_data(self, data):
@@ -203,8 +205,15 @@ def read(url: str, timeout: float = 3.0, *, fresh=False) -> dict | None:
         return None
     raw = r.raw.read(1_500_000, decode_content=True)
     r.close()
-    text = raw.decode(r.encoding or "utf-8", "ignore")
-    if "text/plain" in ctype:
+    page = web.page_text(url, raw.decode(r.encoding or "utf-8", "ignore"), "text/plain" in ctype)
+    if page:
+        web.STORE.add_page(url, page["title"], page["text"])
+    return page
+
+
+def page_text(url: str, text: str, plain: bool = False) -> dict | None:
+    """The readable part of a page: paragraphs, headings and short lines with a number (prices, hours, scores)."""
+    if plain:
         title, blocks = url, text.splitlines()
     else:
         p = web._Text()
@@ -214,15 +223,14 @@ def read(url: str, timeout: float = 3.0, *, fresh=False) -> dict | None:
         except Exception:
             pass
         title, blocks = p.title.strip() or url, p.blocks
-    keep = [b for b in blocks if (len(b) > 60 or b.startswith("## ")) and not (len(b) < 200 and JUNK.search(b))]
+    keep = [b for b in blocks if (len(b) > 60 or b.startswith("## ") or (len(b) > 5 and re.search(r"\d", b))) and not (len(b) < 200 and JUNK.search(b))]
     body = "\n".join(dict.fromkeys(keep))[:60000]
     if len(body) < 200:
         return None
-    web.STORE.add_page(url, title[:200], body)
     return {"url": url, "title": title[:200], "text": body}
 
 
-SKIP_SITES = re.compile(r"(youtube\.com|youtu\.be|tiktok\.com|facebook\.com|instagram\.com|twitter\.com|x\.com|pinterest\.|"
+SKIP_SITES = re.compile(r"(weather\.com|accuweather\.com|youtube\.com|youtu\.be|tiktok\.com|facebook\.com|instagram\.com|twitter\.com|x\.com|pinterest\.|"
                         r"linkedin\.com|reddit\.com|quora\.com|\.pdf($|\?))")
 
 
@@ -356,13 +364,33 @@ def _fast_search(q: str, brave_key: str, n_pages: int, t0: float) -> tuple[list[
     return res, reads
 
 
-def gather(q: str, deep: bool = False, queries: list[str] | None = None, brave_key: str = "") -> dict:
-    """Search, read the best pages in parallel within a time budget, keep the matching passages."""
+def _wordings(more) -> list[dict]:
+    """Bing results for other wordings of the same question."""
+    out = []
+    for x, job in [(x, web.POOL.submit(web.bing, x)) for x in more]:
+        try:
+            out += [r for r in job.result(timeout=3) if web.relevant(r, x)]
+        except Exception as e:
+            log.info("engine bing: %s", type(e).__name__)
+    return out
+
+
+def forecasts_first(results: list[dict]) -> list[dict]:
+    """Weather results, one per address: forecast pages, then headlines and the rest, then sites that can't be read here."""
+    def rank(r):
+        return (2 if SKIP_SITES.search(r["url"]) else
+                0 if not r.get("_noread") and re.search(r"weather|forecast", r["title"] + r["url"], re.I) and "wikipedia" not in r["url"] else 1)
+    return sorted({r["url"]: r for r in results}.values(), key=rank)
+
+
+def gather(q: str, deep: bool = False, queries: list[str] | None = None, brave_key: str = "", more=(), look_for: str = "") -> dict:
+    """Search, read the best pages in parallel within a time budget, keep the matching passages. `more` is other wordings
+    of the search, and `look_for` words that mark the right passage."""
     t0 = time.perf_counter()
     q = web.search_terms(q)
     queries = [web.search_terms(x) for x in queries] if queries else [q]
     budget = 7.0 if deep else 1.9
-    n_pages = 8 if deep else 3
+    n_pages = 8 if deep else 5
     results, seen, futs = [], set(), {}
     if not deep and len(queries) == 1:
         results, futs = web._fast_search(q, brave_key, n_pages, t0)
@@ -376,6 +404,10 @@ def gather(q: str, deep: bool = False, queries: list[str] | None = None, brave_k
                         results.append(r)
             except Exception as e:
                 log.warning("search: %s", type(e).__name__)
+    if more:
+        results = forecasts_first(results + _wordings(more))
+        seen = {r["url"] for r in results}
+        budget += time.perf_counter() - t0
     local = [] if web._needs_fresh_page(q) else web.STORE.find_pages(q, 6 * 3600, 2)
     for p in local:
         if p["url"] not in seen:
@@ -405,7 +437,7 @@ def gather(q: str, deep: bool = False, queries: list[str] | None = None, brave_k
             break
     sources = results[: (12 if deep else 6)]
     pages = [r["_page"] for r in sources if r.get("_page")]
-    picks = web.passages(q, pages, k=14 if deep else 5, per_page=3 if deep else 2,
+    picks = web.passages(f"{q} {look_for}".strip(), pages, k=14 if deep else 5, per_page=3 if deep else 2,
                      rerank=deep)
     by_page: dict[int, list[str]] = {}
     for i, c in picks:

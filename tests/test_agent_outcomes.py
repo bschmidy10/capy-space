@@ -46,6 +46,15 @@ class AgentOutcomes(unittest.TestCase):
         self.dispatches = []
         self.waits = []
 
+    def test_shield_allows_web_lookups_but_not_other_outbound_actions(self):
+        agent.shieldpolicy.set_enabled(True)
+        run = object.__new__(agent.AgentRun)
+        self.assertIsNone(run._blocked("web_search", {"q": "store hours"}))
+        self.assertIsNone(run._blocked("read_page", {"url": "https://example.org/"}))
+        self.assertTrue(run._blocked("read_page", {"url": "https://192.168.1.1/"}))
+        for tool, args in (("open_url", {"url": "https://example.org/"}), ("open_app", {"name": "Notes"}), ("press_keys", {"keys": "enter"})):
+            self.assertIn("Shield", run._blocked(tool, args), tool)
+
     def episode(self, task, replies, decide=None, dispatch=None, **ctx):
         script = iter(replies)
         def think(_system, _history):

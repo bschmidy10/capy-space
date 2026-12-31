@@ -29,7 +29,6 @@ function transport({today, windowSource}) {
       const body = JSON.parse(init.body);
       fixture.writes.push([p, body.action || null]);
       if (p === "/api/prefs/all") {
-        if (fixture.locked && body.shield_web) return locked();
         (fixture.webChanges ??= []).push(body);
         return Response.json(body);
       }
@@ -148,21 +147,18 @@ const cases = {
     const globe = page.locator("#hubPublicWeb"), q = page.locator("#hubq");
     await q.fill("Unsent draft");
     await page.waitForFunction(() => document.querySelector("#hubPublicWeb")?.disabled === false);
-    assert.equal(await globe.getAttribute("aria-pressed"), "false");
+    assert.equal(await globe.getAttribute("aria-pressed"), "true");  // on with Shield on, with nothing to approve
+    assert.match(await globe.getAttribute("title"), /removes private details/);
     const [g, screen] = await Promise.all([globe.boundingBox(), page.locator("#hubscr").boundingBox()]);
     assert.ok(g.x + g.width <= screen.x && Math.abs(g.y - screen.y) < 4);
     await globe.click();
-    await page.locator("#webCancel").click();
-    assert.equal(await page.evaluate(() => fixture.webChanges), undefined);
-    await globe.click();
-    await page.locator("#webAllow").click();
-    await page.locator('#hubPublicWeb[aria-pressed="true"]').waitFor();
+    await page.locator('#hubPublicWeb[aria-pressed="false"]').waitFor();
     assert.equal(await q.inputValue(), "Unsent draft");
     assert.equal(await page.evaluate(() => document.activeElement.id), "hubq");
-    assert.equal(await page.locator("#shieldIndicator").getAttribute("data-state"), "on");
     await globe.click();
-    await page.locator('#hubPublicWeb[aria-pressed="false"]').waitFor();
-    assert.deepEqual(await page.evaluate(() => fixture.webChanges), [{shield_web:true},{shield_web:false}]);
+    await page.locator('#hubPublicWeb[aria-pressed="true"]').waitFor();
+    assert.equal(await page.locator("#shieldIndicator").getAttribute("data-state"), "on");
+    assert.deepEqual(await page.evaluate(() => fixture.webChanges), [{web_auto:false},{web_auto:true}]);
     assert.equal(await q.inputValue(), "Unsent draft");
     assert.deepEqual(errors, []);
     await page.context().close();

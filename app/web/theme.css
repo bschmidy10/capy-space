@@ -584,8 +584,6 @@ body.overlay.mac-side-panel :is(#appNav, .content > header) {
 #hubPublicWeb[aria-pressed="true"]::after {
   content: ""; position: absolute; right: 6px; top: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--capy-accent-ink);
 }
-#webConsent { max-width: min(26rem, 90vw); }
-#webConsent .row { justify-content: flex-end; }
 @media (max-width: 420px) {
   #compactMode [data-mode-label] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .home-hub .askbar .row .btn.ib { min-width: 32px; width: 32px; }

@@ -1,4 +1,5 @@
-"""Weather for websearch: Open-Meteo forecasts and observations (no key).
+"""Weather for websearch: which place a weather question is about, and the morning briefing's forecast (Open-Meteo, no
+key). Weather questions themselves are answered from an ordinary web search.
 
 This file is part of the websearch module (see moduleparts). Names shared with websearch are read through ``web``,
 the websearch module that loaded this file, so a patch or assignment on websearch reaches every caller, as when this
@@ -13,27 +14,11 @@ from datetime import datetime, timedelta, timezone
 import moduleparts
 
 web = moduleparts.owner(__name__)
-__all__ = ["WEATHER_INTENTS", "WEATHER_RE", "WMO", "_MONTH_DAY", "_US_REGIONS", "geocode", "weather", "weather_intent",
-           "place_reply", "weather_place"]
+__all__ = ["WEATHER_RE", "WMO", "_MONTH_DAY", "_US_REGIONS", "geocode", "place_reply", "weather",
+           "weather_place"]
 
 
-# --------------------------------------------------------------------------- weather (Open-Meteo, no key)
-
-WEATHER_INTENTS = [
-    {"name": "advice", "mode": "llm", "pattern": r"\b(should|need|wear|umbrella|jacket|coat|good (day|time)|can i|ok to|safe|walk|run|bike|golf|beach|plan)\b"},
-    {"name": "tomorrow", "mode": "template", "pattern": r"\btomorrow\b"},
-    {"name": "weekend", "mode": "template", "pattern": r"\b(weekend|saturday|sunday)\b"},
-    {"name": "week", "mode": "template", "pattern": r"\b(week|next few days|forecast)\b"},
-]
-
-
-def weather_intent(q: str) -> dict:
-    s = q.lower()
-    for it in WEATHER_INTENTS:
-        if re.search(it["pattern"], s):
-            return it
-    return {"name": "now", "mode": "template"}
-
+# --------------------------------------------------------------------------- weather
 
 WMO = {0: ("Clear", "☀️"), 1: ("Mostly clear", "🌤️"), 2: ("Partly cloudy", "⛅"), 3: ("Cloudy", "☁️"), 45: ("Fog", "🌫️"),
        48: ("Freezing fog", "🌫️"), 51: ("Light drizzle", "🌦️"), 53: ("Drizzle", "🌦️"), 55: ("Heavy drizzle", "🌧️"),
@@ -157,74 +142,30 @@ def weather_place(q: str) -> str | None:
     return None
 
 
-def weather(q: str, home: str = "", units: str = "us") -> dict | None:
-    # This provider supplies a current observation and forecasts, not historical observations.
-    if web.historical_weather_route(q) == "weather":
-        return {"need": "The weather feed doesn't provide historical observations for that question.",
-                "reason": "absent_evidence"}
-    name = web.weather_place(q) or home
-    if not name and web.publicweb.active():
-        return {"need": "Which city should I check? You can reply with just its name. Shield keeps your saved city private.", "ask": "place"}
-    if not name:
-        return {"cards": [], "text": "", "need": "Which city? (Tip: set your home city in Preferences → Web answers.)", "ask": "place"}
-    place = web.geocode(name)
+def weather(city: str, units: str = "us") -> dict | None:
+    """The forecast card for the morning briefing and the rain reminder, or None without a current observation."""
+    place = web.geocode(city)
     if not place:
-        return {"cards": [], "text": "", "need": f"I couldn't find a place called {name}. Which city should I check?", "ask": "place"}
+        return None
     f = units != "metric"
     j = web.fetch("https://api.open-meteo.com/v1/forecast",
               {"latitude": place["lat"], "longitude": place["lon"], "timezone": "auto", "forecast_days": 6,
-               "current": "temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m,is_day,precipitation",
+               "current": "temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m",
                "hourly": "temperature_2m,precipitation_probability,weather_code",
-               "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset,uv_index_max",
+               "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max",
                "temperature_unit": "fahrenheit" if f else "celsius", "wind_speed_unit": "mph" if f else "kmh", "forecast_hours": 12},
               ttl=600, timeout=4)
-    cur, d, hr = j.get("current") or {}, j.get("daily") or {}, j.get("hourly", {})
+    cur, d, hr = j.get("current") or {}, j.get("daily") or {}, j.get("hourly") or {}
     try:
         observed = datetime.fromisoformat(cur["time"])
         offset = j.get("utc_offset_seconds")
         if observed.tzinfo is None and offset is not None:
             observed = observed.replace(tzinfo=timezone(timedelta(seconds=int(offset))))
-        if observed.tzinfo is None:
-            return {"need": "The weather source didn't identify the observation time zone.", "reason": "absent_evidence"}
-        age = (datetime.now(timezone.utc) - observed).total_seconds()
-        stale = not -1800 <= age <= 7200
-        if stale or not d.get("time") or d["time"][0] != observed.date().isoformat():
-            return {"need": "The weather observation is out of date. I can't confirm the current forecast.", "reason": "stale_evidence"}
-    except (KeyError, TypeError, ValueError, OverflowError):
-        return {"need": "No current weather observation is available.", "reason": "absent_evidence"}
-    ql = q.lower()
-    if re.search(r"\b(?:record(?:[- ]breaking)? (?:high|low|temperature|rainfall|snowfall)|(?:hottest|coldest|wettest) (?:ever|on record))\b", ql):
-        return {"need": "The forecast feed doesn't provide historical weather records.", "reason": "absent_evidence"}
-    # Resolve the requested day against the provider's local observation date.
-    day0 = observed.date()
-    weekday_names = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-    weekday = re.search(r"\b(" + "|".join(weekday_names) + r")\b", ql)
-    iso = re.search(r"\b\d{4}-\d{2}-\d{2}\b", ql)
-    unavailable = {"need": "I don't have weather observations or a forecast for the requested date.",
-                   "reason": "absent_evidence"}
-    if re.search(r"\b(yesterday|last (?:night|week|month|year)|(?:last|previous) (?:mon|tues|wednes|thurs|fri|satur|sun)day|next (?:week|month|year))\b", ql):
-        return unavailable
-    named = _MONTH_DAY.search(ql)
-    if iso or named:
-        try:
-            if iso:
-                target = datetime.strptime(iso[0], "%Y-%m-%d").date()
-            else:
-                months = "jan feb mar apr may jun jul aug sep oct nov dec".split()
-                target = day0.replace(year=int(named[3] or day0.year), month=months.index(named[1][:3]) + 1,
-                                      day=int(named[2]))
-        except ValueError:
-            return unavailable
-    elif weekday:
-        ahead = (weekday_names.index(weekday[0]) - day0.weekday()) % 7
-        if ahead == 0 and "next " + weekday[0] in ql:
-            ahead = 7
-        target = day0 + timedelta(days=ahead)
-    else:
-        target = day0 + timedelta(days=2 if "day after tomorrow" in ql else int("tomorrow" in ql))
-    if target.isoformat() not in d["time"]:
-        return unavailable
-    ask_i = d["time"].index(target.isoformat())
+        if (observed.tzinfo is None or not -1800 <= (datetime.now(timezone.utc) - observed).total_seconds() <= 7200
+                or d["time"][0] != observed.date().isoformat()):
+            return None
+    except (KeyError, IndexError, TypeError, ValueError, OverflowError):
+        return None
     deg, wind = ("°F", "mph") if f else ("°C", "km/h")
     cond, icon = WMO.get(cur["weather_code"], ("", "🌡️"))
     days = [{"day": datetime.fromisoformat(t).strftime("%a"), "hi": round(hi), "lo": round(lo), "rain": p,
@@ -235,61 +176,6 @@ def weather(q: str, home: str = "", units: str = "us") -> dict | None:
              for t, v, p, c in list(zip(hr.get("time", []), hr.get("temperature_2m", []), hr.get("precipitation_probability", []),
                                         hr.get("weather_code", [])))[:12:2]]
     where = ", ".join(x for x in (place["name"], place["region"] if place["country"] == "US" else place["country"]) if x)
-    card = {"type": "weather", "place": where, "temp": round(cur["temperature_2m"]), "feels": round(cur["apparent_temperature"]),
+    return {"type": "weather", "place": where, "temp": round(cur["temperature_2m"]), "feels": round(cur["apparent_temperature"]),
             "cond": cond, "icon": icon, "wind": round(cur["wind_speed_10m"]), "humidity": cur["relative_humidity_2m"], "deg": deg,
-            "windu": wind, "days": days, "hours": hours, "uv": d.get("uv_index_max", [None])[0]}
-    facts = {"place": place["name"], "temp": card["temp"], "feels": card["feels"], "cond": cond.lower(), "deg": deg,
-             "wind": card["wind"], "wind_unit": wind, "humidity": card["humidity"]}
-    for nm, d0 in (("today", days[0] if days else None), ("tomorrow", days[1] if len(days) > 1 else None),
-                   ("sat", next((x for x in days if x["day"] == "Sat"), None)), ("sun", next((x for x in days if x["day"] == "Sun"), None))):
-        if d0:
-            facts.update({f"{nm}.hi": d0["hi"], f"{nm}.lo": d0["lo"], f"{nm}.rain": d0["rain"], f"{nm}.cond": d0["cond"].lower(),
-                          f"{nm}.wet": "precipitation"})
-    facts["week.summary"] = "; ".join(f"{x['day']} {x['cond'].lower()} {x['hi']}/{x['lo']}{deg}" + (
-        f" ({x['rain']}% chance)" if (x['rain'] or 0) >= 30 else "") for x in days[:6])
-    intent = web.weather_intent(q)
-    answer = ""
-    # which day is the question about? (Gemma otherwise tends to answer for today)
-    names = {"mon": "monday", "tue": "tuesday", "wed": "wednesday", "thu": "thursday", "fri": "friday", "sat": "saturday", "sun": "sunday"}
-    if ask_i >= len(days):
-        return unavailable
-    ask_day = days[ask_i]
-    ask_label = ("today" if ask_i == 0 else "tomorrow" if ask_i == 1 else "on " + names.get(ask_day["day"].lower()[:3], ask_day["day"]).title()) if ask_day else ""
-    if ask_day and re.search(r"\b(umbrella|rain ?(coat|jacket|boots|gear)|will it (rain|snow)|is it going to (rain|snow))\b", ql):
-        if ask_day["rain"] is None:
-            return {"need": "No precipitation probability is available for that day.", "reason": "absent_evidence"}
-        p = ask_day["rain"]
-        verdict = "Yes" if p >= 60 else "Maybe" if p >= 30 else "Probably not"
-        full = names.get(ask_day["day"].lower()[:3], ask_day["day"]).title()
-        when = {0: f"Today ({full})", 1: f"Tomorrow ({full})"}.get(ask_i, full)
-        requested = re.search(r"\b(?:will it|is it going to) (rain|snow)\b", ql)
-        answer = (f"{when} in {place['name']}: {ask_day['cond'].lower()}, {p}% chance of precipitation "
-                  f"(high {ask_day['hi']}{deg}, low {ask_day['lo']}{deg}).")
-        if requested:
-            answer += f" The feed doesn't give a separate probability for {requested[1]}."
-        else:
-            answer = f"{verdict}. " + answer
-    if not answer and (weekday or iso or named or "day after tomorrow" in ql) and intent.get("mode") != "llm":
-        answer = (f"{target:%A, %Y-%m-%d} in {place['name']}: {ask_day['cond'].lower()}, "
-                  f"high {ask_day['hi']}{deg}, low {ask_day['lo']}{deg}.")
-    if not answer and intent.get("mode") != "llm":
-        if intent["name"] == "tomorrow" and len(days) > 1:
-            t = days[1]
-            answer = f"Tomorrow in {place['name']}: {t['cond'].lower()}, high {t['hi']}{deg}, low {t['lo']}{deg}, {t['rain']}% chance of {facts['tomorrow.wet']}."
-        elif intent["name"] == "weekend" and ("sat.hi" in facts or "sun.hi" in facts):
-            answer = f"This weekend in {place['name']}: " + "; ".join(
-                f"{nm} {facts[k + '.cond']}, high {facts[k + '.hi']}{deg}, low {facts[k + '.lo']}{deg}, {facts[k + '.rain']}% chance of {facts[k + '.wet']}"
-                for nm, k in (("Saturday", "sat"), ("Sunday", "sun")) if k + ".hi" in facts) + "."
-        elif intent["name"] == "week":
-            answer = f"{place['name']} this week: {facts['week.summary']}."
-        elif not answer and intent["name"] == "now":
-            t = days[0]
-            answer = (f"It's {card['temp']}{deg} and {cond.lower()} in {place['name']} (feels like {card['feels']}{deg}). "
-                      f"Today: high {t['hi']}{deg}, low {t['lo']}{deg}, {t['rain']}% chance of precipitation.")
-    text = (f"Weather for {where} (Open-Meteo observation, local time {observed:%Y-%m-%d %H:%M}): {cond}, {card['temp']}{deg} "
-            f"(feels {card['feels']}{deg}), wind {card['wind']} {wind}, humidity {card['humidity']}%.\nNext hours: " +
-            ", ".join(f"{h['h']} {h['t']}{deg} {h['rain']}% precipitation" for h in hours) + "\nDays: " +
-            "; ".join(f"{x['day']}: {x['cond']}, {x['hi']}/{x['lo']}{deg}, {x['rain']}% chance of precipitation" for x in days))
-    if ask_day and ask_i:
-        text += f"\nThe question is about {ask_label} ({ask_day['day']}), not today: answer for {ask_day['day']}."
-    return {"cards": [card], "text": text, "answer": answer, "facts": facts, "intent": intent["name"]}
+            "windu": wind, "days": days, "hours": hours, "uv": (d.get("uv_index_max") or [None])[0]}
