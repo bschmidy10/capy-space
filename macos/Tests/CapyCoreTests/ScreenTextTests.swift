@@ -12,6 +12,27 @@ final class ScreenTextTests: XCTestCase {
         return ScreenLine(text: text, words: words)
     }
 
+    func testTableFromCellsAndFromWholeRows() {
+        let lines = [
+            line("Price list for this week", x: 0, y: 0),
+            line("Item", x: 0, y: 40), line("Price", x: 200, y: 42),
+            line("Green tea", x: 0, y: 80), line("$3", x: 230, y: 80),
+            ScreenLine(text: "Cake $4", words: [  // read as one line, with a wide gap
+                ScreenWord(text: "Cake", box: CGRect(x: 0, y: 120, width: 40, height: 20)),
+                ScreenWord(text: "$4", box: CGRect(x: 230, y: 120, width: 20, height: 20)),
+            ]),
+            line("(sliced)", x: 0, y: 150),
+            line("Total", x: 0, y: 190), line("$7", x: 230, y: 190),
+        ]
+        XCTAssertEqual(ScreenText.table(lines), [["Item", "Price"], ["Green tea", "$3"], ["Cake", "$4"], ["(sliced)", ""], ["Total", "$7"]])
+    }
+
+    func testOrdinaryTextIsNotATable() {
+        XCTAssertNil(ScreenText.table([]))
+        XCTAssertNil(ScreenText.table([line("Dear all", x: 0, y: 0), line("thanks for coming", x: 0, y: 30)]))
+        XCTAssertNil(ScreenText.table([line("Left", x: 0, y: 0), line("Right", x: 300, y: 0), line("one line under", x: 0, y: 30)]))
+    }
+
     func testParagraphLinesMergeAndColumnsStayApart() {
         let lines = [
             line("second line here", x: 100, y: 125),

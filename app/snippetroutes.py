@@ -3,6 +3,7 @@
 GET  /api/snippets              the list, for the editor
 GET  /api/snippets/triggers     enabled triggers and a version, for a watcher (never the bodies)
 POST /api/snippets/save         {"snippet": {...}} add or change one
+POST /api/snippets/quick        {"text"} keep some text as a snippet; Capy picks the trigger
 POST /api/snippets/delete       {"id"}
 POST /api/snippets/enabled      {"enabled": bool} the tool's switch
 POST /api/snippets/preview      {"body", "values"?} render without typing (no clipboard, no model)
@@ -84,6 +85,12 @@ def handle(h, method, u, env, app):
                 return h._json({"error": "Check the folder, library passphrase and file permissions."}, 400)
         if u.path == "/api/snippets/save":
             return h._json({"snippet": box.save(body.get("snippet")), **box.triggers(env.cfg)})
+        if u.path == "/api/snippets/quick":
+            if not isinstance(body.get("text"), str):
+                raise ValueError("There’s no text to save.")
+            snippet, new = box.quick(body["text"])
+            typed = snippets.typed_keys(snippet)[0]
+            return h._json({"id": snippet["id"], "typed": typed, "new": new, "on": box.triggers(env.cfg)["enabled"]})
         if u.path == "/api/snippets/delete":
             box.delete(str(body["id"]))
             return h._json({"ok": True, **box.triggers(env.cfg)})

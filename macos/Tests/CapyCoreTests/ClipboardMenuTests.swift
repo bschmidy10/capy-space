@@ -2,6 +2,25 @@ import XCTest
 @testable import CapyCore
 
 final class ClipboardMenuTests: XCTestCase {
+    func testSnippetSuggestion() {
+        let offer = ClipboardMenu.Suggestion(json: ["id": 4, "text": "1 Main Street\nSpringfield", "copies": 3])
+        XCTAssertEqual(offer?.question, "You’ve copied “1 Main Street” 3 times. Keep it as a snippet?")
+        XCTAssertNil(ClipboardMenu.Suggestion(json: nil))
+        XCTAssertNil(ClipboardMenu.Suggestion(json: ["id": 0, "text": "x", "copies": 3]))
+    }
+
+    func testWordsToWorkWithAndTheSnippetNote() {
+        let now = Date()
+        XCTAssertEqual(ClipboardEntry(id: 1, date: now, text: "Hi").words, "Hi")
+        XCTAssertEqual(ClipboardEntry(id: 1, date: now, text: "Image · 8 × 8", kind: .image, imageText: "Total").words, "Total")
+        XCTAssertNil(ClipboardEntry(id: 1, date: now, text: "Image · 8 × 8", kind: .image).words)
+        XCTAssertNil(ClipboardEntry(id: 1, date: now, text: "/tmp/a", kind: .files).words)
+        XCTAssertEqual(ClipboardMenu.snippetNote(from: ["typed": ";home", "new": true, "on": true]),
+                       "Saved as a snippet. Type ;home in any app to insert it.")
+        XCTAssertTrue(ClipboardMenu.snippetNote(from: ["typed": ";home", "new": false, "on": false]).contains("Turn on Snippets"))
+        XCTAssertEqual(ClipboardMenu.snippetNote(from: ["error": "No."]), "No.")
+    }
+
     func testParsesManagerReplyAndSkipsBadRows() throws {
         let reply: [String: Any] = [
             "items": [

@@ -53,6 +53,12 @@ public struct ClipboardEntry: Equatable, Sendable {
         }
     }
 
+    /// The clip's own words, for Fix and snippets: an image's are the ones read from it. Nil for files, or no words.
+    public var words: String? {
+        let own = kind == .files ? "" : kind == .image ? imageText : text
+        return own.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : own
+    }
+
     /// VoiceOver: what the row is and where it came from, without repeating a long clip.
     public func accessibilityLabel(now: Date = Date()) -> String {
         var parts = [pinned ? "Pinned" : nil, kind == .image ? nil : kindName, title].compactMap { $0 }
@@ -211,6 +217,35 @@ public enum ClipboardMenu {
 
     /// ⌘1–⌘9 paste straight into the app you were in, as in Maccy; ⇧ drops formatting.
     public static func numberPick(shift: Bool) -> Pick { Pick(paste: true, plain: shift) }
+
+    /// Text copied again and again that isn't a snippet yet (app/clipsuggest.py).
+    public struct Suggestion: Equatable, Sendable {
+        public let id: Int64
+        public let text: String
+        public let copies: Int
+
+        public init?(json: Any?) {
+            guard let json = json as? [String: Any], let id = ClipboardMenu.integer(json["id"]), id > 0,
+                  let text = json["text"] as? String, !text.isEmpty, let copies = ClipboardMenu.integer(json["copies"]) else { return nil }
+            self.id = id
+            self.text = text
+            self.copies = Int(copies)
+        }
+
+        public var question: String { "You’ve copied “\(ClipboardMenu.preview(text, limit: 40))” \(copies) times. Keep it as a snippet?" }
+    }
+
+    public static func declineSnippetPath(_ id: Int64) -> String { "/api/clips/\(id)/no-snippet" }
+
+    /// What to say after "Make a Snippet" (a /api/snippets/quick reply).
+    public static func snippetNote(from reply: [String: Any]?) -> String {
+        guard let typed = reply?["typed"] as? String, !typed.isEmpty else {
+            return reply?["error"] as? String ?? "Capy Space couldn’t save that snippet. Try again."
+        }
+        let saved = reply?["new"] as? Bool == false ? "Already a snippet." : "Saved as a snippet."
+        return saved + (reply?["on"] as? Bool == false ? " Turn on Snippets in Settings › Toolbox to use it."
+            : " Type \(typed) in any app to insert it.")
+    }
 
     // MARK: Paste stack
 

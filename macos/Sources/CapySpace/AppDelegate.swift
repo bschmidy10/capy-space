@@ -171,6 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         self.clickToDo = clickToDo
         let screenshots = ScreenshotTool(client: client)
+        screenshots.onAsk = { [weak clickToDo] image, calendar in clickToDo?.open(shot: image, calendar: calendar) }
         screenshots.onNeedsPermission = { [weak self] in self?.clickToDoNeedsPermission(feature: "Screenshots") }
         screenshots.log = { [weak self] in self?.overlay?.log($0) }
         self.screenshots = screenshots
@@ -302,6 +303,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         snippets.log = { [weak overlay] message in overlay?.log(message) }
         snippets.start()
         self.snippets = snippets
+        minibar.insertSnippet = { [weak snippets] trigger in snippets?.insert(trigger) }
         overlay.log("Hold Command to talk: \(voiceModeEnabled ? commandStatus.rawValue : CommandTapState.off.rawValue)")
 
         clickToDo.log = { [weak overlay] message in overlay?.log(message) }
@@ -812,6 +814,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             }
             panel.runTile = { [weak self] tile in self?.runHubTile(tile) }
             panel.quickAsk = { [weak self] text in self?.minibar?.show(typed: text) }
+            panel.fixClip = { [weak self] text, app in self?.textFixer?.open(clip: text, in: app) }
             panel.askShortcut = { [weak self] in self?.minibarSpec?.description }
             panel.isShowing = { [weak self] tile in tile.action == .captions && self?.captions?.isShown == true }
             panel.open = { [weak self] view in self?.overlay?.show(view: view) }

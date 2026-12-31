@@ -1,5 +1,5 @@
 """The launcher behind the mini bar: type to open apps and files, do math, convert units and currencies, reach the
-clipboard and every toolbox command, and fall through to Ask Capy for anything else.
+clipboard, your snippets, the words in your screenshots and every toolbox command, and fall through to Ask Capy for anything else.
 
 Both mini bars ask GET /api/launcher?q=... as you type (app/minibar.py on Windows, MiniBarPanel.swift on the Mac) and
 run the chosen item themselves, because opening an app or pasting has to happen in the user's session:
@@ -8,12 +8,13 @@ run the chosen item themselves, because opening an app or pasting has to happen 
                 "action": {"type": "open", "path": "/Applications/Safari.app"}}, ...],
      "pending": false}
 
-Action types the clients know: open (path), copy (text), clip (id: paste a clipboard history item), hub (view, or q to
+Action types the clients know: open (path), copy (text), clip (id: paste a clipboard history item), snippet (trigger: put
+that snippet in the app you were in), hub (view, or q to
 ask in the full window), tool (tool + command: a toolbox command, run through POST /api/toolbox/<tool>/open) and ask
 (q: stream the answer in the bar, as before). The last item is always "Ask Capy", so Enter never does nothing.
 
 Typing a keyword first narrows the list: "clip invoice" searches the clipboard, "file budget" or "f budget" searches
-files, "snip", "win" and any other toolbox tool id search that tool's commands, and "?" or "ask" goes straight to Capy.
+files, "snip sig" searches snippets, "shot invoice" searches screenshots, "win" and any other toolbox tool id search that tool's commands, and "?" or "ask" goes straight to Capy.
 
 Tools add their own commands through the Toolbox registry: each tool's file in app/toolbox_tools/ lists
 toolbox.Command(id, title, keywords, action) entries, and the launcher shows those of every tool that is switched on.
@@ -476,7 +477,7 @@ def toolbox_commands(cfg: dict) -> list[tuple[str, str, Any]]:
 # -------------------------------------------------------------------------------------------------------- search
 SCOPES = {"clip": "clipboard", "clipboard": "clipboard", "c": "clipboard", "file": "files", "files": "files",
           "f": "files", "app": "apps", "apps": "apps", "open": "apps", "?": "ask", "ask": "ask", "calc": "calc",
-          "=": "calc"}
+          "=": "calc", "shot": "shots", "shots": "shots", "screenshot": "shots", "screenshots": "shots"}
 
 
 @dataclass
@@ -488,6 +489,8 @@ class Sources:
     usage: Usage | None = None
     clips: Callable[[str, int], list] | None = None  # -> [{"id", "text", "kind", "app"}], None when locked
     files: Callable[[str, int], list] | None = None  # -> [{"name", "path", "kind"}], None when locked
+    snippets: Callable[[], list] | None = None       # -> [{"id", "trigger", "name", "body", "typed", "uses"}], or None when locked
+    shots: Callable[[str, int], list] | None = None  # -> [{"id", "name", "snippet", "mtime", "path"}], None when locked
     settings: Callable[[str], list] | None = None    # -> [{"id", "title", "uri"}]
     locked: bool = False
 
@@ -499,6 +502,16 @@ TOOL_SCOPES = {"win": ("window", "windows", "snap", "snapping"), "window": ("win
 
 def in_scope(word: str, tool_id: str) -> bool:
     return tool_id == word or tool_id in TOOL_SCOPES.get(word, ()) or tool_id.startswith(word)
+
+
+def snippet_score(query: str, snippet: dict) -> float:
+    """How well a snippet fits: its trigger and name rank like any title, the words inside it lower."""
+    trigger = snippet["typed"]
+    s = max(match_score(query, trigger), match_score(query, trigger.lstrip(";:/\\,.!#")), match_score(query, snippet["name"]))
+    if s < 0.6:  # a loose letter-by-letter match is noise next to real text
+        words = query.casefold().split()
+        s = 0.55 if len(query) >= 3 and all(w in f"{snippet['name']} {snippet['body']}".casefold() for w in words) else 0.0
+    return s
 
 
 def split_scope(query: str, tool_ids=()) -> tuple[str | None, str]:
@@ -605,6 +618,34 @@ def search(query: str, src: Sources, limit: int = MAX_ITEMS) -> dict:
         except Exception:
             pass
 
+    snip_scope = bool(scope and scope.startswith("tool:") and in_scope(scope[5:], "snippets"))
+    if q and src.snippets and (snip_scope or (scope is None and len(q) >= 2)):
+        try:
+            found = [(snippet_score(q, s), s) for s in src.snippets() or []]
+            found = sorted((f for f in found if f[0]), key=lambda f: (-f[0], -f[1]["uses"]))
+            for s, snip in found[:6 if snip_scope else 3]:
+                body = re.sub(r"\s+", " ", snip["body"]).strip()
+                named = snip["name"] and snip["name"] != snip["trigger"]
+                results.append(item("snippet", (snip["name"] if named else body)[:90],
+                                    {"type": "snippet", "trigger": snip["trigger"]},
+                                    subtitle=f"Snippet {snip['typed']}" + (f" · {body[:60]}" if named else ""),
+                                    id="snippet:" + snip["id"], score=s + (0.2 if snip_scope else 0)))
+        except Exception:
+            pass
+
+    if q and want("shots") and src.shots and (scope == "shots" or len(q) >= 3):
+        try:
+            for shot in src.shots(q, 6 if scope else 2) or []:
+                words = re.sub(r"\[\[|\]\]", "", re.sub(r"\s+", " ", shot["snippet"] or "")).strip()
+                when = time.strftime("%b %d, %Y", time.localtime(shot["mtime"])).replace(" 0", " ")
+                # With Capy Shield on, a screenshot opens only inside Capy, so the row asks Capy for it there.
+                action = ({"type": "open", "path": shot["path"]} if shot["path"] else
+                          {"type": "hub", "q": f"find the screenshot with {q}"})
+                results.append(item("shot", words[:90] or shot["name"], action, subtitle=f"Screenshot · {when}",
+                                    id=f"shot:{shot['id']}", score=0.9 if scope else 0.52))
+        except Exception:
+            pass
+
     if want("files") and src.files and len(q) >= 3:
         try:
             for f in src.files(q, 5 if scope else 4) or []:
@@ -626,7 +667,7 @@ def search(query: str, src: Sources, limit: int = MAX_ITEMS) -> dict:
             seen.add(r["id"])
             ranked.append(r)
     ranked = ranked[:limit - 1]
-    if scope not in ("clipboard", "files", "apps") or not ranked:
+    if scope not in ("clipboard", "files", "apps", "shots") or not ranked:
         ranked.append(_ask(q))
     return {"items": ranked, "pending": pending}
 
@@ -717,10 +758,11 @@ class Launcher:
     def _online(self) -> bool:
         return self.cfg.get("web_auto", True) is not False and not self.shield_on()
 
-    def search(self, query: str, cfg: dict, unlocked: bool, clips=None, files=None) -> dict:
+    def search(self, query: str, cfg: dict, unlocked: bool, clips=None, files=None, snippets=None, shots=None) -> dict:
         self.cfg = cfg
         return search(query, Sources(cfg=cfg, apps=self.apps, rates=self.rates, usage=self.usage,
                                      clips=clips if unlocked else None, files=files if unlocked else None,
+                                     snippets=snippets if unlocked else None, shots=shots if unlocked else None,
                                      settings=settings_matches, locked=not unlocked))
 
 

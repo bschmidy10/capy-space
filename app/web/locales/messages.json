@@ -964,6 +964,11 @@
     "features.js"
    ]
   },
+  "Capy reads the shot on this device and puts a few words before the date in the file name.": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Capy returned an empty reply. Try again.": {
    "where": [
     "hub-routing.js"
@@ -4054,6 +4059,11 @@
     "filefix.js"
    ]
   },
+  "Name screenshots by what’s in them": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Name this filter": {
    "where": [
     "app.js"
@@ -4409,6 +4419,7 @@
   },
   "Not now": {
    "where": [
+    "features.js",
     "first-run.js",
     "ui.js"
    ]
@@ -4532,6 +4543,11 @@
   "Off. No AI app can search Capy.": {
    "where": [
     "aiaccess.js"
+   ]
+  },
+  "Okay. Capy won’t ask about that one again.": {
+   "where": [
+    "features.js"
    ]
   },
   "Older": {
@@ -8532,6 +8548,11 @@
   "Your snippets": {
    "where": [
     "snippets.js"
+   ]
+  },
+  "You’ve copied “{text}” {count} times. Keep it as a snippet?": {
+   "where": [
+    "features.js"
    ]
   },
   "{app} wants to search your {what}": {

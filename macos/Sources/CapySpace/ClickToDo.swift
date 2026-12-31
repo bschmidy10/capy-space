@@ -88,6 +88,7 @@ final class ClickToDo {
     /// Puts the frozen screen away and, unless you already went to another app, gives the keyboard back to the app
     /// you were in.
     func close(restoreFocus: Bool = true) {
+        shotWindow?.onEscape?()
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         guard let window else { return }
@@ -99,6 +100,62 @@ final class ClickToDo {
             previousApp.activate()
         }
         previousApp = nil
+    }
+
+    // MARK: A screenshot
+
+    private var shotWindow: ShotAskWindow?
+
+    /// The same actions for a shot just taken, in a window of their own. `calendar` starts Add to calendar at once.
+    func open(shot image: CGImage, calendar: Bool) {
+        shotWindow?.onEscape?()
+        let back = NSWorkspace.shared.frontmostApplication
+        Task {
+            let state = await client.request("/api/clicktodo/state", body: [:]) ?? [:]
+            let lines = await Task.detached(priority: .userInitiated) { Self.recognize(image) }.value
+            let panel = ClickToDoPanel(text: ScreenText.blocks(lines).map(\.text).joined(separator: "\n\n"), crop: image, client: client,
+                                       shield: state["shield"] as? Bool ?? false,
+                                       languages: state["langs"] as? [String] ?? ClickToDoView.defaultLanguages, title: "This screenshot")
+            panel.blendingMode = .behindWindow
+            panel.layoutSubtreeIfNeeded()
+            let size = panel.fittingSize
+            let mouse = NSEvent.mouseLocation
+            let area = (NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main)?.visibleFrame ?? .zero
+            let window = ShotAskWindow(contentRect: NSRect(x: area.maxX - size.width - 16, y: area.minY + 16, width: size.width, height: size.height),
+                                       styleMask: [.borderless], backing: .buffered, defer: false)
+            window.level = .floating
+            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            window.isReleasedWhenClosed = false
+            window.sharingType = .none
+            window.backgroundColor = .clear
+            window.isOpaque = false
+            window.hasShadow = true
+            window.isMovableByWindowBackground = true
+            window.contentView = panel
+            let close: () -> Void = { [weak self, weak window, weak panel] in
+                guard let self, let window, self.shotWindow === window else { return }
+                panel?.stop()
+                self.shotWindow = nil
+                window.orderOut(nil)
+                // Back to where you were, unless you already went to another app.
+                if NSApp.isActive, let back, !back.isTerminated {
+                    NSApp.yieldActivation(to: back)
+                    back.activate()
+                }
+            }
+            window.onEscape = close
+            panel.onClose = close
+            panel.onSearchCapy = { [weak self] text in
+                close()
+                self?.onSearchCapy?(text)
+            }
+            shotWindow?.onEscape?()  // another shot's, opened while this one was being read
+            shotWindow = window
+            NSApp.activate()
+            window.makeKeyAndOrderFront(nil)
+            window.makeFirstResponder(panel.askField)
+            if calendar { panel.calendar() }
+        }
     }
 
     @discardableResult
@@ -193,6 +250,21 @@ final class ClickToDo {
 final class ClickToDoWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+}
+
+/// The window around the actions for a screenshot. Esc closes it, even while typing.
+final class ShotAskWindow: NSWindow {
+    var onEscape: (() -> Void)?
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, event.keyCode == 53, (firstResponder as? NSTextView)?.hasMarkedText() != true {
+            onEscape?()
+            return
+        }
+        super.sendEvent(event)
+    }
 }
 
 /// The frozen screen: dimmed, a box around each block of text, the selection lit, and the action panel beside it.
@@ -398,7 +470,7 @@ final class ClickToDoPanel: NSVisualEffectView {
     var onClose: (() -> Void)?
     var onSearchCapy: ((String) -> Void)?
 
-    init(text: String, crop: CGImage, client: HubClient, shield: Bool, languages: [String]) {
+    init(text: String, crop: CGImage, client: HubClient, shield: Bool, languages: [String], title: String = "Click to Do") {
         self.crop = crop
         self.client = client
         self.shield = shield
@@ -411,7 +483,7 @@ final class ClickToDoPanel: NSVisualEffectView {
         layer?.cornerRadius = 14
         layer?.masksToBounds = true
         appearance = NSAppearance(named: .darkAqua)
-        build(text: text)
+        build(text: text, title: title)
     }
 
     @available(*, unavailable)
@@ -428,8 +500,8 @@ final class ClickToDoPanel: NSVisualEffectView {
 
     // MARK: Layout
 
-    private func build(text: String) {
-        let title = NSTextField(labelWithString: "Click to Do")
+    private func build(text: String, title name: String) {
+        let title = NSTextField(labelWithString: name)
         title.font = .systemFont(ofSize: 13, weight: .semibold)
         let subtitle = NSTextField(labelWithString: "· on this Mac")
         subtitle.textColor = .secondaryLabelColor
@@ -650,7 +722,7 @@ final class ClickToDoPanel: NSVisualEffectView {
     /// Reads one event from the text and asks before adding it: "Add to Calendar" saves it straight to your default
     /// calendar with EventKit (it needs only write access); "Open in Calendar…" opens it
     /// in Calendar to review first, as on Windows.
-    @objc private func calendar() {
+    @objc func calendar() {
         guard handoffAllowed(), work == nil else { return }
         guard !text.isEmpty else { status.stringValue = "No text selected. Edit the box above or select again."; return }
         dismissEvent()

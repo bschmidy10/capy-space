@@ -25,6 +25,8 @@ final class TextFixTests: XCTestCase {
         XCTAssertTrue(spanish.replaces)
         XCTAssertEqual(TextFixAction.matching("draft a reply").dropLast().map(\.id), ["reply_yes", "reply_no", "reply_later"])
         XCTAssertFalse(TextFixAction.matching("reply")[0].replaces)
+        XCTAssertFalse(TextFixAction.matching("tldr")[0].replaces)
+        XCTAssertEqual(TextFixAction.matching("spreadsheet")[0].id, "table")
     }
 
     func testExcerptIsOneShortLine() {

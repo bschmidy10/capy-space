@@ -188,11 +188,23 @@ final class SnippetExpander {
         return false
     }
 
-    private func expand(_ trigger: String, in target: NSRunningApplication?) async {
+    /// Puts a snippet chosen elsewhere (the launcher) where the caret is. Nothing was typed, so nothing is erased.
+    func insert(_ trigger: String) {
+        guard !busy else { return }
+        busy = true
+        let target = NSWorkspace.shared.frontmostApplication
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(80))  // the bar has closed and the app has the keyboard again
+            if AXIsProcessTrusted() { await self?.expand("", chosen: trigger, in: target) } else { NSSound.beep() }
+            self?.matcher.reset()
+            self?.busy = false
+        }
+    }
+
+    private func expand(_ typed: String, chosen: String? = nil, in target: NSRunningApplication?) async {
         guard safe(target) else { return }
-        let typed = trigger
-        var trigger = typed
-        var picker = false
+        var trigger = chosen ?? typed
+        var picker = chosen != nil
         let apps = [target?.localizedName, target?.bundleIdentifier, target?.executableURL?.lastPathComponent].compactMap { $0 }
         if usePicker, typed == ";;" {
             // Nil while Capy is locked: the list needs unlocking, though typed triggers still work.

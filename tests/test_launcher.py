@@ -166,8 +166,8 @@ class Scopes(unittest.TestCase):
         tool = toolbox.get("launcher")
         self.assertEqual(tool.config_keys, {"mac": "mac_minibar_hotkey", "win": "minibar_hotkey"})
         self.assertFalse(tool.managed)
-        # No Mac shortcut until chosen: ⌃⌥Space is macOS's "Select next source in Input menu".
-        self.assertEqual(toolbox.hotkey({}, "launcher", toolbox.MAC), "off")
+        # Not ⌃⌥Space, which is macOS's "Select next source in Input menu".
+        self.assertEqual(toolbox.hotkey({}, "launcher", toolbox.MAC), "ctrl+option+a")
         self.assertEqual(toolbox.hotkey({"mac_minibar_hotkey": "ctrl+option+space"}, "launcher", toolbox.MAC),
                          "ctrl+option+space")
         self.assertEqual(toolbox.hotkey({"minibar_hotkey": "ctrl+alt+k"}, "launcher", toolbox.WIN), "ctrl+alt+k")
@@ -183,6 +183,33 @@ class Scopes(unittest.TestCase):
         locked = L.search("clip inv", sources())["items"]
         self.assertEqual([i["kind"] for i in locked], ["ask"])
 
+    def test_snippets_by_trigger_name_or_text(self):
+        rows = [{"id": "a", "trigger": ";sig", "typed": ";sig", "name": "Email signature", "body": "Best,\nAlex", "uses": 1},
+                {"id": "b", "trigger": ";home", "typed": ";home", "name": ";home", "body": "1 Main Street", "uses": 9}]
+        find = lambda q: [i for i in L.search(q, sources(snippets=lambda: rows))["items"] if i["kind"] == "snippet"]  # noqa: E731
+        self.assertEqual(find(";sig")[0]["action"], {"type": "snippet", "trigger": ";sig"})
+        self.assertEqual(find("signature")[0]["title"], "Email signature")
+        self.assertEqual(find("signature")[0]["subtitle"], "Snippet ;sig · Best, Alex")
+        self.assertEqual([i["title"] for i in find("main street")], ["1 Main Street"])
+        self.assertEqual(find("snip alex")[0]["id"], "snippet:a")
+        self.assertEqual(find("clip sig"), [])
+        self.assertEqual(find("budget"), [])
+
+    def test_screenshots_by_their_words(self):
+        asked = []
+        path = "/Users/me/Pictures/Capy Screenshots/1.png"
+
+        def shots(q, n):
+            asked.append(q)
+            return [{"id": 4, "name": "1.png", "snippet": "Your [[tracking]] number", "mtime": 0, "path": path}]
+        row = next(i for i in L.search("tracking", sources(shots=shots))["items"] if i["kind"] == "shot")
+        self.assertEqual((row["title"], row["action"]), ("Your tracking number", {"type": "open", "path": path}))
+        self.assertEqual([i["kind"] for i in L.search("shot tracking", sources(shots=shots))["items"]], ["shot"])
+        self.assertEqual(asked[-1], "tracking")
+        path = None  # Capy Shield is on: it opens inside Capy
+        row = L.search("shot tracking", sources(shots=shots))["items"][0]
+        self.assertEqual(row["action"], {"type": "hub", "q": "find the screenshot with tracking"})
+
     def test_files(self):
         files = lambda q, n: [{"name": "budget 2027.xlsx", "path": "/Users/me/Documents/budget 2027.xlsx"}]  # noqa: E731
         items = L.search("budget", sources(files=files))["items"]
@@ -197,6 +224,45 @@ class Scopes(unittest.TestCase):
             self.assertNotIn("clip", [i["kind"] for i in items])
             items = launch.search("clip secret", {}, unlocked=True, clips=clips)["items"]
             self.assertEqual(items[0]["kind"], "clip")
+
+
+class LauncherRoute(unittest.TestCase):
+    """GET /api/launcher over a real snippet file, with screenshots faked."""
+
+    def ask(self, query, grant="g", shield=False):
+        import getroutes
+        import screenshots
+        import shieldpolicy
+        import snippetroutes
+        with tempfile.TemporaryDirectory() as d:
+            data, shot = Path(d), Path(d) / "shot.png"
+            shot.write_bytes(b"x")
+            box = snippetroutes.store(data)
+            box.save({"trigger": ";mine", "name": "Quarterly signature", "body": "Best, Alex", "kind": "text", "enabled": True})
+            hits = [{"id": 1, "name": "a.png", "snippet": "[[signature]] page", "mtime": 0, "match": "all"},
+                    {"id": 2, "name": "b.png", "snippet": "other", "mtime": 0, "match": "some"}]
+            env = SimpleNamespace(cfg={"screenshot_search": True}, utilities={"grant_id": lambda: grant})
+            app = SimpleNamespace(DATA=data, closing=lambda c: c, db=lambda: self.fail("clips are covered above"))
+            bar = L.Launcher(data, shield_on=lambda: True)
+            bar.apps = L.Apps(scan=lambda: [])
+            with patch.object(L, "instance", return_value=bar), patch.object(L, "mac_files", return_value=[]), \
+                    patch.object(L, "settings_matches", return_value=[]), \
+                    patch.object(screenshots, "enabled", return_value=True), \
+                    patch.object(screenshots, "search", return_value=hits), \
+                    patch.object(screenshots, "path_of", return_value=str(shot)), \
+                    patch.object(shieldpolicy, "enabled", return_value=shield):
+                return getroutes.launcher_search(query, env, app)["items"], str(shot)
+
+    def test_finds_snippets_and_whole_matches_in_screenshots(self):
+        items, shot = self.ask("snip quarterly")
+        self.assertEqual(items[0]["action"], {"type": "snippet", "trigger": ";mine"})
+        items, shot = self.ask("shot signature")
+        self.assertEqual([i["action"] for i in items], [{"type": "open", "path": shot}])
+        self.assertEqual(self.ask("shot signature", shield=True)[0][0]["action"]["type"], "hub")
+
+    def test_locked_shows_neither(self):
+        for query in ("snip signature", "shot signature"):
+            self.assertFalse({"snippet", "shot"} & {i["kind"] for i in self.ask(query, grant=None)[0]})
 
 
 class AppScan(unittest.TestCase):

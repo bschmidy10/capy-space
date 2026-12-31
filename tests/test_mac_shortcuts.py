@@ -24,10 +24,10 @@ class MacShortcutPrefs(unittest.TestCase):
     def test_saves_normalized_changes_only(self):
         cfg = {}
         result, saved = self.save(cfg, {"mac_hotkey": "CMD+Shift+K", "mac_captions_hotkey": "ctrl+option+l",
-                                        "mac_clipboard_hotkey": "off", "mac_minibar_hotkey": "Option+Ctrl+A", "unrelated": "x"})
+                                        "mac_clipboard_hotkey": "off", "mac_minibar_hotkey": "Option+Ctrl+B", "unrelated": "x"})
         # The mini bar and captions have no shortcut by default, so giving them one is a change.
         self.assertEqual(saved, [{"mac_hotkey": "shift+cmd+k", "mac_captions_hotkey": "ctrl+option+l",
-                                  "mac_clipboard_hotkey": "off", "mac_minibar_hotkey": "ctrl+option+a"}])
+                                  "mac_clipboard_hotkey": "off", "mac_minibar_hotkey": "ctrl+option+b"}])
         self.assertEqual(result["mac_hotkey"], "shift+cmd+k")
         self.assertNotIn("error", result)
 
@@ -43,12 +43,11 @@ class MacShortcutPrefs(unittest.TestCase):
         result, saved = self.save({}, {"mac_captions_hotkey": "f13"})
         self.assertEqual(saved, [{"mac_captions_hotkey": "f13"}])
 
-    def test_new_installs_ship_three_global_shortcuts(self):
+    def test_new_installs_ship_four_global_shortcuts(self):
         on = {k: v for k, v in mr.MAC_HOTKEY_DEFAULTS.items() if v != "off"}
         self.assertEqual(on, {"mac_hotkey": "option+space", "mac_clipboard_hotkey": "ctrl+option+v",
-                              "mac_screenshot_hotkey": "shift+cmd+s"})
-        report = mr.mac_hotkey_report({})
-        self.assertEqual(report["mac_minibar_hotkey"], "off")  # ⌃⌥Space is macOS's input-source switch
+                              "mac_minibar_hotkey": "ctrl+option+a", "mac_screenshot_hotkey": "shift+cmd+s"})
+        self.assertEqual(mr.mac_hotkey_report({})["mac_minibar_hotkey"], "ctrl+option+a")
 
 
 class LegacyMacShortcuts(unittest.TestCase):

@@ -30,6 +30,12 @@ class TextFixTest(unittest.TestCase):
         self.assertEqual(textfix.tidy('"hi"', '"Hello."', "fix"), '"Hello."')
         self.assertEqual(textfix.tidy("Lunch?\n", "Yes, noon works.", "reply_yes"), "Yes, noon works.")
 
+    def test_a_table_comes_back_ready_for_a_spreadsheet(self):
+        reply = "```\n| Name | Price |\n|---|:---:|\n| Tea | $3 |\n| Cake |\n```"
+        got = textfix.run({}, {"action": "table", "text": "tea 3, cake"}, model(reply))
+        self.assertEqual(got, {"text": "Name\tPrice\nTea\t$3\nCake\t"})
+        self.assertIn("table", textfix.run({}, {"action": "table", "text": "hi"}, model("No idea."))["error"])
+
     def test_a_cut_off_rewrite_is_never_offered(self):
         got = textfix.run({}, {"action": "fix", "text": "a long text"}, model("a long", finish="length"))
         self.assertNotIn("text", got)

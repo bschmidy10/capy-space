@@ -53,8 +53,16 @@ text; new lines go in as Shift+Enter so chat apps don't send a half-written mess
 ## Fix selected text (Mac)
 
 Select text in any app and press **⌃⌥F**. Choose **Fix spelling and grammar**, **Make it shorter**, a tone, a language or
-**Reply yes**, **Reply no** or **Reply that you’ll get back to them**, or type what you want ("turn this into bullet points"). Capy shows the new text first: **Return** puts
-it in place of your selection, **⌘C** copies it and **Esc** leaves everything as it was. For a reply, Return copies it.
+**Reply yes**, **Reply no**, **Reply that you’ll get back to them**, summarize or explain it, make a table that
+pastes into a spreadsheet, or type what you want ("turn this into bullet points"). Capy shows the new text first: **Return** puts
+it in place of your selection, **⌘C** copies it and **Esc** leaves everything as it was. For a
+reply, a summary or an explanation, Return copies it.
+
+It works on clips too: in the clipboard list (**⌃⌥V**), choose a clip and press **⌥F**, or right-click it. **⌥N** keeps the
+clip as a snippet and tells you what to type.
+
+When you copy the same text on three separate occasions, the clipboard list asks if you want it as a snippet. **Not Now**
+ends that for good for that text. Capy keeps only a count for this, and never asks about passwords, codes or single words.
 
 The local model does the work, so the text stays on your Mac, and Capy doesn't save it. It takes up to 8,000 characters
 at a time and never reads password fields. It needs **Accessibility** for Capy Space. In apps that don't share their
@@ -93,7 +101,8 @@ Press **⇧⌘S** on a Mac or **Ctrl+Alt+S** on Windows. The screen under the po
 - **Esc** or a right-click cancels.
 
 Each shot is copied to the clipboard, saved as a PNG in **Pictures › Capy Screenshots**, and listed in Clipboard
-history. A preview in the corner offers **Edit**, **Copy text** and **Pin**, and goes away after a few seconds. On a
+history. A few seconds later the file gets a name from what's in it, such as "Delta receipt 2026-12-31 at 14.03.22.png".
+Turn that off with **Name screenshots by what’s in them** in Settings. A preview in the corner offers **Edit**, **Copy text**, **Pin**, **Ask Capy**, **Calendar** and **Copy table**, and goes away after a few seconds. On a
 Mac it also has **Copy image**, which works with Capy Shield on too, and you can drag its picture into any app, such as
 an email or a chat.
 
@@ -118,6 +127,10 @@ In the Mac editor, **F** draws freehand, **O** spotlights a rectangle, and **C**
 **Image → Upload PNG to S3** uses a presigned HTTPS PUT link for a single upload, only after destination review with Shield off. No permanent AWS keys are needed. Copy text also reads QR codes without opening their links.
 
 **Copy text** reads the shot on this device (Vision on a Mac, Windows OCR) and copies the text.
+
+On a Mac, **Ask Capy** opens the shot with Click to Do's actions: ask about it, summarize or translate it, or search for
+it. **Calendar** reads the event in it and asks before adding it. **Copy table** copies the table in it, ready to paste
+into a spreadsheet.
 
 On a Mac the other keys are Shottr's too: **⇧⌘1** captures the whole screen at once, **⌃⌥⌘O** copies the text (and
 QR codes) in an area without saving a shot, and **⌃`** reopens the last shot in the editor. Change any of them in

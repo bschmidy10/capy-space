@@ -8,9 +8,12 @@ import clipocr
 import clipprivacy
 import clipstack
 import clipstore
+import clipsuggest
 import json
 import recentlydeleted
 import re
+import snippetroutes
+import snippets
 import time
 
 
@@ -33,7 +36,12 @@ def handle(h, method, u, qs, env, app):
         if method == "GET":
             with app.closing(app.db()) as c:
                 if u.path == "/api/clips/manager":
-                    result = clipstore.page(c, *clipstore.manager_args(qs))
+                    args = clipstore.manager_args(qs)
+                    result = clipstore.page(c, *args)
+                    if not args[0] and not args[2] and args[3] is None and snippets.toolbox_on(env.cfg):
+                        offer = clipsuggest.suggestion(c, snippetroutes.store(app.DATA).load()["snippets"])
+                        if offer:
+                            result["suggest"] = offer
                     result["capture"] = app.clip_capture_status(env.cfg, env.state)
                     if result["capture"]["images"] and not result["capture"]["paused"] and c.execute(
                             "SELECT 1 FROM clips WHERE kind='image' AND image_text IS NULL LIMIT 1").fetchone():
@@ -58,7 +66,7 @@ def handle(h, method, u, qs, env, app):
                     return h._send(200, png, "image/png", {"Cross-Origin-Resource-Policy": "same-origin"})
             return h._json(result) if current() else h._json(locked, 423)
 
-        match = re.fullmatch(r"/api/clips/([0-9]+)/(copy|copy-result|copy-ocr|manage-pin|pin|delete|action)", u.path)
+        match = re.fullmatch(r"/api/clips/([0-9]+)/(copy|copy-result|copy-ocr|manage-pin|pin|delete|action|no-snippet)", u.path)
         if not match and u.path not in ("/api/clips/clear", "/api/clips/skip-next"):
             return h._json({"error": "Unknown clipboard route."}, 404)
         cid = clipstore.number(match[1], 1, 2**63-1) if match else None
@@ -72,7 +80,7 @@ def handle(h, method, u, qs, env, app):
             with app.closing(app.db()) as c:
                 return h._post_route(c, u)
         raw = h.rfile.read(length)
-        if op in ("pin", "delete", "clear", "manage-pin", "copy-ocr"):
+        if op in ("pin", "delete", "clear", "manage-pin", "copy-ocr", "no-snippet"):
             if u.query:
                 raise ValueError
             body = clipstore.command_body(raw)
@@ -99,7 +107,7 @@ def handle(h, method, u, qs, env, app):
             if (set(body) != {"text"} or not isinstance(text, str) or not text.strip() or "\0" in text
                     or len(text) > clipstore.MAX_TEXT or len(text.encode("utf-16-le")) > 2 * clipstore.MAX_TEXT):
                 raise ValueError
-        if op in ("delete", "copy-ocr") and body:
+        if op in ("delete", "copy-ocr", "no-snippet") and body:
             raise ValueError
         may_remove = op in ("delete", "clear", "manage-pin") or (op == "pin" and not body["pinned"])
         with app.closing(app.db()) as c, clipprivacy.writer(c, truncate=may_remove, compact=False):
@@ -115,6 +123,9 @@ def handle(h, method, u, qs, env, app):
             elif op == "delete":  # one clip: kept in Recently deleted for 7 days
                 if not recentlydeleted.trash_clip(c, cid, app.encrypt, app.decrypt):
                     raise KeyError(cid)
+                result = {"ok": True}
+            elif op == "no-snippet":
+                clipsuggest.decline(c, cid)
                 result = {"ok": True}
             elif op == "manage-pin":
                 clipstore.manage_pin(c, cid, body)

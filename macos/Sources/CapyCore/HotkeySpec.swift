@@ -92,10 +92,9 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
         return object?["screenshots"] as? Bool != false
     }
 
-    /// The launcher (Quick Ask, the mini bar) shortcut: `mac_minibar_hotkey` in config.json. Off unless chosen in
-    /// Settings: it used to be ⌃⌥Space, which is macOS's own "Select next source in Input menu". Quick Ask still
-    /// opens from the menu bar.
-    public static let defaultMinibarSpec = "off"
+    /// The launcher (Quick Ask, the mini bar) shortcut: `mac_minibar_hotkey` in config.json. ⌃⌥A, as Ctrl+Alt+A on
+    /// Windows; it used to be ⌃⌥Space, which is macOS's own "Select next source in Input menu".
+    public static let defaultMinibarSpec = "ctrl+option+a"
 
     /// Reads `mac_minibar_hotkey`; "off" or "" leaves the launcher without a shortcut, and a missing or invalid value
     /// falls back to the default.

@@ -48,6 +48,7 @@ import attachments
 import capyutilities  # noqa: F401 - controlroutes reads app.capyutilities
 import clipprivacy
 import clipstore
+import clipsuggest
 import recentlydeleted
 from glasswin import windows_appearance  # noqa: F401 - getroutes reads app.windows_appearance
 import moment  # noqa: F401 - routes and qualification read app.moment
@@ -150,6 +151,7 @@ DEFAULT_CONFIG = {
     "scrollshot_hotkey": "ctrl+alt+r",    # scrolling capture
     "screenshot_save": True,              # also save each shot as a PNG in screenshot_folder
     "screenshot_folder": "",              # empty: Pictures/Capy Screenshots
+    "screenshot_names": True,             # name each saved shot after what's in it (shotname.py)
     "screenshot_history": True,           # list each shot in clipboard history
     "livecaptions": True,
     "captions_hotkey": "ctrl+alt+l",
@@ -1914,7 +1916,11 @@ def make_clip_handler(cfg, state, source=None):
         with privacy_session.gate, closing(db()) as c:
             if not privacy_session.permitted(state, epoch) or privacy_session.remote(fg):
                 return
-            clipstore.record(c, kind, text, payload, time.time(), fg["app"], fg.get("title"), encrypt)
+            now = time.time()
+            clip = clipstore.record(c, kind, text, payload, now, fg["app"], fg.get("title"), encrypt)
+            if clip and kind in ("text", "rich"):
+                with c:
+                    clipsuggest.note(c, clip, now)
         EMBED_WAKE.set()
     return store
 
@@ -2618,11 +2624,11 @@ def helper_alive(name: str) -> bool:
 HOTKEY_KEYS = ("hub_hotkey", "clicktodo_hotkey", "captions_hotkey", "files_hotkey", "minibar_hotkey", "clipboard_hotkey",
                "screenshot_hotkey", "scrollshot_hotkey")
 # The Mac app registers its own shortcuts from these keys (see macos/Sources/CapyCore/HotkeySpec.swift, which holds the
-# same defaults). Settings saves them here and then asks the app to register them again. A new install has three on:
-# ⌥Space for Capy, ⌃⌥V for the clipboard and ⇧⌘S for screenshots (Shottr's keys). The rest are a Settings choice (the launcher's old
-# ⌃⌥Space is macOS's own "Select next source in Input menu").
+# same defaults). Settings saves them here and then asks the app to register them again. A new install has four on:
+# ⌥Space for Capy, ⌃⌥V for the clipboard, ⌃⌥A for the launcher and ⇧⌘S for screenshots (Shottr's keys). The rest are a
+# Settings choice (the launcher's old ⌃⌥Space is macOS's own "Select next source in Input menu").
 MAC_HOTKEY_DEFAULTS = {"mac_hotkey": "option+space", "mac_clipboard_hotkey": "ctrl+option+v",
-                       "mac_minibar_hotkey": "off", "mac_captions_hotkey": "off",
+                       "mac_minibar_hotkey": "ctrl+option+a", "mac_captions_hotkey": "off",
                        "mac_clicktodo_hotkey": "off", "mac_screenshot_hotkey": "shift+cmd+s",
                        "mac_scrollshot_hotkey": "off"}
 _MAC_HOTKEY = re.compile(r"((cmd|ctrl|option|shift)\+){0,4}([a-z0-9]|f\d{1,2}|space|[-=\[\];',./`\\])")
@@ -2751,7 +2757,7 @@ PREF_KEYS = {  # what the Preferences page may change, and how to validate it
     "llm_adaptive": (bool, None, None),
     "llm_context_tokens": (int, 4096, 32768), "llm_threads": (int, 0, 128), "llm_smart": (bool, None, None),
     "exclude_processes": (list, None, None), "exclude_title_keywords": (list, None, None), "app_history_rules": (list, None, None),
-    "screenshots": (bool, None, None), "screenshot_save": (bool, None, None), "screenshot_history": (bool, None, None),
+    "screenshots": (bool, None, None), "screenshot_save": (bool, None, None), "screenshot_history": (bool, None, None), "screenshot_names": (bool, None, None),
     "screenshot_folder": (str, None, None),
     "clicktodo": (bool, None, None), "livecaptions": (bool, None, None), "fileindex": (bool, None, None), "files_index_code": (bool, None, None), "screenshot_search": (bool, None, None),
     "files_roots": (list, None, None), "captions_translate_to": (str, None, None), "captions_source": (str, None, None),
@@ -3465,6 +3471,14 @@ def llm_once(cfg, prompt: str) -> str:
     stream_chat(cfg, [{"role": "user", "content": prompt}], out.append,
                 system="Follow the requested output format exactly. No explanations.", limit=4000)
     return "".join(out)
+
+
+def running_model(cfg):
+    """llm_once for small background jobs, or None unless the chat model is already loaded and power isn't short."""
+    import power
+    if power.mode(cfg) == "saver" or not _port_open(shieldlocal.chat_config(cfg)):
+        return None
+    return lambda prompt: llm_once(cfg, prompt)
 
 
 def stream_deep(messages: list, write, system: str | None, limit: int, effort: str = "medium"):

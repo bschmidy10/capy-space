@@ -13,6 +13,8 @@ public enum Launcher {
         case copy(String)
         /// Paste a clipboard history item back where you were.
         case clip(id: Int)
+        /// Put a snippet in the app you were in.
+        case snippet(trigger: String)
         /// Open a page of the hub, or continue a question there.
         case hub(view: String?, question: String?)
         /// Run a Toolbox tool's command (ToolboxHub.shared.open).
@@ -80,6 +82,9 @@ public enum Launcher {
         case "clip":
             guard let id = raw["id"] as? Int, id > 0 else { return nil }
             return .clip(id: id)
+        case "snippet":
+            guard let trigger = raw["trigger"] as? String, !trigger.isEmpty, trigger.count <= 64 else { return nil }
+            return .snippet(trigger: trigger)
         case "hub":
             let view = raw["view"] as? String
             let question = raw["q"] as? String
