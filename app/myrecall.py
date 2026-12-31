@@ -556,12 +556,15 @@ class Embedder:
         import embedfmt
         if sys.platform == "darwin" and not _port_open(self.cfg["embed_port"]):
             self.start()
-        body = json.dumps({"input": embedfmt.adapt(texts, self.cfg.get("embed_model", ""))}).encode()
-        req = urllib.request.Request(self.url + "/v1/embeddings", body, {"Content-Type": "application/json"})
-        with shieldlocal.open_model(req, timeout=120) as r:
-            data = json.loads(r.read())["data"]
-        v = np.array([d["embedding"] for d in sorted(data, key=lambda d: d["index"])], dtype=np.float32)
-        return v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-6)
+
+        def post(part):
+            body = json.dumps({"input": embedfmt.adapt(part, self.cfg.get("embed_model", ""))}).encode()
+            req = urllib.request.Request(self.url + "/v1/embeddings", body, {"Content-Type": "application/json"})
+            with shieldlocal.open_model(req, timeout=120) as r:
+                data = json.loads(r.read())["data"]
+            return [d["embedding"] for d in sorted(data, key=lambda d: d["index"])]
+
+        return embedfmt.vectors(texts, post)
 
 
 class VectorCache:
@@ -708,8 +711,31 @@ EMBED_WAKE = threading.Event()  # set when a snapshot or clip is saved: the embe
 EMBED_IDLE_RECHECK = 120         # seconds: also look now and then for rows added some other way (restore, re-embed)
 
 
+def _embed_rows(embedder: Embedder, rows, text_of, skip: set[int]) -> list:
+    """(row, vector) pairs. A row the model refuses on its own goes into `skip`, so it can't hold up the others."""
+    try:
+        return list(zip(rows, embedder.embed([text_of(r) for r in rows])))
+    except ValueError:
+        pass
+    done, refused = [], []
+    for r in rows:
+        try:
+            done.append((r, embedder.embed([text_of(r)])[0]))
+        except ValueError as e:
+            refused.append(r["id"])
+            reason = e
+    if refused:
+        embedder.embed(["search_query: ready"])  # fails too when the server is at fault, not these rows: skip nothing
+        skip.update(refused)
+        log.warning("left %d items out of search by meaning until the next start: %s", len(refused), reason)
+    return done
+
+
 def embed_worker(cfg, embedder: Embedder, stop: threading.Event):
     failures = 0
+    skip_frames: set[int] = set()
+    skip_clips: set[int] = set()
+    but = lambda skip: f"AND id NOT IN ({','.join(map(str, skip))}) " if skip else ""
     with closing(db()) as c:
         while not stop.is_set():
             try:
@@ -717,8 +743,10 @@ def embed_worker(cfg, embedder: Embedder, stop: threading.Event):
                 if pm == "saver":  # catch up when the PC isn't saving energy
                     stop.wait(30)
                     continue
-                rows = c.execute("SELECT id, title, text FROM frames WHERE emb IS NULL ORDER BY id DESC LIMIT 8").fetchall()
-                clips = c.execute("SELECT id, app, text FROM clips WHERE kind='text' AND emb IS NULL ORDER BY id DESC LIMIT 16").fetchall()
+                rows = c.execute("SELECT id, title, text FROM frames WHERE emb IS NULL "
+                                 f"{but(skip_frames)}ORDER BY id DESC LIMIT 8").fetchall()
+                clips = c.execute("SELECT id, app, text FROM clips WHERE kind='text' AND emb IS NULL "
+                                  f"{but(skip_clips)}ORDER BY id DESC LIMIT 16").fetchall()
                 if not rows and not clips:
                     # Nothing to embed: sleep until something is saved instead of querying the database every 5 s.
                     EMBED_WAKE.wait(EMBED_IDLE_RECHECK)
@@ -727,16 +755,16 @@ def embed_worker(cfg, embedder: Embedder, stop: threading.Event):
                 if pm == "battery":
                     stop.wait(20)  # on battery: small batches, spaced out, instead of a burst
                 if rows:
-                    texts = [f"search_document: {r['title']}\n{(r['text'] or '')[:3500]}" for r in rows]
-                    vecs = embedder.embed(texts)
-                    for r, v in zip(rows, vecs):
+                    for r, v in _embed_rows(embedder, rows, lambda r: (
+                            f"search_document: {r['title']}\n{(r['text'] or '')[:3500]}"), skip_frames):
                         c.execute("UPDATE frames SET emb=? WHERE id=?", (v.tobytes(), r["id"]))
                     c.commit()
                     VEC.invalidate()
                 if clips:
-                    vecs = embedder.embed([f"search_document: copied from {r['app']}: {(r['text'] or '')[:3000]}" for r in clips])
+                    pairs = _embed_rows(embedder, clips, lambda r: (
+                        f"search_document: copied from {r['app']}: {(r['text'] or '')[:3000]}"), skip_clips)
                     with clipprivacy.writer(c):
-                        for r, v in zip(clips, vecs):
+                        for r, v in pairs:
                             c.execute("UPDATE clips SET emb=? WHERE id=? AND app IS ? AND kind='text'",
                                       (v.tobytes(), r["id"], r["app"]))
             except (urllib.error.URLError, ConnectionError, TimeoutError):

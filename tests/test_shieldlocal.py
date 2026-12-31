@@ -202,6 +202,23 @@ class Inference(unittest.TestCase):
             pass
         self.assertEqual(1, len(self.wires))
 
+    def test_too_long_is_told_apart_from_other_failures(self):
+        def refusal(status, message, kind):
+            self.reply({"error": {"code": status, "message": message, "type": kind}}, status)
+            with self.assertRaises(ValueError) as caught, local.open_model(self.req(), timeout=1):
+                pass
+            self.assertTrue(self.wires[-1].closed)
+            return caught.exception
+        # The two replies of llama-server (tools/server/server-context.cpp).
+        for args in ((500, "input (9003 tokens) is too large to process. increase the physical batch size (current batch size: 2048)",
+                      "server_error"),
+                     (400, "input (2100 tokens) is larger than the max context size (2048 tokens). skipping", "exceed_context_size_error")):
+            with self.subTest(status=args[0]):
+                self.assertIsInstance(refusal(*args), local.TooLong)
+        other = refusal(500, "private words", "server_error")
+        self.assertNotIsInstance(other, local.TooLong)
+        self.assertNotIn("private", str(other))
+
     def test_chat_and_deep_sse_filter_images_tools_and_stop_at_done(self):
         image = "data:image/png;base64,iVBORw0KGgo="
         parts = [{"type": "image_url", "image_url": {"url": "https://fixture.invalid/private.png"}},
