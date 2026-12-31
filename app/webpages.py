@@ -241,7 +241,7 @@ JUNK = re.compile(r"(?i)(cookie|subscribe|sign up|sign in|log in|newsletter|adve
                   r"terms of (use|service)|accept all|enable javascript|skip to (main )?content|share this|follow us)")
 
 
-_DAY_LABEL = re.compile(rf"(?:{_WEEKDAYS}|to(?:day|night|morrow)|this (?:morning|afternoon|evening)|overnight|now)\b", re.I)
+_DAY_LABEL = re.compile(rf"(?:{_WEEKDAYS}|to(?:day|night|morrow)|this (?:morning|afternoon|evening)|now)\b", re.I)
 _MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
 _DATE = re.compile(rf"\b(?P<mon>{'|'.join(_MONTHS)})[a-z]*\.? (?P<d>\d{{1,2}})(?!\d)|\b(?P<d2>\d{{1,2}}) (?P<mon2>{'|'.join(_MONTHS)})[a-z]*\b|"
                    r"(?<![\d/])(?P<m>\d{1,2})/(?P<d3>\d{1,2})(?![\d/])", re.I)

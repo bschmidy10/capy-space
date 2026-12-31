@@ -501,7 +501,7 @@ def system_prompt(q: str, info: dict, voice: bool = False, deep: bool = False) -
         s += ("Lead with the direct answer in the first sentence. Be concise: two to four sentences in plain prose (a few '- ' lines "
               "only if the user asked for a list). Cite sources inline like [1] after the facts they support.\n")
     if info.get("q") and info["q"].casefold() != q.strip().casefold():
-        s += f"The user is following up. Their full question is: {info['q']}\n"
+        s += f"The user is following up. Their full question is: {info['q']} Answer the full question, and only with what a source says about it.\n"
     if info.get("days"):
         s += (f"The weather is asked for {' and '.join(info['days'])}, the date in that place. Answer for that day only: the high and "
               "low, rain and conditions. Take a day's figures from the one source that says most about it, and leave the other forecasts out. A chance of rain is a percentage; a small number such as 0.05 is inches.\n")

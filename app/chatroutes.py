@@ -196,7 +196,8 @@ def post(h, c, u, body, env, app):
                     if info.get("need") or info.get("answer"):
                         write(info.get("need") or info["answer"])
                     else:
-                        answer(env.cfg, [{"role": "user", "content": q}], write, system=websearch.system_prompt(q, info) + capyguide.style(env.cfg))
+                        answer(env.cfg, [{"role": "user", "content": info.get("q") or q}], write,
+                               system=websearch.system_prompt(q, info) + capyguide.style(env.cfg))
                         if info.get("sources"):
                             write("\n\nSources: " + " · ".join(s["site"] for s in info["sources"][:5]))
             else:
@@ -363,7 +364,8 @@ def post(h, c, u, body, env, app):
                 if info.get("answer") and (not research or info.get("intent") == "record"):
                     write(info["answer"])
                     return
-                work = app.stream_chat(env.cfg, [{"role": "user", "content": q}], write,
+                # A follow-up such as "when did he start?" is asked in full, as it was searched.
+                work = app.stream_chat(env.cfg, [{"role": "user", "content": info.get("q") or q}], write,
                                    system=websearch.system_prompt(q, info, deep=research) + capyguide.style(env.cfg),
                                    limit=4000, deep=deep, max_tokens=1400 if research else 260,
                                    temperature=0.2)  # facts from the sources, the same each time
