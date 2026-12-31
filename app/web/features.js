@@ -88,6 +88,8 @@ function showClipboard(q = "", focus = null) {
       placeholder="${TH("Search clipboard")}" autocomplete="off" spellcheck="false"><kbd aria-hidden="true">${commandOnMac ? "⌘F" : "Ctrl F"}</kbd></label>
     <div class="cl-capture" hidden><span role="status" data-capture-message></span>
       <button type="button" class="btn sm" data-capture-settings>${TH("Clipboard settings")}</button></div>
+    <div class="cl-capture cl-suggest" hidden><span role="status"></span>
+      <button type="button" class="btn sm" data-suggest-yes>${TH("Make a snippet")}</button><button type="button" class="btn sm" data-suggest-no>${TH("Not now")}</button></div>
     <div class="cl-layout">
       <section class="cl-library" aria-label="${TH("Saved clips")}">
         <div class="cl-bar"><h2 data-list-title>${TH("Saved clips")}</h2><button class="btn sm" data-all hidden>${TH("All clips")}</button></div>
@@ -135,6 +137,14 @@ function showClipboard(q = "", focus = null) {
   function setText(node, text) {
     if (node.textContent !== text) node.textContent = text;
   }
+  let suggested = null;
+  function renderSuggestion(offer) {
+    suggested = Number.isSafeInteger(offer?.id) && typeof offer.text === "string" ? offer : null;
+    find(".cl-suggest").hidden = !suggested;
+    const text = suggested ? suggested.text.replace(/\s+/g, " ") : "";
+    setText(find(".cl-suggest span"), suggested ? T("You’ve copied “{text}” {count} times. Keep it as a snippet?", {
+      text:text.length > 60 ? text.slice(0, 60) + "…" : text, count:suggested.copies}) : "");
+  }
   function renderCapture(capture) {
     const panel = find(".cl-capture"), message = find("[data-capture-message]");
     if (!capture || ["history","images","media","paused","listening"].some(k => typeof capture[k] !== "boolean")) {
@@ -178,6 +188,7 @@ function showClipboard(q = "", focus = null) {
     rows = []; selected = null; offPage = null; more = false;
     list.replaceChildren(); state.replaceChildren();
     renderCapture(null);
+    renderSuggestion(null);
     find(".cl-pager").hidden = true;
     allowClear(false);
     notice.textContent = "";
@@ -358,6 +369,7 @@ function showClipboard(q = "", focus = null) {
           data.items.some(r => !Number.isSafeInteger(r?.id) || r.id <= 0)) throw Error();
       if (!data.items.length && offset) { offset = Math.max(0, offset - pageSize); return load(); }
       renderCapture(data.capture);
+      renderSuggestion(data.suggest);
       const next = data.items.map(asRow), previousId = selected;
       let retained = null;
       // A new arrival can push the selected clip past the page boundary. Verify it still exists
@@ -473,6 +485,8 @@ function showClipboard(q = "", focus = null) {
       return;
     }
     if (locked) return;
+    if ("suggestYes" in d && suggested) return showSnippets("", {body:suggested.text.replace(/[{}]/g, "$&$&")});
+    if ("suggestNo" in d && suggested) return change({id:suggested.id}, "no-snippet", {}, T("Okay. Capy won’t ask about that one again."));
     if ("captureSettings" in d) {
       const ready = showPrefs(), prefs = main.querySelector("#preferences");
       await ready;

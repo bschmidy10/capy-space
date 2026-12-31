@@ -61,6 +61,9 @@ reply, a summary or an explanation, Return copies it.
 It works on clips too: in the clipboard list (**⌃⌥V**), choose a clip and press **⌥F**, or right-click it. **⌥N** keeps the
 clip as a snippet and tells you what to type.
 
+When you copy the same text on three separate occasions, the clipboard list asks if you want it as a snippet. **Not Now**
+ends that for good for that text. Capy keeps only a count for this, and never asks about passwords, codes or single words.
+
 The local model does the work, so the text stays on your Mac, and Capy doesn't save it. It takes up to 8,000 characters
 at a time and never reads password fields. It needs **Accessibility** for Capy Space. In apps that don't share their
 selection, Capy copies it, reads it and puts your clipboard back. If the selection changes while Capy works, the new

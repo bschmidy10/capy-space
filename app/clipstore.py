@@ -5,6 +5,7 @@ import string
 import unicodedata
 
 import clipprivacy
+import clipsuggest
 import nativeclipboard
 
 KINDS = {"text", "rich", "files", "image"}
@@ -84,6 +85,7 @@ def initialize(c):
             if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='clip_aliases'").fetchone():
                 _create_aliases(c)
                 c.execute("INSERT INTO clip_aliases SELECT id,id,ts,app FROM clips")
+            clipsuggest.initialize(c)
             clipprivacy.configure_fts(c, existing=True)
             return
         if old:
@@ -117,6 +119,7 @@ def initialize(c):
         c.execute("CREATE INDEX clips_pending ON clips(id) WHERE kind='text' AND emb IS NULL")
         c.execute("CREATE TABLE clip_payloads(id INTEGER PRIMARY KEY, protected BLOB NOT NULL)")
         c.execute("CREATE TRIGGER clip_payload_delete AFTER DELETE ON clips BEGIN DELETE FROM clip_payloads WHERE id=old.id; END")
+        clipsuggest.initialize(c)
         c.execute("CREATE VIEW clip_text_search AS SELECT id,text,app FROM clips WHERE kind='text'")
         c.execute("""CREATE VIRTUAL TABLE clips_fts USING fts5(text,app,content='clip_text_search',
                      content_rowid='id',tokenize='unicode61 remove_diacritics 2')""")

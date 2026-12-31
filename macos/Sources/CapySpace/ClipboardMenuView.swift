@@ -29,6 +29,9 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
     private static let defaultHint = "↩ Copy    ⌘1 Paste    ⇧ Plain    ⌥P Pin    ⌥F Fix…"
     private let imagesButton = NSButton(title: "Copied images aren’t saved. Turn on in Clipboard settings…", target: nil, action: nil)
     private let undoButton = NSButton(title: "Undo", target: nil, action: nil)
+    private let suggestLabel = NSTextField(wrappingLabelWithString: "")
+    private let suggestRow = NSStackView()
+    private var suggestion: ClipboardMenu.Suggestion?
     private var expanded = false
     private let excerpt = NSTextField(wrappingLabelWithString: "")
     private var scrollHeight: NSLayoutConstraint!
@@ -149,7 +152,18 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         excerpt.isSelectable = true
         excerpt.preferredMaxLayoutWidth = 314
         excerpt.isHidden = true
-        let stack = NSStackView(views: [searchField, scroll, excerpt, message, undoButton, messageButton, hint, imagesButton])
+        suggestLabel.font = .systemFont(ofSize: CapyDesign.TextSize.footnote)
+        suggestLabel.textColor = .secondaryLabelColor
+        suggestLabel.preferredMaxLayoutWidth = 314
+        let accept = NSButton(title: "Make a Snippet", target: self, action: #selector(acceptSuggestion))
+        let decline = NSButton(title: "Not Now", target: self, action: #selector(declineSuggestion))
+        for button in [accept, decline] {
+            button.bezelStyle = .rounded
+            button.controlSize = .small
+        }
+        suggestRow.setViews([accept, decline], in: .leading)
+        suggestRow.spacing = CapyDesign.Space.sm
+        let stack = NSStackView(views: [searchField, scroll, excerpt, suggestLabel, suggestRow, message, undoButton, messageButton, hint, imagesButton])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = CapyDesign.Space.sm
@@ -164,6 +178,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
             searchField.widthAnchor.constraint(equalTo: stack.widthAnchor),
             scroll.widthAnchor.constraint(equalTo: stack.widthAnchor),
             excerpt.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            suggestLabel.widthAnchor.constraint(equalTo: stack.widthAnchor),
             message.widthAnchor.constraint(equalTo: stack.widthAnchor),
             scrollHeight,
         ])
@@ -216,6 +231,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         arrowedID = nil
         clearNote()
         entries = []
+        suggestion = nil
         stack = []
         thumbnails.removeAllObjects()
         thumbnailsLoading.removeAll()
@@ -246,6 +262,7 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         refreshHint()
         let previewChanged = previewEnabled != (prefs?["preview"] ?? true)
         previewEnabled = prefs?["preview"] ?? true
+        suggestion = ClipboardMenu.Suggestion(json: reply?["suggest"])
         let before = (entries, state)
         var fresh: [ClipboardEntry] = []
         var imagesHidden = true
@@ -298,6 +315,9 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
         let rows = entries.indices.reduce(CGFloat(0)) { $0 + rowHeight($1) + table.intercellSpacing.height }
         scrollHeight.constant = min(max(rows, 0) + (entries.isEmpty ? 0 : 6), max(64, maxListHeight - (excerpt.isHidden ? 0 : 84)))
         scroll.isHidden = entries.isEmpty
+        suggestLabel.stringValue = suggestion?.question ?? ""
+        suggestLabel.isHidden = suggestion == nil || !query.isEmpty
+        suggestRow.isHidden = suggestLabel.isHidden
         hint.isHidden = entries.isEmpty && !(onAsk != nil && !query.isEmpty)
         refreshHint()
         messageButton.isHidden = true
@@ -560,8 +580,25 @@ final class ClipboardMenuView: NSView, NSTableViewDataSource, NSTableViewDelegat
 
     /// Capy picks the trigger; the note says what to type. It can be renamed on the Snippets page.
     private func keepAsSnippet(_ entry: ClipboardEntry) {
-        guard !busy else { return }
         guard let text = entry.words else { show(note: "That clip has no text to work with."); return }
+        saveSnippet(text)
+    }
+
+    @objc private func acceptSuggestion() {
+        guard let text = suggestion?.text else { return }
+        suggestion = nil
+        saveSnippet(text)
+    }
+
+    @objc private func declineSuggestion() {
+        guard let id = suggestion?.id else { return }
+        suggestion = nil
+        render()
+        client.call(ClipboardMenu.declineSnippetPath(id), body: [:], includeErrors: true) { [weak self] _ in self?.reload(quiet: true) }
+    }
+
+    private func saveSnippet(_ text: String) {
+        guard !busy else { return }
         busy = true
         client.call("/api/snippets/quick", body: ["text": text], includeErrors: true) { [weak self] reply in
             guard let self else { return }

@@ -2,6 +2,13 @@ import XCTest
 @testable import CapyCore
 
 final class ClipboardMenuTests: XCTestCase {
+    func testSnippetSuggestion() {
+        let offer = ClipboardMenu.Suggestion(json: ["id": 4, "text": "1 Main Street\nSpringfield", "copies": 3])
+        XCTAssertEqual(offer?.question, "You’ve copied “1 Main Street” 3 times. Keep it as a snippet?")
+        XCTAssertNil(ClipboardMenu.Suggestion(json: nil))
+        XCTAssertNil(ClipboardMenu.Suggestion(json: ["id": 0, "text": "x", "copies": 3]))
+    }
+
     func testWordsToWorkWithAndTheSnippetNote() {
         let now = Date()
         XCTAssertEqual(ClipboardEntry(id: 1, date: now, text: "Hi").words, "Hi")
