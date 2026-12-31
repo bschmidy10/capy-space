@@ -1,6 +1,6 @@
 """Synthetic public evidence. Each test gets a disposable cache and fixture providers."""
 from contextlib import ExitStack
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import importlib.util
 import os
 from pathlib import Path
@@ -71,6 +71,40 @@ class PublicEvidenceTests(unittest.TestCase):
         found = [c for _, c in self.web.passages("friday high low rain", [{"text": text}], 5, per_page=5)]
         self.assertFalse([c for c in found if "High 72" in c and "High 77" in c])
         self.assertTrue(next(c for c in found if "low 51" in c).startswith("## Friday"))
+
+    def test_forecast_pages_keep_only_the_asked_day(self):
+        wed, thu = date(2026, 12, 30), date(2026, 12, 31)
+        text = ("Wed, Dec 30, 2026\nTonight | Thu 12/31 | Low 36°F | 81%\nClearing after evening rain. Chance of rain 80%.\n"
+                "## Hourly - Thursday, December 31\nHigh near 44°F\n## Hourly - Friday, January 1\nHigh near 38°F\n"
+                "## Thursday Night\nLow 34°F\n## Boise\nHumidity 76%")
+        self.assertEqual("## Hourly - Thursday, December 31\nHigh near 44°F\n## Thursday Night\nLow 34°F\n## Boise\nHumidity 76%",
+                         self.web.only_days(text, [thu], wed))
+        # "Tomorrow" wins over the date beside it; a later Friday isn't this one.
+        self.assertTrue(self.web._about_days("Tomorrow | Fri 01/01", [thu], wed))
+        self.assertTrue(self.web._about_days("Tonight | Thu 12/31", [wed], wed))
+        self.assertFalse(self.web._about_days("Fri, Jan 8", [date(2027, 1, 1)], wed))
+        self.assertTrue(self.web._about_days("Fri, Jan 1", [date(2027, 1, 1)], wed))
+        self.assertIsNone(self.web._about_days("Humidity", [thu], wed))
+
+    def test_page_layouts_keep_figures_beside_their_labels(self):
+        filler = "<p>" + "Forecast discussion for the region with plenty of words. " * 5 + "</p>"
+        page = self.web.page_text("https://x.example", filler + "<div>Fri</div><div>Jan 1</div><div>77°</div><div>51°</div>"
+                                  "<div>Sat</div><div>70°</div><h2>High 77°F</h2>"
+                                  "<div>Shop</div><div>Hours</div><div>Blog</div><div>Store</div><div>About</div><div>Top 10</div>")["text"]
+        self.assertIn("Fri | Jan 1 | 77°F | 51°F\nSat | 70°F", page)
+        self.assertNotIn("Blog", page)
+        table = ("<table><tr><th>Sector</th><th>YTD</th><th>Daily %</th></tr><tr><td><div>Energy</div></td>"
+                 "<td><div>+37.28</div></td><td><div>-0.71</div></td></tr></table>")
+        self.assertIn("Energy | YTD: +37.28 | Daily %: -0.71", self.web.page_text("https://x.example", filler + table)["text"])
+
+    def test_a_search_that_finds_little_is_asked_again_in_fewer_words(self):
+        with patch.object(self.web, "_wordings", side_effect=lambda x: x):
+            for q, tries in (("when does costco open on sunday", ["costco hours"]), ("iphone 17 pro specs", ["iphone 17 pro"]),
+                             ("museum hours in Dallas", ["Dallas museum hours", "Dallas museum"]), ("best tacos in Austin", ["best tacos Austin"])):
+                self.assertEqual(tries, self.web.fewer_words(q, []), q)
+            self.assertEqual([], self.web.fewer_words("costco hours", [{}] * 3))
+        hits = [{"title": "iPhone"}, {"title": "iPhone 17 Pro"}]
+        self.assertEqual(hits[::-1], self.web.exact_first(hits, "iphone 17 pro specs"))
 
     def test_the_prompt_names_the_days(self):
         prompt = self.web.system_prompt("Weather on Friday?", {"kind": "web", "context": "[1] x"})

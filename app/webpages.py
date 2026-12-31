@@ -86,8 +86,14 @@ def relevant(r: dict, q: str) -> bool:
     return hits >= max(1, math.ceil(0.6 * len(terms)))
 
 
+_PRICE = re.compile(r"\b(?:prices?|costs?|how much (?:is|does|do|are))\b", re.I)
+
+
 def exact_first(results: list[dict], q: str) -> list[dict]:
-    """A number in the question is part of the name (iPhone 17, Model 3): results without it go last."""
+    """A number in the question is part of the name (iPhone 17, Model 3): results without it go last. For a price, results
+    that show one go first."""
+    if _PRICE.search(q):
+        results = sorted(results, key=lambda r: not re.search(r"[$€£]\s?\d", r.get("snippet", "")))
     numbers = re.findall(r"(?<![\w$.])\d{1,4}(?![\w%°.,:/-]*\d)", q)
     if not numbers:
         return results
@@ -244,17 +250,19 @@ _LEAD = re.compile(rf"(?:(?:{_WEEKDAYS}|to(?:day|night|morrow)|this (?:morning|a
 
 
 def _about_days(label, days, today):
-    """Whether a label ("Tomorrow | Fri 01/01") names one of the days: True, False, or None when it names no day.
-    A label that contradicts itself is False: its figures can't be trusted."""
+    """Whether a label ("Tomorrow", "Fri 01/01") names one of the days: True, False, or None when it names no day. "Tomorrow"
+    wins over a date beside it: Weather Underground writes the next day's date there each evening."""
     said = []
-    for m in _DATE.finditer(label):
-        month = int(m["m"]) if m["m"] else _MONTHS.index((m["mon"] or m["mon2"]).lower()) + 1
-        said.append(any((d.month, d.day) == (month, int(m["d"] or m["d2"] or m["d3"])) for d in days))
-    said += [any(f"{d:%a}".lower() == m[0][:3].lower() for d in days) for m in re.finditer(rf"\b{_WEEKDAYS}\b", label, re.I)]
     if re.search(r"\b(?:today|tonight|this (?:morning|afternoon|evening))\b", label, re.I):
         said.append(today in days)
     if re.search(r"\btomorrow\b", label, re.I):
         said.append(today + timedelta(days=1) in days)
+    if said:
+        return any(said)
+    for m in _DATE.finditer(label):
+        month = int(m["m"]) if m["m"] else _MONTHS.index((m["mon"] or m["mon2"]).lower()) + 1
+        said.append(any((d.month, d.day) == (month, int(m["d"] or m["d2"] or m["d3"])) for d in days))
+    said += [any(f"{d:%a}".lower() == m[0][:3].lower() for d in days) for m in re.finditer(rf"\b{_WEEKDAYS}\b", label, re.I)]
     return all(said) if said else None
 
 
@@ -291,9 +299,10 @@ def _lines_together(blocks):
     out, run = [], []
 
     def close():
-        if run:
-            out.append(" | ".join(run))
-            run.clear()
+        # A menu is short lines too, but few of them hold a number.
+        together = sum(bool(re.search(r"\d", x)) for x in run) * 4 >= len(run)
+        out.extend([" | ".join(run)] if run and together else run)
+        run.clear()
     for b in blocks:
         if len(b) > 40 or b.startswith("## ") or " | " in b:
             close()
@@ -393,7 +402,7 @@ def passages(q: str, pages: list[dict], k: int, size: int = 650, per_page: int =
     idf = {t: math.log(1 + n / (1 + sum(1 for c in toks if t in c))) for t in set(terms)}
     avg = sum(sum(c.values()) for c in toks) / n
     wants_num = re.search(r"\b(how (many|much|old|long|tall|far)|when|what time|score|price|cost|date|year|percent)\b", q.lower())
-    wants_price = re.search(r"\b(price|cost|how much (is|does|do|are))\b", q.lower())
+    wants_price = _PRICE.search(q)
     scored = []
     for j, ((i, c), tf) in enumerate(zip(chunks, toks)):
         ln = sum(tf.values())
@@ -403,8 +412,10 @@ def passages(q: str, pages: list[dict], k: int, size: int = 650, per_page: int =
         s += 0.15 / (1 + i)  # better-ranked results first on ties
         if wants_num and re.search(r"\d", c):
             s += 0.3
-        if wants_price and re.search(r"[$€£]\s?\d", c):
+        if wants_price and re.search(r"[$€£]\s?\d|\b\d+\.\d\d\b", c):
             s += 1
+        if wants_num and (not j or chunks[j - 1][0] != i):
+            s += 0.5  # a page about one thing states its main figure at the top
         scored.append((s, j, i, c))
     scored.sort(reverse=True)
     if rerank and web.EMBED and len(scored) > k:
@@ -501,8 +512,10 @@ def fewer_words(q: str, hits: list[dict]) -> list[dict]:
     "costco hours" finds the hours). When few results fit, ask again without the day and without the last word."""
     if len([h for h in hits if not h.get("_noread")]) >= 3:
         return []
-    words = [w for w in _WHEN.sub(" ", q).strip(" ?!.").split() if w.lower().strip(",") not in web.STOP]
-    tries = [" ".join(words[:n]) for n in (len(words), len(words) - 1) if n >= 2]
+    short = _WHEN.sub(" ", web.publicweb.engine_terms(q)).strip(" ?!.")
+    words = [w for w in short.split() if w.lower().strip(",") not in web.STOP]
+    placed = re.search(r"\b(?:in|near|at|around)\s+\S+$", short)  # "best tacos in Austin" is nothing without Austin
+    tries = [" ".join(words[:n]) for n in (len(words), len(words) - 1) if n >= 2 and not (placed and n < len(words))]
     return web._wordings([x for x in dict.fromkeys(tries) if x.lower() != q.lower()])
 
 

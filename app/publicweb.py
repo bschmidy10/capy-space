@@ -412,6 +412,7 @@ _REPHRASE = [(re.compile(p + r"[?!. ]*$", re.I), r) for p, r in (
     (r"^(?:when|who|what time) (?:do|does|are|is) (?:the )?(.{2,50}?) play(?:ing)?(?: next| today| tonight| tomorrow)?", r"\1 schedule next game"),
     (r"^(?:what time|when) (?:do|does|will|is) (?:the )?(.{2,50}?) (?:open|close)s?( today| tonight| tomorrow| (?:on|in) [\w'’., ]{3,40})?", r"\1 hours\2"),
     (r"^(?:the )?([a-z]+) (?:opening )?hours in (?!the |january|february|march|april|may|june|july|august|sept|octo|nove|dece)([\w'’., ]{3,40}?)", r"\2 \1 hours"),
+    (r"^when did (.{2,40}?) (?:become|take over as|start as) (?:the )?(.{2,60}?)", r"\1 \2"),
     (r"^how much (?:is|does|do|are) (?:an? |the )?(.{2,60}?)(?: cost)?", r"\1 price"),
 )]
 
