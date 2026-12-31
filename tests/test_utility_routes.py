@@ -63,14 +63,21 @@ class Boundaries(unittest.TestCase):
         self.assertEqual(self.request(switch, {"enabled": False}, self.auth)[0], 423)
         self.locked = False
         with patch("capyplatform.open_path") as handoff:
-            self.assertEqual(self.request("/api/open-source-link", link, self.auth)[0], 403)
+            for private in ({"url": link["url"] + "?q=private+words"}, {"url": "http://fixture.invalid/article"}):
+                self.assertEqual(self.request("/api/open-source-link", private, self.auth)[0], 403)
             handoff.assert_not_called()
+            import webprivacy
+            found = {"url": "https://found.invalid/article?id=7"}
+            webprivacy.remember([found["url"]])
+            self.assertEqual(self.request("/api/open-source-link", found, self.auth)[0], 200)
+            handoff.assert_called_once_with(found["url"])
+            handoff.reset_mock()
             self.assertFalse(self.request(switch, {"enabled": False}, self.auth)[1]["enabled"])
             self.assertEqual(self.request("/api/open-source-link", {"url":"file:///private"}, self.auth)[0], 400)
             self.assertEqual(self.request("/api/open-source-link", link, self.auth)[0], 200)
             handoff.assert_called_once_with(link["url"])
             self.assertTrue(self.request(switch, {"enabled": True}, self.auth)[1]["enabled"])
-            self.assertEqual(self.request("/api/open-source-link", link, self.auth)[0], 403)
+            self.assertEqual(self.request("/api/open-source-link", {"url": link["url"] + "?q=words"}, self.auth)[0], 403)
             handoff.assert_called_once()
 
     def key(self):

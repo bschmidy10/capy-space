@@ -101,7 +101,7 @@ function displayShield(policy) {
   $("#shieldPolicyHelp").textContent = confirmedShield === null
     ? T("Protection could not be verified. Check that Capy is running.")
     : confirmedShield
-      ? T("The globe in Ask Capy controls public web searches separately. Personal details are hidden from cloud models and connected AI apps, and nothing goes to a cloud model until you confirm it. Live translation and meeting transcription are paused.")
+      ? T("Web searches leave out your private details. Personal details are hidden from cloud models and connected AI apps, and nothing goes to a cloud model until you confirm it. Live translation and meeting transcription are paused.")
       : T("Web lookups are available. To send a custom question or image to a cloud model, review the exact request and approve it.");
 }
 
