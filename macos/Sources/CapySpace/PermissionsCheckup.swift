@@ -76,6 +76,7 @@ enum PermissionProbe {
         case .accessibility:
             let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
             _ = AXIsProcessTrustedWithOptions(options)
+            if AppControlPermission.addedByHand { openSettings(permission) }  // macOS no longer shows a prompt
         case .inputMonitoring:
             if !CGRequestListenEventAccess() { openSettings(permission) }
         case .microphone:
@@ -184,7 +185,7 @@ private struct PermissionsView: View {
             .padding(.horizontal, 12)
             .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(nsColor: .separatorColor)))
-            Text("Only Screen Recording is needed for screen history. The others turn on optional features, and you can change any of them later. After allowing Screen Recording or Accessibility, restart Capy’s service so it takes effect.")
+            Text("Only Screen Recording is needed for screen history. The others turn on optional features, and you can change any of them later. After allowing Screen Recording or \(MacPermission.accessibility.title), restart Capy’s service so it takes effect.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

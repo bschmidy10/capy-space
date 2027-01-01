@@ -43,7 +43,7 @@ secrets, and it won't type into password fields.
 - **Mac**: Capy reads and works app windows through the macOS Accessibility API. It can list and bring windows to the
   front, press buttons and menu items, fill in fields, type, press key combinations (with ⌘ shortcuts) and open
   apps. It needs the **Accessibility** permission for Capy Space (System Settings › Privacy & Security ›
-  Accessibility). Capy can also change Mac settings for you (Dark Mode, Do Not Disturb, volume, brightness, Wi-Fi and
+  Accessibility). From macOS 27.3 it is called **System & App Protection Override**, and you add Capy Space with **+**. Capy can also change Mac settings for you (Dark Mode, Do Not Disturb, volume, brightness, Wi-Fi and
   Bluetooth) and reads each one back to confirm it took.
 - **Windows**: the same agent works through Windows UI Automation and keyboard input, and changes Windows settings
   the same way.

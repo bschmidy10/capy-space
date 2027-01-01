@@ -290,7 +290,7 @@ extension AppDelegate {
             guard AXIsProcessTrusted() else {
                 // Pasting types ⌘V into the other app, which macOS allows only with Accessibility access.
                 _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-                throw CapyIntentError.action("The clip is copied. To paste it for you, allow Capy Space under System Settings › Privacy & Security › Accessibility.")
+                throw CapyIntentError.action("The clip is copied. To have Capy paste it too, " + AppControlPermission.steps)
             }
             if settle > .zero { try? await Task.sleep(for: settle) }
             StatusPopover.pressCommandV()

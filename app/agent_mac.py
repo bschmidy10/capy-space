@@ -13,6 +13,8 @@ import os
 import subprocess
 import time
 
+import platform_macos
+
 ROLES = {
     "AXButton": "button", "AXMenuButton": "button", "AXDisclosureTriangle": "button",
     "AXTextField": "field", "AXTextArea": "field", "AXSearchField": "field", "AXSecureTextField": "field",
@@ -86,8 +88,7 @@ class Desktop:
 
         self.AX, self.AppKit, self.Quartz = AX, AppKit, Quartz
         if not AX.AXIsProcessTrustedWithOptions({AX.kAXTrustedCheckOptionPrompt: True}):
-            raise PermissionError("Capy Space needs the Accessibility permission to work other apps: System Settings › "
-                                  "Privacy & Security › Accessibility, turn on Capy Space, then try again.")
+            raise PermissionError(f"To let Capy work in other apps, {platform_macos.app_control_steps()}. Then try again.")
 
     # ---- AX helpers
     def _get(self, element, name):

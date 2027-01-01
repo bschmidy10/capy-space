@@ -97,7 +97,7 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   (Help › Keyboard shortcuts).
 - **Permissions checkup**: Help › **Permissions checkup…** (or Settings › Privacy & recording) lists
   Screen Recording, Accessibility, Input Monitoring, Microphone, Speech Recognition, Automation and Notifications,
-  what each is for, whether it's allowed, and a button that asks macOS or opens the right System Settings pane
+  what each is for, whether it's allowed (Accessibility under the name this macOS uses), and a button that asks macOS or opens the right System Settings pane
   (`PermissionsCheckup.swift`). It opens once by itself on first launch and rechecks every two seconds while open.
   Closing it that first time opens Ask Capy, restarting the service first if Screen Recording or Accessibility was
   just allowed. Until the chat model has downloaded, Ask Capy shows its progress (`/api/setup`) and offers questions

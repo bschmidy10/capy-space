@@ -33,6 +33,9 @@ class Requests(unittest.TestCase):
         _, content, _ = clickactions.request("Ask", "Total: $40", question="What is the total?", image=IMAGE)
         self.assertEqual(content[1], {"type": "image_url", "image_url": {"url": IMAGE}})
         self.assertIn("Question: What is the total?", content[0]["text"])
+        self.assertNotIn("The table in it", content[0]["text"])
+        _, content, _ = clickactions.request("Ask", "Item Qty Rake 3", question="How many rakes?", image=IMAGE, table="Item | Qty\nRake | 3")
+        self.assertIn("one row per line:\n\"\"\"\nItem | Qty\nRake | 3\n", content[0]["text"])
         _, content, _ = clickactions.request("Describe", "", image=IMAGE)  # no text needed to describe a picture
         self.assertEqual(content[0]["text"], "Describe this.")
 

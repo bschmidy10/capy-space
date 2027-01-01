@@ -368,7 +368,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
                 let prompt = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
                 _ = AXIsProcessTrustedWithOptions(prompt)
             }
-            clipboard.show(note: "Copied. To paste automatically too, allow Capy Space under Privacy & Security › Accessibility in System Settings.")
+            clipboard.show(note: "Copied. To paste automatically too, " + AppControlPermission.steps)
             return
         }
         handedOff = true

@@ -57,9 +57,19 @@ final class TextFixer {
                     self.panel.showMessage("Capy couldn’t paste there, so it copied the new text instead.")
                     return
                 }
-                await SnippetExpander.paste(result)
+                await self.paste(result)
             }
         }
+    }
+
+    /// Pastes the new text. Text on a web page or in a PDF can be selected but not changed, and the paste then does
+    /// nothing, so unless the keyboard is clearly in a text box the new text stays on the clipboard too.
+    private func paste(_ result: String) async {
+        let editable = Self.inTextBox()
+        await SnippetExpander.paste(result)
+        guard !editable else { return }
+        Self.copy(result)
+        panel.showMessage("Capy also copied the new text, in case this app didn’t let it paste here.")
     }
 
     private func show(_ text: String, put: TextFixPanel.Put, done: @escaping (String) -> Void) {
@@ -83,7 +93,7 @@ final class TextFixer {
                 panel.showMessage("The selection changed, so Capy copied the new text instead.")
                 return
             }
-            await SnippetExpander.paste(result)
+            await paste(result)
         }
     }
 
@@ -96,15 +106,28 @@ final class TextFixer {
 
     /// The focused control's selected text through Accessibility; nil when the app doesn't share it.
     private static func sharedSelection() -> String? {
+        guard let element = focusedElement() else { return nil }
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextAttribute as CFString, &value) == .success else { return nil }
+        return value as? String
+    }
+
+    /// Whether the focused control is one that text can be typed into. False when the app doesn't say.
+    private static func inTextBox() -> Bool {
+        guard let element = focusedElement() else { return false }
+        var settable: DarwinBoolean = false
+        return [kAXValueAttribute, kAXSelectedTextAttribute].contains {
+            AXUIElementIsAttributeSettable(element, $0 as CFString, &settable) == .success && settable.boolValue
+        }
+    }
+
+    private static func focusedElement() -> AXUIElement? {
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, 0.25)
         var focused: CFTypeRef?
         guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
               let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
-        let element = focused as! AXUIElement  // swiftlint:disable:this force_cast - type checked above
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextAttribute as CFString, &value) == .success else { return nil }
-        return value as? String
+        return (focused as! AXUIElement)  // swiftlint:disable:this force_cast - type checked above
     }
 
     /// Presses ⌘C and reads what arrives, then puts the clipboard back. Nil when nothing was copied.
@@ -142,7 +165,7 @@ private final class TextFixWindow: NSPanel {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.type == .keyDown, onKey?(event) == true { return true }
-        return super.performKeyEquivalent(with: event)
+        return super.performKeyEquivalent(with: event) || editText(event)
     }
 }
 

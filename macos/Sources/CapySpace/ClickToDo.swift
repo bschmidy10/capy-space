@@ -115,7 +115,8 @@ final class ClickToDo {
             let lines = await Task.detached(priority: .userInitiated) { Self.recognize(image) }.value
             let panel = ClickToDoPanel(text: ScreenText.blocks(lines).map(\.text).joined(separator: "\n\n"), crop: image, client: client,
                                        shield: state["shield"] as? Bool ?? false,
-                                       languages: state["langs"] as? [String] ?? ClickToDoView.defaultLanguages, title: "This screenshot")
+                                       languages: state["langs"] as? [String] ?? ClickToDoView.defaultLanguages, title: "This screenshot",
+                                       table: ScreenText.table(lines))
             panel.blendingMode = .behindWindow
             panel.layoutSubtreeIfNeeded()
             let size = panel.fittingSize
@@ -250,6 +251,22 @@ final class ClickToDo {
 final class ClickToDoWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        super.performKeyEquivalent(with: event) || editText(event)
+    }
+}
+
+extension NSWindow {
+    /// ⌘A, ⌘C, ⌘V and ⌘X in the text being typed. Capy has no Edit menu, which is where they usually come from.
+    func editText(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, firstResponder is NSTextView,
+              event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command else { return false }
+        let edits: [String: Selector] = ["a": #selector(NSText.selectAll(_:)), "c": #selector(NSText.copy(_:)),
+                                         "v": #selector(NSText.paste(_:)), "x": #selector(NSText.cut(_:))]
+        guard let action = edits[event.charactersIgnoringModifiers?.lowercased() ?? ""] else { return false }
+        return firstResponder?.tryToPerform(action, with: self) ?? false
+    }
 }
 
 /// The window around the actions for a screenshot. Esc closes it, even while typing.
@@ -264,6 +281,10 @@ final class ShotAskWindow: NSWindow {
             return
         }
         super.sendEvent(event)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        super.performKeyEquivalent(with: event) || editText(event)
     }
 }
 
@@ -454,6 +475,8 @@ final class ClickToDoView: NSView {
 @MainActor
 final class ClickToDoPanel: NSVisualEffectView {
     private let crop: CGImage
+    /// The table in the picture, row by row. The text box has it column by column, which loses whose number is whose.
+    private let table: String?
     private let client: HubClient
     private let shield: Bool
     private let languages: [String]
@@ -470,8 +493,10 @@ final class ClickToDoPanel: NSVisualEffectView {
     var onClose: (() -> Void)?
     var onSearchCapy: ((String) -> Void)?
 
-    init(text: String, crop: CGImage, client: HubClient, shield: Bool, languages: [String], title: String = "Click to Do") {
+    init(text: String, crop: CGImage, client: HubClient, shield: Bool, languages: [String], title: String = "Click to Do",
+         table: [[String]]? = nil) {
         self.crop = crop
+        self.table = table?.map { $0.joined(separator: " | ") }.joined(separator: "\n")
         self.client = client
         self.shield = shield
         self.languages = languages
@@ -623,7 +648,7 @@ final class ClickToDoPanel: NSVisualEffectView {
 
     /// Capy Shield is on: nothing from the selection goes to another app or the clipboard.
     private func handoffAllowed() -> Bool {
-        if shield { status.stringValue = "Capy Shield blocks sharing this selection with another app." }
+        if shield { status.stringValue = "Capy Shield blocks copying and sharing this: see Settings." }
         return !shield
     }
 
@@ -714,7 +739,9 @@ final class ClickToDoPanel: NSVisualEffectView {
     @objc private func ask() {
         let question = askField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty else { return }
-        run("Ask", "Looking at your selection…", extra: ["question": question], image: true)
+        var extra = ["question": question]
+        if let table { extra["table"] = table }
+        run("Ask", "Looking at your selection…", extra: extra, image: true)
     }
 
     @objc private func describe() { run("Describe", "Looking at the image…", image: true) }

@@ -74,6 +74,23 @@ class ScreenHistoryStatus(unittest.TestCase):
             self.assertEqual(myrecall.screen_history_status({}, myrecall.State(), 123.0)["capture_state"], "paused")
 
 
+class AppControlPermission(unittest.TestCase):
+    def test_steps_use_the_name_this_mac_shows(self):
+        import platform_macos
+        for version, name, by_hand in (("15.6", "Accessibility", False), ("26.4.1", "Accessibility", False), ("", "Accessibility", False),
+                                       ("27.0", "Device Control and Data Access", False),
+                                       ("27.3\n", "System & App Protection Override", True), ("28", "System & App Protection Override", True)):
+            with self.subTest(version=version):
+                steps = platform_macos.app_control_steps(version)
+                self.assertIn("› " + name, steps)
+                self.assertEqual("click +" in steps, by_hand)
+
+    def test_the_mac_app_uses_the_same_names(self):
+        swift = (APP.parent / "macos/Sources/CapyCore/MacPermission.swift").read_text(encoding="utf-8")
+        for name in ("System & App Protection Override", "Device Control and Data Access"):
+            self.assertIn(f'"{name}"', swift)
+
+
 class WindowContextPrivacy(unittest.TestCase):
     def setUp(self):
         self.window = {"app": "Preview", "title": "Fixture.pdf", "hwnd": 17, "pid": 31}

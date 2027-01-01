@@ -26,6 +26,15 @@ final class TrustToolsTests: XCTestCase {
         XCTAssertFalse(MacPermission.needsServiceRestart(before: [.accessibility], after: []))
     }
 
+    func testThePermissionHasTheNameThisMacUses() {
+        XCTAssertEqual(AppControlPermission.name(major: 26, minor: 4), "Accessibility")
+        XCTAssertEqual(AppControlPermission.name(major: 27, minor: 2), "Device Control and Data Access")
+        XCTAssertEqual(AppControlPermission.name(major: 27, minor: 3), "System & App Protection Override")
+        XCTAssertEqual(AppControlPermission.name(major: 28, minor: 0), "System & App Protection Override")
+        XCTAssertFalse(AppControlPermission.steps(major: 27, minor: 2).contains("+"))
+        XCTAssertTrue(AppControlPermission.steps(major: 27, minor: 3).hasSuffix("Override: click + and choose Capy Space."))
+    }
+
     func testCheckupSummary() {
         let allowed = MacPermission.allCases.map { ($0, PermissionState.allowed) }
         XCTAssertEqual(allowed.checkupSummary, "All permissions allowed")

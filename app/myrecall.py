@@ -2957,7 +2957,7 @@ def clicktodo_action(handler, cfg: dict, body: dict):
     image = image if image.startswith("data:image/") and len(image) < 4_000_000 else None
     try:
         system, content, max_tokens = clickactions.request(action, str(body.get("text", "")), str(body.get("question", "")),
-                                                           str(body.get("language", "")), image)
+                                                           str(body.get("language", "")), image, str(body.get("table") or ""))
     except ValueError as exc:
         return handler._json({"error": str(exc)}, 400)
     if action == "Calendar":

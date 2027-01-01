@@ -15,7 +15,7 @@ final class MiniBarWindow: NSPanel {
            onNumber?(digit - 1) == true {
             return true
         }
-        return super.performKeyEquivalent(with: event)
+        return super.performKeyEquivalent(with: event) || editText(event)
     }
 }
 

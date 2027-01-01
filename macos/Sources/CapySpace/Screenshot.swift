@@ -374,7 +374,7 @@ final class ScreenshotTool {
             }
             let shielded = json?["shield"] as? Bool == true
             if shielded {
-                note = "Capy Shield is on: saved, not copied"
+                note = "Saved. Capy Shield blocked copying it: see Settings"
                 self.resolveShortcut(.shielded)
             } else {
                 NSPasteboard.general.clearContents()
@@ -510,7 +510,7 @@ final class ScreenshotTool {
             let text = (ScreenText.blocks(lines).map(\.text) + codes).joined(separator: "\n\n")
             guard !text.isEmpty else { return done("No text found in this shot") }
             let state = await client.request("/api/clicktodo/state", body: [:])
-            if state?["shield"] as? Bool == true { return done("Capy Shield is on: text not copied") }
+            if state?["shield"] as? Bool == true { return done("Capy Shield blocked copying this text. You can change that in Capy’s Settings") }
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
             done("Copied \(text.split(whereSeparator: \.isWhitespace).count) words")
@@ -523,7 +523,7 @@ final class ScreenshotTool {
             let lines = await Task.detached(priority: .userInitiated) { ClickToDo.recognize(image) }.value
             guard let rows = ScreenText.table(lines) else { return done("No table found in this shot") }
             let state = await client.request("/api/clicktodo/state", body: [:])
-            if state?["shield"] as? Bool == true { return done("Capy Shield is on: table not copied") }
+            if state?["shield"] as? Bool == true { return done("Capy Shield blocked copying this table. You can change that in Capy’s Settings") }
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(rows.map { $0.joined(separator: "\t") }.joined(separator: "\n"), forType: .string)
             done("Copied \(rows.count) rows, \(rows[0].count) columns")
@@ -841,7 +841,7 @@ final class CaptureView: NSView {
 @MainActor
 final class ShotPreviewPanel: NSPanel {
     private let image: CGImage
-    private let note = NSTextField(labelWithString: "")
+    private let note = NSTextField(wrappingLabelWithString: "")
     private var timer: Timer?
     private var copying = false
     private var dragging = false
@@ -886,6 +886,9 @@ final class ShotPreviewPanel: NSPanel {
         note.stringValue = text
         note.textColor = .secondaryLabelColor
         note.font = .systemFont(ofSize: 11)
+        note.alignment = .center
+        note.maximumNumberOfLines = 3
+        note.preferredMaxLayoutWidth = 236
         let copy = AccentButton(title: "Copy image", target: self, action: #selector(copyImage))
         copy.toolTip = "Copy the picture, ready to paste"
         let buttons = NSStackView(views: [
@@ -943,6 +946,9 @@ final class ShotPreviewPanel: NSPanel {
     func show(note text: String) {
         guard !copying else { return }  // the shot's own "saved" note doesn't replace "Copied"
         note.stringValue = text
+        if let height = contentView?.fittingSize.height, isVisible {  // a longer note grows the preview upwards
+            setFrame(NSRect(x: frame.minX, y: frame.minY, width: frame.width, height: height), display: true)
+        }
         hold(false)
     }
 
@@ -1262,7 +1268,10 @@ final class PinnedShotPanel: NSPanel {
         self.image = image
         pointSize = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
         let mouse = NSEvent.mouseLocation
-        super.init(contentRect: NSRect(x: mouse.x - 20, y: mouse.y - pointSize.height + 20, width: pointSize.width, height: pointSize.height),
+        let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
+        let start = ShotGeometry.pinFrame(size: pointSize, pointer: mouse, area: screen?.visibleFrame ?? .zero)
+        zoom = pointSize.width > 0 ? start.width / pointSize.width : 1
+        super.init(contentRect: start,
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         level = .floating
         isFloatingPanel = true
