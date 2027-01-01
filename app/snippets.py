@@ -226,7 +226,7 @@ class Store:
 
     def listing(self, cfg: dict | None = None) -> dict:
         state = self.load()
-        allow = {}
+        allow: dict[str, str] = {}
         if sys.platform == "darwin":
             import platform_macos
             allow = {"app_control": platform_macos.app_control_name()}
