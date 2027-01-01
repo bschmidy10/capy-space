@@ -195,6 +195,7 @@ private final class TextFixPanel: NSObject, NSWindowDelegate, NSTextFieldDelegat
     private var shown: [TextFixAction] = []
     private var selected = 0
     private var firstRow = 0
+    private var shownAt = Date.distantPast
     private var top: CGFloat = 0
     private var result = ""
     private var replaces = true
@@ -287,6 +288,7 @@ private final class TextFixPanel: NSObject, NSWindowDelegate, NSTextFieldDelegat
         entry.stringValue = ""
         excerpt.stringValue = TextFixAction.excerpt(text)
         stage = .choosing
+        shownAt = Date()
         place()
         search()
         window.makeKeyAndOrderFront(nil)
@@ -458,7 +460,15 @@ private final class TextFixPanel: NSObject, NSWindowDelegate, NSTextFieldDelegat
         return true
     }
 
-    func windowDidResignKey(_ notification: Notification) { close() }
+    func windowDidResignKey(_ notification: Notification) {
+        // Opened from the clipboard list, the panel can lose the keyboard while the list is still closing.
+        guard stage == .choosing, Date().timeIntervalSince(shownAt) < 0.5 else { return close() }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.stage == .choosing, !self.window.isKeyWindow else { return }
+            self.window.makeKeyAndOrderFront(nil)
+            self.window.makeFirstResponder(self.entry)
+        }
+    }
 
     private func layout() {
         entry.isHidden = stage != .choosing

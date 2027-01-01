@@ -111,8 +111,15 @@ class Index(unittest.TestCase):
         self.assertEqual(screenshots.search("screenshot of the connect error")[0]["name"], "Screenshot 2.png")  # prefixes
         self.assertEqual(screenshots.search('"port 5432"')[0]["name"], "Screenshot 2.png")
         self.assertEqual(screenshots.search('"5432 port"'), [])
+        # Quick Ask with Capy Shield on asks for the chosen one by name (launcher.py).
+        self.shot("Screenshot 2026-12-31 at 14.03.22.png", "Tracking number again")
+        self.shot("Screenshot 2026-12-31 at 14.05.10.png", "Tracking number again")
+        self.index()
+        named = screenshots.search('find the screenshot with "Screenshot 2026-12-31 at 14.03.22"')
+        self.assertEqual([h["name"] for h in named], ["Screenshot 2026-12-31 at 14.03.22.png"])
         some = screenshots.search("tracking error")
-        self.assertEqual({h["name"] for h in some}, {"Screenshot 1.png", "Screenshot 2.png"})
+        self.assertEqual({h["name"] for h in some}, {"Screenshot 1.png", "Screenshot 2.png",
+                                                     "Screenshot 2026-12-31 at 14.03.22.png", "Screenshot 2026-12-31 at 14.05.10.png"})
         self.assertTrue(all(h["match"] == "some" for h in some))
 
     def test_secrets_are_not_stored(self):

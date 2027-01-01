@@ -208,7 +208,7 @@ class Scopes(unittest.TestCase):
         self.assertEqual(asked[-1], "tracking")
         path = None  # Capy Shield is on: it opens inside Capy
         row = L.search("shot tracking", sources(shots=shots))["items"][0]
-        self.assertEqual(row["action"], {"type": "hub", "q": "find the screenshot with tracking"})
+        self.assertEqual(row["action"], {"type": "hub", "q": 'find the screenshot with "1"'})
 
     def test_files(self):
         files = lambda q, n: [{"name": "budget 2027.xlsx", "path": "/Users/me/Documents/budget 2027.xlsx"}]  # noqa: E731

@@ -341,7 +341,9 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         target?.activate(options: [])
         Task { @MainActor [fixClip] in
             if let target {
-                for _ in 0..<20 where NSWorkspace.shared.frontmostApplication?.processIdentifier != target.processIdentifier {
+                // The app is in front before Capy hears that it no longer is, and the panel closes when that arrives.
+                for _ in 0..<20 where NSApp.isActive
+                    || NSWorkspace.shared.frontmostApplication?.processIdentifier != target.processIdentifier {
                     try? await Task.sleep(for: .milliseconds(25))
                 }
             }

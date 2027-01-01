@@ -7576,6 +7576,11 @@
     "app.js"
    ]
   },
+  "To find files and the words in screenshots, turn on File search indexing and Screenshot search in Settings › Features & power.": {
+   "where": [
+    "features.js"
+   ]
+  },
   "To install the extension, follow the README in the browser-extension folder of the Capy Space source.": {
    "where": [
     "settings.js"

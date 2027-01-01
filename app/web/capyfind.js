@@ -2,6 +2,7 @@
 
 async function showCapyFind(initialQuery = "") {
   setNav("files");
+  const folderExample = window.capyRuntimePlatform === "macos" ? "/Users/you/Documents/Projects" : "C:\\Projects";
   main.innerHTML = String.raw`<div class="hub capytools" id="capyFindView">
     <style>
       #capyFindView #findSearch {margin-bottom:10px}
@@ -61,7 +62,7 @@ async function showCapyFind(initialQuery = "") {
       <p>Enter one absolute local path per line, or browse to add a folder. Apply starts indexing.
         Applying an empty list clears the index.</p>
       <textarea class="hkrec glass-inset" id="findRoots" rows="4" aria-label="Local roots, one per line"
-        placeholder="C:\Projects" disabled></textarea>
+        placeholder="${folderExample}" disabled></textarea>
       <div class="row">
         <button class="btn" id="findBrowse" disabled>Browse folders</button>
         <label><input type="checkbox" id="findLive" disabled> Keep index updated</label>

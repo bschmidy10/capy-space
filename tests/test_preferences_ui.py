@@ -286,6 +286,11 @@ async function exercise(page) {
     assert.ok(await days.evaluate(el => el === document.activeElement));
     await days.fill("28");
     await get("pmsg2").getByText("2 unsaved changes").waitFor();
+    // Leaving the page and coming back keeps the edits, still waiting to be applied.
+    await page.evaluate(() => { main.innerHTML = ""; return showPrefs(); });
+    await get("pmsg2").getByText("2 unsaved changes").waitFor();
+    assert.equal(await days.inputValue(), "28");
+    await page.evaluate(() => reads.splice(2));
     await get("prefDiscard").press("Space");
     assert.equal(await days.inputValue(), "14");
     assert.equal(await ex.inputValue(), "fictionalneedle.exe");

@@ -452,6 +452,8 @@ function wirePreferenceNavigation(box) {
 
 
 // ---------------------------------------------------------------- preferences, privacy, health
+// Edits not applied yet, kept in memory so leaving Settings and coming back doesn't lose them.
+let prefsDraft = {};
 // The Mac app owns the login item, so it says whether it is on, here and after each change. The switch stays hidden
 // until it has.
 function wireLoginItem(toggle) {
@@ -836,6 +838,7 @@ function renderMorePrefs(p, shortcuts) {
     if (hint.textContent !== description) hint.textContent = description;
     const edited = changes();
     const total = Object.keys(edited).length;
+    prefsDraft = edited;
     actions.hidden = !saving && !total && !feedback;
     actions.dataset.state = saving ? "saving" : state || (total ? "dirty" : "clean");
     save.disabled = saving || !total;
@@ -845,6 +848,20 @@ function renderMorePrefs(p, shortcuts) {
     for (const el of [...inputs, helloDuration]) {
       el.closest(".pref")?.classList.toggle("pref-edited", Object.hasOwn(edited, el.dataset.pk || "lock_minutes"));
     }
+  }
+  if (Object.keys(prefsDraft).length) {
+    for (const el of inputs) {
+      if (!Object.hasOwn(prefsDraft, el.dataset.pk)) continue;
+      const value = prefsDraft[el.dataset.pk];
+      if (el.type === "checkbox") el.checked = value;
+      else el.value = el.dataset.list ? value.join("\n") : value;
+    }
+    if (Object.hasOwn(prefsDraft, "lock_minutes")) {
+      helloDuration.value = prefsDraft.lock_minutes === 0 ? "session" : "timed";
+      minutes.value = prefsDraft.lock_minutes || "";
+      $("#helloTimed").hidden = helloDuration.value !== "timed";
+    }
+    box.dispatchEvent(new Event("prefs-reset"));
   }
   updateActions();
   function markEdited(event) {
