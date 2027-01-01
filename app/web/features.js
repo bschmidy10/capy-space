@@ -837,7 +837,8 @@ async function showAgent(task = "") {
 const UPDATE_KEY = "release-0.1.51";
 const RECENT_UPDATES = [
   [T("Fix text in any app"), [T("On a Mac, select text in any app and press ⌃⌥F to fix, shorten, translate or answer it. You see the new text before it replaces anything."),
-    T("In the clipboard list, press ⌥F to do the same with a clip, or ⌥N to keep it as a snippet.")]],
+    T("In the clipboard list, press ⌥F to do the same with a clip, or ⌥N to keep it as a snippet."),
+    T("The clipboard tools need Clipboard history. Turn it on in Settings › Features & power.")]],
   [T("Quick Ask"), [T("One bar now finds snippets and screenshots too, next to apps, files and clips. On a Mac, press ⌃⌥A to open it.")]],
   [T("Screenshots and snippets"), [T("On a Mac, a screenshot's preview can ask Capy about it, add its event to your calendar or copy its table."),
     T("Saved screenshots get a name from what's in them. You can turn this off in Settings."),

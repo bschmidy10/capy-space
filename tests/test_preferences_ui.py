@@ -51,6 +51,11 @@ async function exercise(page) {
           // The app registers the saved shortcuts again and says which ones another app holds.
           if (message === "reload-shortcuts") setTimeout(() => bridge.dispatchEvent(
             Object.assign(new Event("message"), {data:{type:"shortcuts-applied", failed:window.takenShortcuts || []}})));
+          if (message.startsWith("login-item")) {
+            const on = message === "login-item:on", blocked = on && !!window.loginBlocked;
+            setTimeout(() => bridge.dispatchEvent(Object.assign(new Event("message"),
+              {data:{type:"login-item", on:on && !blocked, blocked}})));
+          }
         },
         addEventListener: (...args) => bridge.addEventListener(...args),
         removeEventListener: (...args) => bridge.removeEventListener(...args)};
@@ -159,7 +164,7 @@ async function exercise(page) {
     await get("prefUpdates").press("Enter");
     await select("appearance");
     await page.getByRole("button", {name:"Check shortcuts…"}).press("Enter");
-    assert.deepEqual(await page.evaluate(() => hostMessages), ["check-for-updates", "check-shortcuts"]);
+    assert.deepEqual(await page.evaluate(() => hostMessages), ["login-item", "check-for-updates", "check-shortcuts"]);
     assert.equal((await reads()).includes("/api/hub/prefs"), true);
     // The shortcut editor records keys in the Mac's own spelling, refuses a clash and plain keys, and turns a
     // shortcut off with Delete (except the one that opens Capy).
@@ -406,7 +411,17 @@ async function exercise(page) {
     await toggle("support");
     await get("prefReportProblem").press("Enter");
     await get("prefRemoveCapy").press("Enter");
-    assert.deepEqual(await page.evaluate(() => hostMessages), ["permissions-checkup", "report-problem", "remove-capy"]);
+    assert.deepEqual(await page.evaluate(() => hostMessages), ["login-item", "permissions-checkup", "report-problem", "remove-capy"]);
+    // Open at login follows what the app says, and leaves nothing for Apply preferences.
+    await select("features");
+    const login = get("prefLoginItem");
+    assert.equal(await login.isChecked(), false);
+    await login.check();
+    await page.waitForFunction(() => hostMessages.at(-1) === "login-item:on");
+    await page.evaluate(() => { window.loginBlocked = true; });
+    await login.uncheck(); await login.click();
+    await page.waitForFunction(() => document.querySelector("#help-loginItem").textContent.includes("Login Items"));
+    assert.equal(await login.isChecked(), false);
     assert.deepEqual((await reads()).filter(path => path === "/api/privacy/summary"), ["/api/privacy/summary"]);
   } else if (cfg.fragment) {
     await get("prefsHealth").getByText("fixture", {exact:true}).waitFor();

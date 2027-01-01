@@ -149,6 +149,8 @@ final class OverlayController: NSObject {
     var onPermissionsCheckup: (() -> Void)?
     var onReportProblem: (() -> Void)?
     var onRemoveCapy: (() -> Void)?
+    /// Open at login: turns it on or off (nil only asks). Says whether it is on, and whether macOS is holding it off.
+    var onLoginItem: ((Bool?) -> (on: Bool, blocked: Bool))?
     /// Settings saved new shortcuts to config.json: register them again and say which ones another app holds.
     var onReloadShortcuts: (() -> [String])?
     var onToggleCaptions: (() -> Void)?
@@ -977,6 +979,10 @@ final class OverlayController: NSObject {
         case "permissions-checkup": hide(restoreFocus: false); onPermissionsCheckup?()
         case "report-problem": hide(restoreFocus: false); onReportProblem?()
         case "remove-capy": hide(restoreFocus: false); onRemoveCapy?()
+        case "login-item", "login-item:on", "login-item:off":
+            if let state = onLoginItem?(text == "login-item" ? nil : text == "login-item:on") {
+                post(["type": "login-item", "on": state.on, "blocked": state.blocked])
+            }
         case "reload-shortcuts": post(["type": "shortcuts-applied", "failed": onReloadShortcuts?() ?? []])
         case "toggle-captions":
             onToggleCaptions?()

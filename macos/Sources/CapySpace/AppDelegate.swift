@@ -216,6 +216,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         overlay.onPermissionsCheckup = { [weak self] in self?.openPermissionsCheckup() }
         overlay.onReportProblem = { [weak self] in self?.reportProblem() }
         overlay.onRemoveCapy = { [weak self] in self?.removeCapy() }
+        overlay.onLoginItem = { [weak self] on in
+            if let on { self?.setLogin(on) }
+            let status = SMAppService.mainApp.status
+            return (status == .enabled, on == true && status == .requiresApproval)
+        }
         overlay.onReloadShortcuts = { [weak self] in
             guard let self else { return [] }
             let failed = self.registerShortcuts()
@@ -1732,14 +1737,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         return alert.runModal() == .alertSecondButtonReturn
     }
 
-    @objc private func toggleLogin() {
+    @objc private func toggleLogin() { setLogin(SMAppService.mainApp.status != .enabled) }
+
+    private func setLogin(_ on: Bool) {
         if runningOutsideApplications {
             if !askToContinueOutsideApplications() { NSApp.terminate(nil) }
             return
         }
         let service = SMAppService.mainApp
         do {
-            if service.status == .enabled { try service.unregister() } else { try service.register() }
+            if on { try service.register() } else { try service.unregister() }
         } catch {
             overlay?.log("open at login: \(error.localizedDescription)")
         }
