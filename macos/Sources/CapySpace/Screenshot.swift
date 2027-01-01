@@ -351,8 +351,9 @@ final class ScreenshotTool {
     // MARK: A finished shot
 
     /// Saves the shot through the hub (Screenshots folder and clipboard history) and copies it unless Capy Shield is
-    /// on. An edited shot is copied with Shield on too, because you pressed Copy. The preview, or the editor with `markUp`, opens at once and doesn't wait for the saving. `done` gets the
-    /// outcome in words and whether the shot is on the clipboard.
+    /// on. An edited shot is copied with Shield on too, because you pressed Copy. The preview, or the
+    /// editor with `markUp`, opens at once and doesn't wait for the saving. `done` gets the outcome in words and whether
+    /// the shot is on the clipboard.
     func finish(_ image: CGImage, source: String, scale: CGFloat, showPreview: Bool = true, markUp: Bool = false,
                 done: ((String, Bool) -> Void)? = nil) {
         let generation = historyGeneration
