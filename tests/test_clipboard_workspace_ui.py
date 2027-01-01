@@ -235,14 +235,10 @@ IMAGE_PREF = r"""
     assert.equal(await get('#pref-clipboard_history').evaluate(e=>e===document.activeElement),true);
     const images=get('#pref-clipboard_images'),media=get('#pref-clipboard_media');
     assert.equal(await media.isChecked(),false);assert.equal(await images.isChecked(),false);
-    await images.check();await get('#pmsg2').getByText('1 unsaved change').waitFor();
-    assert.equal(await media.isChecked(),false);assert.deepEqual(writes,[]);
-    await get('#psave2').click();await prompt.promise;await get('dialog.lockov').waitFor();
+    await images.click();await prompt.promise;await get('dialog.lockov').waitFor();
     assert.deepEqual(writes,[{clipboard_images:true}]);
-    grant.resolve();await get('#pmsg2').getByText('Preferences applied.').waitFor();
+    grant.resolve();await get('#pmsg2').getByText('Saved.').waitFor();
     assert.deepEqual(writes,[{clipboard_images:true},{clipboard_images:true}]);
-    assert.equal(await images.isChecked(),true);assert.equal(await media.isChecked(),false);
-    await media.check();await get('#prefDiscard').click();
     assert.equal(await images.isChecked(),true);assert.equal(await media.isChecked(),false);
 """
 

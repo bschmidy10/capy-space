@@ -62,19 +62,19 @@ async function showPrefs() {
     ["captions_hotkey", T("Live captions"), false], ["files_hotkey", "Files", false], ["clipboard_hotkey", T("Clipboard picker"), false], ["minibar_hotkey", T("Launcher and Ask Capy (mini bar)"), false],
     ["screenshot_hotkey", "Screenshot", false], ["scrollshot_hotkey", T("Scrolling screenshot"), false]];
   const shortcuts = `<h3>${TH("Keyboard shortcuts")}</h3>
-    <p class="muted" id="shortcutHelp">${TH("Focus a box, press your shortcut, then save. Delete turns off the Clipboard and Screenshot shortcuts.")}</p>
+    <p class="muted" id="shortcutHelp">${TH("Focus a box and press your shortcut. It saves right away. Delete turns off the Clipboard and Screenshot shortcuts.")}</p>
     ${(p.failed || []).length ? `<p class="pref-warning" role="status">Unavailable shortcuts: ${esc(p.failed.map(HOTKEY_LABEL).join(", "))}</p>` : ""}
     <div class="prefs">${rows.map(([k, label, copilot]) => `<div class="pref"><b>${label}</b>
       ${copilot ? `<label><input type="radio" name="hubkey" value="copilot" ${p[k] === "copilot" ? "checked" : ""}> ${TH("Copilot key")}</label>
         <label><input type="radio" name="hubkey" value="custom" ${p[k] !== "copilot" ? "checked" : ""}> Custom:</label>` : ""}
       <input class="hkrec" ${copilot ? 'id="prefShortcutKey"' : ""} data-key="${k}" readonly aria-label="${esc(label)} shortcut" aria-describedby="shortcutHelp"
         value="${esc(p[k] === "copilot" ? "" : HOTKEY_LABEL(p[k]))}" placeholder="${TH("Press keys…")}"></div>`).join("")}</div>
-    <div class="row"><button class="btn go" id="psave">${TH("Save shortcuts")}</button><span id="pmsg" class="muted" role="status"></span></div>
+    <p id="pmsg" class="muted" role="status"></p>
     ${windowLayoutSection(p)}`;
   renderMorePrefs(settings, shortcuts);
   wireWindowLayouts(revision);
   const shortcutInputs = [...main.querySelectorAll(".hkrec[data-key]")];
-  const saveShortcuts = $("#psave"), shortcutStatus = $("#pmsg");
+  const shortcutStatus = $("#pmsg");
   const copilot = main.querySelector('input[name=hubkey][value=copilot]');
   let shortcutSaving = false;
   const shortcutChanges = () => {
@@ -88,10 +88,8 @@ async function showPrefs() {
   };
   const shortcutEdited = () => {
     const needsKey = !copilot.checked && p.hub_hotkey === "copilot" && !shortcutInputs[0].dataset.combo;
-    const dirty = !!Object.keys(shortcutChanges()).length;
-    saveShortcuts.disabled = shortcutSaving || needsKey || !dirty;
-    if (!shortcutSaving) shortcutStatus.textContent = needsKey ? T("Press a custom shortcut first.")
-      : dirty ? T("Unsaved shortcut changes.") : "";
+    if (needsKey) shortcutStatus.textContent = T("Press a custom shortcut first.");
+    else if (!shortcutSaving && Object.keys(shortcutChanges()).length) saveShortcuts();
   };
   main.querySelectorAll("input[name=hubkey]").forEach(radio => radio.onchange = shortcutEdited);
   for (const input of shortcutInputs) {
@@ -99,7 +97,6 @@ async function showPrefs() {
     if (value && value !== "copilot") input.dataset.combo = value;
     if (OFFABLE_HOTKEYS.includes(input.dataset.key)) input.title = T("Press a shortcut, or Delete to turn it off.");
   }
-  shortcutEdited();
   shortcutInputs.forEach((inp) => {
     inp.addEventListener("keydown", (e) => {
       if (["Tab", "Escape", "Control", "Alt", "Shift", "Meta"].includes(e.key)) return;
@@ -117,25 +114,30 @@ async function showPrefs() {
       shortcutEdited();
     });
   });
-  saveShortcuts.addEventListener("click", async () => {
-    if (saveShortcuts.disabled) return;
+  async function saveShortcuts() {
     const body = shortcutChanges();
     shortcutStatus.textContent = T("Saving shortcuts…");
-    shortcutSaving = saveShortcuts.disabled = true;
+    shortcutSaving = true;
     let r;
     try { r = await api("/api/hub/prefs", body); }
     catch {
-      if (revision === navRevision) $("#pmsg").textContent = T("Couldn’t save shortcuts. Try again.");
+      if (revision !== navRevision) return;
+      // Show the shortcuts that still work.
+      for (const input of shortcutInputs) {
+        const value = p[input.dataset.key];
+        if (value === "copilot") { delete input.dataset.combo; input.value = ""; copilot.checked = true; }
+        else if (value) { input.dataset.combo = value; input.value = HOTKEY_LABEL(value); }
+      }
+      if (p.hub_hotkey !== "copilot") main.querySelector("input[name=hubkey][value=custom]").checked = true;
+      shortcutStatus.textContent = T("Couldn’t save shortcuts. Try again.");
       return;
-    } finally { shortcutSaving = false; saveShortcuts.disabled = false; }
+    } finally { shortcutSaving = false; }
     if (revision !== navRevision) return;
     for (const key of Object.keys(body)) p[key] = r[key] ?? body[key];
-    shortcutEdited();
-    const newer = !saveShortcuts.disabled;
     const bad = (r.failed || []).map(HOTKEY_LABEL);
-    $("#pmsg").innerHTML = (bad.length ? `<b style="color:var(--warn)">⚠ ${esc(bad.join(", "))} ${bad.length > 1 ? "are" : "is"} already used by another app - pick a different shortcut.</b><br>` : "") +
-      (newer ? "Saved. Newer shortcuts still need saving." : T("Shortcuts saved."));
-  });
+    shortcutStatus.innerHTML = bad.length ? `<b style="color:var(--warn)">⚠ ${esc(bad.join(", "))} ${bad.length > 1 ? "are" : "is"} already used by another app. Pick a different shortcut.</b>` : TH("Shortcuts saved.");
+    if (Object.keys(shortcutChanges()).length) saveShortcuts();
+  }
 }
 
 // ---------------------------------------------------------------- Mac shortcut editor
@@ -167,20 +169,19 @@ function macComboFromEvent(e) {
 }
 function macShortcutEditor(prefs) {
   return `<h3 id="macShortcutsTitle">${TH("Keyboard shortcuts")}</h3>
-    <p class="muted" id="macShortcutHelp">${TH("Click a shortcut and press the new keys. Delete turns it off.")}</p>
+    <p class="muted" id="macShortcutHelp">${TH("Click a shortcut and press the new keys. It works right away. Delete turns it off.")}</p>
     <div class="prefs shortcut-editor" role="group" aria-labelledby="macShortcutsTitle">
     ${MAC_SHORTCUTS.map(([key, label]) => `<div class="pref"><b id="label-${key}">${label}</b>
       <span class="shortcut-field"><input class="hkrec shortcut-recorder" data-mac-key="${key}" readonly
         aria-labelledby="label-${key}" aria-describedby="macShortcutHelp" value="${esc(macShortcutLabel(prefs[key]))}">
       <button type="button" class="btn sm shortcut-reset" data-reset="${key}" aria-label="Restore the default ${esc(label)} shortcut"
         ${prefs[key] === prefs.defaults?.[key] ? "hidden" : ""}>${TH("Default")}</button></span></div>`).join("")}</div>
-    <div class="row"><button type="button" class="btn go" id="macShortcutSave" disabled>${TH("Save shortcuts")}</button>
-      <span id="macShortcutStatus" class="muted" role="status"></span></div>`;
+    <p id="macShortcutStatus" class="muted" role="status"></p>`;
 }
 function wireMacShortcuts(prefs, revision) {
-  const inputs = [...main.querySelectorAll("[data-mac-key]")], save = $("#macShortcutSave"), status = $("#macShortcutStatus");
+  const inputs = [...main.querySelectorAll("[data-mac-key]")], status = $("#macShortcutStatus");
   const draft = Object.fromEntries(MAC_SHORTCUTS.map(([key]) => [key, prefs[key]]));
-  let saving = false;
+  let saving = false, again = false;
   const label = key => MAC_SHORTCUTS.find(([k]) => k === key)[1];
   const changes = () => Object.fromEntries(Object.entries(draft).filter(([key, value]) => value !== prefs[key]));
   const refresh = () => {
@@ -192,10 +193,13 @@ function wireMacShortcuts(prefs, revision) {
       input.setAttribute("aria-invalid", String(!!clash && draft[key] === clash[1]));
       main.querySelector(`[data-reset="${key}"]`).hidden = draft[key] === prefs.defaults?.[key];
     }
-    const dirty = Object.keys(changes()).length > 0;
-    save.disabled = saving || !dirty || !!clash;
-    if (!saving) status.textContent = clash ? `${label(clash[0])} uses the same keys as another shortcut.`
-      : dirty ? T("Unsaved shortcut changes.") : "";
+    if (clash) status.textContent = T("{name} uses the same keys as another shortcut. Change one of them.", {name:label(clash[0])});
+    return !clash;
+  };
+  // New keys work as soon as they're pressed, once no two shortcuts share them.
+  const edited = () => {
+    if (!refresh()) return;
+    if (saving) again = true; else store();
   };
   for (const input of inputs) {
     const key = input.dataset.macKey;
@@ -204,17 +208,17 @@ function wireMacShortcuts(prefs, revision) {
       e.preventDefault();
       if (["Delete", "Backspace"].includes(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) {
         if (key === "mac_hotkey") { status.textContent = T("Capy always needs a shortcut to open it."); return; }
-        draft[key] = "off"; refresh(); return;
+        draft[key] = "off"; edited(); return;
       }
       const combo = macComboFromEvent(e);
       if (!combo) { status.textContent = T("Use ⌘, ⌃ or ⌥ with a letter, number, F-key or Space."); return; }
-      draft[key] = combo; refresh();
+      draft[key] = combo; edited();
     });
   }
   for (const reset of main.querySelectorAll("[data-reset]")) {
     reset.onclick = () => {
       draft[reset.dataset.reset] = prefs.defaults[reset.dataset.reset];
-      refresh();
+      edited();
       main.querySelector(`[data-mac-key="${reset.dataset.reset}"]`).focus();
     };
   }
@@ -227,28 +231,32 @@ function wireMacShortcuts(prefs, revision) {
     bridge.addEventListener("message", listen);
     bridge.postMessage("reload-shortcuts");
   });
-  save.addEventListener("click", async () => {
-    if (save.disabled) return;
+  async function store() {
     const body = changes();
-    saving = save.disabled = true;
+    if (!Object.keys(body).length) { status.textContent = ""; return; }
+    saving = true; again = false;
     status.textContent = T("Saving shortcuts…");
     let result;
     try { result = await api("/api/hub/prefs", body); }
     catch { result = {error: T("Couldn’t save shortcuts. Try again.")}; }
     if (revision !== navRevision) return;
     if (result.error) {
-      saving = false; refresh(); status.textContent = result.error; return;
+      saving = false;
+      for (const key of Object.keys(body)) if (draft[key] === body[key]) draft[key] = prefs[key];  // show what still works
+      if (refresh()) status.textContent = result.error;
+      if (again) edited();
+      return;
     }
     for (const [key] of MAC_SHORTCUTS) if (key in result) prefs[key] = result[key];
     // Toolbox shortcuts are reported in Settings › Toolbox, so this list names only the core shortcuts.
     const failed = (await applied([])).filter(key => MAC_SHORTCUTS.some(([k]) => k === key));
     if (revision !== navRevision) return;
     saving = false;
-    refresh();
-    status.textContent = failed.length
-      ? `Another app already uses the keys for ${failed.map(key => MAC_SHORTCUTS.find(([k]) => k === key)?.[1] || key).join(" and ")}. Pick different keys.`
+    if (again) return edited();
+    if (refresh()) status.textContent = failed.length
+      ? T("Another app already uses the keys for {names}. Pick different keys.", {names:failed.map(label).join(", ")})
       : T("Shortcuts saved.");
-  });
+  }
   refresh();
 }
 
@@ -452,7 +460,8 @@ function wirePreferenceNavigation(box) {
 
 
 // ---------------------------------------------------------------- preferences, privacy, health
-// Edits not applied yet, kept in memory so leaving Settings and coming back doesn't lose them.
+// Edits that aren't saved yet (waiting for a yes, or a save that failed), kept in memory so leaving Settings and
+// coming back doesn't lose them.
 let prefsDraft = {};
 // The Mac app owns the login item, so it says whether it is on, here and after each change. The switch stays hidden
 // until it has.
@@ -559,7 +568,7 @@ function renderMorePrefs(p, shortcuts) {
       <div class="pref"><div class="pref-copy"><label for="pref-text_size"><b>${TH("Answer text size")}</b></label><span class="muted" style="flex:1">${TH("How big Capy’s answers read")}</span></div>
         <select id="pref-text_size" data-pk="text_size" class="hkrec" style="width:200px">${[["standard", T("Standard")], ["large", T("Large")], ["larger", T("Extra large")]].map(([v, l]) => `<option value="${v}" ${(p.text_size || "standard") === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
       <div class="pref"><div class="pref-copy"><label for="pref-hub_style"><b>${TH("Window mode")}</b></label><span class="muted" style="flex:1">${TH("Choose a full-screen overlay or a resizable window.")}</span></div>
-        <select id="pref-hub_style" data-pk="hub_style" data-applied="${esc(p.hub_style || "overlay")}" class="hkrec" style="width:200px">${[["overlay", "Full-screen glass"], ["window", "Window"]].map(([v, l]) => `<option value="${v}" ${(p.hub_style || "overlay") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+        <select id="pref-hub_style" data-pk="hub_style" data-applied="${esc(p.hub_style || "overlay")}" class="hkrec" style="width:200px">${[["overlay", "Full-screen overlay"], ["window", "Window"]].map(([v, l]) => `<option value="${v}" ${(p.hub_style || "overlay") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
     </div>
     <div class="prefs"><div class="pref"><div class="pref-copy"><b>${TH("Shortcuts inside Capy")}</b><span class="muted" style="flex:1">${TH("Number keys with {key} open pages, J and K move through lists, and ? lists them all.", {key:/Mac/.test(navigator.platform) ? "⌘" : "Ctrl"})}</span></div>
       <button type="button" class="btn" id="prefShowKeys">${TH("Show all…")}</button></div></div>
@@ -652,7 +661,7 @@ function renderMorePrefs(p, shortcuts) {
       ${tog("fileindex", T("File search indexing"), T("Index documents and images in your folders"))}
       ${tog("screenshot_search", T("Screenshot search"), `Read the words in your screenshots on this device, so asking for “the screenshot with…” finds them. Recognized secrets are left out.${mac ? " macOS asks once to let Capy read the Desktop." : ""}`)}
       ${tog("clipboard_history", T("Clipboard history"), T("Save copied text on this device. Capy skips excluded apps, private windows, and recognized secrets."))}
-      ${tog("clipboard_auto_paste", T("Paste when selecting in the Clipboard picker"), T("Paste into the app you opened the picker from. When off, Enter copies and Alt+Enter pastes."))}
+      ${tog("clipboard_auto_paste", T("Paste when selecting in the Clipboard picker"), mac ? T("Paste into the app you opened the picker from. When off, Return copies and ⌥Return pastes.") : T("Paste into the app you opened the picker from. When off, Enter copies and Alt+Enter pastes."))}
       ${mac ? tog("clipboard_preview", T("Show clipboard previews"), T("Show a longer preview when hovering over a saved item.")) +
         '<label class="pref">'+TH("Clipboard check interval (ms)")+'<input id="pref-clipboard_poll_ms" type="number" class="hkrec" data-pk="clipboard_poll_ms" min="100" max="2000" value="'+esc(String(p.clipboard_poll_ms ?? 500))+'"></label>'+
         '<label class="pref">'+TH("Ignore additional pasteboard types, one per line")+'<textarea data-pk="clipboard_skip_types" id="pref-clipboard_skip_types" data-list="1" rows="3" placeholder="com.example.private">'+esc((p.clipboard_skip_types || []).join("\n"))+'</textarea></label>' : ""}
@@ -718,8 +727,8 @@ function renderMorePrefs(p, shortcuts) {
       <div class="pref-matches"></div><p class="pref-empty" hidden>${TH("Try a different setting name.")}</p>
     </section>
     <div class="pref-actions" hidden><span id="pmsg2" role="status"></span>
-      <button type="button" class="btn" id="prefDiscard">${TH("Discard edits")}</button>
-      <button type="button" class="btn go" id="psave2">${TH("Apply preferences")}</button></div>`;
+      <button type="button" class="btn" id="prefDiscard">${TH("Undo")}</button>
+      <button type="button" class="btn go" id="psave2">${TH("Try again")}</button></div>`;
   const devicePanel = box.querySelector("#prefs-devicechecks");
   function mountDeviceChecks() {
     if (!devicePanel.open || !devicePanel.isConnected || !window.mountDeviceChecks) return;
@@ -813,7 +822,7 @@ function renderMorePrefs(p, shortcuts) {
   const actions = box.querySelector(".pref-actions");
   const message = box.querySelector("#pmsg2");
   const discard = box.querySelector("#prefDiscard");
-  let saving = false;
+  let saving = false, note = 0, typing = 0;
   const helloDuration = $("#helloDuration"), minutes = $("#helloMinutes");
   helloDuration.addEventListener("change", () => { $("#helloTimed").hidden = helloDuration.value !== "timed"; });
   const save = box.querySelector("#psave2");
@@ -825,9 +834,42 @@ function renderMorePrefs(p, shortcuts) {
       : el.type === "number" ? Number(el.value) : el.value])
   ]);
   const applied = values();
-  const changes = () => Object.fromEntries(Object.entries(values()).filter(([k, v]) =>
-    JSON.stringify(v) !== JSON.stringify(applied[k])));
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const mode = box.querySelector("#pref-hub_style");
+  const changes = () => {
+    if (mode) applied.hub_style = mode.dataset.applied;  // the app can switch it too (app-status.js)
+    return Object.fromEntries(Object.entries(values()).filter(([k, v]) => !same(v, applied[k])));
+  };
   for (const el of inputs) if (el.type === "number") el.required = true;
+  const field = key => key === "lock_minutes" ? minutes : inputs.find(el => el.dataset.pk === key);
+  const invalid = key => {
+    if (key === "lock_minutes") minutes.required = helloDuration.value === "timed";
+    const el = field(key);
+    return (key !== "lock_minutes" || minutes.required) && !el.validity.valid ? el : null;
+  };
+
+  // Every change saves itself as soon as it's made, except one that would delete something already saved: that waits
+  // for a yes in the bar at the foot of the page.
+  const ready = new Set();     // settings whose edit is finished and can be saved
+  const agreed = new Set();    // settings whose deletion was confirmed
+  const deletion = (key, value) => {
+    const before = applied[key];
+    if (key === "retention_days" && value < before)
+      return Tn(value, "Keep history for {count} day? Older snapshots and unpinned clips will be deleted.",
+        "Keep history for {count} days? Older snapshots and unpinned clips will be deleted.");
+    if (key === "history_max_gb" && value > 0 && (!before || value < before))
+      return T("Limit screen history to {size} GB? The oldest snapshots over that will be deleted.", {size:value});
+    if (key === "app_history_rules") {
+      const days = rules => new Map(rules.map(rule => rule.split("|").map(part => part.trim())).map(r => [r[0].toLowerCase(), Number(r[2])]));
+      const old = days(before), now = days(value), usual = Number(applied.retention_days);
+      const shorter = [...new Set([...old.keys(), ...now.keys()])].some(app => (now.get(app) ?? usual) < (old.get(app) ?? usual));
+      if (shorter) return T("Keep history from some apps for less time? Their older snapshots will be deleted.");
+    }
+    return "";
+  };
+  const questions = edited => Object.entries(edited).filter(([k]) => ready.has(k) && !agreed.has(k) && !invalid(k))
+    .map(([k, v]) => [k, deletion(k, v)]).filter(([, text]) => text);
+
   function updateActions(feedback = "", state = "") {
     const hint = box.querySelector("#capyPersonalityHint");
     const description = {
@@ -837,18 +879,84 @@ function renderMorePrefs(p, shortcuts) {
     }[box.querySelector("#pref-capy_personality").value];
     if (hint.textContent !== description) hint.textContent = description;
     const edited = changes();
-    const total = Object.keys(edited).length;
     prefsDraft = edited;
-    actions.hidden = !saving && !total && !feedback;
-    actions.dataset.state = saving ? "saving" : state || (total ? "dirty" : "clean");
-    save.disabled = saving || !total;
-    discard.hidden = !total;
-    discard.disabled = saving;
-    message.textContent = saving ? "Saving…" : feedback || (total ? `${total} unsaved ${total === 1 ? "change" : "changes"}` : "");
+    const asks = questions(edited);
+    if (asks.length && !saving && state !== "error") { feedback = asks.map(([, text]) => text).join(" "); state = "confirm"; }
+    actions.hidden = !feedback;
+    actions.dataset.state = state || "saved";
+    save.hidden = discard.hidden = !["confirm", "error"].includes(state);
+    save.textContent = state === "confirm" ? T("Delete older items") : T("Try again");
+    discard.textContent = state === "confirm" ? T("Keep as it was") : T("Undo");
+    message.textContent = feedback;
+    clearTimeout(note);
+    if (state === "saved") note = setTimeout(() => { if (actions.dataset.state === "saved") actions.hidden = true; }, 2500);
     for (const el of [...inputs, helloDuration]) {
       el.closest(".pref")?.classList.toggle("pref-edited", Object.hasOwn(edited, el.dataset.pk || "lock_minutes"));
     }
   }
+  async function flush() {
+    if (saving || !box.isConnected) return;
+    const edited = changes();
+    for (const key of ready) if (!Object.hasOwn(edited, key)) ready.delete(key);
+    const bad = [...ready].map(invalid).find(Boolean);
+    const held = new Set(questions(edited).map(([k]) => k));
+    const body = Object.fromEntries(Object.entries(edited).filter(([k]) => ready.has(k) && !held.has(k) && !invalid(k)));
+    const keys = Object.keys(body);
+    if (!keys.length) {
+      if (bad && !held.size) updateActions(bad.validationMessage, "error"); else updateActions();
+      return;
+    }
+    saving = true;
+    for (const key of keys) ready.delete(key);
+    try {
+      const r = await api("/api/prefs/all", body);
+      for (const key of keys) if (same(prefsDraft[key], body[key])) delete prefsDraft[key];
+      if (!box.isConnected) return;
+      // Reconcile only the submitted fields. A newer edit can arrive before the reply.
+      const current = values();
+      for (const key of keys) {
+        const el = field(key), saved = Object.hasOwn(r, key) ? r[key] : body[key];
+        const value = key === "lock_minutes" ? saved : el.dataset.list ? (saved || []) : el.type === "checkbox" ? !!saved : saved ?? "";
+        agreed.delete(key);
+        // Someone still typing in a list keeps their text as typed.
+        const typingHere = el === document.activeElement && el.matches("textarea");
+        applied[key] = typingHere && !same(value, body[key]) ? body[key] : value;
+        if (key === "lock_minutes" || typingHere || !same(current[key], body[key])) continue;
+        if (el.type === "checkbox") el.checked = value;
+        else el.value = el.dataset.list ? value.join("\n") : value;
+      }
+      if (mode && keys.includes("hub_style")) mode.dataset.applied = applied.hub_style;
+      if (keys.includes("app_history_rules") && !box.querySelector(".app-rules").contains(document.activeElement))
+        box.dispatchEvent(new Event("prefs-reset"));
+      if (body.theme && r.theme) applyTheme(r.theme);
+      if (body.density || body.text_size) applyReading({density:r.density ?? body.density, text_size:r.text_size ?? body.text_size});
+      const missing = body.files_roots && (r.files_roots || []).length < body.files_roots.length;
+      saving = false;
+      updateActions(missing ? T("Saved. A folder Capy couldn’t find was left out.") : T("Saved."), "saved");
+      if (ready.size) flush();
+    } catch (error) {
+      if (!box.isConnected) return;
+      saving = false;
+      for (const key of keys) ready.add(key);
+      const reason = /Windows Hello|unlock|locked/i.test(error.message) ? T("Unlock Capy to save this change.") : T("Couldn’t save this change.");
+      updateActions(reason, "error");
+    }
+  }
+  const keyOf = target => target.matches("#helloDuration, #helloMinutes") ? "lock_minutes"
+    : target.matches(".app-rule [data-rule]") ? "app_history_rules" : target.dataset.pk;
+  const reset = keys => {
+    for (const key of keys) {
+      const value = applied[key], el = field(key);
+      ready.delete(key); agreed.delete(key);
+      if (key === "lock_minutes") {
+        helloDuration.value = value > 0 ? "timed" : "session";
+        minutes.value = value || minutes.defaultValue;
+        $("#helloTimed").hidden = helloDuration.value !== "timed";
+      } else if (el.type === "checkbox") el.checked = value;
+      else el.value = el.dataset.list ? value.join("\n") : value;
+    }
+    if (keys.includes("app_history_rules")) box.dispatchEvent(new Event("prefs-reset"));
+  };
   if (Object.keys(prefsDraft).length) {
     for (const el of inputs) {
       if (!Object.hasOwn(prefsDraft, el.dataset.pk)) continue;
@@ -862,71 +970,39 @@ function renderMorePrefs(p, shortcuts) {
       $("#helloTimed").hidden = helloDuration.value !== "timed";
     }
     box.dispatchEvent(new Event("prefs-reset"));
+    for (const key of Object.keys(changes())) ready.add(key);
   }
   updateActions();
-  function markEdited(event) {
-    if (event.target.matches("[data-pk], #helloDuration, #helloMinutes")) updateActions();
-  }
-  box.addEventListener("input", markEdited);
-  box.addEventListener("change", markEdited);
+  if (ready.size) flush();
+  // A switch or menu saves at once, a field when you leave it or press Return, and a list after a pause in typing.
+  box.addEventListener("input", event => {
+    const key = keyOf(event.target);
+    if (!key) return;
+    ready.delete(key); agreed.delete(key);
+    if (!saving) updateActions();
+    clearTimeout(typing);
+    if (event.target.matches("textarea[data-pk]:not([hidden], [data-pk=files_roots])"))
+      typing = setTimeout(() => { ready.add(key); flush(); }, 1200);
+  });
+  box.addEventListener("change", event => {
+    const key = keyOf(event.target);
+    if (!key) return;
+    ready.add(key);
+    flush();
+  });
   discard.onclick = () => {
     if (saving) return;
-    for (const el of inputs) {
-      const value = applied[el.dataset.pk];
-      if (el.type === "checkbox") el.checked = value;
-      else el.value = el.dataset.list ? value.join("\n") : value;
-    }
-    box.dispatchEvent(new Event("prefs-reset"));
-    helloDuration.value = applied.lock_minutes > 0 ? "timed" : "session";
-    minutes.value = applied.lock_minutes || minutes.defaultValue;
-    minutes.required = helloDuration.value === "timed";
-    $("#helloTimed").hidden = !minutes.required;
-    box.closest("#preferences").querySelector("#prefSearch").focus();
-    updateActions(T("Edits discarded."));
-  };
-  save.addEventListener("click", async () => {
-    if (save.disabled) return;
-    minutes.required = helloDuration.value === "timed";
-    const invalid = minutes.required && !minutes.validity.valid ? minutes : inputs.find(el => !el.validity.valid);
-    if (invalid) {
-      updateActions(T("Check the highlighted setting before applying."), "error");
-      revealPreference(invalid);
-      invalid.reportValidity();
-      return;
-    }
-    const body = changes();
-    if (!Object.keys(body).length) { message.textContent = T("Nothing changed."); return; }
-    saving = true;
+    const key = Object.keys(changes()).find(k => ready.has(k));
+    reset(Object.keys(changes()).filter(k => ready.has(k)));
     updateActions();
-    try {
-      const r = await api("/api/prefs/all", body);
-      if (!box.isConnected) return;
-      // Reconcile only the submitted fields. A newer draft can arrive before the reply.
-      const current = values();
-      for (const el of inputs) {
-        const k = el.dataset.pk;
-        if (!Object.hasOwn(body, k)) continue;
-        const saved = Object.hasOwn(r, k) ? r[k] : body[k];
-        const value = el.dataset.list ? (saved || []) : el.type === "checkbox" ? !!saved : saved ?? "";
-        applied[k] = value;
-        if (JSON.stringify(current[k]) !== JSON.stringify(body[k])) continue;
-        if (el.type === "checkbox") el.checked = value;
-        else el.value = el.dataset.list ? value.join("\n") : value;
-      }
-      box.dispatchEvent(new Event("prefs-reset"));
-      if (Object.hasOwn(body, "lock_minutes")) applied.lock_minutes = r.lock_minutes ?? body.lock_minutes;
-      if (body.theme && r.theme) applyTheme(r.theme);
-      if (body.density || body.text_size) applyReading({density:r.density ?? body.density, text_size:r.text_size ?? body.text_size});
-      const hasEdits = Object.keys(changes()).length > 0;
-      saving = false;
-      updateActions(hasEdits ? "Saved. Your newer edits still need to be applied."
-        : r.changed.length ? T("Preferences applied.") : T("Nothing changed."), hasEdits ? "dirty" : "saved");
-    } catch (error) {
-      if (!box.isConnected) return;
-      saving = false;
-      const reason = /Windows Hello|unlock|locked/i.test(error.message) ? T("Unlock Capy to apply preferences.") : T("Couldn’t save preferences.");
-      updateActions(reason + " Your edits are ready to try again.", "error");
-    }
+    (key === "app_history_rules" ? box.querySelector(".app-rule-add") : key === "lock_minutes" ? helloDuration : key && field(key))?.focus();
+  };
+  save.addEventListener("click", () => {
+    const edited = changes();
+    for (const [key] of questions(edited)) agreed.add(key);
+    const bad = [...ready].map(invalid).find(Boolean);
+    if (bad) { revealPreference(bad); bad.reportValidity(); }
+    flush();
   });
   $("#prefShowKeys")?.addEventListener("click", () => window.showKeyboardShortcuts?.());
   wireClearHistory();
@@ -1523,6 +1599,7 @@ function wireAppRules(box, p) {
     const next = item.nextElementSibling || item.previousElementSibling;
     item.remove();
     sync();
+    store.dispatchEvent(new Event("change", {bubbles:true}));
     (next?.querySelector("input") || box.querySelector(".app-rule-add")).focus();
   });
   box.querySelector(".app-rule-add").addEventListener("click", async () => {
