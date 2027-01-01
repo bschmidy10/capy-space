@@ -27,6 +27,9 @@ class AskCapyHomeTests(unittest.TestCase):
     def test_search_meeting_prep_and_evidence(self):
         self.exercise("assist")
 
+    def test_one_search_finds_saved_items_and_waits_for_unlock(self):
+        self.exercise("search")
+
     def test_home_layout_pins_and_privacy(self):
         self.exercise("layout")
 

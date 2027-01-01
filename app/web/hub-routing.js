@@ -429,11 +429,24 @@ function sourceList(ps, only) {
     `<button class="btn" data-reveal="${p.file_id}">${TH("Show in folder")}</button></div></div>`).join("")}</div>`;
 }
 
+// Why Capy can't read inside files yet, and the button that fixes it: indexing is off, or no folder is chosen.
+async function filesIndexOffer() {
+  const p = await api("/api/prefs/all").catch(() => null);
+  if (!p || (p.fileindex !== false && p.files_roots_effective?.length !== 0)) return null;
+  if (!p.files_roots_effective?.length) return {kind:"folders", title:T("No folders chosen yet."), action:T("Choose folders"),
+    text:T("Capy can’t answer from your files yet, because no folder is chosen. Pick the folders it may read. What it reads stays on this device.")};
+  return {kind:"on", title:T("File reading is off."), action:T("Turn on file reading"),
+    text:T("Capy can’t answer from your files because file reading is off. Turn it on and Capy reads the documents and images in the folders you chose. What it reads stays on this device.")};
+}
+
 async function doAskFilesInline(q, msg) {
   const {passages: ps, receipt} = await api(`/api/files/passages?q=${encodeURIComponent(q)}`);
   if (!ps.length) {
     msg.content = "I couldn't find anything about that in your indexed files.";
-    msg.html = esc(msg.content) + ` <span class="muted">${TH("Indexed folders are set in Preferences & privacy.")}</span>`;
+    const offer = await filesIndexOffer();
+    if (offer) msg.content = offer.title;
+    msg.html = offer ? `${esc(offer.text)}<div style="margin-top:10px"><button type="button" class="btn" data-files-index="${offer.kind}">${esc(offer.action)}</button></div>`
+      : esc(msg.content) + ` <span class="muted">${TH("Choose which folders Capy reads in Settings › Features & power.")}</span>`;
     return renderConv();
   }
   const nFiles = new Set(ps.map((p) => p.file_id)).size;

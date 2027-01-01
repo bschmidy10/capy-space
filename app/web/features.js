@@ -87,6 +87,7 @@ function showClipboard(q = "", focus = null) {
     <label class="cl-search">${icon("search")}<input id="clq" type="search" aria-label="${TH("Search clipboard")}"
       placeholder="${TH("Search clipboard")}" autocomplete="off" spellcheck="false"><kbd aria-hidden="true">${commandOnMac ? "⌘F" : "Ctrl F"}</kbd></label>
     <div class="cl-capture" hidden><span role="status" data-capture-message></span>
+      <button type="button" class="btn sm go" data-capture-on hidden></button>
       <button type="button" class="btn sm" data-capture-settings>${TH("Clipboard settings")}</button></div>
     <div class="cl-capture cl-suggest" hidden><span role="status"></span>
       <button type="button" class="btn sm" data-suggest-yes>${TH("Make a snippet")}</button><button type="button" class="btn sm" data-suggest-no>${TH("Not now")}</button></div>
@@ -153,8 +154,8 @@ function showClipboard(q = "", focus = null) {
       return;
     }
     let text;
-    if (!capture.history) text = T("Clipboard history is off. Turn it on in Clipboard settings and apply the change.");
-    else if (capture.paused) text = T("Capture is paused. Choose Resume history in the navigation menu to save new copies.");
+    if (!capture.history) text = T("Clipboard history is off, so new copies aren’t saved.");
+    else if (capture.paused) text = T("History is paused, so new copies aren’t saved.");
     else if (!capture.listening) text = T("The clipboard listener is unavailable. Restart Capy Space, then copy again.");
     else if (typeof capture.reason === "string" && capture.reason.trim()) {
       text = capture.reason.trim();
@@ -165,8 +166,21 @@ function showClipboard(q = "", focus = null) {
       text = capture.images ? T("Saving text and images.") : T("Saving plain text only.");
     }
     setText(message, text);
+    const on = find("[data-capture-on]");
+    on.hidden = capture.history && !capture.paused;
+    on.dataset.captureOn = capture.history ? "resume" : "history";
+    setText(on, capture.history ? T("Resume history") : T("Turn on"));
     panel.hidden = false;
   }
+  const turnOn = button => turnOnFeature({clipboard_history:true}, button, () => { if (visible()) { button.disabled = false; query.focus(); load(); } });
+  find("[data-capture-on]").addEventListener("click", async event => {
+    const button = event.currentTarget;
+    if (button.dataset.captureOn === "history") return turnOn(button);
+    button.disabled = true;
+    try { await setScreenHistoryPaused(false); } catch (error) { showActionError(button, error); }
+    button.disabled = false;
+    if (visible()) { query.focus(); load(); }
+  });
   query.value = String(q || "");
 
   function discardPreview() {
@@ -395,9 +409,15 @@ function showClipboard(q = "", focus = null) {
         }
       }
       if (!rows.length && !linked && !query.value.trim()) {
-        if (!state.querySelector(".empty-state")) state.replaceChildren(emptyState({scene:"clipboard",
+        const off = data.capture?.history === false;
+        const empty = state.querySelector(".empty-state");
+        if (!empty || empty.hasAttribute("data-off") !== off) state.replaceChildren(off ? emptyState({scene:"clipboard",
+          title:T("Clipboard history is off"), text:T("Turn it on and Capy saves the text you copy on this device, ready to search. It skips excluded apps, private windows and recognized secrets."),
+          action:T("Turn on clipboard history"), run:event => turnOn(event.currentTarget)}) : emptyState({scene:"clipboard",
           title:T("Nothing copied yet"), text:T("Copy text, links or images in any app and Capy keeps them here, ready to search."),
           action:T("Choose what Capy keeps"), run:() => find("[data-capture-settings]")?.click()}));
+        state.querySelector(".empty-state")?.toggleAttribute("data-off", off);
+        if (off) find(".cl-capture").hidden = true;  // the page itself says so, with the same button
       } else {
         setText(state, rows.length ? "" : linked ? T("This saved clip is no longer available.") : T("No matching clips."));
       }
@@ -848,7 +868,7 @@ const RECENT_UPDATES = [
     T("This works with Capy Shield on, too. It leaves private details out of the search. Turn off the globe in Ask Capy to stop automatic searches.")]],
 ];
 const TOUR = [
-  [T("Navigate Capy Space"), T("Use the sidebar or open Go to to find a page or tool."), null],
+  [T("Navigate Capy Space"), T("Use the sidebar, or open Search to find a page, chat, file, clip or meeting."), null],
   [T("Ask Capy"), T("Type a question or use the microphone to dictate. Choose Add current window to review a window before including it."), () => showHome()],
   [T("Screen history"), T("Search saved snapshots or use Rewind to revisit a moment."), () => openTile("timeline")],
   [T("Meeting notes"), T("Start a recording to create a transcript, summary, and action items."), () => showMeetings()],

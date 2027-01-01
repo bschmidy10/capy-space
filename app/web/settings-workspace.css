@@ -19,7 +19,7 @@
 #preferences #prefsTitle { margin: 0; }
 #preferences .prefs-heading-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 #preferences .prefs-update { display: grid; gap: 4px; }
-#preferences .prefs-build { color: var(--text2); font-size: .78rem; font-variant-numeric: tabular-nums; }
+#preferences .prefs-build { color: var(--text2); font-size: .86rem; font-variant-numeric: tabular-nums; }
 #preferences .pref-warning { color: var(--warn); }
 #preferences #prefShield {
   display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0;
@@ -33,7 +33,7 @@
 #preferences .shield-core { width: 24px; height: 24px; }
 #preferences #prefShield > span:last-child { color: var(--text2); }
 #preferences #prefShield[data-state="on"] .shield-core { color: var(--protected-ink); }
-#preferences #prefShield small { font-size: .78rem; color: var(--text2); }
+#preferences #prefShield small { font-size: .86rem; color: var(--text2); }
 #preferences .pref-searchbar {
   display: flex; gap: 10px; align-items: center; margin-bottom: 18px; min-height: 44px;
   padding: 0 12px; border-radius: 13px; border: 1px solid var(--prefs-edge);
@@ -70,39 +70,38 @@
 #preferences .pref-body { margin-top: 18px; }
 #preferences .pref-body h3 { margin: 1.4rem 0 .3rem; font-size: .98rem; color: var(--text); }
 #preferences .pref-body > :first-child { margin-top: 0; }
-#preferences .prefs { margin: 0 0 12px; gap: 0; }
-#preferences .pref {
+:is(#preferences, #keep-awake) .prefs { margin: 0 0 12px; gap: 0; }
+:is(#preferences, #keep-awake) .pref {
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 13px 0;
   background: transparent; box-shadow: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0;
 }
-#preferences .pref :is(label, b) { color: inherit; min-width: 0; overflow-wrap: anywhere; }
-#preferences .pref > label:first-child, #preferences .pref > b:first-child { flex: 1 1 12rem; }
-#preferences .pref-copy { display: grid; flex: 1 1 13rem; gap: 3px; min-width: 0; }
-#preferences .pref-copy :is(.muted, small), #preferences #shortcutHelp { font-size: .85rem; line-height: 1.45; color: var(--text2); }
-#preferences .pref :is(.hkrec, textarea, select) { max-width: 100%; min-width: 0; box-sizing: border-box; }
-#preferences .pref-measure, #preferences #helloTimed { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+:is(#preferences, #keep-awake) .pref :is(label, b) { color: inherit; min-width: 0; overflow-wrap: anywhere; }
+:is(#preferences, #keep-awake) .pref > label:first-child, #preferences .pref > b:first-child { flex: 1 1 12rem; }
+:is(#preferences, #keep-awake) .pref-copy { display: grid; flex: 1 1 13rem; gap: 3px; min-width: 0; }
+:is(#preferences, #keep-awake) .pref-copy :is(.muted, small), #preferences #shortcutHelp { font-size: .86rem; line-height: 1.45; color: var(--text2); }
+:is(#preferences, #keep-awake) .pref :is(.hkrec, textarea, select) { max-width: 100%; min-width: 0; box-sizing: border-box; }
+:is(#preferences, #keep-awake) .pref-measure, #preferences #helloTimed { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
 #preferences #helloDuration { width: min(100%, 18rem); }
 #preferences :is(#vtestStatus,#webclearStatus):empty { display: none; }
 #preferences .hkrec:is(textarea, input:not([readonly])) { cursor: text; }
-#preferences .pref-switch { display: grid; grid-template-columns: minmax(0,1fr) auto; cursor: pointer; }
-#preferences .pref-switch > input {
+:is(#preferences, #keep-awake) .pref-switch { display: grid; grid-template-columns: minmax(0,1fr) auto; cursor: pointer; }
+:is(#preferences, #keep-awake) .pref-switch > input, #main input.switch {
   appearance: none; width: 35px; height: 21px; position: relative; padding: 0; margin: 0; cursor: pointer;
   background: var(--space-inset, var(--field)); border: 1px solid var(--muted); border-radius: 99px;
 }
-#preferences .pref-switch > input::before {
+:is(#preferences, #keep-awake) .pref-switch > input::before, #main input.switch::before {
   content: ""; display: block; width: 13px; height: 13px; margin: 3px;
   background: var(--text2); border-radius: 50%;
 }
-#preferences .pref-switch > input:checked { background: var(--accent); border-color: var(--accent); }
-#preferences .pref-switch > input:checked::before { transform: translateX(13px); background: var(--bgdeep); }
+#main input.switch { vertical-align: middle; margin-inline-end: 4px; }
+:is(#preferences, #keep-awake) .pref-switch > input:checked, #main input.switch:checked { background: var(--accent); border-color: var(--accent); }
+:is(#preferences, #keep-awake) .pref-switch > input:checked::before, #main input.switch:checked::before { transform: translateX(13px); background: var(--bgdeep); }
 #preferences .pref.pref-edited { box-shadow: inset 3px 0 0 var(--accent); padding-left: 10px; }
 #preferences .pref-sub {
   border: 1px solid var(--line); border-radius: 11px; margin: 8px 0; padding: 0 12px;
   background: var(--space-inset, var(--field)); min-width: 0;
 }
-#preferences .pref-sub > summary { font-weight: 570; padding: 11px 0; cursor: pointer; list-style: revert; }
-#preferences .pref-sub > summary::-webkit-details-marker { display: inline; }
-#preferences .pref-sub > summary::marker { color: var(--text2); }
+#preferences .pref-sub > summary { font-weight: 570; padding: 11px 0; cursor: pointer; }
 #preferences .pref-sub[open] { padding-bottom: 8px; }
 #preferences .pref-actions {
   position: sticky; bottom: 6px; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
@@ -155,8 +154,8 @@
   #preferences .pref:has(> .pref-measure) { display: grid; grid-template-columns: minmax(0,1fr) auto; }
 }
 @media (forced-colors: active) {
-  #preferences .pref-switch > input { appearance: auto; }
-  #preferences .pref-switch > input::before { display: none; }
+  :is(#preferences, #keep-awake) .pref-switch > input, #main input.switch { appearance: auto; }
+  :is(#preferences, #keep-awake) .pref-switch > input::before, #main input.switch::before { display: none; }
   #preferences #prefSections button[aria-current="page"] { border-color: Highlight; }
 }
 
@@ -173,15 +172,15 @@
 #preferences .privacy-list > li:last-child { border-bottom: 0; }
 #preferences .privacy-list .pref-copy { display: grid; gap: 3px; min-width: 0; flex: 1; }
 #preferences .privacy-state {
-  flex: none; padding: 2px 9px; border-radius: 999px; font-size: .8rem; font-weight: 600;
+  flex: none; padding: 2px 9px; border-radius: 999px; font-size: .86rem; font-weight: 600;
   background: var(--hover); color: var(--muted);
 }
 #preferences .privacy-state.on { color: var(--accent); background: var(--workspace-accent-bg); }
 #preferences .privacy-chips { display: flex; flex-wrap: wrap; gap: 5px; }
 #preferences .privacy-chip {
-  padding: 2px 8px; border-radius: 7px; background: var(--hover); font-size: .82rem; overflow-wrap: anywhere;
+  padding: 2px 8px; border-radius: 7px; background: var(--hover); font-size: .86rem; overflow-wrap: anywhere;
 }
-#preferences .privacy-path { overflow-wrap: anywhere; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .82rem; }
+#preferences .privacy-path { overflow-wrap: anywhere; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .86rem; }
 #preferences .privacy-disk > li { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(60px, 1fr) auto; }
 #preferences .privacy-bar { height: 6px; border-radius: 3px; background: var(--hover); overflow: hidden; }
 #preferences .privacy-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
@@ -213,7 +212,7 @@
 #preferences .toolbox-switch > input:checked { background: var(--accent); border-color: var(--accent); }
 #preferences .toolbox-switch > input:checked::before { transform: translateX(13px); background: var(--bgdeep); }
 #preferences .toolbox-off { min-width: 8rem; text-align: end; }
-#preferences .toolbox-note { flex-basis: 100%; margin: 0 0 0 47px; font-size: .85rem; }
+#preferences .toolbox-note { flex-basis: 100%; margin: 0 0 0 47px; font-size: .86rem; }
 #preferences .toolbox-more { margin: 0 0 12px 47px; }
 #preferences .toolbox-core { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
 #preferences .toolbox-core li { display: flex; justify-content: space-between; gap: 12px; }

@@ -66,8 +66,7 @@ async function renderKeepAwake(status) {
       <input type="checkbox" id="kaBattery" aria-labelledby="ka-l-bat" aria-describedby="ka-h-bat" ${r.rules_on_battery ? "checked" : ""}></label>
     <label class="pref pref-switch"><span class="pref-copy"><b id="ka-l-low">Pause rules in low-power mode</b> <span class="muted" id="ka-h-low">${mac ? "Low Power Mode, or Capy’s low-power mode." : "Energy saver, or Capy’s Max battery saver power mode."} A session you started keeps going.</span></span>
       <input type="checkbox" id="kaLow" aria-labelledby="ka-l-low" aria-describedby="ka-h-low" ${r.pause_rules_in_low_power ? "checked" : ""}></label>
-    <div class="row" style="margin-top:12px"><button type="button" class="btn primary" id="kaApply">Apply rules</button>
-      <span class="muted" role="status" id="kaMsg"></span></div>`;
+    <p class="muted" role="status" id="kaMsg"></p>`;
   const busy = async (button, work) => {
     const controls = [...el.querySelectorAll("button, input, select")];
     controls.forEach(c => c.disabled = true);
@@ -87,14 +86,28 @@ async function renderKeepAwake(status) {
     return api("/api/keepawake/start", {minutes: minutes || null, display: el.querySelector("#kaDisplay").checked});
   }));
   el.querySelector("#kaStop")?.addEventListener("click", e => busy(e.target, () => api("/api/keepawake/stop", {})));
-  el.querySelector("#kaApply").addEventListener("click", async e => {
-    const floor = el.querySelector("#kaFloor");
-    if (!floor.validity.valid || floor.value === "") { floor.focus(); floor.reportValidity(); return; }
+  // Each rule saves as it changes. A change made during a save goes out right after it.
+  let saving = false, again = false;
+  async function configure() {
+    if (saving) { again = true; return; }
+    const floor = el.querySelector("#kaFloor"), msg = el.querySelector("#kaMsg");
+    if (!floor.validity.valid || floor.value === "") { msg.textContent = floor.validationMessage; return; }
+    saving = true;
     const rules = Object.fromEntries([...el.querySelectorAll("[data-rule]")].map(b => [b.dataset.rule, b.checked]));
     const apps = el.querySelector("#kaApps").value.split(",").map(a => a.trim()).filter(Boolean);
-    const res = await busy(e.target, () => api("/api/keepawake/configure", {rules, apps, battery_floor: +floor.value,
-      rules_on_battery: el.querySelector("#kaBattery").checked, pause_rules_in_low_power: el.querySelector("#kaLow").checked}));
-    const msg = el.querySelector("#kaMsg");
-    if (res && msg) msg.textContent = "Rules applied.";
-  });
+    try {
+      const res = await api("/api/keepawake/configure", {rules, apps, battery_floor: +floor.value,
+        rules_on_battery: el.querySelector("#kaBattery").checked, pause_rules_in_low_power: el.querySelector("#kaLow").checked});
+      if (res.error && !res.active) throw new Error(res.error);
+      if (!msg.isConnected) return;
+      el.querySelector("#kaState b").textContent = keepAwakeSummary(res);
+      msg.textContent = T("Saved.");
+    } catch (e) {
+      if (msg.isConnected) msg.textContent = "Couldn’t save it: " + toolboxError(e);
+    } finally {
+      saving = false;
+      if (again) { again = false; if (msg.isConnected) configure(); }
+    }
+  }
+  for (const control of el.querySelectorAll("[data-rule], #kaApps, #kaFloor, #kaBattery, #kaLow")) control.addEventListener("change", configure);
 }

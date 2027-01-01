@@ -32,6 +32,8 @@ async function exercise(browser) {
     window.setNav = () => { ++navRevision; };
     window.mountWorkspaceFilters = () => {};  // saved filters live in app.js, which this fixture doesn't load
     window.esc = s => String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+    window.icon = () => '';
+    window.fmtTime = ts => new Date(ts * 1000).toLocaleTimeString();
     window.mountShieldClient = () => {};
     window.f = {calls:[], unexpected:[], fail:'', hold:'', root:'C:\\Synthetic', long:'Q'.repeat(150)};
     window.capyToolRequest = async (tool, action, body = {}) => {
@@ -100,7 +102,7 @@ async function exercise(browser) {
   assert.equal(await l('#findResults .mitem').count(),2);
   await focused('#findResults .mitem:last-child');
   await key('#findResults .mitem:last-child','ArrowUp');
-  await key('#findResults .mitem:first-child','Control+k');
+  await key('#findResults .mitem:first-child','ArrowUp');
   await focused('#findQuery');
   await key('#findScope summary');
   await set('fail','find/browse');

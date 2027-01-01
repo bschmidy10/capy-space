@@ -491,6 +491,8 @@ const cfg=JSON.parse(fs.readFileSync(0,"utf8"));
     });
     await page.goto(cfg.origin+"/?t=fixture&view=capyfind&q=Scope");
     await page.locator("#findResults .mitem").nth(2).waitFor();
+    await page.locator("#findSort").selectOption("name:asc");
+    await page.waitForFunction(()=>document.querySelector("#findResults strong")?.textContent==="Scope-A.txt");
     await page.locator("#findAsk summary").click();
     const choices=page.locator("#findChoices input");
     assert.equal(await choices.count(),3);

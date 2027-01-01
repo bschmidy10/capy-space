@@ -180,10 +180,49 @@ const cases = {
     assert.deepEqual(errors, []);
     await page.context().close();
   },
+  async search(browser) {
+    const {page, errors} = await open(browser);
+    await page.evaluate(() => { fixture.assist = true; });
+    const picker = page.locator("#toolPicker"), query = page.locator("#toolQuery"), found = page.locator("#everythingResults");
+    await page.keyboard.press("Meta+k");
+    await query.fill("maya");
+    for (const text of ["Maya.pdf", "Maya design", "Copied from Maya", "Design review with Maya"])
+      await found.getByText(text, {exact:true}).waitFor();
+    assert.equal(await page.locator("#noTools").isVisible(), false);
+    // The arrow keys go through the found items and end on the question.
+    await page.keyboard.press("ArrowUp");
+    assert.equal(await page.evaluate(() => document.activeElement.id), "askFromSearch");
+    await page.keyboard.press("ArrowUp");
+    assert.match(await page.evaluate(() => document.activeElement.textContent), /Design review with Maya/);
+    // Nothing found stays behind when Capy locks, and a locked Capy offers to unlock instead of searching.
+    await page.evaluate(() => { fixture.locked = true; syncCapyChatAccess(false, true); });
+    assert.equal(await found.locator(".found").count(), 0);
+    await query.fill("may");
+    await found.getByRole("button", {name:/Unlock to search/}).waitFor();
+    assert.equal(await found.getByText("Maya.pdf").count(), 0);
+    await page.evaluate(() => { fixture.locked = false; window.capyUnlocked = true; syncCapyChatAccess(true); });
+    // Enter waits for the search, then opens the first item found.
+    await query.fill("maya pdf");
+    await page.evaluate(() => { window.openedItem = null; window.openProjectItem = item => { window.openedItem = item; }; });
+    await query.press("Enter");
+    await picker.waitFor({state:"hidden"});
+    assert.equal(await page.evaluate(() => openedItem?.kind), "file");
+    assert.equal(await query.inputValue(), "");
+    assert.equal(await found.locator(".found").count(), 0);
+    // The last row asks Capy the same words.
+    await page.keyboard.press("Meta+k");
+    await query.fill("when is the offsite");
+    await page.evaluate(() => { window.asked = null; window.handle = (...args) => { window.asked = args; }; });
+    await page.locator("#askFromSearch").click();
+    assert.deepEqual(await page.evaluate(() => asked), ["when is the offsite", "auto"]);
+    assert.deepEqual(errors, []);
+    await page.context().close();
+  },
   async layout(browser) {
     const {page, errors} = await open(browser);
     await page.locator(".ov-favorites").getByText("Q4 launch checklist").waitFor();
-    await page.locator(".home-layout-actions button:first-child").click();
+    await page.locator("#chatMore").click();
+    await page.locator("#homeCustomize").click();
     const dialog = page.locator(".home-editor");
     await dialog.locator('[data-list="hidden"][value="clips"]').uncheck();
     await dialog.locator('[data-list="hiddenNav"][value="projects"]').uncheck();
@@ -203,7 +242,10 @@ const cases = {
     const strip = page.locator(".ov-today");
     await strip.getByText("Design review with Maya").waitFor();
     assert.match(await strip.textContent(), /In 35 minutes · 3 other people/);
-    assert.deepEqual(await strip.locator("[data-ov-ask]").allTextContents().then(t => t.map(s => s.trim())),
+    // The first-run card has its own questions, so the suggestions wait for it to go.
+    assert.equal(await page.locator(".ov-ask").isVisible(), false);
+    await page.locator('#firstRun [data-first-run="skip"]').click();
+    assert.deepEqual(await page.locator("#hubform ~ .ov-ask [data-ov-ask]").allTextContents().then(t => t.map(s => s.trim())),
       ["Summarize this page", "What are the key points on this page?", "What did I work on today?"]);
     await scanAxe(page, "Today strip");
     await shot(page, "today");
@@ -213,7 +255,7 @@ const cases = {
     await strip.getByRole("button", {name:/Design review/}).click();
     assert.deepEqual(await page.evaluate(() => opened), [["timeline", {selected:41}], ["meetings", null]]);
     // A suggested question is asked at once, with the window the chip shows.
-    await strip.getByRole("button", {name:"Summarize this page"}).click();
+    await page.locator(".ov-ask").getByRole("button", {name:"Summarize this page"}).click();
     await page.locator("#conv .msg.ai").getByText("compares three plans").waitFor();
     assert.deepEqual(await page.evaluate(() => fixture.webchat[0].window_hint), {app:"Safari", title:"Pricing – Acme Cloud"});
     assert.equal(await page.locator("#conv .msg.me .msg-context").textContent(), "With Safari · Pricing – Acme Cloud");
@@ -228,9 +270,8 @@ const cases = {
   async chip(browser) {
     const {page, errors} = await open(browser, {windowSource:{app:"Preview", title:"Contract.pdf"}});
     const chip = page.locator("#windowContextChip");
-    await chip.getByText("Goes with questions about this window").waitFor();
+    await chip.getByText("Used when you ask about it").waitFor();
     assert.equal(await page.locator("#windowContextLabel").textContent(), "Preview · Contract.pdf");
-    assert.match(await page.locator("#draftSourcePolicy").textContent(), /Questions about the screen use the window shown/);
     await scanAxe(page, "Window chip");
     await shot(page, "chip");
     // A general question goes with the hint, but the server reads no window for it, so no window shows on the question.
@@ -350,7 +391,7 @@ const cases = {
       await page.evaluate(id => openShellDestination(id), view);
       await page.locator("#" + field).waitFor();
       await page.locator("#commandTrigger").focus();
-      await page.keyboard.press("Meta+k");
+      await page.keyboard.press("Meta+f");
       assert.equal(await page.evaluate(() => document.activeElement.id), field);
     }
     await page.evaluate(() => showWhatsNew());
@@ -363,7 +404,13 @@ const cases = {
     const side = page.locator("#chatHistory");
     await side.locator("[data-chat-open]", {hasText:"Q4 launch checklist"}).waitFor();
     assert.deepEqual(await side.locator("h3").allTextContents(), ["Pinned", "Recent"]);
-    assert.equal(await page.locator("#chatHistoryToggle").getAttribute("aria-expanded"), "true");
+    // Docked open, the panel closes itself and the Chats button brings it back.
+    assert.equal(await page.locator("#chatHistoryToggle").isVisible(), false);
+    await side.getByRole("button", {name:"Close chats"}).click();
+    assert.equal(await side.isVisible(), false);
+    assert.equal(await page.evaluate(() => document.activeElement.id), "chatHistoryToggle");
+    await page.locator("#chatHistoryToggle").click();
+    await side.waitFor();
     assert.equal(await page.locator("#chatArchiveOpen").count(), 0);
     await scanAxe(page, "Chats sidebar");
     // Asking keeps the chat; a follow-up updates the same chat instead of adding another.

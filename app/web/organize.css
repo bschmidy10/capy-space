@@ -48,7 +48,7 @@
   border-radius: 999px; border: 1px solid var(--hairline); background: var(--panel); font-size: var(--type-label); }
 .org-chip:hover { background: var(--hover); }
 .org-chip b { display:grid; place-items:center; min-width: 18px; height: 18px; border-radius: 9px; background: var(--workspace-accent-bg);
-  color: var(--capy-accent-ink); font-size: .72rem; font-variant-numeric: tabular-nums; }
+  color: var(--capy-accent-ink); font-size: .86rem; font-variant-numeric: tabular-nums; }
 .org-chip .ico { width: 14px; height: 14px; }
 .org-chip span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 

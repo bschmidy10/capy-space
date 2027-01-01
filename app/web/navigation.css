@@ -50,6 +50,8 @@ body { caret-color: var(--accent); }
 .btn { min-height: var(--control-height); }
 .btn.sm { min-height: 32px; }
 .btn:disabled, .hkrec:disabled { color: var(--disabled-text); background: var(--disabled-fill); box-shadow: none; }
+/* An unavailable main button goes gray: dimmed text on the accent fill can't be read. */
+:root .btn:is(.go, .primary):disabled { color: var(--disabled-text); background: var(--disabled-fill) !important; filter: none; }
 #main > :is(.hub:not(.home-hub), .capytools, .create, .history-page, .shield-settings,
             .tools-workspace, .clipboard-workspace) {
   width: 100%; max-width: var(--workspace-width); margin-inline: auto;
@@ -128,8 +130,8 @@ body.side-collapsed:not(.nav-drawer) #appNav .logo { flex-direction: column; pad
   background: none; border-color: transparent; box-shadow: none;
 }
 .workspace-arrows button:not(:disabled):hover { background: var(--hover); }
-.workspace-arrows button:disabled { color: var(--disabled-text); cursor: default; }
-.content:has(.home-hub, .clipboard-workspace, #capyFindView, .tools-workspace, #preferences) #commandTrigger { margin-inline-start: auto; }
+.workspace-arrows button:disabled { color: var(--disabled-text); background: transparent; cursor: default; }
+body[data-workspace]:not([data-workspace="timeline"]) #commandTrigger { margin-inline-start: auto; }
 #commandTrigger {
   min-height: 37px;
   padding-inline: 9px;
@@ -153,6 +155,7 @@ header #form input { min-width: 8ch; }
 button:disabled { cursor: default; }
 #toolPicker {
   width: min(510px, calc(100% - 24px)); color: var(--text);
+  background: var(--panel); backdrop-filter: none;  /* solid: results are hard to read over page text */
   border-radius: var(--menu-radius); padding: clamp(12px, 2vw, 18px);
 }
 #toolPicker .picker-head h2 { font-size: var(--type-title); font-weight: 690; }
@@ -165,6 +168,21 @@ button:disabled { cursor: default; }
 .command-feedback:empty { display: none; }
 .draft-source-policy { margin: 6px 2px 0; color: var(--muted); font-size: var(--type-label); }
 #toolPicker .tool-category summary { min-height: 42px; }
+/* Found items read as rows of the same list as pages and tools. */
+#everythingResults h3 { margin: 12px 9px 4px; font-size: var(--type-label); font-weight: 600; color: var(--muted); }
+#everythingResults .found-note { margin: 10px 9px; color: var(--muted); font-size: var(--type-label); }
+#everythingResults .found, #askFromSearch {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 5px 9px; text-align: start;
+  background: none; border: 0; border-radius: var(--control-radius); color: var(--text); font: inherit;
+}
+:is(#everythingResults .found, #askFromSearch):is(:hover, :focus-visible) { background: var(--hover); }
+:is(#everythingResults .found, #askFromSearch):focus-visible { outline-offset: -2px; }
+#everythingResults img { width: 48px; height: 30px; object-fit: cover; border-radius: 5px; background: var(--panel2); flex: none; }
+#everythingResults .org-result-icon { width: 30px; height: 30px; }
+#everythingResults .found-more { margin: 2px 9px 6px; }
+#askFromSearch { flex: none; border: 1px solid var(--line); }
+#askFromSearch span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#everythingNote { flex: none; margin: 0 4px; font-size: var(--type-label); }
 :is(#sessionControls, #answerOptions) {
   max-width: calc(100% - 20px); max-height: calc(100dvh - 20px);
   overflow: auto; overscroll-behavior: contain; border-radius: var(--menu-radius); padding: 6px;
@@ -237,7 +255,8 @@ button:disabled { cursor: default; }
 .home-hub .ask { position: relative; }
 .home-hub .ask.file-over > .composer-drop-hint { display: grid; }
 #main .home-hub .ask textarea { outline: none; }
-#main .home-hub:not(.in-chat) .ask textarea { min-height: 76px; }
+/* One line that grows with the question. */
+#main .home-hub:not(.in-chat) .ask textarea { min-height: 34px; max-height: min(40dvh, 320px); field-sizing: content; }
 .ask .askbar { gap: 6px; flex-wrap: wrap; border-top: 1px solid var(--space-rim); padding-top: 8px; }
 .composer-source-controls, .mode-picker, .composer-context {
   display: inline-flex;
@@ -359,22 +378,22 @@ body.overlay #main > .conversation-home.in-chat {
 .source-thumb img { inline-size: 100%; block-size: 100%; object-fit: cover; object-position: top center; }
 .source-thumb .ico { inline-size: 18px; block-size: 18px; }
 .source-thumb:has(.source-stamp) .ico { margin-block-end: 12px; }
-.source-badge { font-size: 10.5px; font-weight: 700; }
+.source-badge { font-size: 12px; font-weight: 700; }
 .source-badge[data-kind="pdf"] { color: var(--pdf-ink); }
 .source-badge[data-kind="word"] { color: var(--word-ink); }
 .source-badge[data-kind="slides"] { color: var(--slides-ink); }
 .source-badge[data-kind="sheet"] { color: var(--sheet-ink); }
 .source-stamp {
   position: absolute; inset-inline-end: 2px; inset-block-end: 2px; padding: 0 3px; border-radius: 4px;
-  background: var(--bg); color: var(--text2); font-size: 9.5px; font-variant-numeric: tabular-nums; line-height: 1.4;
+  background: var(--bg); color: var(--text2); font-size: 12px; font-variant-numeric: tabular-nums; line-height: 1.4;
 }
 .source-text { display: grid; min-inline-size: 0; gap: 1px; }
 .source-name, .source-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .source-name { font-size: 13px; font-weight: 600; }
-.source-meta { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.source-meta { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .source-n {
   align-self: start; min-inline-size: 1.2rem; padding: 0 4px; border-radius: 999px; background: var(--panel2);
-  color: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; text-align: center; line-height: 1.6;
+  color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: center; line-height: 1.6;
 }
 /* Next steps under a finished answer: Add reminder, Draft reply, Open in app, Save to Notes. */
 .answer-next { display: flex; flex-wrap: wrap; gap: 6px; margin-block-start: 8px; }

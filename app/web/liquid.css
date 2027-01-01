@@ -150,14 +150,20 @@ body.overlay #main > .home-hub.in-chat {
   box-shadow:inset 0 1px 4px var(--space-shade); border-color:var(--space-rim);
 }
 select option { background:var(--panel); color:var(--text); }
-:is(#toolPicker,#sessionControls,#answerOptions,#chatArchiveDialog,.report-dialog,.lockcard,.tourcard,.glass-raised),
-#main #preferences .pref-actions,#main .glass-raised {
+:is(#toolPicker,#sessionControls,#chatArchiveDialog,.report-dialog,.lockcard,.tourcard,.glass-raised),
+#main .glass-raised {
   background-color:var(--space-glass-raised); background-image:var(--space-sheen);
   border:1px solid var(--space-rim); box-shadow:var(--space-shadow),0 18px 55px -16px var(--space-shade);
   backdrop-filter:var(--space-blur);
 }
 :is(#toolPicker,#navDrawer)::backdrop { background:color-mix(in srgb,var(--bgdeep) 55%,transparent); }
 #main :is(.card img,.stage img,.stage canvas),.viewer .stage img { filter:none; }
+
+/* Menus and the Settings save bar sit over other text, so nothing shows through them. */
+.answer-options,#main #preferences .pref-actions { background:var(--panel); backdrop-filter:none; }
+
+/* The page scrolls under the header, so nothing shows through it. */
+body.overlay:not(.mac-window) :is(#app,.content) > header { background-color:var(--panel); }
 
 /* The compositor already supplied the native overlay's blurred buffer. */
 body.overlay :is(#main .ask,.content > header,#appNav,.glass-raised) { backdrop-filter:none; }
@@ -318,7 +324,7 @@ header .search :is(input,select):focus-visible { outline:2px solid var(--accent)
 .rewind-line:focus-within { outline:2px solid var(--accent); outline-offset:2px; border-radius:4px; }
 .rewind-cursor { position:absolute; top:1px; bottom:1px; left:clamp(2px,var(--rewind-position),calc(100% - 2px));
   width:3px; border-radius:3px; background:var(--text); transform:translateX(-50%); box-shadow:0 0 0 1px var(--space-inset); }
-.rewind-ends { justify-content:space-between; font-size:10px; line-height:1.2; color:var(--muted); }
+.rewind-ends { justify-content:space-between; font-size:12px; line-height:1.2; color:var(--muted); }
 .rewind-play { flex:none; width:36px; height:36px; display:grid; place-items:center; padding:0; border-radius:50%; }
 .rewind-play .ico,.rewind-search .ico { width:16px; height:16px; }
 .rewind-search { position:relative; }
@@ -328,7 +334,7 @@ header .search :is(input,select):focus-visible { outline:2px solid var(--accent)
   z-index:1; padding:12px; display:flex; align-items:center; flex-wrap:wrap; gap:8px; border:1px solid var(--space-rim);
   border-radius:12px; background:var(--panel); box-shadow:var(--space-shadow); }
 .rewind-options input { flex:1; min-width:60px; }
-.rewind-markers { display:flex; gap:10px; width:100%; color:var(--muted); font-size:11px; }
+.rewind-markers { display:flex; gap:10px; width:100%; color:var(--muted); font-size:12px; }
 .rewind-markers span::before { content:""; display:inline-block; width:6px; height:6px; margin-right:4px; border-radius:2px; background:var(--history-recording); }
 .rewind-markers span:nth-child(2)::before { background:var(--history-bookmark); }
 .rewind-markers span:nth-child(3)::before { background:var(--history-idle); }
@@ -337,7 +343,7 @@ header .search :is(input,select):focus-visible { outline:2px solid var(--accent)
   .rewind-controls { gap:8px; }
   .rewind-preview { width:54px; height:39px; }
   .rewind-selection { display:block; }
-  .rewind-selection span { display:block; font-size:11px; }
+  .rewind-selection span { display:block; font-size:12px; }
   .rewind-play { width:32px; height:32px; }
 }
 @media(forced-colors:active) {

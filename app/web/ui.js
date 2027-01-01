@@ -378,7 +378,7 @@ function isNativeMacApp() {
   return window.chrome?.webview?.platform === "macos";
 }
 const commandOnMac = isNativeMacApp() || /Mac/.test(navigator.platform);
-const historySearchPlaceholder = commandOnMac ? T("Search your screen history… (⌘K)") : T("Search your screen history… (Ctrl+K)");
+const historySearchPlaceholder = commandOnMac ? T("Search your screen history… (⌘F)") : T("Search your screen history… (Ctrl+F)");
 document.getElementById("q").placeholder = historySearchPlaceholder;
 for (const [button, command, keys] of [
   [workspaceBack, "back", commandOnMac ? ["Meta+[", "⌘["] : ["Alt+ArrowLeft", "Alt+←"]],
@@ -586,6 +586,13 @@ function matchesTool(button, category, words) {
   const searchable = [category, button.textContent, button.dataset.nav, button.dataset.keywords, description].join(" ").toLowerCase();
   return words.every(word => searchable.includes(word));
 }
+let toolMatches = 0;
+// "Nothing found" waits until the search of saved items ends too.
+function syncNothingFound() {
+  const found = document.getElementById("everythingResults");
+  document.getElementById("noTools").hidden = toolMatches > 0 || !window.capyAssist?.settled() ||
+    !!found.querySelector(".found");
+}
 function filterTools() {
   const words = toolQuery.value.toLowerCase().match(/\S+/g) || [];
   let matches = 0;
@@ -602,6 +609,7 @@ function filterTools() {
     const available = {
       window: window.capyRuntimePlatform === "macos" && OVERLAY,
       updates: isNativeMacApp(),
+      resume: true,
       back: !workspaceBack.disabled,
       forward: !workspaceForward.disabled,
       pause: !document.getElementById("toggle").disabled && !document.getElementById("toggle").dataset.paused,
@@ -622,17 +630,33 @@ function filterTools() {
     group.open = words.length > 0 && count > 0;
     matches += count;
   }
-  document.getElementById("noTools").hidden = matches > 0;
+  toolMatches = matches;
+  const q = toolQuery.value.trim();
+  const ask = document.getElementById("askFromSearch");
+  ask.hidden = !q;
+  ask.lastElementChild.textContent = T("Ask Capy “{question}”", {question:q});
+  window.capyAssist?.find(q);
+  syncNothingFound();
   pickerResults.scrollTop = 0;
 }
 const commandTrigger = document.getElementById("commandTrigger");
-commandTrigger.querySelector("kbd").textContent = commandOnMac ? "⇧⌘K" : "Ctrl+Shift+K";
-commandTrigger.setAttribute("aria-keyshortcuts", commandOnMac ? "Meta+Shift+K" : "Control+Shift+K");
+commandTrigger.querySelector("kbd").textContent = commandOnMac ? "⌘K" : "Ctrl+K";
+commandTrigger.setAttribute("aria-keyshortcuts", commandOnMac ? "Meta+K" : "Control+K");
 commandTrigger.onclick = openToolPicker;
+// ⌘K searches everything. ⇧⌘K and ⇧⌘F did the same job before there was one search, so they still open it.
+// ⌘F goes to the search field of the page that's open.
 window.addEventListener("keydown", event => {
-  if (event.isComposing || event.defaultPrevented || event.altKey || !event.shiftKey ||
-      !(commandOnMac ? event.metaKey : event.ctrlKey) || event.key.toLowerCase() !== "k" ||
-      document.querySelector("dialog:modal:not(#navDrawer),.lockov")) return;
+  if (event.isComposing || event.defaultPrevented || event.altKey || event.repeat ||
+      !(commandOnMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) return;
+  const key = event.key.toLowerCase();
+  if ((key !== "k" && key !== "f") || document.querySelector("dialog:modal:not(#navDrawer),.lockov,.viewer.open")) return;
+  if (key === "f" && !event.shiftKey) {
+    const field = document.getElementById(workspaceSearch[document.body.dataset.workspace] || "q");
+    if (!field?.checkVisibility() || field.disabled) return;
+    event.preventDefault();
+    field.focus(); field.select();
+    return;
+  }
   event.preventDefault();
   openToolPicker();
 });
@@ -644,6 +668,7 @@ function openToolPicker() {
 document.getElementById("toolPickerBtn")?.addEventListener("click", openToolPicker);
 document.getElementById("closeTools").onclick = () => picker.close();
 toolQuery.oninput = filterTools;
+picker.addEventListener("close", () => { toolQuery.value = ""; window.capyAssist?.find(""); });
 picker.addEventListener("keydown", event => {
   if (event.isComposing) return;
   if (event.key === "Escape") {
@@ -654,7 +679,7 @@ picker.addEventListener("keydown", event => {
   }
   if (event.altKey || event.metaKey || event.ctrlKey) return;
   const buttons = [...picker.querySelectorAll(
-    "#workspaceCommands button, #workspaceDestinations button, .tool-category[open] button"
+    "#workspaceCommands button, #workspaceDestinations button, .tool-category[open] button, #everythingResults button, #askFromSearch"
   )].filter(button => !button.hidden && !button.closest("[hidden]"));
   const index = buttons.indexOf(document.activeElement);
   if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -665,13 +690,22 @@ picker.addEventListener("keydown", event => {
     }
   } else if (event.key === "Enter" && document.activeElement === toolQuery && toolQuery.value.trim()) {
     event.preventDefault();
-    preferredTool(buttons, toolQuery.value)?.click();
+    // With no page or tool to open, Enter waits for the saved items before it settles on asking Capy.
+    if (toolMatches) preferredTool(buttons, toolQuery.value)?.click();
+    else window.capyAssist.whenFound(() => (picker.querySelector("#everythingResults button:not([hidden])") ||
+      document.getElementById("askFromSearch")).click());
   }
 });
 picker.addEventListener("click", e => {
   if (e.target === picker) { const r=picker.getBoundingClientRect(); if (e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) picker.close(); return; }
   const b = e.target.closest("button");
-  if (!b || b.id === "closeTools") return;
+  if (!b || b.id === "closeTools" || b.closest("#everythingResults")) return;
+  if (b.id === "askFromSearch") {
+    const question = toolQuery.value.trim();
+    picker.close();
+    showHome(); handle(question, "auto");
+    return;
+  }
   if (b.dataset.command) {
     picker.close();
     commandFeedback.textContent = "";
@@ -679,6 +713,8 @@ picker.addEventListener("click", e => {
       window.chrome.webview.postMessage("toggle-workspace");
     } else if (b.dataset.command === "updates" && isNativeMacApp()) {
       window.chrome.webview.postMessage("check-for-updates");
+    } else if (b.dataset.command === "resume") {
+      window.capyAssist.open("resume");
     } else if (["back", "forward"].includes(b.dataset.command)) {
       stepWorkspace(b.dataset.command === "back" ? -1 : 1);
     } else if (b.dataset.command === "pause") {

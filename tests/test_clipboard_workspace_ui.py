@@ -177,8 +177,15 @@ CAPTURE = r"""
     await changeCapture({images:true},'Saving text and images.');
     await changeCapture({media:true},/image capture is off/i);
     await changeCapture({media:true,images:true},/text, images, formatting, and file lists/i);
-    await changeCapture({paused:true},/Resume history/);
-    await changeCapture({history:false,paused:true},/turn it on in clipboard settings/i);
+    await changeCapture({paused:true},/history is paused/i);assert.equal(await get('[data-capture-on]').textContent(),'Resume history');
+    await changeCapture({history:false,paused:true},/clipboard history is off/i);
+    // Turn on saves the setting from here, without a trip to Settings.
+    const turnedOn=[];
+    await page.route('**/api/prefs/all',r=>{turnedOn.push(r.request().postDataJSON());return reply(r,{clipboard_history:true,changed:['clipboard_history']});});
+    capture={history:true,images:false,media:false,paused:false,listening:true};
+    await get('[data-capture-on]').getByText('Turn on',{exact:true}).click();
+    await message.getByText('Saving plain text only.').waitFor();
+    assert.deepEqual(turnedOn,[{clipboard_history:true}]);assert.equal(await get('[data-capture-on]').isVisible(),false);
     await changeCapture({listening:false},/listener is unavailable/i);
     await changeCapture({reason:'The source app asked Capy to skip the last copy.'},/Try copying plain text from an allowed app/);
     await changeCapture({reason:'Literal <b>fixture</b>.'},'Literal <b>fixture</b>.');
@@ -235,14 +242,10 @@ IMAGE_PREF = r"""
     assert.equal(await get('#pref-clipboard_history').evaluate(e=>e===document.activeElement),true);
     const images=get('#pref-clipboard_images'),media=get('#pref-clipboard_media');
     assert.equal(await media.isChecked(),false);assert.equal(await images.isChecked(),false);
-    await images.check();await get('#pmsg2').getByText('1 unsaved change').waitFor();
-    assert.equal(await media.isChecked(),false);assert.deepEqual(writes,[]);
-    await get('#psave2').click();await prompt.promise;await get('dialog.lockov').waitFor();
+    await images.click();await prompt.promise;await get('dialog.lockov').waitFor();
     assert.deepEqual(writes,[{clipboard_images:true}]);
-    grant.resolve();await get('#pmsg2').getByText('Preferences applied.').waitFor();
+    grant.resolve();await get('#pmsg2').getByText('Saved.').waitFor();
     assert.deepEqual(writes,[{clipboard_images:true},{clipboard_images:true}]);
-    assert.equal(await images.isChecked(),true);assert.equal(await media.isChecked(),false);
-    await media.check();await get('#prefDiscard').click();
     assert.equal(await images.isChecked(),true);assert.equal(await media.isChecked(),false);
 """
 

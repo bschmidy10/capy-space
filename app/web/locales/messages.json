@@ -275,9 +275,19 @@
     "capyshield.js"
    ]
   },
+  "Always use web sources": {
+   "where": [
+    "hub.js"
+   ]
+  },
   "an AI rewrite of what I copied": {
    "where": [
     "snippets.js"
+   ]
+  },
+  "Another app already uses the keys for {names}. Pick different keys.": {
+   "where": [
+    "settings.js"
    ]
   },
   "Another snippet": {
@@ -440,11 +450,6 @@
     "app.js"
    ]
   },
-  "Apply preferences": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Approve": {
    "where": [
     "features.js"
@@ -554,6 +559,11 @@
     "hub.js",
     "index.html",
     "keyboard.js",
+    "ui.js"
+   ]
+  },
+  "Ask Capy “{question}”": {
+   "where": [
     "ui.js"
    ]
   },
@@ -803,6 +813,21 @@
     "settings.js"
    ]
   },
+  "By full path": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
+  "By meaning": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
+  "By name": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
   "Cache cleared.": {
    "where": [
     "settings.js"
@@ -843,11 +868,6 @@
     "settings.js"
    ]
   },
-  "Capture is paused. Choose Resume history in the navigation menu to save new copies.": {
-   "where": [
-    "features.js"
-   ]
-  },
   "Capy always needs a shortcut to open it.": {
    "where": [
     "settings.js"
@@ -861,6 +881,16 @@
   "Capy can save personal details you mention. Each note appears with Undo. Health, money and passwords are excluded.": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Capy can’t answer from your files because file reading is off. Turn it on and Capy reads the documents and images in the folders you chose. What it reads stays on this device.": {
+   "where": [
+    "hub-routing.js"
+   ]
+  },
+  "Capy can’t answer from your files yet, because no folder is chosen. Pick the folders it may read. What it reads stays on this device.": {
+   "where": [
+    "hub-routing.js"
    ]
   },
   "Capy couldn’t identify a window.": {
@@ -1189,11 +1219,6 @@
     "settings.js"
    ]
   },
-  "Check the highlighted setting before applying.": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Check the numbers against this passage.": {
    "where": [
     "work-assist.js"
@@ -1316,7 +1341,8 @@
   },
   "Choose folders": {
    "where": [
-    "capyfind.js"
+    "capyfind.js",
+    "hub-routing.js"
    ]
   },
   "Choose pictures or videos, not both, to convert together.": {
@@ -1342,6 +1368,11 @@
   "Choose what Capy keeps": {
    "where": [
     "features.js"
+   ]
+  },
+  "Choose which folders Capy reads in Settings › Features & power.": {
+   "where": [
+    "hub-routing.js"
    ]
   },
   "Choose which window to include in your next question.": {
@@ -1467,7 +1498,7 @@
     "settings.js"
    ]
   },
-  "Click a shortcut and press the new keys. Delete turns it off.": {
+  "Click a shortcut and press the new keys. It works right away. Delete turns it off.": {
    "where": [
     "settings.js"
    ]
@@ -1538,9 +1569,24 @@
     "settings.js"
    ]
   },
-  "Clipboard history is off. Turn it on in Clipboard settings and apply the change.": {
+  "Clipboard history is off": {
    "where": [
     "features.js"
+   ]
+  },
+  "Clipboard history is off, so new copies aren’t saved.": {
+   "where": [
+    "features.js"
+   ]
+  },
+  "Clipboard history is off. Turn it on and the text you copy is saved on this device and shows up here.": {
+   "where": [
+    "overlay-home.js"
+   ]
+  },
+  "Clipboard history is on.": {
+   "where": [
+    "overlay-home.js"
    ]
   },
   "Clipboard items": {
@@ -1585,11 +1631,6 @@
     "chat-history.js"
    ]
   },
-  "Close command palette": {
-   "where": [
-    "index.html"
-   ]
-  },
   "Close image preview": {
    "where": [
     "ui.js"
@@ -1613,6 +1654,11 @@
   "Close overlay (Esc)": {
    "where": [
     "ui.js"
+   ]
+  },
+  "Close search": {
+   "where": [
+    "index.html"
    ]
   },
   "Close side panel": {
@@ -1847,6 +1893,11 @@
   "Copy notes and transcript": {
    "where": [
     "meetings.js"
+   ]
+  },
+  "Copy path": {
+   "where": [
+    "capyfind.js"
    ]
   },
   "Copy result": {
@@ -2106,11 +2157,6 @@
     "meetings.js"
    ]
   },
-  "Couldn’t save preferences.": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Couldn’t save shortcuts. Try again.": {
    "where": [
     "settings.js"
@@ -2136,6 +2182,11 @@
     "home-layout.js"
    ]
   },
+  "Couldn’t save this change.": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Couldn’t save writing preferences.": {
    "where": [
     "workspace-tools.js"
@@ -2149,6 +2200,11 @@
   "Couldn’t search History. Check the filter and try again.": {
    "where": [
     "app.js"
+   ]
+  },
+  "Couldn’t search: {names}": {
+   "where": [
+    "work-assist.js"
    ]
   },
   "Couldn’t start recording. Check microphone and system audio permissions.": {
@@ -2174,6 +2230,11 @@
   "Couldn’t stop the conversation. Try again.": {
    "where": [
     "features.js"
+   ]
+  },
+  "Couldn’t turn it on. Try again.": {
+   "where": [
+    "app.js"
    ]
   },
   "Couldn’t undo the change. Try Undo again.": {
@@ -2243,7 +2304,8 @@
   },
   "Customize Home": {
    "where": [
-    "home-layout.js"
+    "home-layout.js",
+    "hub.js"
    ]
   },
   "Customize quick access": {
@@ -2368,6 +2430,11 @@
   "Delete now": {
    "where": [
     "recentlydeleted.js"
+   ]
+  },
+  "Delete older items": {
+   "where": [
+    "settings.js"
    ]
   },
   "Delete project…": {
@@ -2510,11 +2577,6 @@
   "Direct openings": {
    "where": [
     "workspace-tools.js"
-   ]
-  },
-  "Discard edits": {
-   "where": [
-    "settings.js"
    ]
   },
   "Disconnect": {
@@ -2670,11 +2732,6 @@
   "Editable redacted copy": {
    "where": [
     "capyshield.js"
-   ]
-  },
-  "Edits discarded.": {
-   "where": [
-    "settings.js"
    ]
   },
   "Emma (UK)": {
@@ -2893,6 +2950,11 @@
     "filefix.js"
    ]
   },
+  "File reading is off.": {
+   "where": [
+    "hub-routing.js"
+   ]
+  },
   "File search": {
    "where": [
     "hub-routing.js"
@@ -2903,8 +2965,14 @@
     "settings.js"
    ]
   },
+  "File type": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
   "Files": {
    "where": [
+    "capyfind.js",
     "filefix.js",
     "index.html",
     "organize.js",
@@ -2914,6 +2982,11 @@
   "Files and history": {
    "where": [
     "index.html"
+   ]
+  },
+  "Files options": {
+   "where": [
+    "capyfind.js"
    ]
   },
   "Fill-in": {
@@ -2969,11 +3042,6 @@
   "Find a moment…": {
    "where": [
     "app.js"
-   ]
-  },
-  "Find a page or tool": {
-   "where": [
-    "index.html"
    ]
   },
   "Find a quote": {
@@ -3056,14 +3124,24 @@
     "filefix.js"
    ]
   },
-  "Focus a box, press your shortcut, then save. Delete turns off the Clipboard and Screenshot shortcuts.": {
+  "Focus a box and press your shortcut. It saves right away. Delete turns off the Clipboard and Screenshot shortcuts.": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Folder": {
+   "where": [
+    "capyfind.js"
    ]
   },
   "Folders to index": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Folders to search": {
+   "where": [
+    "capyfind.js"
    ]
   },
   "For": {
@@ -3161,26 +3239,6 @@
     "settings.js"
    ]
   },
-  "Go to": {
-   "where": [
-    "index.html"
-   ]
-  },
-  "Go to a page or tool": {
-   "where": [
-    "keyboard.js"
-   ]
-  },
-  "Go to page or tool": {
-   "where": [
-    "index.html"
-   ]
-  },
-  "Goes with questions about this window": {
-   "where": [
-    "hub-conversation.js"
-   ]
-  },
   "Group chats, files, screenshots, clips and meetings, and ask about just that project.": {
    "where": [
     "index.html"
@@ -3254,6 +3312,11 @@
   "History idle": {
    "where": [
     "app-status.js"
+   ]
+  },
+  "History is paused, so new copies aren’t saved.": {
+   "where": [
+    "features.js"
    ]
   },
   "History moment": {
@@ -3438,11 +3501,6 @@
     "hub-routing.js"
    ]
   },
-  "Indexed folders are set in Preferences & privacy.": {
-   "where": [
-    "hub-routing.js"
-   ]
-  },
   "Indexed passage": {
    "where": [
     "features.js"
@@ -3503,6 +3561,11 @@
     "hub-conversation.js"
    ]
   },
+  "Keep as it was": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Keep awake": {
    "where": [
     "index.html",
@@ -3511,6 +3574,17 @@
    ]
   },
   "Keep each screenshot in Clipboard history, even when saving copied images is off.": {
+   "where": [
+    "settings.js"
+   ]
+  },
+  "Keep history for {count} day? Older snapshots and unpinned clips will be deleted.": {
+   "where": [
+    "settings.js"
+   ],
+   "plural": "Keep history for {count} days? Older snapshots and unpinned clips will be deleted."
+  },
+  "Keep history from some apps for less time? Their older snapshots will be deleted.": {
    "where": [
     "settings.js"
    ]
@@ -3561,6 +3635,11 @@
     "settings.js"
    ]
   },
+  "Largest first": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
   "Last": {
    "where": [
     "settings.js"
@@ -3594,6 +3673,11 @@
   "Last month": {
    "where": [
     "app.js"
+   ]
+  },
+  "Last scanned {time}. {skipped} items excluded and {missing} unavailable.": {
+   "where": [
+    "capyfind.js"
    ]
   },
   "Last week": {
@@ -3642,6 +3726,11 @@
    ]
   },
   "Limit screen history to": {
+   "where": [
+    "settings.js"
+   ]
+  },
+  "Limit screen history to {size} GB? The oldest snapshots over that will be deleted.": {
    "where": [
     "settings.js"
    ]
@@ -3994,6 +4083,11 @@
     "hub.js"
    ]
   },
+  "More Files options": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
   "More options": {
    "where": [
     "snippets.js"
@@ -4072,6 +4166,16 @@
   "Name your next meeting": {
    "where": [
     "meetings.js"
+   ]
+  },
+  "Name, A to Z": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
+  "Name, Z to A": {
+   "where": [
+    "capyfind.js"
    ]
   },
   "Names notes after the Calendar event on at the time and lists who was invited. macOS asks for Calendar access the first time. Read on this Mac only": {
@@ -4158,6 +4262,11 @@
   "Newer models": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Newest first": {
+   "where": [
+    "capyfind.js"
    ]
   },
   "News topics you follow": {
@@ -4256,6 +4365,16 @@
     "workspace-tools.js"
    ]
   },
+  "No folders chosen yet": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
+  "No folders chosen yet.": {
+   "where": [
+    "hub-routing.js"
+   ]
+  },
   "No lines match.": {
    "where": [
     "meetings.js"
@@ -4281,6 +4400,11 @@
     "features.js"
    ]
   },
+  "No matching files.": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
   "No matching passage found.": {
    "where": [
     "work-assist.js"
@@ -4299,11 +4423,6 @@
   "No matching tools": {
    "where": [
     "toolsview.js"
-   ]
-  },
-  "No matching tools.": {
-   "where": [
-    "index.html"
    ]
   },
   "No meeting notes this day.": {
@@ -4449,11 +4568,6 @@
     "settings.js"
    ]
   },
-  "Nothing changed.": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Nothing changes until you press Apply. Windows default puts your own plan back.": {
    "where": [
     "settings.js"
@@ -4471,6 +4585,7 @@
   },
   "Nothing found.": {
    "where": [
+    "index.html",
     "organize.js",
     "work-assist.js"
    ]
@@ -4550,6 +4665,11 @@
     "index.html"
    ]
   },
+  "Oldest first": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
   "On a Mac, a screenshot's preview can ask Capy about it, add its event to your calendar or copy its table.": {
    "where": [
     "features.js"
@@ -4595,6 +4715,11 @@
   "On. Apps you set up can ask to search.": {
    "where": [
     "aiaccess.js"
+   ]
+  },
+  "On. Capy is reading your files now. Ask again in a minute.": {
+   "where": [
+    "app-status.js"
    ]
   },
   "On. Claude Desktop is connected. Restart Claude Desktop if Capy’s tools don’t show yet.": {
@@ -4942,6 +5067,11 @@
     "settings.js"
    ]
   },
+  "Paste into the app you opened the picker from. When off, Return copies and ⌥Return pastes.": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Paste this into the extension’s settings in each browser. It shows only now. Anyone with it can send pages to Capy, so keep it private.": {
    "where": [
     "settings.js"
@@ -5150,11 +5280,6 @@
     "workspace-tools.js"
    ]
   },
-  "Preferences applied.": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Preferences couldn’t be loaded.": {
    "where": [
     "settings.js"
@@ -5221,9 +5346,19 @@
     "settings.js"
    ]
   },
+  "Press Enter to search by meaning.": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
   "Press keys…": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Press Return to search by meaning.": {
+   "where": [
+    "capyfind.js"
    ]
   },
   "Preview": {
@@ -5525,6 +5660,11 @@
     "ui.js"
    ]
   },
+  "Quick Look": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
   "Quick rules only": {
    "where": [
     "capyshield.js"
@@ -5653,6 +5793,16 @@
     "workspace-tools.js"
    ]
   },
+  "Refresh and saved filters": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
+  "Refresh index": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
   "Regenerate": {
    "where": [
     "hub-conversation.js"
@@ -5724,7 +5874,8 @@
   },
   "Remove saved filter": {
    "where": [
-    "app.js"
+    "app.js",
+    "capyfind.js"
    ]
   },
   "Remove window context": {
@@ -5850,11 +6001,6 @@
     "aiaccess.js"
    ]
   },
-  "Request sources for every answer": {
-   "where": [
-    "hub.js"
-   ]
-  },
   "Request web sources when Shield permits": {
    "where": [
     "hub.js"
@@ -5863,6 +6009,11 @@
   "Requests": {
    "where": [
     "aiaccess.js"
+   ]
+  },
+  "Rescanning on a timer.": {
+   "where": [
+    "capyfind.js"
    ]
   },
   "Reset": {
@@ -5939,7 +6090,8 @@
   },
   "Resume history": {
    "where": [
-    "app-status.js"
+    "app-status.js",
+    "features.js"
    ]
   },
   "Resume screen history": {
@@ -5949,7 +6101,8 @@
   },
   "Resume work": {
    "where": [
-    "home-layout.js",
+    "hub.js",
+    "index.html",
     "work-assist.js"
    ]
   },
@@ -5966,6 +6119,11 @@
   "Return to overlay": {
    "where": [
     "ui.js"
+   ]
+  },
+  "Reveal in Explorer": {
+   "where": [
+    "capyfind.js"
    ]
   },
   "Review and approve steps for a desktop task.": {
@@ -6099,7 +6257,8 @@
   },
   "Save filter": {
    "where": [
-    "app.js"
+    "app.js",
+    "capyfind.js"
    ]
   },
   "Save formatting and file lists": {
@@ -6123,11 +6282,6 @@
    ]
   },
   "Save screenshots as files": {
-   "where": [
-    "settings.js"
-   ]
-  },
-  "Save shortcuts": {
    "where": [
     "settings.js"
    ]
@@ -6174,9 +6328,19 @@
     "features.js"
    ]
   },
+  "Saved Files filters": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
   "Saved filter removed.": {
    "where": [
     "app.js"
+   ]
+  },
+  "Saved filters": {
+   "where": [
+    "capyfind.js"
    ]
   },
   "Saved history": {
@@ -6217,6 +6381,17 @@
   "Saved {trigger}.": {
    "where": [
     "snippets.js"
+   ]
+  },
+  "Saved.": {
+   "where": [
+    "keepawake.js",
+    "settings.js"
+   ]
+  },
+  "Saved. A folder Capy couldn’t find was left out.": {
+   "where": [
+    "settings.js"
    ]
   },
   "Saved. Find it under Saved recipes.": {
@@ -6292,6 +6467,21 @@
   "Say “stop” or “goodbye” to end the conversation.": {
    "where": [
     "features.js"
+   ]
+  },
+  "Scan interrupted": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
+  "Scan stopped when Capy locked": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
+  "Scanning, {count} seen so far": {
+   "where": [
+    "capyfind.js"
    ]
   },
   "Screen capture is off in this host": {
@@ -6389,6 +6579,11 @@
     "features.js"
    ]
   },
+  "Search Capy": {
+   "where": [
+    "index.html"
+   ]
+  },
   "Search chats": {
    "where": [
     "chat-history.js"
@@ -6411,13 +6606,22 @@
   },
   "Search everything": {
    "where": [
-    "home-layout.js",
-    "work-assist.js"
+    "index.html"
+   ]
+  },
+  "Search everything, or go to a page": {
+   "where": [
+    "keyboard.js"
    ]
   },
   "Search files": {
    "where": [
     "index.html"
+   ]
+  },
+  "Search files and folders": {
+   "where": [
+    "capyfind.js"
    ]
   },
   "Search local filenames or ask about matching files.": {
@@ -6447,12 +6651,8 @@
   },
   "Search mode": {
    "where": [
+    "capyfind.js",
     "index.html"
-   ]
-  },
-  "Search on this device. Nothing is sent to the web.": {
-   "where": [
-    "work-assist.js"
    ]
   },
   "Search or pin clips. Select a clip and press Enter to copy it.": {
@@ -6460,12 +6660,7 @@
     "features.js"
    ]
   },
-  "Search pages, tools, and actions": {
-   "where": [
-    "index.html"
-   ]
-  },
-  "Search pages, tools, and actions…": {
+  "Search pages, chats, files, clips, meetings and screens…": {
    "where": [
     "index.html"
    ]
@@ -6517,9 +6712,14 @@
     "app.js"
    ]
   },
-  "Search this page or your history": {
+  "Search this page": {
    "where": [
     "keyboard.js"
+   ]
+  },
+  "Search tips and index details": {
+   "where": [
+    "capyfind.js"
    ]
   },
   "Search tools": {
@@ -6534,16 +6734,21 @@
   },
   "Search your files": {
    "where": [
+    "capyfind.js",
     "organize.js"
    ]
   },
-  "Search your screen history… (Ctrl+K)": {
+  "Search your screen history…": {
    "where": [
-    "index.html",
+    "index.html"
+   ]
+  },
+  "Search your screen history… (Ctrl+F)": {
+   "where": [
     "ui.js"
    ]
   },
-  "Search your screen history… (⌘K)": {
+  "Search your screen history… (⌘F)": {
    "where": [
     "ui.js"
    ]
@@ -6552,6 +6757,11 @@
    "where": [
     "aiaccess.js",
     "settings.js"
+   ]
+  },
+  "Searches this device only. Nothing is sent to the web.": {
+   "where": [
+    "index.html"
    ]
   },
   "Searching saved history…": {
@@ -6790,6 +7000,11 @@
     "settings.js"
    ]
   },
+  "Show in Finder": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
   "Show in folder": {
    "where": [
     "app.js",
@@ -6816,6 +7031,16 @@
   "Show {name} in Screen history for this day": {
    "where": [
     "organize.js"
+   ]
+  },
+  "Showing matches by name.": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
+  "Showing the first {count}.": {
+   "where": [
+    "capyfind.js"
    ]
   },
   "Shrink": {
@@ -6878,6 +7103,11 @@
     "filefix.js"
    ]
   },
+  "Smallest first": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
   "Snapshot": {
    "where": [
     "recentlydeleted.js"
@@ -6930,7 +7160,12 @@
     "ui.js"
    ]
   },
-  "Snippets is switched off in Settings › Toolbox.": {
+  "Snippets are on.": {
+   "where": [
+    "snippets.js"
+   ]
+  },
+  "Snippets are turned off, so nothing expands yet.": {
    "where": [
     "snippets.js"
    ]
@@ -6954,6 +7189,11 @@
    "where": [
     "app.js",
     "organize.js"
+   ]
+  },
+  "Sort files": {
+   "where": [
+    "capyfind.js"
    ]
   },
   "Sound on": {
@@ -7385,6 +7625,11 @@
     "capyshield.js"
    ]
   },
+  "The file list couldn’t be checked.": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
   "The list is unavailable.": {
    "where": [
     "capyshield.js"
@@ -7660,6 +7905,7 @@
   },
   "Try again": {
    "where": [
+    "capyfind.js",
     "features.js",
     "hub-voice.js",
     "hub.js",
@@ -7684,9 +7930,31 @@
     "settings.js"
    ]
   },
+  "Turn it on and Capy saves the text you copy on this device, ready to search. It skips excluded apps, private windows and recognized secrets.": {
+   "where": [
+    "features.js"
+   ]
+  },
   "Turn off": {
    "where": [
     "aiaccess.js"
+   ]
+  },
+  "Turn on": {
+   "where": [
+    "features.js",
+    "overlay-home.js",
+    "snippets.js"
+   ]
+  },
+  "Turn on clipboard history": {
+   "where": [
+    "features.js"
+   ]
+  },
+  "Turn on file reading": {
+   "where": [
+    "hub-routing.js"
    ]
   },
   "Turn on screenshot search": {
@@ -7764,6 +8032,7 @@
    "where": [
     "hub-conversation.js",
     "hub-routing.js",
+    "settings.js",
     "snippets.js"
    ]
   },
@@ -7831,11 +8100,6 @@
     "hub-conversation.js"
    ]
   },
-  "Unlock Capy to apply preferences.": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Unlock Capy to change your chats.": {
    "where": [
     "chat-history.js"
@@ -7852,6 +8116,11 @@
    ]
   },
   "Unlock Capy to connect the browser extension.": {
+   "where": [
+    "settings.js"
+   ]
+  },
+  "Unlock Capy to save this change.": {
    "where": [
     "settings.js"
    ]
@@ -7879,6 +8148,11 @@
   "Unlock duration in minutes": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Unlock to search your chats, files, clips, meetings and screens": {
+   "where": [
+    "work-assist.js"
    ]
   },
   "Unlock to view": {
@@ -7921,11 +8195,6 @@
     "features.js"
    ]
   },
-  "Unsaved shortcut changes.": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Until Capy quits or you sign out": {
    "where": [
     "settings.js"
@@ -7957,9 +8226,24 @@
     "hub-routing.js"
    ]
   },
+  "Up to date": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
   "Updated {date}": {
    "where": [
     "organize.js"
+   ]
+  },
+  "Updates paused": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
+  "Updates when you refresh": {
+   "where": [
+    "capyfind.js"
    ]
   },
   "Use 0 for automatic CPU threads. Changes take effect after the Capy service restarts.": {
@@ -8004,6 +8288,7 @@
   },
   "Use in Capy": {
    "where": [
+    "capyfind.js",
     "features.js"
    ]
   },
@@ -8017,7 +8302,7 @@
     "settings.js"
    ]
   },
-  "Use the sidebar or open Go to to find a page or tool.": {
+  "Use the sidebar, or open Search to find a page, chat, file, clip or meeting.": {
    "where": [
     "features.js"
    ]
@@ -8050,6 +8335,11 @@
   "Use ⌘, ⌃ or ⌥ with a letter, number, F-key or Space.": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Used when you ask about it": {
+   "where": [
+    "hub-conversation.js"
    ]
   },
   "Used {count} times on this device, about {keys} characters saved.": {
@@ -8136,6 +8426,16 @@
   "Watching": {
    "where": [
     "alerts.js"
+   ]
+  },
+  "Watching for changes, and rescanning some folders on a timer.": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
+  "Watching for file changes.": {
+   "where": [
+    "capyfind.js"
    ]
   },
   "Watching {title}.": {
@@ -8504,6 +8804,7 @@
   },
   "Yesterday": {
    "where": [
+    "capyfind.js",
     "chat-history.js"
    ]
   },
@@ -8609,6 +8910,7 @@
   },
   "{count} file": {
    "where": [
+    "capyfind.js",
     "organize.js"
    ],
    "plural": "{count} files"
@@ -8676,6 +8978,21 @@
   "{date} or {date:YYYY-MM-DD}, {date+3d} for three days from now (d, w, m, y). {time} or {time:HH:mm}. {clipboard} for what you copied. {cursor} for where the caret ends up. {field:Name} or {field:Name=default} asks before typing, and {choice:When=today|tomorrow} gives a pick list. An AI snippet rewrites the text you copied with the local model: copy, then type its trigger.": {
    "where": [
     "snippets.js"
+   ]
+  },
+  "{files} in 1 folder": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
+  "{files} in {count} folders": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
+  "{name} uses the same keys as another shortcut. Change one of them.": {
+   "where": [
+    "settings.js"
    ]
   },
   "{n} kept their names: fix the names marked in the preview and try again.": {

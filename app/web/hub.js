@@ -216,6 +216,8 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
           <div class="answer-options chat-more-menu" id="chatMoreMenu" popover="auto" role="group" aria-label="${TH("Chat options")}">
             <button type="button" id="chatTemporary" aria-pressed="${hub.temporary}" title="${TH("Chat without saving, web lookups or learning")}">${icon("incognito")}${TH("Temporary chat")}</button>
             <button type="button" id="chatDetailsToggle" class="chat-details-toggle" aria-controls="chatDetails" aria-expanded="false" title="${TH("Model, window and sources for each answer")}">${icon("details")}${TH("Answer details")}</button>
+            ${document.body.classList.contains("overlay") ? `<button type="button" id="homeResume">${icon("timeline")}${TH("Resume work")}</button>
+            <button type="button" id="homeCustomize">${icon("prefs")}${TH("Customize Home")}</button>` : ""}
           </div>
         </div></div>
         <div id="chatTranscript" class="chat-transcript" role="region" aria-label="Conversation" tabindex="0"><div id="conv"></div></div>
@@ -235,7 +237,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
         <button type="button" class="btn sm" data-context-kind="pdf" data-context-question="${TH("Find one short, relevant quote from this document.")}">${TH("Find a quote")}</button>
         <button type="button" class="btn sm" data-context-kind="message" data-context-question="${TH("Draft a reply based on this window.")}">${TH("Draft a reply")}</button>
       </div>`}
-      <textarea id="hubq" aria-label="${TH("Ask Capy")}" aria-describedby="${localItem ? "localItemLabel draftSourcePolicy" : "draftSourcePolicy"}" rows="2" placeholder="${esc(PLACEHOLDER[hub.mode] || DEFAULT_PLACEHOLDER)}"></textarea>
+      <textarea id="hubq" aria-label="${TH("Ask Capy")}" aria-describedby="${localItem ? "localItemLabel draftSourcePolicy" : "draftSourcePolicy"}" rows="1" placeholder="${esc(PLACEHOLDER[hub.mode] || DEFAULT_PLACEHOLDER)}"></textarea>
       <div class="askbar">
         ${localItem ? "" : `<div class="composer-source-controls">
           <button type="button" class="btn composer-mode" id="compactMode" popovertarget="answerOptions" data-mode="${hub.mode}">${icon(MODE_ICON[hub.mode] || "chat")}<span data-mode-label>${esc(modeLabel(hub.mode))}</span><span class="sr-only">${TH("answer options")}</span>${icon("chevron", "composer-mode-chevron")}</button>
@@ -244,7 +246,7 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
             <div class="answer-modes" role="group" aria-labelledby="answerModeHeading">${modes.map(([v, label]) =>
               `<button type="button" data-answer-mode="${v}" aria-pressed="${hub.mode === v}">${icon(MODE_ICON[v] || "chat")}${esc(label || capyDestinationName(v))}</button>`).join("")}</div>
             <hr>
-            <button type="button" id="hubweb" class="${hub.web ? "on" : ""}" aria-pressed="${!!hub.web}" title="${TH("Request web sources when Shield permits")}">${icon("search")} ${TH("Request sources for every answer")}</button>
+            <button type="button" id="hubweb" class="${hub.web ? "on" : ""}" aria-pressed="${!!hub.web}" title="${TH("Request web sources when Shield permits")}">${icon("search")} ${TH("Always use web sources")}</button>
             <button type="button" id="hubdeep" aria-pressed="${!!hub.deep}" ${window.capyReviewModelAvailable === false ? "hidden" : ""}>${icon("brain")} Deep think</button>
             <button type="button" id="hubspk" aria-pressed="${!!hub.speak}">${icon("speaker")} Read aloud</button>
             <button type="button" id="hubtalk">${icon("talk")} ${esc(capyDestinationName("talk"))}</button>
@@ -342,6 +344,8 @@ async function showHome(localItem = null, skipBriefing = false, draft = null) {
   $("#chatMoreMenu").addEventListener("click", event => {
     if (event.target.closest("button") && event.target.closest("#chatMoreMenu")) $("#chatMoreMenu").hidePopover();
   });
+  $("#homeResume")?.addEventListener("click", () => window.capyAssist.open("resume"));
+  $("#homeCustomize")?.addEventListener("click", () => window.capyLayout.editor());
   $("#chatNew").onclick = () => {
     if (hub.branches.length && !confirm(T("Start a new chat and close the current branches?"))) return;
     hub.branches = [];
@@ -638,7 +642,6 @@ function updateDraftSourcePolicy() {
   let label = "On-device model";
   if (hub.temporary) label += ". Temporary chat";
   else if ($("#windowContextChip")?.dataset.state === "selected") label += ". Selected window included";
-  else if ($("#windowContextChip")?.dataset.state === "suggested") label += ". Questions about the screen use the window shown";
   else if (shield === "unknown") label += ". Web access unverified";
   else if (local) label += ". Local sources only";
   else if (hub.web) label += ". Web sources requested";

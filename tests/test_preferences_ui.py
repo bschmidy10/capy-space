@@ -71,6 +71,7 @@ async function exercise(page) {
     window.deviceRequests = [];
     window.reads = [];
     window.writes = [];
+    window.saves = [];
     window.layoutCalls = [];
     const macDefaults = {mac_hotkey:"option+space", mac_clipboard_hotkey:"ctrl+option+v",
       mac_minibar_hotkey:"ctrl+option+a", mac_captions_hotkey:"ctrl+option+l", mac_clicktodo_hotkey:"ctrl+option+q",
@@ -95,6 +96,12 @@ async function exercise(page) {
         return {on:true, window_layouts_autorestore:body?.window_layouts_autorestore ?? true, displays:["Dell"],
           message:body?.action === "restore" ? "Moved 5 windows." : undefined,
           layouts:[{id:"desk", name:"Desk", summary:"5 windows in 3 apps", saved:"2026-12-18T10:00:00Z", current:true}]};
+      }
+      if (path === "/api/hub/prefs" && body !== undefined) return {...body, failed:[]};
+      if (path === "/api/prefs/all" && body !== undefined) {
+        saves.push(body);
+        if (window.failSave) { window.failSave = false; throw Error("fixture"); }
+        return {...body, changed:Object.keys(body)};
       }
       if (body !== undefined) { writes.push(path); throw Error("Unexpected write: " + path); }
       if (path === "/api/hub/inbox") return [];
@@ -149,6 +156,7 @@ async function exercise(page) {
   const toggle = (id, key = "Enter") => get("prefs-" + id).locator(":scope > summary").press(key);
   const select = id => page.locator('[data-section="prefs-' + id + '"]').press("Enter");
   const reads = () => page.evaluate(() => window.reads);
+  const saves = () => page.evaluate(() => window.saves);
   await get("prefShield").waitFor();
   if (cfg.case === "mac") {
     assert.equal(await get("prefAppVersion").innerText(), "Version 0.1.5 · Build 100065");
@@ -160,8 +168,8 @@ async function exercise(page) {
     assert.match(await get("capyPersonalityHint").innerText(), /dry humor/);
     await personality.selectOption("operator");
     assert.match(await get("capyPersonalityHint").innerText(), /Brief/);
-    await get("prefDiscard").click();
-    assert.equal(await personality.inputValue(), "partner");
+    await get("pmsg2").getByText("Saved.").waitFor();
+    assert.deepEqual(await saves(), [{capy_personality:"companion"}, {capy_personality:"operator"}]);
     await select("privacy");
     await get("prefUpdates").press("Enter");
     await select("appearance");
@@ -172,32 +180,28 @@ async function exercise(page) {
     // shortcut off with Delete (except the one that opens Capy).
     const open = page.getByRole("textbox", {name:"Open Capy Space", exact:true});
     const clipboard = page.getByRole("textbox", {name:"Clipboard picker", exact:true});
-    const save = get("macShortcutSave"), status = get("macShortcutStatus");
+    const status = get("macShortcutStatus");
     assert.equal(await open.inputValue(), "⌥Space");
-    assert.ok(await save.isDisabled());
     await open.press("k");
     await status.getByText("Use ⌘, ⌃ or ⌥ with a letter, number, F-key or Space.").waitFor();
     await open.press("Control+Alt+v");
     assert.equal(await open.inputValue(), "⌃⌥V");
     assert.equal(await open.getAttribute("aria-invalid"), "true");
-    assert.ok(await save.isDisabled());
+    assert.deepEqual(await page.evaluate(() => writes), []);  // two shortcuts share the keys, so nothing is saved
+    await page.evaluate(() => { window.takenShortcuts = ["mac_hotkey"]; });
     await open.press("Meta+Shift+k");
     assert.equal(await open.inputValue(), "⇧⌘K");
+    await status.getByText("Another app already uses the keys for Open Capy Space. Pick different keys.").waitFor();
     await open.press("Delete");
     await status.getByText("Capy always needs a shortcut to open it.").waitFor();
     await clipboard.press("Backspace");
     assert.equal(await clipboard.inputValue(), "Off");
-    assert.equal(await status.textContent(), "Unsaved shortcut changes.");
-    await page.evaluate(() => { window.takenShortcuts = ["mac_hotkey"]; });
-    await save.press("Enter");
-    await status.getByText("Another app already uses the keys for Open Capy Space. Pick different keys.").waitFor();
-    assert.deepEqual(await page.evaluate(() => writes), [{mac_hotkey:"shift+cmd+k", mac_clipboard_hotkey:"off"}]);
-    assert.equal(await page.evaluate(() => hostMessages.at(-1)), "reload-shortcuts");
-    assert.ok(await save.isDisabled());
+    await page.waitForFunction(() => writes.length === 2);
+    assert.deepEqual(await page.evaluate(() => writes), [{mac_hotkey:"shift+cmd+k"}, {mac_clipboard_hotkey:"off"}]);
+    await page.waitForFunction(() => hostMessages.at(-1) === "reload-shortcuts");
+    await page.evaluate(() => { window.takenShortcuts = []; });
     await page.getByRole("button", {name:"Restore the default Open Capy Space shortcut"}).press("Enter");
     assert.equal(await open.inputValue(), "⌥Space");
-    await page.evaluate(() => { window.takenShortcuts = []; });
-    await save.press("Enter");
     await status.getByText("Shortcuts saved.").waitFor();
     for (const id of ["prefs-power", "pref-voice_name", "psave", "snapLayoutsBox"])
       assert.equal(await get(id).count(), 0, id);
@@ -235,10 +239,7 @@ async function exercise(page) {
     await get("snapStatus").getByText("Saved.").waitFor();
     assert.deepEqual(await page.evaluate(() => layoutCalls),
       [null, {action:"restore", id:"desk"}, {action:"options", window_layouts_autorestore:false}]);
-    const key = get("prefShortcutKey"), save = get("psave"), status = get("pmsg");
-    assert.ok(await save.isDisabled());
-    await key.press("Control+Space");
-    assert.equal(await status.textContent(), "Unsaved shortcut changes.");
+    const key = get("prefShortcutKey"), status = get("pmsg");
     await page.evaluate(() => {
       const old = api;
       window.syntheticAttempts = [];
@@ -248,16 +249,17 @@ async function exercise(page) {
         return new Promise((r,j) => { window.saveKey = () => r({...body,failed:[]}); window.failKey = () => j(Error("fixture")); });
       };
     });
-    await save.press("Enter");
-    assert.ok(await save.isDisabled());
+    await key.press("Control+Space");
+    await status.getByText("Saving shortcuts…").waitFor();
+    // Keys pressed while the first save runs are saved after it. A save that fails shows the keys that still work.
     await key.press("Control+F7");
     await page.evaluate(() => saveKey());
-    await status.getByText("Saved. Newer shortcuts still need saving.").waitFor();
-    await save.press("Space"); await page.evaluate(() => failKey());
+    await page.waitForFunction(() => syntheticAttempts.length === 2);
+    await page.evaluate(() => failKey());
     await status.getByText("Couldn’t save shortcuts. Try again.").waitFor();
-    await save.press("Enter"); await page.evaluate(() => saveKey());
+    assert.equal(await key.inputValue(), "Ctrl+Space");
+    await key.press("Control+F7"); await page.evaluate(() => saveKey());
     await status.getByText("Shortcuts saved.").waitFor();
-    assert.ok(await save.isDisabled());
     assert.deepEqual(await page.evaluate(() => syntheticAttempts), [
       {hub_hotkey:"ctrl+space"}, {hub_hotkey:"ctrl+f7"}, {hub_hotkey:"ctrl+f7"}
     ]);
@@ -279,25 +281,35 @@ async function exercise(page) {
     const ex = get("pref-exclude_processes");
     assert.ok(await ex.evaluate(el => el === document.activeElement));
     await ex.fill("changed-fixture.exe");
-    await get("pmsg2").getByText("1 unsaved change").waitFor();
     await search.fill("folders to index");
     await search.press("Enter");
     assert.ok(await get("pref-files_roots").evaluate(el => el === document.activeElement));
     await search.fill("screen history retention"); await search.press("Enter");
     const days = get("pref-retention_days");
     assert.ok(await days.evaluate(el => el === document.activeElement));
-    await days.fill("28");
-    await get("pmsg2").getByText("2 unsaved changes").waitFor();
-    // Leaving the page and coming back keeps the edits, still waiting to be applied.
+    await days.fill("28"); await days.press("Enter");
+    await get("pmsg2").getByText("Saved.").waitFor();
+    assert.deepEqual(await saves(), [{exclude_processes:["changed-fixture.exe"]}, {retention_days:28}]);
+    // A shorter time deletes history, so it waits for a yes. Leaving the page and coming back keeps the question.
+    await days.fill("7"); await days.press("Enter");
+    await get("pmsg2").getByText("Keep history for 7 days? Older snapshots and unpinned clips will be deleted.").waitFor();
     await page.evaluate(() => { main.innerHTML = ""; return showPrefs(); });
-    await get("pmsg2").getByText("2 unsaved changes").waitFor();
-    assert.equal(await days.inputValue(), "28");
-    await page.evaluate(() => reads.splice(2));
+    await get("pmsg2").getByText(/^Keep history for 7 days/).waitFor();
+    assert.equal(await days.inputValue(), "7");
     await get("prefDiscard").press("Space");
     assert.equal(await days.inputValue(), "14");
-    assert.equal(await ex.inputValue(), "fictionalneedle.exe");
-    assert.ok(await get("psave2").isDisabled());
-    assert.deepEqual(await reads(), ["/api/prefs/all","/api/hub/prefs"]);
+    assert.equal(await get("prefDiscard").isVisible(), false);
+    assert.equal((await saves()).length, 2);
+    // A save that fails keeps the edit and offers to try again.
+    await page.evaluate(() => { window.failSave = true; });
+    await days.fill("30"); await days.press("Enter");
+    await get("pmsg2").getByText("Couldn’t save this change.").waitFor();
+    await get("psave2").press("Enter");
+    await get("pmsg2").getByText("Saved.").waitFor();
+    await days.fill("9"); await days.press("Enter");
+    await page.getByRole("button", {name:"Delete older items"}).press("Enter");
+    await get("pmsg2").getByText("Saved.").waitFor();
+    assert.deepEqual((await saves()).slice(2), [{retention_days:30}, {retention_days:30}, {retention_days:9}]);
   } else if (cfg.case === "responsive") {
     for (const [width, zoom] of [[1280,1],[820,1],[390,1],[320,1],[640,2]]) {
       await page.setViewportSize({width,height:800});
@@ -419,7 +431,7 @@ async function exercise(page) {
     await get("prefReportProblem").press("Enter");
     await get("prefRemoveCapy").press("Enter");
     assert.deepEqual(await page.evaluate(() => hostMessages), ["login-item", "permissions-checkup", "report-problem", "remove-capy"]);
-    // Open at login follows what the app says, and leaves nothing for Apply preferences.
+    // Open at login follows what the app says, and changes nothing else.
     await select("features");
     const login = get("prefLoginItem");
     assert.equal(await login.isChecked(), false);
@@ -457,7 +469,6 @@ async function exercise(page) {
     assert.equal(await page.getByLabel("Keep screen history for").inputValue(), "14");
     assert.equal(await get("pdel").isVisible(), false);
     await page.getByLabel("Keep screen history for").fill("21");
-    assert.equal(await get("psave2").isVisible(), true);
     await get("helloDuration").selectOption("timed");
     await get("helloMinutes").fill("");
     await select("appearance");
@@ -470,7 +481,9 @@ async function exercise(page) {
     assert.ok(await shortcuts.nth(1).evaluate(el => el === document.activeElement));
     await shortcuts.nth(1).press("Shift+Tab");
     assert.ok(await shortcuts.first().evaluate(el => el === document.activeElement));
-    // An invalid staged value must reopen its section before Apply can submit.
+    // A value that can't be saved says why, and Try again reopens its section.
+    assert.ok(await get("pmsg2").isVisible());
+    assert.deepEqual(await saves(), [{lock_minutes:15}, {retention_days:21}]);
     await get("psave2").press("Enter");
     assert.ok(await get("helloMinutes").evaluate(el => el === document.activeElement && !el.validity.valid));
     assert.equal(await page.getByLabel("Keep screen history for").inputValue(), "21");
@@ -507,6 +520,8 @@ async function exercise(page) {
     assert.equal(await rows.count(), 1);
     assert.ok(await rows.first().locator('[data-rule="app"]').evaluate(el => el === document.activeElement));
     assert.equal(await store.inputValue(), "No tes | 5 | 3");
+    // Without its rule, Safari goes from 7 days to the usual 14, but No tes drops to 3, so Capy asks first.
+    await get("pmsg2").getByText(/^Keep history from some apps for less time/).waitFor();
     await get("prefDiscard").press("Enter");
     assert.equal(await rows.count(), 1);
     assert.equal(await page.getByLabel("App name", {exact:true}).inputValue(), "Safari");

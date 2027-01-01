@@ -37,7 +37,7 @@
 .cl-layout { display:grid; grid-template-columns:minmax(0,1.07fr) minmax(0,1fr); align-items:start; gap:14px; }
 .cl-library,.cl-preview { min-width:0; border:1px solid var(--cl-line); border-radius:var(--surface-radius); background:var(--cl-panel); }
 .cl-bar { min-height:48px; padding:9px 15px; border-bottom:1px solid var(--cl-line); }
-.cl-bar [data-kind],.cl-meta time,.cl-pager,.cl-footer,.cl-group { color:var(--cl-quiet); font-size:.84rem; }
+.cl-bar [data-kind],.cl-meta time,.cl-pager,.cl-footer,.cl-group { color:var(--cl-quiet); font-size:.86rem; }
 .cl-bar [data-kind] { text-align:right; }
 #cllist { list-style:none; padding:4px; max-height:min(62vh,42rem); overflow:auto; scrollbar-gutter:stable; }
 #cllist:empty,#clstate:empty { display:none; }
@@ -52,10 +52,10 @@
 .cl-summary { flex:1; display:grid; min-width:0; gap:3px; }
 .cl-summary strong,.cl-summary small { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .cl-summary strong { font-size:.96rem; font-weight:580; }
-.cl-summary small { font-size:.77rem; color:var(--cl-quiet); }
+.cl-summary small { font-size:.86rem; color:var(--cl-quiet); }
 .cl-mark { width:30px; height:32px; flex:none; display:grid; place-items:center; color:var(--cl-accent); }
 .cl-mark svg { width:19px; height:19px; }
-.cl-copy { border:1px solid var(--cl-line); border-radius:7px; padding:4px 8px; background:var(--cl-panel); font-size:.84rem!important; }
+.cl-copy { border:1px solid var(--cl-line); border-radius:7px; padding:4px 8px; background:var(--cl-panel); font-size:.86rem!important; }
 .cl-copy:hover { border-color:var(--cl-accent); }
 .cl-pager { border-top:1px solid var(--cl-line); padding:9px 12px; }
 .cl-preview [data-preview]:not(:empty) { padding:16px; }
@@ -73,7 +73,7 @@
 .cl-actions { margin-top:14px; }
 .cl-actions summary { width:fit-content; }
 .cl-action-body { display:flex; gap:6px; padding-top:9px; align-items:center; }
-.cl-action-body label,.clipboard-workspace [data-typed] { display:grid; gap:4px; font-size:.84rem; color:var(--cl-quiet); }
+.cl-action-body label,.clipboard-workspace [data-typed] { display:grid; gap:4px; font-size:.86rem; color:var(--cl-quiet); }
 .cl-action-body select,.clipboard-workspace [data-typed] input { border:1px solid var(--cl-line); background:var(--cl-inset);
   padding:6px; border-radius:6px; color:var(--text); }
 .clipout:not(:empty) { margin-top:14px; border-top:1px solid var(--cl-line); padding-top:12px; }

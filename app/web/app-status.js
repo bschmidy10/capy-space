@@ -371,6 +371,9 @@ $("#form").addEventListener("submit", (e) => {
 $("#q").addEventListener("input", (e) => { if (!e.target.value.trim()) timeline(); });
 main.addEventListener("click", (e) => {
   if (e.target.id === "more") return timeline(true);
+  const index = e.target.closest("[data-files-index]");
+  if (index?.dataset.filesIndex === "folders") return turnOnFeature({fileindex:true}, index, () => openPrefsField("prefs-features", "pref-files_roots"));
+  if (index) return turnOnFeature({fileindex:true}, index, () => { index.textContent = T("On. Capy is reading your files now. Ask again in a minute."); });
   if (e.target.closest("[data-shots-enable]")) {
     const button = e.target.closest("[data-shots-enable]");
     button.disabled = true;
@@ -521,16 +524,6 @@ document.addEventListener("keydown", (e) => {
       }
     }
   }
-  if (!e.defaultPrevented && !e.isComposing && !e.shiftKey && !e.altKey &&
-      (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault();
-    if (document.querySelector("dialog[open]")) return;
-    const field = document.getElementById(workspaceSearch[document.body.dataset.workspace]);
-    if (field?.checkVisibility()) {
-      if (!field.disabled) { field.focus(); field.select(); }
-      return;
-    }
-    if (document.querySelector(".home-hub")) { setNav("timeline"); main.innerHTML = '<p class="empty">Search your history or files.</p>'; }
-    $("#q").focus(); $("#q").select(); }
   if (!viewing || document.querySelector("dialog[open]")) return;
   if (e.key === "Escape") closeViewer();
   if (e.target.closest("input, textarea, [contenteditable=true]")) return;
