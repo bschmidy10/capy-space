@@ -5,7 +5,8 @@ async function showCapyFind(initialQuery = "") {
   const folderExample = window.capyRuntimePlatform === "macos" ? "/Users/you/Documents/Projects" : "C:\\Projects";
   main.innerHTML = String.raw`<div class="hub capytools" id="capyFindView">
     <style>
-      #capyFindView #findSearch {margin-bottom:10px}
+      #capyFindView #findSearch {display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+      #findSearch > select {flex:0 1 auto;width:auto;min-width:0}
       #findQuery {flex:1 1 18rem;min-width:0;cursor:text}
       #findRoots {width:100%;cursor:text}
       #findPicker {margin-top:12px;padding:12px;border:1px solid var(--space-rim);border-radius:10px}
@@ -16,34 +17,57 @@ async function showCapyFind(initialQuery = "") {
       #findChoices label {display:block;padding:3px;overflow-wrap:anywhere}
       #findAnswer {white-space:pre-wrap;overflow-wrap:anywhere}
       #capyFindView :is(select,.mitem):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+      #findMenu {width:min(19rem,92vw)}
+      #findMenu details {padding:4px 8px}
+      #findMenu select {width:100%;margin:8px 0}
+      #findMenu p {margin:4px 0 0;color:var(--muted)}
+      .find-note {display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:10px 2px;min-height:20px}
+      .find-note p {margin:0;color:var(--muted);font-size:12.5px}
+      #capyFindView :is(#findError,#findAskStatus,#findAnswer):empty {display:none}
+      #findResults {display:flex;flex-direction:column;gap:0;margin:4px 0}
+      #findResults .mitem {display:grid;grid-template-columns:40px minmax(0,1fr) auto;align-items:center;gap:12px;cursor:default;
+        padding:7px 10px;border:0;border-radius:10px;background:transparent;box-shadow:none;position:relative}
+      #findResults .mitem:is(:hover,:focus-within) {background:color-mix(in srgb,var(--text) 6%,var(--panel))}
+      .find-type {display:grid;place-items:center;width:40px;height:38px;border-radius:7px;background:var(--panel2);color:var(--text2);
+        border:1px solid var(--hairline,var(--line));font-size:12px;font-weight:650;letter-spacing:-.02em;overflow:hidden;white-space:nowrap}
+      .find-type .ico {width:18px;height:18px}
+      .find-name {min-width:0;display:grid;gap:1px}
+      .find-name > * {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .find-name strong {font-weight:570;font-size:14px}
+      .find-name span, .find-date {color:var(--muted);font-size:12.5px}
+      .find-actions {position:absolute;inset-inline-end:10px;inset-block:0;display:flex;align-items:center;gap:4px;padding-inline-start:10px;
+        background:inherit;opacity:0}
+      .find-actions .btn.ib {display:grid;place-items:center;min-width:32px;padding:0}
+      .find-actions .ico {width:16px;height:16px;margin:0}
+      .mitem:is(:hover,:focus-within) .find-actions {opacity:1}
+      @media (hover:none) {
+        .find-actions {position:static;opacity:1;grid-column:2/-1;padding:0}
+      }
     </style>
-    <h1>Files</h1>
-    <section class="mrec glass-surface" aria-label="File search">
-    <form id="findSearch" class="row">
-      <input id="findQuery" type="search" class="hkrec glass-inset" aria-label="Search files and folders"
-        placeholder="Search filenames or enter a filter">
-      <select id="findMode" class="hkrec glass-inset" aria-label="Search mode">
-        <option value="name">Filename</option><option value="path">Full path</option>
-        <option value="semantic">By meaning</option></select>
-      <button class="btn go">Search</button>
+    <h1>${TH("Files")}</h1>
+    <form id="findSearch" role="search">
+      <input id="findQuery" type="search" class="hkrec glass-inset" aria-label="${TH("Search files and folders")}"
+        placeholder="${TH("Search your files")}">
+      <select id="findMode" class="hkrec glass-inset" aria-label="${TH("Search mode")}">
+        <option value="name">${TH("By name")}</option><option value="path">${TH("By full path")}</option>
+        <option value="semantic">${TH("By meaning")}</option></select>
+      <select id="findSort" class="hkrec glass-inset" aria-label="${TH("Sort files")}">
+        <option value="mtime:desc">${TH("Newest first")}</option><option value="mtime:asc">${TH("Oldest first")}</option>
+        <option value="name:asc">${TH("Name, A to Z")}</option><option value="name:desc">${TH("Name, Z to A")}</option>
+        <option value="size:desc">${TH("Largest first")}</option><option value="size:asc">${TH("Smallest first")}</option>
+        <option value="extension:asc">${TH("File type")}</option><option value="path:asc">${TH("Folder")}</option></select>
+      <button type="button" class="btn ib" popovertarget="findMenu" aria-label="${TH("More Files options")}" title="${TH("Refresh and saved filters")}">${icon("more")}</button>
+      <div class="answer-options" id="findMenu" popover="auto" role="group" aria-label="${TH("Files options")}">
+        <button type="button" id="findRefresh" disabled>${icon("timeline")}${TH("Refresh index")}</button>
+        <details id="findSavedFilters"><summary>${TH("Saved filters")}</summary>
+          <select data-saved-options class="hkrec" aria-label="${TH("Saved Files filters")}"></select>
+          <button type="button" data-filter-save>${TH("Save filter")}</button><button type="button" data-filter-remove>${TH("Remove saved filter")}</button>
+          <p data-filter-status role="status"></p></details>
+      </div>
     </form>
-    <div class="row">
-      <label>Sort by <select id="findSort" class="hkrec glass-inset">
-        <option value="name">Name</option><option value="path">Path</option>
-        <option value="mtime">Modified</option><option value="size">Size</option>
-        <option value="extension">Extension</option><option value="kind">Type</option></select></label>
-      <select id="findOrder" class="hkrec glass-inset" aria-label="Sort direction">
-        <option value="asc">Ascending</option><option value="desc">Descending</option></select>
-      <button id="findRefresh" class="btn" disabled>Refresh index</button>
-    </div>
-    <details id="findSavedFilters"><summary>Saved filters</summary><div class="row">
-      <select data-saved-options class="hkrec" aria-label="Saved Files filters"></select>
-      <button class="btn" type="button" data-filter-save>Save filter</button><button class="btn" type="button" data-filter-remove>Remove saved filter</button></div>
-      <p data-filter-status role="status"></p></details>
-    <p id="findStatus" class="muted" role="status"></p>
-    <button id="findRetry" class="btn" hidden>Retry index status</button>
-    </section>
-    <p id="findMessage" role="status"></p><p id="findError" role="alert"></p>
+    <div class="find-note"><p id="findStatus" role="status"></p><p id="findMessage" role="status"></p>
+      <button id="findRetry" class="btn sm" hidden>${TH("Try again")}</button></div>
+    <p id="findError" role="alert"></p>
     <button id="findContentIndex" type="button" class="btn" hidden>Ask about your files</button>
     <details id="findAsk" class="mtrans glass-surface" hidden>
       <summary>Ask about these files</summary>
@@ -58,7 +82,7 @@ async function showCapyFind(initialQuery = "") {
     </details>
     <div id="findResults" class="rows mlist" aria-label="Search results"></div>
     <button id="findMore" class="btn" hidden>More results</button>
-    <details class="mtrans glass-surface" id="findScope"><summary>Indexed folders</summary>
+    <details class="mtrans glass-surface" id="findScope"><summary>${TH("Folders to search")}</summary>
       <p>Enter one absolute local path per line, or browse to add a folder. Apply starts indexing.
         Applying an empty list clears the index.</p>
       <textarea class="hkrec glass-inset" id="findRoots" rows="4" aria-label="Local roots, one per line"
@@ -77,7 +101,8 @@ async function showCapyFind(initialQuery = "") {
           <button id="findClose" class="btn">Close browser</button></div>
       </div>
     </details>
-    <details class="mtrans glass-surface"><summary>Search help and index coverage</summary>
+    <details class="mtrans glass-surface"><summary>${TH("Search tips and index details")}</summary>
+      <p id="findCoverage"></p>
       <p>Spaces require all terms. Use double quotes for phrases, <code>|</code> for alternatives
         and <code>!</code> to exclude. Alternatives bind first. A backslash searches the path.
         Wildcards match the whole name, as in <code>receipt-??.pdf</code> or <code>*invoice*</code>.
@@ -87,7 +112,7 @@ async function showCapyFind(initialQuery = "") {
         <li><code>path:\archive\ size:&gt;1mb</code> filters by location and file size.</li>
         <li><code>dm:2026-01-01..2026-01-31</code> filters by local modification date.
           Dates also accept today and yesterday. Size and date filters accept comparisons.</li></ul>
-      <p>Local semantic search runs on Search or Enter. It uses Capy’s configured local file
+      <p>Search by meaning runs when you press ${window.capyRuntimePlatform === "macos" ? "Return" : "Enter"}. It uses Capy’s configured local file
         index and shows ranked files inside the applied roots. Its coverage depends on that index.</p>
       <p>Filename search scans file and folder metadata. It skips linked, hidden, system, offline and excluded folders
         and files, including AppData and the installation data folder. Scan counts include selected roots.
@@ -108,6 +133,7 @@ async function showCapyFind(initialQuery = "") {
   const canHandoff = () => view.isConnected && revision === navRevision && !document.hidden && !covered;
   let serial = 0, pickerSerial = 0, timer, statusTimer, lastScan, next = null, currentFolder, parentFolder;
   let loadingScope = true, mutating = false, statusSerial = 0, appliedRoots = [];
+  const sort = () => { const [by, order] = el("Sort").value.split(":"); return {sort:by, order}; };
   query.value = String(initialQuery ?? "");
   query.focus();
   el("ContentIndex").onclick = () => openCapyUtility("askfiles", query.value);
@@ -217,8 +243,11 @@ async function showCapyFind(initialQuery = "") {
   }
   el("AskForm").onsubmit = event => fileQuestion(event);
   el("Compare").onclick = event => fileQuestion(event, true);
-  mountWorkspaceFilters(el("SavedFilters"), "files", () => ({query:query.value, mode:mode.value, sort:el("Sort").value, order:el("Order").value}), filter => {
-    query.value = filter.query; mode.value = filter.mode; el("Sort").value = filter.sort; el("Order").value = filter.order;
+  mountWorkspaceFilters(el("SavedFilters"), "files", () => ({query:query.value, mode:mode.value, ...sort()}), filter => {
+    query.value = filter.query; mode.value = filter.mode; 
+    const choices = [...el("Sort").options].map(o => o.value);  // an older filter can hold an order the menu no longer lists
+    el("Sort").value = [filter.sort + ":" + filter.order, filter.sort + ":asc"].find(v => choices.includes(v)) || "name:asc";
+    el("Menu").hidePopover();
     search();
   });
   function clearResults() {
@@ -237,12 +266,26 @@ async function showCapyFind(initialQuery = "") {
     el("Error").textContent = error?.message || "Find could not complete the request.";
   }
   function formatSize(bytes) {
-    if (bytes === null) return "Folder";
-    if (bytes < 1024) return bytes + " B";
-    const unit = Math.min(4, Math.floor(Math.log(bytes) / Math.log(1024)));
-    return (bytes / 1024 ** unit).toLocaleString(undefined, {maximumFractionDigits: 1})
-      + " " + ["B", "KiB", "MiB", "GiB", "TiB"][unit];
+    if (bytes === null) return T("Folder");
+    if (bytes < 1000) return bytes + " B";
+    const unit = Math.min(4, Math.floor(Math.log(bytes) / Math.log(1000)));
+    return (bytes / 1000 ** unit).toLocaleString(undefined, {maximumFractionDigits: unit > 1 ? 1 : 0})
+      + " " + ["B", "KB", "MB", "GB", "TB"][unit];
   }
+  function fileDate(ts) {
+    const day = new Date(ts * 1000), now = new Date(Date.now());
+    const days = Math.round((new Date(now.toDateString()) - new Date(day.toDateString())) / 864e5);
+    if (days === 0) return fmtTime(ts);
+    if (days === 1) return T("Yesterday");
+    if (days > 1 && days < 7) return day.toLocaleDateString([], {weekday:"long"});
+    return day.toLocaleDateString([], {month:"short", day:"numeric", ...(day.getFullYear() === now.getFullYear() ? {} : {year:"numeric"})});
+  }
+  // The folder a file is in, with the home folder as ~ the way Finder and Terminal write it.
+  const folderOf = path => String(path || "").replace(/[\\/][^\\/]*$/, "").replace(/^\/Users\/[^/]+(?=\/|$)/, "~") || "/";
+  const typeOf = row => {
+    const ext = row.kind === "folder" ? "" : /\.([a-z0-9]{1,4})$/i.exec(row.name || "")?.[1];
+    return ext ? esc(ext.toUpperCase()) : icon(row.kind === "folder" ? "projects" : "files");
+  };
   async function search(append = false) {
     clearTimeout(timer);
     const id = ++serial;
@@ -253,7 +296,7 @@ async function showCapyFind(initialQuery = "") {
     const firstNew = results.children.length;
     try {
       const page = await request("search", {query: query.value, mode: mode.value, limit: 50,
-        sort: el("Sort").value, order: el("Order").value, offset: append ? next : 0});
+        ...sort(), offset: append ? next : 0});
       if (!view.isConnected || serial !== id) return;
       const html = page.results.map(r => {
         const label = String(r.name || "").split(/[\\/]/).pop();
@@ -263,13 +306,16 @@ async function showCapyFind(initialQuery = "") {
           if (!append && canHandoff() && selected.size < maxFiles) selected.add(r.id);
         }
         const quickLook = macQuickLook && attachable && /\.(pdf|docx?|pptx?|xlsx?|txt|md|csv|tsv|json|log|png|jpe?g|webp|bmp|gif|tiff?|heic)$/i.test(label);
-        return `<div class="mitem glass-surface" tabindex="0"${quickLook ? ' aria-keyshortcuts="Space"' : ""}>
-        <strong>${esc(r.name)}</strong><div>${esc(r.path)}</div>
-        <div class="muted">${esc(formatSize(r.size))} · ${esc(new Date(r.mtime * 1000).toLocaleString())}</div>
-        ${attachable ? '<button class="btn sm" type="button" data-use-file>Use in Capy</button>' : ""}
-        ${quickLook ? '<button class="btn sm" type="button" data-quick-look>Quick Look</button>' : ""}
-        <button class="btn sm" type="button" data-find-reveal="${esc(r.path)}">${macQuickLook ? "Show in Finder" : "Reveal in Explorer"}</button>
-        <button class="btn sm" type="button" data-copy="${esc(r.path)}">Copy path</button></div>`;
+        const reveal = macQuickLook ? T("Show in Finder") : T("Reveal in Explorer");
+        return `<div class="mitem" tabindex="0"${quickLook ? ' aria-keyshortcuts="Space"' : ""}>
+        <span class="find-type" aria-hidden="true">${typeOf(r)}</span>
+        <div class="find-name"><strong title="${esc(r.name)}">${esc(label || r.name)}</strong>
+          <span title="${esc(r.path)}">${esc(folderOf(r.path))} · ${esc(formatSize(r.size))}</span></div>
+        <time class="find-date" title="${esc(new Date(r.mtime * 1000).toLocaleString())}">${esc(fileDate(r.mtime))}</time>
+        <div class="find-actions">${quickLook ? `<button class="btn sm" type="button" data-quick-look>${TH("Quick Look")}</button>` : ""}
+        ${attachable ? `<button class="btn sm" type="button" data-use-file>${TH("Use in Capy")}</button>` : ""}
+        <button class="btn sm ib" type="button" data-find-reveal="${esc(r.path)}" aria-label="${esc(reveal)}" title="${esc(reveal)}">${icon("projects")}</button>
+        <button class="btn sm ib" type="button" data-copy="${esc(r.path)}" aria-label="${TH("Copy path")}" title="${TH("Copy path")}">${icon("copy")}</button></div></div>`;
       }).join("");
       results.insertAdjacentHTML("beforeend", html);
       for (let i = firstNew; i < results.children.length; i++) {
@@ -315,8 +361,8 @@ async function showCapyFind(initialQuery = "") {
           scope.scrollIntoView({block:"nearest"});
           (el("Browse").disabled ? el("Roots") : el("Browse")).focus();
         }}));
-      el("Message").textContent = [page.notice, n ? n + (next == null ? " shown" : " shown, more available")
-        : appliedRoots.length ? "No matching entries." : ""].filter(Boolean).join(" ");
+      el("Message").textContent = [page.notice, n && next != null ? T("Showing the first {count}.", {count:n.toLocaleString()})
+        : !n && appliedRoots.length ? T("No matching files.") : ""].filter(Boolean).join(" ");
     } catch (error) {
       if (serial === id) failure(error);
     } finally {
@@ -332,13 +378,13 @@ async function showCapyFind(initialQuery = "") {
     clearResults();
     el("Error").textContent = "";
     const semantic = mode.value === "semantic";
-    el("Sort").disabled = el("Order").disabled = semantic;
-    if (semantic) el("Message").textContent = "Press Enter or Search to search by meaning.";
+    el("Sort").disabled = semantic;
+    if (semantic) el("Message").textContent = macQuickLook ? T("Press Return to search by meaning.") : T("Press Enter to search by meaning.");
     else timer = setTimeout(() => { if (view.isConnected) search(); }, 180);
   }
   query.oninput = editSearch;
   mode.onchange = editSearch;
-  el("Sort").onchange = el("Order").onchange = () => search();
+  el("Sort").onchange = () => search();
   el("Search").onsubmit = (e) => { e.preventDefault(); search(); };
   more.onclick = () => search(true);
   results.onclick = async (e) => {
@@ -380,15 +426,19 @@ async function showCapyFind(initialQuery = "") {
   function renderStatus(s, populate) {
     appliedRoots = s.roots;
     el("ContentIndex").hidden = appliedRoots.length !== 0;
-    const phase = {scanning: "Scanning · " + s.scanned.toLocaleString() + " seen",
-      waiting: {windows: "Watching for file changes", macos: "Watching for file changes", mixed: "Watching changes · timed fallback for some roots",
-        timer: "Timed rescan fallback"}[s.monitor] || "Automatic updates active",
-      locked: "Scan stopped at lock. Reopen Files or refresh to resume.",
-      error: "Scan interrupted. Refresh to retry.", idle: s.live ? "Refresh to resume updates." : s.roots.length ? "Manual updates" : ""}[s.phase];
-    const coverage = s.last_scan ? "Last update " + new Date(s.last_scan * 1000).toLocaleString()
-      + " · " + s.skipped + " excluded · " + s.inaccessible + " unavailable in this pass" : "";
-    el("Status").textContent = [s.count.toLocaleString() + " indexed", !s.roots.length ? "No folders chosen yet" : s.roots.length + (s.roots.length === 1 ? " folder" : " folders"), phase, coverage]
+    // One short line by the search box. The details are under Search tips and index details.
+    const files = Tn(s.count, "{count} file", "{count} files", {count:s.count.toLocaleString()});
+    const state = {scanning: T("Scanning, {count} seen so far", {count:s.scanned.toLocaleString()}), waiting: T("Up to date"),
+      locked: T("Scan stopped when Capy locked"), error: T("Scan interrupted"),
+      idle: s.live ? T("Updates paused") : s.roots.length ? T("Updates when you refresh") : ""}[s.phase];
+    el("Status").textContent = (!s.roots.length ? [T("No folders chosen yet")]
+      : [s.roots.length === 1 ? T("{files} in 1 folder", {files}) : T("{files} in {count} folders", {files, count:s.roots.length}), state])
       .filter(Boolean).join(" · ");
+    const monitor = s.phase !== "waiting" ? "" : {windows:T("Watching for file changes."), macos:T("Watching for file changes."),
+      mixed:T("Watching for changes, and rescanning some folders on a timer."), timer:T("Rescanning on a timer.")}[s.monitor] || "";
+    el("Coverage").textContent = [s.last_scan ? T("Last scanned {time}. {skipped} items excluded and {missing} unavailable.",
+      {time:new Date(s.last_scan * 1000).toLocaleString(), skipped:(s.skipped || 0).toLocaleString(), missing:(s.inaccessible || 0).toLocaleString()}) : "", monitor]
+      .filter(Boolean).join(" ");
     if (populate) {
       roots.value = s.roots.join("\n");
       live.checked = s.live;
@@ -413,7 +463,7 @@ async function showCapyFind(initialQuery = "") {
       if (mode.value !== "semantic" && (initial || (changed && !ask.open))) await search();
     } catch (error) {
       if (id === statusSerial && view.isConnected) {
-        el("Status").textContent = "Index status is unavailable.";
+        el("Status").textContent = T("The file list couldn’t be checked.");
         el("Retry").hidden = false;
         failure(error);
       }
@@ -456,7 +506,7 @@ async function showCapyFind(initialQuery = "") {
     }
   }
   el("Apply").onclick = () => update("apply");
-  el("Refresh").onclick = () => update("refresh");
+  el("Refresh").onclick = () => { el("Menu").hidePopover(); update("refresh"); };
 
   async function browse(path) {
     const id = ++pickerSerial;
