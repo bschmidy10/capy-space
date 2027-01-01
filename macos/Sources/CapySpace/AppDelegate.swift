@@ -803,7 +803,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
         statusMenu = menu
         statusItem = item
-        installViewMenu()
+        installMainMenu()
         if let client {
             let tools = HubToolList(client: client)
             tools.coreTiles = { [weak self] in
@@ -868,14 +868,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         menu.popUp(positioning: nil, at: NSPoint(x: button.bounds.minX, y: button.bounds.minY), in: button)
     }
 
-    /// Zoom belongs to the window, not the menu-bar menu: a View menu in the app's (hidden) main menu, so ⌘+, ⌘− and
-    /// ⌘0 work while Ask Capy, the window or the side panel is in front.
-    private func installViewMenu() {
+    /// The app's (hidden) main menu. Edit gives ⌘A, ⌘C, ⌘V, ⌘X and undo to whatever you're typing in: a web page gets
+    /// them from nowhere else. View has the zoom keys for Ask Capy, the window and the side panel.
+    private func installMainMenu() {
         guard NSApp.mainMenu == nil else { return }
         let main = NSMenu()
         let appItem = NSMenuItem()
         appItem.submenu = NSMenu(title: "Capy Space")
         main.addItem(appItem)
+        let edit = addSubmenu(main, "Edit")
+        edit.autoenablesItems = true  // each is on only when what you're typing in can do it
+        for (title, action, key) in [("Undo", "undo:", "z"), ("Redo", "redo:", "Z"), ("Cut", "cut:", "x"), ("Copy", "copy:", "c"),
+                                     ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a")] {
+            edit.addItem(NSMenuItem(title: title, action: Selector(action), keyEquivalent: key))  // no target: first responder
+        }
         let view = addSubmenu(main, "View")
         add(view, "Zoom in", #selector(zoomIn), key: "+")
         add(view, "Zoom out", #selector(zoomOut), key: "-")

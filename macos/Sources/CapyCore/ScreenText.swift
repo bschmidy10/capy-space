@@ -66,7 +66,68 @@ public enum ScreenText {
     /// The table in the text, as rows of equally many cells; nil when the text isn't laid out as one. Vision may read a
     /// row as one line or as a line for each cell, so a wide gap between two words starts a new cell either way.
     public static func table(_ lines: [ScreenLine]) -> [[String]]? {
-        struct Cell { var text: String; var box: CGRect }
+        guard let (rows, columns) = grid(lines) else { return nil }
+        return rows.map { row in
+            placed(row, in: columns).map { cells in
+                cells.map { $0.text.replacingOccurrences(of: "\t", with: " ") }.joined(separator: " ")
+            }
+        }
+    }
+
+    private struct Cell { var text: String; var box: CGRect }
+
+    /// One row's cells in the column each shares the most width with.
+    private static func placed(_ row: [Cell], in columns: [ClosedRange<CGFloat>]) -> [[Cell]] {
+        var out: [[Cell]] = Array(repeating: [], count: columns.count)
+        for cell in row.sorted(by: { $0.box.minX < $1.box.minX }) {
+            func shared(_ column: ClosedRange<CGFloat>) -> CGFloat { min(column.upperBound, cell.box.maxX) - max(column.lowerBound, cell.box.minX) }
+            out[columns.indices.max { shared(columns[$0]) < shared(columns[$1]) } ?? 0].append(cell)
+        }
+        return out
+    }
+
+    /// Where a table has no text in a column of numbers. Text recognition can miss a digit standing alone, so these
+    /// places are worth a closer look. Each stays short of the next column, and of a line drawn between the two.
+    public static func gaps(_ lines: [ScreenLine]) -> [CGRect] {
+        guard let (rows, columns) = grid(lines) else { return [] }
+        let cells = rows.map { placed($0, in: columns) }
+        return columns.indices.flatMap { column -> [CGRect] in
+            let filled = cells.compactMap { $0[column].first?.text }
+            guard filled.contains(where: isNumber), filled.filter(isNumber).count * 2 >= filled.count - 1 else { return [] }
+            return cells.compactMap { row -> CGRect? in
+                let boxes = row.joined().map(\.box)
+                guard row[column].isEmpty, boxes.count > 1, let first = boxes.first else { return nil }
+                let band = boxes.dropFirst().reduce(first) { $0.union($1) }
+                let left = column > 0 ? columns[column].lowerBound - columns[column - 1].upperBound : .infinity
+                let right = column + 1 < columns.count ? columns[column + 1].lowerBound - columns[column].upperBound : .infinity
+                let from = columns[column].lowerBound - min(band.height, left * 0.4)
+                let to = columns[column].upperBound + min(band.height, right * 0.4)
+                return CGRect(x: from, y: band.minY - band.height * 0.15, width: to - from, height: band.height * 1.3)
+            }
+        }
+    }
+
+    /// Only digits with the marks that go with them, such as "3", "$4.50", "-12" or "80%".
+    public static func isNumber(_ text: String) -> Bool {
+        text.range(of: #"^[-+−]?[$€£¥]?\d[\d.,]*%?$"#, options: .regularExpression) != nil
+    }
+
+    /// The lines with a word found later put back where it stands: inside the line that spans it, or after the one to
+    /// its left.
+    public static func adding(_ word: ScreenWord, to lines: [ScreenLine]) -> [ScreenLine] {
+        var out = lines
+        let level = lines.indices.filter { lines[$0].box.minY < word.box.midY && word.box.midY < lines[$0].box.maxY }
+        if let index = level.first(where: { lines[$0].box.minX < word.box.minX && word.box.maxX < lines[$0].box.maxX }) {
+            let words = (lines[index].words + [word]).sorted { $0.box.minX < $1.box.minX }
+            out[index] = ScreenLine(text: words.map(\.text).joined(separator: " "), words: words)
+        } else {
+            let left = level.filter { lines[$0].box.maxX <= word.box.minX }.max { lines[$0].box.maxX < lines[$1].box.maxX }
+            out.insert(ScreenLine(text: word.text, words: [word]), at: left.map { $0 + 1 } ?? level.first ?? lines.count)
+        }
+        return out
+    }
+
+    private static func grid(_ lines: [ScreenLine]) -> (rows: [[Cell]], columns: [ClosedRange<CGFloat>])? {
         var cells: [Cell] = []
         for line in lines {
             var open: Cell?
@@ -103,15 +164,7 @@ public enum ScreenText {
             }
         }
         guard columns.count > 1 else { return nil }
-        return rows.map { row in
-            var out = Array(repeating: "", count: columns.count)
-            for cell in row.sorted(by: { $0.box.minX < $1.box.minX }) {
-                func shared(_ column: ClosedRange<CGFloat>) -> CGFloat { min(column.upperBound, cell.box.maxX) - max(column.lowerBound, cell.box.minX) }
-                let best = columns.indices.max { shared(columns[$0]) < shared(columns[$1]) } ?? 0
-                out[best] += (out[best].isEmpty ? "" : " ") + cell.text.replacingOccurrences(of: "\t", with: " ")
-            }
-            return out
-        }
+        return (rows, columns)
     }
 
     /// The block under a point, smallest first when blocks overlap.

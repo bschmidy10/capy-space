@@ -195,6 +195,14 @@ class Scopes(unittest.TestCase):
         self.assertEqual(find("clip sig"), [])
         self.assertEqual(find("budget"), [])
 
+    def test_shots_of_the_same_window_are_told_apart_by_time(self):
+        when = time.mktime((2027, 1, 1, 15, 42, 7, 0, 0, -1))
+        rows = [{"id": str(i), "name": f"{i}.png", "path": f"/{i}.png", "snippet": "Mail Inbox [[invoice]]", "mtime": t}
+                for i, t in enumerate((when, when + 9, when - 3600))]
+        found = [i["subtitle"] for i in L.search("shot invoice", sources(shots=lambda q, n: rows))["items"]]
+        self.assertEqual(sorted(found), ["Screenshot · Jan 1, 2027 at 2:42 PM", "Screenshot · Jan 1, 2027 at 3:42:07 PM",
+                                         "Screenshot · Jan 1, 2027 at 3:42:16 PM"])
+
     def test_screenshots_by_their_words(self):
         asked = []
         path = "/Users/me/Pictures/Capy Screenshots/1.png"

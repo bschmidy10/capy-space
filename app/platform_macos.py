@@ -307,9 +307,9 @@ _AX_TEXT_ROLES = {"AXStaticText", "AXTextArea", "AXTextField", "AXHeading", "AXL
 _AX_SKIP_ROLES = {"AXSecureTextField", "AXMenuBar", "AXMenu", "AXToolbar", "AXScrollBar"}
 
 
-def app_control_steps(version: str | None = None) -> str:
-    """How to allow Capy to read and control other apps, with the name this macOS gives that permission (the same as
-    AppControlPermission in macos/Sources/CapyCore/MacPermission.swift)."""
+def app_control_name(version: str | None = None) -> str:
+    """What this macOS calls the permission to read and control other apps (the same as AppControlPermission in
+    macos/Sources/CapyCore/MacPermission.swift)."""
     if version is None:
         try:  # from the kernel: platform.mac_ver() can give an older number to a Python built with an older SDK
             version = subprocess.run(["/usr/sbin/sysctl", "-n", "kern.osproductversion"], capture_output=True, text=True,
@@ -318,10 +318,15 @@ def app_control_steps(version: str | None = None) -> str:
             version = ""
     numbers = re.findall(r"\d+", version)[:2]
     mac = (int(numbers[0]), int(numbers[1]) if len(numbers) > 1 else 0) if numbers else (0, 0)
-    name = ("System & App Protection Override" if mac >= (27, 3) else
+    return ("System & App Protection Override" if mac >= (27, 3) else
             "Device Control and Data Access" if mac[0] == 27 else "Accessibility")
+
+
+def app_control_steps(version: str | None = None) -> str:
+    """How to allow Capy to read and control other apps."""
+    name = app_control_name(version)
     return (f"allow Capy Space in System Settings › Privacy & Security › {name}"
-            + (": click + and choose Capy Space" if mac >= (27, 3) else ""))
+            + (": click + and choose Capy Space" if name.startswith("System & App") else ""))
 
 
 @pooled

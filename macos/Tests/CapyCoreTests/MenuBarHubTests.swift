@@ -100,7 +100,9 @@ final class MenuBarHubTests: XCTestCase {
         XCTAssertNil(MenuBarHub.keepAwakeStatus(["active": false], now: now, format: format))
         XCTAssertEqual(MenuBarHub.keepAwakeStatus(["active": true, "manual": ["until": 0]], now: now, format: format), "On")
         XCTAssertEqual(MenuBarHub.keepAwakeStatus(["active": true, "manual": ["until": 4_600]], now: now, format: format), "Until t4600")
-        XCTAssertEqual(MenuBarHub.keepAwakeStatus(["active": true, "manual": NSNull()], now: now, format: format), "By a rule")
+        XCTAssertEqual(MenuBarHub.keepAwakeStatus(["active": true, "manual": NSNull()], now: now, format: format), "On")
+        XCTAssertEqual(MenuBarHub.keepAwakeStatus(["active": true, "manual": NSNull(), "reasons": ["Zoom is open"]], now: now, format: format),
+                       "Zoom is open")
     }
 
     func testMenuBarLinks() {

@@ -29,6 +29,7 @@ import datetime as dt
 import json
 import os
 import re
+import sys
 import threading
 import unicodedata
 import uuid
@@ -225,7 +226,11 @@ class Store:
 
     def listing(self, cfg: dict | None = None) -> dict:
         state = self.load()
-        return {"enabled": state["enabled"], "toolbox_on": toolbox_on(cfg), "version": state["version"],
+        allow: dict[str, str] = {}
+        if sys.platform == "darwin":
+            import platform_macos
+            allow = {"app_control": platform_macos.app_control_name()}
+        return {**allow, "enabled": state["enabled"], "toolbox_on": toolbox_on(cfg), "version": state["version"],
                 "snippets": state["snippets"], "usage": self._usage(state), "versions": state.get("versions", []), "tool": {k: v for k, v in TOOLBOX_ENTRY.items() if k != "keywords"}}
 
     def triggers(self, cfg: dict | None = None) -> dict:

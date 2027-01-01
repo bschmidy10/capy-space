@@ -31,6 +31,7 @@ const cfg = JSON.parse(fs.readFileSync(0,'utf8'));
     const api = async (p, body) => (await fetch(cfg.api + p, body && {method:'POST', body:JSON.stringify(body)})).json();
     const triggers = async () => (await api('/api/snippets')).snippets.map(s => s.trigger);
     const says = text => page.waitForFunction(t => document.querySelector('#snipStatus').textContent.includes(t), text);
+    let off = false;
     const clip = {id:9, ts:Date.now()/1000, kind:'text', text:'Use {braces} in code', app:'Notes', pinned:false};
     page.on('pageerror',e=>errors.push(String(e)));
     await page.addInitScript(()=>{ localStorage.mrBriefed=new Date().toLocaleDateString(); localStorage.mrOnboarded='1'; });
@@ -40,8 +41,11 @@ const cfg = JSON.parse(fs.readFileSync(0,'utf8'));
       if(p==='/' || files.has(p.slice(1)))return route.fulfill({path:path.join(cfg.web,p==='/'?'index.html':p.slice(1))});
       if(p.startsWith('/api/snippets')){
         const reply = await fetch(cfg.api + p, {method:req.method(), body:req.postData() ?? undefined});
-        return route.fulfill({status:reply.status, contentType:'application/json', body:await reply.text()});
+        const json = await reply.json();
+        if (p==='/api/snippets' || p.endsWith('/enabled')) Object.assign(json, {toolbox_on:!off, app_control:'App Control'});
+        return route.fulfill({status:reply.status, json});
       }
+      if(p==='/api/toolbox' && req.method()==='POST'){off = !req.postDataJSON().tools.snippets.on; return route.fulfill({json:{ok:true}});}
       if(p==='/api/status')return route.fulfill({json:{ui_version:1,shield:{enabled:false,healthy:true},lock:{locked:false},power:{},frames:10}});
       if(p==='/api/lock/status')return route.fulfill({json:{locked:false}});
       if(p==='/api/clips/manager')return route.fulfill({json:{items:[clip], more:false, capture:{history:true,listening:true}}});
@@ -86,11 +90,28 @@ const cfg = JSON.parse(fs.readFileSync(0,'utf8'));
     await get('#snipPreview mark').waitFor();
     assert.equal(await get('#snipPreview').textContent(), 'Dear Client');
 
-    // Opening another snippet keeps the edit.
+    // A new snippet is saved only by Save: opening another one puts it aside, and so does leaving the page.
     await get('#snipList button', {hasText:';sig'}).first().click();
-    await says('Saved ;seal');
+    await says('isn’t saved yet');
     assert.equal(await get('#snipTrigger').inputValue(), ';sig');
-    assert.ok((await triggers()).includes(';seal'));
+    assert.ok(!(await triggers()).includes(';seal'));
+    await get('#snipNew').click();
+    await says('hadn’t saved');
+    assert.equal(await get('#snipBody').inputValue(), 'Dear {field:Client}');
+    await page.evaluate(() => showClipboard());
+    await get('#snippetsView').waitFor({state:'detached'});
+    await page.evaluate(() => showSnippets());
+    await says('hadn’t saved');
+    assert.ok(!(await triggers()).includes(';seal'));
+    assert.equal(await get('#snipTrigger').inputValue(), ';seal');
+    await page.keyboard.press('Tab');
+    await get('#snipBody').press('Control+Enter');
+    await says('Type ;seal in any app');
+    await get('#snipNew').click();
+    assert.equal(await get('#snipBody').inputValue(), '');
+    await get('#snipList button', {hasText:';sig'}).first().click();
+
+    // An edit to a saved one is kept when you open another.
     await get('#snipTrigger').fill(';home');
     await get('#snipList button').nth(1).click();
     await says('already used');                                   // can't be saved: stay on it, nothing lost
@@ -129,6 +150,20 @@ const cfg = JSON.parse(fs.readFileSync(0,'utf8'));
     await page.setViewportSize({width:360,height:760});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
     await shot('snippets-narrow');
+
+    // Off in the Toolbox: this page's switch says so, and turns both on.
+    off = true;
+    await page.evaluate(() => showSnippets());
+    await page.waitForFunction(() => document.querySelector('#snipMac')?.textContent.includes('Input Monitoring and App Control in'));
+    assert.equal(await get('#snipEnabled').isChecked(), false);
+    await get('#snipList button').first().click();
+    await get('#snipBody').press('Control+Enter');
+    await says('Turn on “Expand snippets');
+    await get('#snipEnabled').click();
+    await page.waitForFunction(() => !document.querySelector('#snipEnabled').disabled);
+    for (let i = 0; i < 40 && off; i++) await page.waitForTimeout(50);
+    assert.equal(off, false);
+    assert.equal(await get('#snipEnabled').isChecked(), true);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1});
@@ -158,6 +193,8 @@ def serve(box):
                 elif self.path.endswith("/delete"):
                     box.delete(body["id"])
                     self.reply({"ok": True})
+                elif self.path.endswith("/enabled"):
+                    self.reply({"enabled": body["enabled"]})
                 else:
                     self.reply({**snippets.render(body["body"], body.get("values"), clipboard="(clipboard text)"),
                                 "fields": snippets.fields(body["body"])})

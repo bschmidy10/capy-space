@@ -1051,7 +1051,9 @@ def scoped_semantic(query, limit, index_path, *, files_db, file_vectors, private
     if not index_path.is_file():
         raise SemanticUnavailable("The Find metadata index is unavailable.")
     with closing(files_db()) as con:
-        con.execute("ATTACH DATABASE ? AS scope", (str(index_path),))
+        # On a Mac files.db is encrypted and Find's index isn't. An attached file takes the connection's key unless
+        # it gets one of its own, and an empty key means a plain file. Ordinary SQLite ignores it.
+        con.execute("ATTACH DATABASE ? AS scope KEY ''", (str(index_path),))
         con.execute("BEGIN")
         # Drive letters and folder casing may differ between the two enumerations. Use
         # Find's path-key index, and check alternate spellings on disk before admitting them.

@@ -39,6 +39,12 @@ class Requests(unittest.TestCase):
         _, content, _ = clickactions.request("Describe", "", image=IMAGE)  # no text needed to describe a picture
         self.assertEqual(content[0]["text"], "Describe this.")
 
+    def test_a_summary_gets_the_table_row_by_row(self):
+        _, content, _ = clickactions.request("Summarize", "Item Rakes Qty 3", table="Item | Qty\nRakes | 3")
+        self.assertTrue(content.endswith("one row per line:\nItem | Qty\nRakes | 3"))
+        _, content, _ = clickactions.request("Rewrite: shorter", "Item Rakes", table="Item | Qty")
+        self.assertEqual(content, "Item Rakes")
+
     def test_refusals(self):
         for args, kwargs in [(("Delete everything", "x"), {}), (("Summarize", "   "), {}), (("Ask", "x"), {"question": "q"}),
                              (("Ask", "x"), {"image": IMAGE}), (("Translate", "x"), {"language": "Klingon"})]:
