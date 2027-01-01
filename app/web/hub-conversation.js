@@ -53,7 +53,7 @@ function mountWindowContext(composer, revision) {
     chip.dataset.state = selected ? "selected" : auto ? "suggested" : "";
     const shown = selected || (auto ? suggested : null);
     label.textContent = shown ? `${shown.app} · ${shown.title}` : "";
-    note.textContent = selected ? T("Included for the next message") : T("Goes with questions about this window");
+    note.textContent = selected ? T("Included for the next message") : T("Used when you ask about it");
     remove.textContent = selected ? T("Remove") : "✕";
     remove.setAttribute("aria-label", selected ? T("Remove window context") : T("Don’t use this window"));
     remove.title = selected ? "" : T("Don’t use this window");

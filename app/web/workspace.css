@@ -26,7 +26,7 @@ body.side-collapsed:not(.nav-drawer) .nav-group-label { display:none; }
 }
 #commandTrigger .ico { width:15px; height:15px; }
 #commandTrigger kbd {
-  font:inherit; font-size:10px; padding:2px 4px; border-radius:4px;
+  font:inherit; font-size:12px; padding:2px 4px; border-radius:4px;
   background:var(--panel2); color:var(--muted);
 }
 #main :is(h1,h2),#chatDetailsTitle { letter-spacing:-.025em; }

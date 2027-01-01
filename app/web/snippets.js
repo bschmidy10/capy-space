@@ -124,7 +124,7 @@ async function showSnippets(initialQuery = "", draft = null) {
     <div class="snip-top">
       <div><h1>${TH("Snippets")}</h1>
         <p class="muted">${TH("Type a few letters in any app and Capy types the rest.")}</p></div>
-      <label><input type="checkbox" id="snipEnabled"> ${TH("Expand snippets as I type")}</label>
+      <label><input type="checkbox" class="switch" id="snipEnabled"> ${TH("Expand snippets as I type")}</label>
     </div>
     <div class="snip-grid">
       <section class="mrec glass-surface" aria-label="${TH("Your snippets")}">
@@ -153,7 +153,7 @@ async function showSnippets(initialQuery = "", draft = null) {
           <details id="snipMore">
             <summary>${TH("More options")}</summary>
             <div>
-              <p><label><input type="checkbox" id="snipOn" checked> ${TH("This snippet is on")}</label></p>
+              <p><label><input type="checkbox" class="switch" id="snipOn" checked> ${TH("This snippet is on")}</label></p>
               <p><label><input id="snipRich" type="checkbox"> ${TH("Bold, links and a logo (Mac)")}</label></p>
               <div id="snipFormat" hidden><p class="muted">Use **bold** or [label](https://example.org). Attach a small PNG logo for a signature.</p>
                 <input type="file" id="snipLogo" accept="image/png" aria-label="Signature logo">

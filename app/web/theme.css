@@ -7,7 +7,7 @@
   --rounded: ui-rounded, "SF Pro Rounded", -apple-system, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
   /* Sizes come from tokens.css (design/tokens.json), which the Mac menu-bar hub shares. */
-  --type-label: var(--text-size-caption);
+  --type-label: var(--text-size-footnote);
   --type-title: var(--text-size-title);
   --type-section: var(--text-size-body);
   --type-page-title: var(--text-size-page-title);
@@ -153,7 +153,7 @@ body { background-image: none; text-rendering: optimizeLegibility; font-feature-
 }
 #commandTrigger { background: var(--space-inset); border: 1px solid transparent !important; box-shadow: none; color: var(--muted); }
 #commandTrigger:hover { color: var(--text); background: var(--panel2); }
-#commandTrigger kbd { background: transparent; color: var(--muted); font-size: 11px; letter-spacing: .02em; }
+#commandTrigger kbd { background: transparent; color: var(--muted); font-size: 12px; letter-spacing: .02em; }
 header #form { background: var(--space-inset); border: 1px solid transparent; border-radius: 9px; }
 header #form:focus-within { background: var(--panel); border-color: var(--workspace-focus) !important; box-shadow: 0 0 0 3px var(--workspace-accent-bg) !important; }
 header .modes button { border-radius: 6px; font-size: 12px; }
@@ -288,7 +288,7 @@ header #form:focus-within {
 .answer-tools > button { color: var(--muted); border-color: transparent !important; }
 
 /* Popovers, palette and dialogs float. */
-:is(#toolPicker, #sessionControls, #answerOptions, #chatArchiveDialog, .report-dialog, .lockcard, .tourcard, .glass-raised),
+:is(#toolPicker, #sessionControls, .answer-options, #chatArchiveDialog, .report-dialog, .lockcard, .tourcard, .glass-raised),
 #main #preferences .pref-actions, #main .glass-raised {
   background-image: none; box-shadow: var(--shadow-pop); border-color: var(--hairline);
 }
@@ -406,14 +406,17 @@ body.overlay.mac-side-panel :is(#appNav, .content > header) {
   padding: 5px 10px 5px 8px; border: 1px solid transparent; border-radius: 8px;
   color: var(--text2); font-size: 13px; font-weight: 550; cursor: pointer; background: transparent;
 }
-:is(#historyFilters, .cl-manage, .cl-actions, .home-recent) > summary::-webkit-details-marker { display: none; }
-:is(#historyFilters, .cl-manage, .cl-actions, .home-recent) > summary::marker { content: ""; }
-:is(#historyFilters, .cl-manage, .cl-actions, .home-recent) > summary::before {
-  content: ""; width: 10px; height: 10px; flex: none; background: currentColor; transition: transform .15s ease;
+/* One chevron for every section that opens, in place of the browser's own triangles. */
+#main details:not(.org-more, .rewind-search) > summary { list-style: none; }
+#main details:not(.org-more, .rewind-search) > summary::-webkit-details-marker { display: none; }
+#main details:not(.org-more, .rewind-search) > summary::marker { content: ""; }
+#main details:not(.org-more, .rewind-search) > summary::before {
+  content: ""; display: inline-block; margin-inline-end: 7px; width: 10px; height: 10px; flex: none; background: currentColor; transition: transform .15s ease;
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 2l3 3-3 3'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 2l3 3-3 3'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-:is(#historyFilters, .cl-manage, .cl-actions, .home-recent)[open] > summary::before { transform: rotate(90deg); }
+#main details:not(.org-more, .rewind-search)[open] > summary::before { transform: rotate(90deg); }
+:is(#historyFilters, .cl-manage, .cl-actions, .home-recent) > summary::before { margin-inline-end: 0 !important; }
 :is(#historyFilters, .cl-manage, .cl-actions, .home-recent) > summary:hover,
 :is(#historyFilters, .cl-manage, .cl-actions, .home-recent)[open] > summary { color: var(--text); background: var(--hover); }
 #historyFilters > summary { margin-inline-start: -8px; }
@@ -570,6 +573,8 @@ body.overlay.mac-side-panel :is(#appNav, .content > header) {
 .composer-mode .composer-mode-chevron { width: 14px; height: 14px; color: var(--muted); }
 .askbar:has(.answer-options [id^="hub"][aria-pressed="true"]) .composer-mode .composer-mode-chevron { color: var(--capy-accent-ink); }
 #answerOptions { min-width: 15rem; }
+/* Opens under its button and over the page, not across the chats beside it. */
+#answerOptions { position-area: bottom span-right; }
 #answerOptions .answer-options-heading { margin: 4px 8px 2px; color: var(--muted); font-size: var(--type-label); font-weight: 600; }
 #answerOptions hr { margin: 5px 4px; border: 0; border-top: 1px solid var(--hairline); }
 #answerOptions .answer-options-policy { margin: 4px 8px 4px; color: var(--text2); font-size: var(--type-label); max-width: 15rem; }
@@ -694,7 +699,7 @@ body.overlay.mac-side-panel :is(#appNav, .content > header) {
   body.side-collapsed:not(.nav-drawer) #appNav :is(.nav button, .sidefoot > button) .lbl {
     display: -webkit-box !important; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 100%; overflow: hidden;
     white-space: normal; overflow-wrap: break-word;
-    font-size: var(--text-size-caption); font-weight: 520; line-height: 1.15; text-align: center;
+    font-size: var(--text-size-footnote); font-weight: 520; line-height: 1.15; text-align: center;
   }
   body.side-collapsed:not(.nav-drawer) #appNav .nav button.on::before { display: none; }
   :root[data-density="compact"] body.side-collapsed:not(.nav-drawer) #appNav :is(.nav button, .sidefoot > button) { min-height: 42px; }

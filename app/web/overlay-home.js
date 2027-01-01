@@ -1,12 +1,12 @@
 "use strict";
 
 // The full-screen overlay's Ask Capy page, under the composer and at its width:
-//   Today          questions to ask about the window behind Capy, the next meeting and the last few
-//                  moments from screen history (GET /api/today, only while Capy is unlocked)
+//   Suggestions    up to three questions, right under the question box, about the window behind Capy and your day
+//   Today          the next meeting and the last few moments from screen history
+//                  (GET /api/today, only while Capy is unlocked)
 //   Tools          up to five tools that aren't already in the sidebar, as round tiles like the menu-bar hub's
 //   Recent copies  the newest clipboard items, images included; a click copies one again (like Maccy)
-// Only in the full-screen overlay, and only before a conversation starts: the window and the side panel keep
-// Ask Capy as it was. Uses hub.js / app.js / ui.js helpers (api, esc, icon, fmtTime, openShellDestination).
+// Only before a conversation starts. The window and the side panel show the suggestions and leave the sections out. Uses hub.js / app.js / ui.js helpers (api, esc, icon, fmtTime, openShellDestination).
 
 // In the order they're offered. The sidebar already has Screen history, Files, Clipboard, Snippets and Meeting
 // notes, so none of those is here. Names are the ones used everywhere else.
@@ -29,7 +29,6 @@ function mountOverlayDashboard(home, revision, signal) {
   dash.innerHTML = `<section class="ov-row ov-today" aria-labelledby="ov-today-title">
       <div class="ov-row-head"><h2 id="ov-today-title">${TH("Today")}</h2>
         <span class="ov-today-date">${esc(dateLabel())}</span></div>
-      <div class="ov-ask" role="group" aria-label="${TH("Suggested questions")}"></div>
       <div class="ov-today-grid"><p class="ov-empty">${TH("Loading your day…")}</p></div></section>
     <section class="ov-row" aria-labelledby="ov-tools-title">
       <div class="ov-row-head"><h2 id="ov-tools-title">Tools</h2>
@@ -38,12 +37,18 @@ function mountOverlayDashboard(home, revision, signal) {
     <section class="ov-row" aria-labelledby="ov-clips-title">
       <div class="ov-row-head"><h2 id="ov-clips-title">Recent copies</h2>
         <button type="button" class="ov-link" data-ov-link="clipboard">Open Clipboard</button></div>
-      <ul class="ov-clips" aria-labelledby="ov-clips-title"><li class="ov-empty">Loading…</li></ul></section>
-    <p class="ov-status sr-only" role="status" aria-live="polite"></p>`;
+      <ul class="ov-clips" aria-labelledby="ov-clips-title"><li class="ov-empty">Loading…</li></ul></section>`;
+  const asks = document.createElement("div");
+  asks.className = "ov-ask";
+  asks.setAttribute("role", "group");
+  asks.setAttribute("aria-label", T("Suggested questions"));
+  const status = document.createElement("p");
+  status.className = "ov-status sr-only";
+  status.setAttribute("role", "status");
+  home.querySelector("#hubform")?.after(asks, status);
   const anchor = home.querySelector("#homeRecent");
   if (anchor) anchor.after(dash); else home.append(dash);
   window.capyLayout?.decorate(dash, signal);
-  const status = dash.querySelector(".ov-status");
   // A retained overlay can outlive its unlock grant. Only the latest visible, unlocked
   // dashboard may publish previews, including late JSON, copy responses and announcements.
   let access = null, version = 0;
@@ -55,7 +60,7 @@ function mountOverlayDashboard(home, revision, signal) {
   };
 
   // ---- Today
-  const today = dash.querySelector(".ov-today"), asks = today.querySelector(".ov-ask"), day = today.querySelector(".ov-today-grid");
+  const today = dash.querySelector(".ov-today"), day = today.querySelector(".ov-today-grid");
   let windowShown = null, todayData = null;
   function drawAsks() {
     const list = hub.temporary ? [] : overlaySuggestions(windowShown, todayData);
@@ -314,7 +319,7 @@ function mountOverlayDashboard(home, revision, signal) {
   });
 }
 
-// Questions for the Today strip. With a window behind Capy they're about it, worded so Capy reads the window for them
+// Questions for the row under the composer. With a window behind Capy they're about it, worded so Capy reads the window for them
 // (each names "this page", "this message"... as app/screenctx.py's SCREEN_RE expects). Then one about your day.
 function overlaySuggestions(win, today) {
   const out = [];

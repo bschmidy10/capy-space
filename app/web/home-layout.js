@@ -92,19 +92,6 @@ window.capyLayout = (() => {
     const rows = [...dash.querySelectorAll(".ov-row")], fav = document.createElement("section");
     fav.className = "ov-row ov-favorites";
     fav.innerHTML = '<h2>'+TH("Favorites")+'</h2><div class="favorite-links"></div>';
-    const controls = document.createElement("div");
-    controls.className = "home-layout-actions";
-    controls.innerHTML = '<button type="button" class="ov-link">'+TH("Customize Home")+'</button>';
-    controls.querySelector("button").onclick = editor;
-    for (const [mode, label] of [["resume", T("Resume work")], ["search", T("Search everything")]]) {
-      const b = document.createElement("button");
-      b.className = "ov-link";
-      b.type = "button";
-      b.textContent = label;
-      b.onclick = () => window.capyAssist.open(mode);
-      controls.append(b);
-    }
-    dash.prepend(controls);
     const nodes = {today:rows[0],tools:rows[1],clips:rows[2],favorites:fav};
     let version = 0;
     function disclosure(row, key) {
@@ -146,7 +133,7 @@ window.capyLayout = (() => {
         const row=nodes[id]; if (!row) continue;
         row.hidden=list("hidden").includes(id); disclosure(row,id); dash.append(row);
       }
-      dash.classList.toggle("ov-no-hints",!!model.noHints);
+      dash.closest(".home-hub")?.classList.toggle("ov-no-hints",!!model.noHints);
       dash.loadFavorites(window.capyUnlocked === true && capyOnScreen());
     };
     dash.applyLayout();

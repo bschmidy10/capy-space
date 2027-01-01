@@ -5,8 +5,8 @@
 //
 // The sidebar docks to the left of the reading column when Ask Capy is wide enough (in the gutter beside it, or with
 // the page moved over to make room), and opens as a drawer over the conversation when it isn't (the docked side
-// panel, a small window). The Chats button in the chat toolbar shows
-// and hides it either way.
+// panel, a small window). The Chats button in the chat toolbar opens it
+// either way; while it's docked open, its own close button hides it and the Chats button steps aside.
 
 const CHAT_HISTORY_PREF = "capy.chatHistory";   // "closed" hides the docked sidebar; it opens by default
 const CHAT_HISTORY_WIDTH = 264;                 // the sidebar and its gap, in CSS pixels
@@ -100,6 +100,7 @@ function mountChatHistory(home, revision, signal) {
     home.classList.toggle("history-gutter", docked && open() && gutter);
     home.classList.toggle("history-drawer", !docked && open());
     aside.hidden = !open();
+    if (toggle) toggle.hidden = docked && open();
     toggle?.setAttribute("aria-expanded", String(open()));
     aside.inert = !open();
   }
