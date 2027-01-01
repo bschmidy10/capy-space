@@ -26,6 +26,11 @@
     "app-status.js"
    ]
   },
+  "A change that would delete saved history asks you first.": {
+   "where": [
+    "features.js"
+   ]
+  },
   "A file with this name is already there.": {
    "where": [
     "filefix.js"
@@ -888,7 +893,12 @@
     "hub-routing.js"
    ]
   },
-  "Capy can’t answer from your files yet, because no folder is chosen. Pick the folders it may read. What it reads stays on this device.": {
+  "Capy can’t answer from your files yet, because you haven’t chosen folders for it to read. Searching by name has its own list. Pick the folders Capy may read. What it reads stays on this device.": {
+   "where": [
+    "hub-routing.js"
+   ]
+  },
+  "Capy can’t read inside your files yet.": {
    "where": [
     "hub-routing.js"
    ]
@@ -1498,7 +1508,7 @@
     "settings.js"
    ]
   },
-  "Click a shortcut and press the new keys. It works right away. Delete turns it off.": {
+  "Click a shortcut, or press Return on it, then press the new keys. They work right away. Delete turns it off.": {
    "where": [
     "settings.js"
    ]
@@ -2709,6 +2719,11 @@
     "features.js"
    ]
   },
+  "Each change is saved as you make it, including shortcuts and Keep awake rules.": {
+   "where": [
+    "features.js"
+   ]
+  },
   "Earlier": {
    "where": [
     "alerts.js"
@@ -3534,6 +3549,11 @@
   "Instruction for the local model": {
    "where": [
     "snippets.js"
+   ]
+  },
+  "It searches on this device, and its last row asks Capy the same words.": {
+   "where": [
+    "features.js"
    ]
   },
   "J, K and ? work whenever you're not typing in a box.": {
@@ -4370,11 +4390,6 @@
     "capyfind.js"
    ]
   },
-  "No folders chosen yet.": {
-   "where": [
-    "hub-routing.js"
-   ]
-  },
   "No lines match.": {
    "where": [
     "meetings.js"
@@ -4765,6 +4780,11 @@
   "One per line. Leave empty to use the default folders.": {
    "where": [
     "settings.js"
+   ]
+  },
+  "One search": {
+   "where": [
+    "features.js"
    ]
   },
   "One word or phrase per line, such as your name, your employer or a project. Capy hides these from cloud models and connected AI apps. The list is encrypted on this device.": {
@@ -5346,6 +5366,11 @@
     "settings.js"
    ]
   },
+  "Press Ctrl+K on any page to find pages, tools, chats, files, clips, meetings and screens in one place.": {
+   "where": [
+    "features.js"
+   ]
+  },
   "Press Enter to search by meaning.": {
    "where": [
     "capyfind.js"
@@ -5359,6 +5384,16 @@
   "Press Return to search by meaning.": {
    "where": [
     "capyfind.js"
+   ]
+  },
+  "Press the new keys. Esc stops.": {
+   "where": [
+    "shortcutfield.js"
+   ]
+  },
+  "Press ⌘K on any page to find pages, tools, chats, files, clips, meetings and screens in one place.": {
+   "where": [
+    "features.js"
    ]
   },
   "Preview": {
@@ -5644,7 +5679,8 @@
   },
   "Quick Ask": {
    "where": [
-    "features.js"
+    "features.js",
+    "settings.js"
    ]
   },
   "Quick copy": {
@@ -6906,6 +6942,11 @@
   "Settings directory": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Settings save themselves": {
+   "where": [
+    "features.js"
    ]
   },
   "Settings sections": {

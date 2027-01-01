@@ -162,15 +162,16 @@ async function renderToolbox(host, revision) {
   };
 
   const draw = message => {
-    const focused = document.activeElement?.dataset?.toolboxKey || document.activeElement?.dataset?.toolboxOn;
+    const {toolboxKey, toolboxOn} = document.activeElement?.dataset || {};
     host.innerHTML = `<p class="muted" id="toolboxHelp">Each tool stays out of the way until you press its shortcut.
-        Turn tools on or off, or click a shortcut and press new keys. Delete removes a shortcut.</p>
+        Turn tools on or off, or click a shortcut, or press Return on it, and press new keys. Delete removes a shortcut.</p>
       <div class="prefs toolbox-list">${state.tools.map(row).join("")}</div>
       <details class="pref-sub"><summary>Capy’s own shortcuts</summary><ul class="toolbox-core">${coreRows()}</ul>
         <p class="muted">Change these under Appearance &amp; shortcuts.</p></details>
       ${moveSection()}
       <p class="muted toolbox-status" id="toolboxStatus" role="status">${esc(message || "")}</p>`;
-    if (focused) host.querySelector(`[data-toolbox-key="${CSS.escape(focused)}"], [data-toolbox-on="${CSS.escape(focused)}"]`)?.focus();
+    if (toolboxKey) host.querySelector(`[data-toolbox-key="${CSS.escape(toolboxKey)}"]`)?.focus();
+    else if (toolboxOn) host.querySelector(`[data-toolbox-on="${CSS.escape(toolboxOn)}"]`)?.focus();
     wire();
   };
   const applied = () => new Promise(resolve => {
@@ -234,23 +235,21 @@ async function renderToolbox(host, revision) {
     }
     for (const input of host.querySelectorAll("[data-toolbox-key]")) {
       const id = input.dataset.toolboxKey;
-      input.addEventListener("keydown", e => {
-        if (e.key === "Tab" || ["Control", "Alt", "Shift", "Meta"].includes(e.key)) return;
-        e.preventDefault();
-        if (e.key === "Escape") { input.blur(); return; }
-        const status = host.querySelector("#toolboxStatus");
+      const status = host.querySelector("#toolboxStatus");
+      wireShortcutField(input, text => { status.textContent = text; }, e => {
         if (["Delete", "Backspace"].includes(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey) {
           save(keyChange(id, "off"), `${nameOf(id)} has no shortcut now.`);
-          return;
+          return true;
         }
         const combo = toolboxCombo(e, platform);
         if (!combo) {
           status.textContent = platform === "mac" ? "Use ⌘, ⌃ or ⌥ with a letter, number, F-key or arrow."
             : "Use Ctrl, Alt or Win with a letter, number, F-key or arrow.";
-          return;
+          return false;
         }
         input.value = toolboxLabel(combo, platform);
         save(keyChange(id, combo), `${nameOf(id)}: ${toolboxLabel(combo, platform)}.`);
+        return true;
       });
     }
     for (const reset of host.querySelectorAll("[data-toolbox-reset]")) {

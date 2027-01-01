@@ -74,7 +74,7 @@ function stop() {
           if (pathname === "/api/status")
             return Response.json({ui_version:1, platform:"windows", lock:{locked:false, method:"Windows Hello"}, shield,
                                   frames:0, power:{}});
-          const replies = {"/api/shield/status":shield, "/api/rewind":{frames:[]}, "/api/hub/inbox":[],
+          const replies = {"/api/shield/status":shield, "/api/rewind":{frames:[]}, "/api/hub/inbox":[], "/api/toolbox":{tools:[]},
             "/api/hub/prefs":{briefing_auto:false}, "/api/alerts":{alerts:[], max:20}, "/api/meetings":[], "/api/create/recent":[], "/api/clips":[],
             "/api/create/info":{engines:{best:true}, fast_supported:false}};
           return Response.json(replies[pathname] || {});

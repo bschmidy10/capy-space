@@ -357,7 +357,7 @@ def get(h, c, u, qs, env, app):
             return h._send(200, b, "image/webp") if b else h._send(404, b"", "text/plain")
         if u.path in ("/liquid.css", "/tools-workspace.css", "/settings-workspace.css", "/clipboard-workspace.css", "/workspace.css", "/navigation.css", "/overlay-home.css", "/organize.css", "/chat-history.css", "/theme.css", "/tokens.css"):
             return h._send(200, (app.WEB_DIR / u.path[1:]).read_bytes(), "text/css; charset=utf-8")
-        if u.path in ("/app.js", "/app-images.js", "/app-status.js", "/settings.js", "/hub.js", "/hub-voice.js",
+        if u.path in ("/app.js", "/app-images.js", "/app-status.js", "/settings.js", "/shortcutfield.js", "/hub.js", "/hub-voice.js",
                      "/hub-conversation.js", "/hub-web.js", "/hub-routing.js", "/meetings.js", "/i18n.js", "/translations.js",
                      "/ui.js", "/features.js", "/toolsview.js", "/devicechecks.js", "/snippets.js", "/keepawake.js",
                      "/toolbox.js", "/timespent.js", "/recentlydeleted.js", "/organize.js", "/alerts.js", "/markdown.js", "/workspace-tools.js", "/work-assist.js", "/home-layout.js", "/overlay-home.js", "/chat-history.js", "/keyboard.js", "/first-run.js") or u.path in capyutilities.ASSETS:

@@ -300,6 +300,7 @@ header #form:focus-within {
 /* Overlay: a launcher over the desktop. Chrome is one glass strip with ghost controls; the narrow layout's page
    switcher is a segmented control instead of a second toolbar. */
 body.overlay:not(.mac-window) :is(#appNav, .content > header) { border-radius: 16px; box-shadow: var(--shadow-float); }
+body.overlay.page-scrolled:not(.mac-window) :is(#app, .content) > header { border-start-start-radius: 0; border-start-end-radius: 0; }
 .ovctl { gap: 2px; }
 .ovctl button { width: 30px; height: 30px; border-radius: 8px; border-color: transparent !important; background: transparent; box-shadow: none; }
 .ovctl button:hover { background: var(--hover); }
@@ -392,6 +393,7 @@ body.overlay.mac-side-panel :is(#appNav, .content > header) {
 }
 #main .shortcut-recorder:focus { outline: none; border-color: color-mix(in srgb, var(--capy-accent) 60%, transparent);
   box-shadow: 0 0 0 3px var(--workspace-accent-bg); }
+#main .shortcut-recorder[data-recording] { background: var(--workspace-accent-bg); border-color: var(--capy-accent); }
 #main .shortcut-recorder:focus::placeholder { color: var(--muted); }
 #main .shortcut-recorder[aria-invalid="true"] { border-color: var(--rec); }
 .shortcut-reset { color: var(--muted); }

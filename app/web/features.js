@@ -854,8 +854,13 @@ async function showAgent(task = "") {
 }
 
 // ---------------------------------------------------------------- onboarding tour + what's new
-const UPDATE_KEY = "release-0.1.51";
+const UPDATE_KEY = "release-0.1.53";
 const RECENT_UPDATES = [
+  [T("One search"), [commandOnMac ? T("Press ⌘K on any page to find pages, tools, chats, files, clips, meetings and screens in one place.")
+      : T("Press Ctrl+K on any page to find pages, tools, chats, files, clips, meetings and screens in one place."),
+    T("It searches on this device, and its last row asks Capy the same words.")]],
+  [T("Settings save themselves"), [T("Each change is saved as you make it, including shortcuts and Keep awake rules."),
+    T("A change that would delete saved history asks you first.")]],
   [T("Fix text in any app"), [T("On a Mac, select text in any app and press ⌃⌥F to fix, shorten, translate or answer it. You see the new text before it replaces anything."),
     T("In the clipboard list, press ⌥F to do the same with a clip, or ⌥N to keep it as a snippet."),
     T("The clipboard tools need Clipboard history. Turn it on in Settings › Features & power.")]],

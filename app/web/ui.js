@@ -387,6 +387,7 @@ for (const [button, command, keys] of [
   button.setAttribute("aria-keyshortcuts", keys[0]);
   document.querySelector(`[data-command="${command}"] kbd`).textContent = keys[1];
 }
+addEventListener("scroll", () => document.body.classList.toggle("page-scrolled", scrollY > 8), {passive:true});
 const workspaceTrail = [];
 let workspaceIndex = -1;
 let workspaceRestore = 0;
@@ -927,6 +928,14 @@ if (OVERLAY) {
     // A normal window and the docked side panel stay put; only the full-screen overlay closes on Esc.
     if (hasNativeWindow && (hostPresentation ? hostPresentation !== "overlay"
       : document.body.classList.contains("mac-window") || document.body.classList.contains("mac-side-panel"))) return;
+    // An open menu, the search and a shortcut field that is recording take Esc first: only they close.
+    if (document.activeElement?.dataset.recording || picker.open) return;
+    const menu = [...document.querySelectorAll(":popover-open")].at(-1);
+    if (menu) {
+      e.preventDefault();  // or the Mac panel takes an Esc the page didn't use as its own
+      menu.hidePopover();
+      return;
+    }
     // Escape exits the Mac overlay even during a window review. Let open controls cancel too.
     const busy = document.querySelector(":popover-open, .tour, .viewer.open, dialog[open]:not(#chatDetails), #chatDetails:modal") ||
       (typeof viewing !== "undefined" && viewing);

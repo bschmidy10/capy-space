@@ -417,7 +417,9 @@ async function checkOverlayConversation(page, shot) {
   assert.deepEqual(await scanAxe(page), [], "Compact answer actions have accessibility violations");
   await page.keyboard.press("Escape");
   await actions.waitFor({state:"hidden"});
-  assert.equal(await hides(), 4, "Escape exits from details and answer menus too");
+  assert.equal(await hides(), 3, "Escape closes an open answer menu first");
+  await page.keyboard.press("Escape");
+  assert.equal(await hides(), 4, "The next Escape exits");
   await hide();
   assert.equal(await el("body.overlay-hidden").count(), 1);
 }
@@ -716,7 +718,7 @@ async function checkHistoryStatus(page, proof) {
           return Response.json({ui_version:1,platform,lock:{locked:false,method},shield,frames:0,power:{},...status});
         }
         const replies = {
-          "/api/shield/status":shield,"/api/rewind":{frames:[]},"/api/hub/inbox":[],
+          "/api/shield/status":shield,"/api/rewind":{frames:[]},"/api/hub/inbox":[],"/api/toolbox":{tools:[]},
           "/api/hub/prefs":{briefing_auto:false},
           "/api/context/window":scenario === "overlay-conversation"
             ? {source:"window-fixture",app:"Preview",title:"Release checklist.pdf"} : {},

@@ -67,6 +67,8 @@ const STATE = platform => ({platform, target_ms: 100, failed: [], clashes: [],
           return structuredClone(window.state);
         };
       }, {platform, state: STATE(platform)});
+      await page.addScriptTag({content: 'window.T = text => text;'});
+      await page.addScriptTag({path: require("path").join(require("path").dirname(cfg.script), "shortcutfield.js")});
       await page.addScriptTag({path: cfg.script});
       await page.evaluate(() => renderToolbox(document.querySelector("#toolboxBox"), 1));
       await page.waitForSelector("[data-toolbox-on=clipboard]");
@@ -89,15 +91,19 @@ const STATE = platform => ({platform, target_ms: 100, failed: [], clashes: [],
       assert.deepEqual(await page.evaluate(() => posts.at(-1)), {tools: {awake: {on: true}}});
 
       // Recording a shortcut sends the server's spelling for this platform.
-      await page.focus('[data-toolbox-key="awake"]');
+      await page.click('[data-toolbox-key="awake"]');
       await page.keyboard.press("Control+Alt+K");
       await page.waitForFunction(() => posts.length === 2);
       assert.deepEqual(await page.evaluate(() => posts.at(-1)),
         {tools: {awake: {hotkey: platform === "mac" ? "ctrl+option+k" : "ctrl+alt+k"}}});
       await page.waitForFunction(() => /Keep awake:/.test(document.querySelector("#toolboxStatus").textContent));
+      // It recorded one shortcut and stopped: the next keys are not recorded, though the field keeps the focus.
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.toolboxKey), "awake");
+      await page.keyboard.press("Control+Alt+M");
+      assert.equal(await page.evaluate(() => posts.length), 2);
 
       // A plain letter isn't a shortcut and saves nothing.
-      await page.focus('[data-toolbox-key="awake"]');
+      await page.click('[data-toolbox-key="awake"]');
       await page.keyboard.press("K");
       assert.equal(await page.evaluate(() => posts.length), 2);
       assert.match(await page.textContent("#toolboxStatus"), /letter, number/);
@@ -109,7 +115,7 @@ const STATE = platform => ({platform, target_ms: 100, failed: [], clashes: [],
 
       // Extra shortcuts are recorded under their own id.
       await page.locator(".toolbox-more summary").click();
-      await page.focus('[data-toolbox-key="snap.left"]');
+      await page.click('[data-toolbox-key="snap.left"]');
       await page.keyboard.press("Control+Alt+ArrowUp");
       await page.waitForFunction(() => posts.length === 4);
       assert.deepEqual(await page.evaluate(() => posts.at(-1)),
@@ -119,7 +125,7 @@ const STATE = platform => ({platform, target_ms: 100, failed: [], clashes: [],
       await page.evaluate(() => { const s = structuredClone(state);
         s.clashes = [{id: "clipboard", label: "X", with: "Spotlight"}];
         window.reply = {...s, error: "⌘Space is already used by Spotlight. Choose other keys."}; });
-      await page.focus('[data-toolbox-key="clipboard"]');
+      await page.click('[data-toolbox-key="clipboard"]');
       // (Not ⌘Space or ⌃⌥Space: on a macOS runner the system takes those for Spotlight
       // and input-source switching before the page sees them.)
       await page.keyboard.press("Control+Alt+Y");
@@ -133,7 +139,7 @@ const STATE = platform => ({platform, target_ms: 100, failed: [], clashes: [],
       if (platform === "mac") {
         // Keys another app holds are named on the tool's row.
         await page.evaluate(() => { window.taken = ["toolbox.awake"]; });
-        await page.focus('[data-toolbox-key="awake"]');
+        await page.click('[data-toolbox-key="awake"]');
         await page.keyboard.press("Control+Alt+J");
         await page.waitForFunction(() => /Another app already uses/.test(document.querySelector('[data-tool="awake"]').textContent));
       }
