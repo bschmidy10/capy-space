@@ -98,20 +98,18 @@ async function showPrefs() {
     if (OFFABLE_HOTKEYS.includes(input.dataset.key)) input.title = T("Press a shortcut, or Delete to turn it off.");
   }
   shortcutInputs.forEach((inp) => {
-    inp.addEventListener("keydown", (e) => {
-      if (["Tab", "Escape", "Control", "Alt", "Shift", "Meta"].includes(e.key)) return;
+    wireShortcutField(inp, text => { shortcutStatus.textContent = text; }, e => {
       if (OFFABLE_HOTKEYS.includes(inp.dataset.key) && ["Delete", "Backspace"].includes(e.key)) {
-        e.preventDefault();
         inp.dataset.combo = "off"; inp.value = "Off";
-        shortcutEdited(); return;
+        shortcutEdited(); return true;
       }
-      e.preventDefault();
       const key = e.key === " " ? "space" : /^(?:[a-z0-9]|F\d{1,2})$/i.test(e.key) ? e.key.toLowerCase() : null;
-      if (!key || !(e.ctrlKey || e.altKey)) { $("#pmsg").textContent = T("Use Ctrl or Alt plus a letter, number, F-key or Space."); return; }
+      if (!key || !(e.ctrlKey || e.altKey)) { $("#pmsg").textContent = T("Use Ctrl or Alt plus a letter, number, F-key or Space."); return false; }
       const combo = [e.ctrlKey && "ctrl", e.altKey && "alt", e.shiftKey && "shift", key].filter(Boolean).join("+");
       inp.dataset.combo = combo; inp.value = HOTKEY_LABEL(combo);
       if (inp.dataset.key === "hub_hotkey") main.querySelector('input[name=hubkey][value=custom]').checked = true;
       shortcutEdited();
+      return true;
     });
   });
   async function saveShortcuts() {
@@ -145,7 +143,7 @@ async function showPrefs() {
 // and the app registers them again at once and reports any that another app already holds.
 // Windows shortcuts that Delete turns off (the others always open something).
 const OFFABLE_HOTKEYS = ["clipboard_hotkey", "screenshot_hotkey", "scrollshot_hotkey"];
-const MAC_SHORTCUTS = [["mac_hotkey", T("Open Capy Space")], ["mac_minibar_hotkey", T("Launcher and Ask Capy (mini bar)")],
+const MAC_SHORTCUTS = [["mac_hotkey", T("Open Capy Space")], ["mac_minibar_hotkey", T("Quick Ask")],
   ["mac_clipboard_hotkey", T("Clipboard picker")], ["mac_captions_hotkey", T("Live captions")], ["mac_clicktodo_hotkey", T("Click to Do")],
   ["mac_screenshot_hotkey", "Screenshot"], ["mac_scrollshot_hotkey", T("Scrolling screenshot")]];
 const MAC_KEY_GLYPH = {ctrl:"⌃", option:"⌥", shift:"⇧", cmd:"⌘"};
@@ -169,7 +167,7 @@ function macComboFromEvent(e) {
 }
 function macShortcutEditor(prefs) {
   return `<h3 id="macShortcutsTitle">${TH("Keyboard shortcuts")}</h3>
-    <p class="muted" id="macShortcutHelp">${TH("Click a shortcut and press the new keys. It works right away. Delete turns it off.")}</p>
+    <p class="muted" id="macShortcutHelp">${TH("Click a shortcut, or press Return on it, then press the new keys. They work right away. Delete turns it off.")}</p>
     <div class="prefs shortcut-editor" role="group" aria-labelledby="macShortcutsTitle">
     ${MAC_SHORTCUTS.map(([key, label]) => `<div class="pref"><b id="label-${key}">${label}</b>
       <span class="shortcut-field"><input class="hkrec shortcut-recorder" data-mac-key="${key}" readonly
@@ -203,16 +201,14 @@ function wireMacShortcuts(prefs, revision) {
   };
   for (const input of inputs) {
     const key = input.dataset.macKey;
-    input.addEventListener("keydown", e => {
-      if (["Tab", "Escape"].includes(e.key) || ["Control", "Alt", "Shift", "Meta"].includes(e.key)) return;
-      e.preventDefault();
+    wireShortcutField(input, text => { status.textContent = text; }, e => {
       if (["Delete", "Backspace"].includes(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        if (key === "mac_hotkey") { status.textContent = T("Capy always needs a shortcut to open it."); return; }
-        draft[key] = "off"; edited(); return;
+        if (key === "mac_hotkey") { status.textContent = T("Capy always needs a shortcut to open it."); return false; }
+        draft[key] = "off"; edited(); return true;
       }
       const combo = macComboFromEvent(e);
-      if (!combo) { status.textContent = T("Use ⌘, ⌃ or ⌥ with a letter, number, F-key or Space."); return; }
-      draft[key] = combo; edited();
+      if (!combo) { status.textContent = T("Use ⌘, ⌃ or ⌥ with a letter, number, F-key or Space."); return false; }
+      draft[key] = combo; edited(); return true;
     });
   }
   for (const reset of main.querySelectorAll("[data-reset]")) {
@@ -340,6 +336,7 @@ function wirePreferenceNavigation(box) {
     interval_seconds:"screen capture frequency", retention_days:"history retention duration", history_max_gb:"storage disk space size limit cap", history_compact_days:"compact compress storage disk space",
     exclude_processes:"excluded apps applications", exclude_sites:"excluded websites domains",
     exclude_title_keywords:"excluded windows titles", theme:"light mode dark mode color scheme",
+    prefPermissions:"access accessibility screen recording microphone", mac_minibar_hotkey:"launcher mini bar",
     dnd:"mute pause notifications", web_units:"celsius fahrenheit", files_roots:"indexed folders directories"
   };
   let active = groups[0];
@@ -369,15 +366,15 @@ function wirePreferenceNavigation(box) {
       index(summary.textContent.trim(), summary, group, terms);
     }
     for (const row of group.querySelectorAll(".pref")) {
-      const control = row.querySelector("[data-pk], [data-key], #helloDuration, #webclear, #clearScreenRange, #clearClipScope, #prefLoginItem");
+      const control = row.querySelector("[data-pk], [data-key], [data-mac-key], #prefPermissions, #helloDuration, #webclear, #clearScreenRange, #clearClipScope, #prefLoginItem");
       const label = row.querySelector("b");
       if (!control || !label) continue;
       const title = [...label.childNodes].filter(n => n.nodeType === Node.TEXT_NODE)
         .map(n => n.textContent).join(" ").trim();
       // Index static UI copy only. Textarea contents, option values and loaded records can be private.
       const help = row.querySelector(".pref-copy > .muted, :scope > .muted")?.textContent || "";
-      const key = control.dataset.pk || control.dataset.key || "";
-      index(title, control, group, key + " " + help + " " + (aliases[key] || "") + (control.dataset.key ? " keyboard shortcut hotkey" : ""));
+      const key = control.dataset.pk || control.dataset.key || control.dataset.macKey || control.id;
+      index(title, control, group, key + " " + help + " " + (aliases[key] || "") + (control.dataset.key || control.dataset.macKey ? " keyboard shortcut hotkey" : ""));
     }
   }
   index(T("Capy Shield"), workspace.querySelector("#prefShield"), null, "protection privacy");
@@ -413,7 +410,14 @@ function wirePreferenceNavigation(box) {
     workspace.querySelector("#prefClearSearch").hidden = !search.value;
     setVisibleGroup();
     if (!words.length) return;
-    matches = entries.filter(entry => words.every(word => entry.words.includes(word)));
+    // Toolbox rows arrive after the page does, and are drawn again after each change.
+    const tools = [...box.querySelectorAll("#toolboxBox .toolbox-tool")].map(row => {
+      const title = row.querySelector("b").textContent, group = row.closest(".pref-group");
+      const section = group.querySelector("h2").textContent.trim();
+      return {title, group, path:section, target:row.querySelector("[data-toolbox-on]"),
+        words:normalize([title, section, row.querySelector(".muted")?.textContent, "keyboard shortcut hotkey"].join(" "))};
+    });
+    matches = [...entries, ...tools].filter(entry => words.every(word => entry.words.includes(word)));
     const rank = entry => words.filter(word => normalize(entry.title).includes(word)).length;
     matches.sort((a,b) => rank(b) - rank(a));
     count.textContent = matches.length === 1 ? "1 match" : matches.length + " matches";
@@ -430,6 +434,7 @@ function wirePreferenceNavigation(box) {
   nav.onclick = event => { const button = event.target.closest("[data-section]"); if (button) select(button.dataset.section); };
   picker.onchange = () => select(picker.value);
   search.oninput = find;
+  search.addEventListener("focus", async () => { await box.loadToolbox?.(); if (search.isConnected && search.value) find(); }, {once:true});
   workspace.querySelector("#prefClearSearch").onclick = () => { search.value = ""; find(); search.focus(); };
   search.onkeydown = event => {
     if (event.isComposing || results.hidden) return;
@@ -781,8 +786,10 @@ function renderMorePrefs(p, shortcuts) {
   const toolboxGroup = box.querySelector("#prefs-toolbox");
   if (toolboxGroup && typeof renderToolbox === "function") {
     const revision = navRevision;
-    const load = () => { if (toolboxGroup.hidden) return; watch.disconnect(); renderToolbox(box.querySelector("#toolboxBox"), revision); };
-    const watch = new MutationObserver(load);
+    // Or when someone starts to search Settings, so its tools are found too.
+    let loaded = null;
+    box.loadToolbox = () => { watch.disconnect(); return loaded ||= renderToolbox(box.querySelector("#toolboxBox"), revision); };
+    const watch = new MutationObserver(() => { if (!toolboxGroup.hidden) box.loadToolbox(); });
     watch.observe(toolboxGroup, {attributes:true, attributeFilter:["hidden"]});
   }
   const revealPreference = wirePreferenceNavigation(box);

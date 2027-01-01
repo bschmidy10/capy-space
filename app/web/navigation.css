@@ -115,7 +115,7 @@ body.side-collapsed:not(.nav-drawer) #appNav .logo { flex-direction: column; pad
   max-width: none;
   margin: var(--chrome-inset);
   margin-block-end: 0;
-  top: var(--chrome-inset);
+  top: 0;  /* flush once the page scrolls, so no content shows in a gap above it */
 }
 .content > header .bar {
   gap: 8px;
@@ -256,7 +256,8 @@ button:disabled { cursor: default; }
 .home-hub .ask.file-over > .composer-drop-hint { display: grid; }
 #main .home-hub .ask textarea { outline: none; }
 /* One line that grows with the question. */
-#main .home-hub:not(.in-chat) .ask textarea { min-height: 34px; max-height: min(40dvh, 320px); field-sizing: content; }
+#main .home-hub .ask textarea { min-height: 34px; max-height: min(40dvh, 320px); field-sizing: content; }
+#main .home-hub.in-chat .ask textarea { min-height: 30px; max-height: min(30dvh, 240px); }
 .ask .askbar { gap: 6px; flex-wrap: wrap; border-top: 1px solid var(--space-rim); padding-top: 8px; }
 .composer-source-controls, .mode-picker, .composer-context {
   display: inline-flex;
@@ -501,7 +502,7 @@ body.overlay #main .conversation-home #homeRecent > summary { color: var(--text)
   #main .home-hub.in-chat .chat-toolbar :is(button,select) { flex: none; white-space: nowrap; min-height: 32px; }
   #main .home-hub.in-chat .chat-toolbar #chatDetailsToggle { margin-inline-start: 0; }
   #main .home-hub.in-chat .ask { padding-block: 7px; }
-  #main .home-hub.in-chat .ask textarea { height: 30px; }
+  #main .home-hub.in-chat .ask textarea { min-height: 30px; }
   .home-hub.in-chat .askbar { padding-top: 4px; gap: 4px; }
   .home-hub.in-chat .draft-source-policy { margin-top: 3px; }
 }

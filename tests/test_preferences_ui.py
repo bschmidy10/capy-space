@@ -151,6 +151,9 @@ async function exercise(page) {
     window.mountDeviceChecks = host => { ++window.mounts; mount(host); };
   });
   await page.addScriptTag({path:cfg.settingsScript});
+  await page.addScriptTag({path:cfg.settingsScript.replace("settings.js", "shortcutfield.js")});
+  // Fields record after a click, until they have one shortcut.
+  const record = async (field, keys) => { await field.click(); await field.press(keys); };
   for (const script of cfg.scripts) await page.addScriptTag({path:script});
   const get = id => page.locator("#" + id);
   const toggle = (id, key = "Enter") => get("prefs-" + id).locator(":scope > summary").press(key);
@@ -182,19 +185,19 @@ async function exercise(page) {
     const clipboard = page.getByRole("textbox", {name:"Clipboard picker", exact:true});
     const status = get("macShortcutStatus");
     assert.equal(await open.inputValue(), "⌥Space");
-    await open.press("k");
+    await record(open, "k");
     await status.getByText("Use ⌘, ⌃ or ⌥ with a letter, number, F-key or Space.").waitFor();
     await open.press("Control+Alt+v");
     assert.equal(await open.inputValue(), "⌃⌥V");
     assert.equal(await open.getAttribute("aria-invalid"), "true");
     assert.deepEqual(await page.evaluate(() => writes), []);  // two shortcuts share the keys, so nothing is saved
     await page.evaluate(() => { window.takenShortcuts = ["mac_hotkey"]; });
-    await open.press("Meta+Shift+k");
+    await record(open, "Meta+Shift+k");
     assert.equal(await open.inputValue(), "⇧⌘K");
     await status.getByText("Another app already uses the keys for Open Capy Space. Pick different keys.").waitFor();
-    await open.press("Delete");
+    await record(open, "Delete");
     await status.getByText("Capy always needs a shortcut to open it.").waitFor();
-    await clipboard.press("Backspace");
+    await record(clipboard, "Backspace");
     assert.equal(await clipboard.inputValue(), "Off");
     await page.waitForFunction(() => writes.length === 2);
     assert.deepEqual(await page.evaluate(() => writes), [{mac_hotkey:"shift+cmd+k"}, {mac_clipboard_hotkey:"off"}]);
@@ -203,6 +206,21 @@ async function exercise(page) {
     await page.getByRole("button", {name:"Restore the default Open Capy Space shortcut"}).press("Enter");
     assert.equal(await open.inputValue(), "⌥Space");
     await status.getByText("Shortcuts saved.").waitFor();
+    // The field has the focus after Default, and records nothing until it's asked to: by a click, Return or Space.
+    assert.ok(await open.evaluate(el => el === document.activeElement));
+    await page.keyboard.press("Meta+f");
+    assert.equal(await open.inputValue(), "⌥Space");
+    assert.equal(await page.evaluate(() => writes.length), 3);
+    await page.keyboard.press("Enter");
+    await status.getByText("Press the new keys. Esc stops.").waitFor();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Meta+Shift+j");
+    assert.equal(await page.evaluate(() => writes.length), 3);
+    for (const words of ["quick ask", "mini bar", "permissions"]) {
+      await get("prefSearch").fill(words);
+      await get("prefResults").getByRole("button", {name:words === "permissions" ? /Permissions checkup/ : /Quick Ask/}).first().waitFor();
+    }
+    await get("prefSearch").fill("");
     for (const id of ["prefs-power", "pref-voice_name", "psave", "snapLayoutsBox"])
       assert.equal(await get(id).count(), 0, id);
     assert.doesNotMatch(await get("preferences").textContent(), /Copilot key|Windows Hello|Kokoro|Gemma|Inkling/);
@@ -249,16 +267,16 @@ async function exercise(page) {
         return new Promise((r,j) => { window.saveKey = () => r({...body,failed:[]}); window.failKey = () => j(Error("fixture")); });
       };
     });
-    await key.press("Control+Space");
+    await record(key, "Control+Space");
     await status.getByText("Saving shortcuts…").waitFor();
     // Keys pressed while the first save runs are saved after it. A save that fails shows the keys that still work.
-    await key.press("Control+F7");
+    await record(key, "Control+F7");
     await page.evaluate(() => saveKey());
     await page.waitForFunction(() => syntheticAttempts.length === 2);
     await page.evaluate(() => failKey());
     await status.getByText("Couldn’t save shortcuts. Try again.").waitFor();
     assert.equal(await key.inputValue(), "Ctrl+Space");
-    await key.press("Control+F7"); await page.evaluate(() => saveKey());
+    await record(key, "Control+F7"); await page.evaluate(() => saveKey());
     await status.getByText("Shortcuts saved.").waitFor();
     assert.deepEqual(await page.evaluate(() => syntheticAttempts), [
       {hub_hotkey:"ctrl+space"}, {hub_hotkey:"ctrl+f7"}, {hub_hotkey:"ctrl+f7"}
@@ -475,7 +493,7 @@ async function exercise(page) {
     assert.equal(await page.locator(".pref-group:visible").count(), 1);
     assert.equal(await get("helloMinutes").isVisible(), false);
     const shortcuts = page.locator("input[data-key]");
-    await shortcuts.first().press("Control+Space");
+    await record(shortcuts.first(), "Control+Space");
     assert.equal(await shortcuts.first().inputValue(), "Ctrl+Space");
     await shortcuts.first().press("Tab");
     assert.ok(await shortcuts.nth(1).evaluate(el => el === document.activeElement));

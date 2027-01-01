@@ -209,6 +209,19 @@ const cases = {
     assert.equal(await page.evaluate(() => openedItem?.kind), "file");
     assert.equal(await query.inputValue(), "");
     assert.equal(await found.locator(".found").count(), 0);
+    // Esc closes the search and the home page's menu, and leaves the overlay open.
+    const hides = () => page.evaluate(() => fixture.host.filter(m => m === "hide").length);
+    const before = await hides();
+    await page.keyboard.press("Meta+k");
+    await page.keyboard.press("Escape");
+    await picker.waitFor({state:"hidden"});
+    await page.locator("#chatMore").click();
+    await page.locator("#chatMoreMenu").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("#chatMoreMenu").waitFor({state:"hidden"});
+    assert.equal(await hides(), before);
+    await page.keyboard.press("Escape");
+    assert.equal(await hides(), before + 1);
     // The last row asks Capy the same words.
     await page.keyboard.press("Meta+k");
     await query.fill("when is the offsite");

@@ -54,6 +54,8 @@ const SETUP = {format: "capy-toolbox-setup", version: 1, from: "mac", shortcuts:
           return {ok: !reply.error, json: async () => reply};
         };
       }, {state: STATE, preview: PREVIEW});
+      await page.addScriptTag({content: 'window.T = text => text;'});
+      await page.addScriptTag({path: require("path").join(require("path").dirname(cfg.script), "shortcutfield.js")});
       await page.addScriptTag({path: cfg.script});
       await page.evaluate(() => renderToolbox(document.querySelector("#toolboxBox"), 1));
       await page.waitForSelector("#toolboxImportPick", {state: "attached"});

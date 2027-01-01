@@ -433,8 +433,8 @@ function sourceList(ps, only) {
 async function filesIndexOffer() {
   const p = await api("/api/prefs/all").catch(() => null);
   if (!p || (p.fileindex !== false && p.files_roots_effective?.length !== 0)) return null;
-  if (!p.files_roots_effective?.length) return {kind:"folders", title:T("No folders chosen yet."), action:T("Choose folders"),
-    text:T("Capy can’t answer from your files yet, because no folder is chosen. Pick the folders it may read. What it reads stays on this device.")};
+  if (!p.files_roots_effective?.length) return {kind:"folders", title:T("Capy can’t read inside your files yet."), action:T("Choose folders"),
+    text:T("Capy can’t answer from your files yet, because you haven’t chosen folders for it to read. Searching by name has its own list. Pick the folders Capy may read. What it reads stays on this device.")};
   return {kind:"on", title:T("File reading is off."), action:T("Turn on file reading"),
     text:T("Capy can’t answer from your files because file reading is off. Turn it on and Capy reads the documents and images in the folders you chose. What it reads stays on this device.")};
 }

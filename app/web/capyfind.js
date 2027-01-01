@@ -2,7 +2,8 @@
 
 async function showCapyFind(initialQuery = "") {
   setNav("files");
-  const folderExample = window.capyRuntimePlatform === "macos" ? "/Users/you/Documents/Projects" : "C:\\Projects";
+  const mac = window.capyRuntimePlatform === "macos";
+  const folderExample = mac ? "/Users/you/Documents/Projects" : "C:\\Projects";
   main.innerHTML = String.raw`<div class="hub capytools" id="capyFindView">
     <style>
       #capyFindView #findSearch {display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -104,18 +105,18 @@ async function showCapyFind(initialQuery = "") {
     <details class="mtrans glass-surface"><summary>${TH("Search tips and index details")}</summary>
       <p id="findCoverage"></p>
       <p>Spaces require all terms. Use double quotes for phrases, <code>|</code> for alternatives
-        and <code>!</code> to exclude. Alternatives bind first. A backslash searches the path.
+        and <code>!</code> to exclude. Alternatives bind first. A ${mac ? "slash" : "backslash"} searches the path.
         Wildcards match the whole name, as in <code>receipt-??.pdf</code> or <code>*invoice*</code>.
         In a full path, use a separate <code>**</code> component to span folders.</p>
       <ul><li><code>file: ext:pdf;docx !draft</code> finds PDF and Word files whose names omit “draft”.</li>
         <li><code>folder: "project notes"</code> matches folders by name.</li>
-        <li><code>path:\archive\ size:&gt;1mb</code> filters by location and file size.</li>
+        <li><code>path:${mac ? "/archive/" : "\\archive\\"} size:&gt;1mb</code> filters by location and file size.</li>
         <li><code>dm:2026-01-01..2026-01-31</code> filters by local modification date.
           Dates also accept today and yesterday. Size and date filters accept comparisons.</li></ul>
-      <p>Search by meaning runs when you press ${window.capyRuntimePlatform === "macos" ? "Return" : "Enter"}. It uses Capy’s configured local file
+      <p>Search by meaning runs when you press ${mac ? "Return" : "Enter"}. It uses Capy’s configured local file
         index and shows ranked files inside the applied roots. Its coverage depends on that index.</p>
       <p>Filename search scans file and folder metadata. It skips linked, hidden, system, offline and excluded folders
-        and files, including AppData and the installation data folder. Scan counts include selected roots.
+        and files${mac ? "" : ", including AppData and the installation data folder"}. Scan counts include selected roots.
         On Windows and macOS, live updates monitor changes in the selected folders. A notification overflow
         triggers a root rescan. Where notifications are unavailable, Find rescans the affected roots
         at intervals of at least one minute. Reopening Files after restart or unlock resumes enabled live updates.</p>

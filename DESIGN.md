@@ -20,6 +20,8 @@ Capy is a desktop workspace for asking questions, revisiting screen history, fin
 - There is one search. ⌘K (Ctrl+K) opens it on every page. It finds pages, tools and actions, then saved chats, files, screens, clips and meetings on this device, and ends with a row that asks Capy the same words. ⇧⌘K and ⇧⌘F still open it. While Capy is locked it offers to unlock instead. ⌘F goes to the search field of the open page. Only Screen history has a search field in the toolbar.
 - Use labeled rows for Search and the tool directory. Give each action one entry and use its search keywords for alternate wording.
 - Settings save themselves as they change, and say so next to the setting. Don't add an Apply or Save button. A change that deletes saved data asks first. A change that fails offers **Undo** and **Try again**.
+- A shortcut field records only after a click, Return or Space on it, and stops once it has one shortcut (`app/web/shortcutfield.js`). Having the focus is never enough, because what it records works across the whole computer at once.
+- In the overlay, Esc closes an open menu or the search first. The next Esc closes the overlay.
 - Where a feature is off, say so in one line and offer a **Turn on** button there. Don't send people to Settings to find the switch.
 - Files keeps its controls on one line: the query, how to match, the order, and a ⋯ menu. Rows are compact, and their actions appear on hover or keyboard focus. Scan details live under **Search tips and index details**.
 - Ask Capy stays calm: a one-line composer that grows, a few suggestions under it, and today's status. Extra actions go in its ⋯ menu. Text is never smaller than 12 px, and menus and sheets that hold text are solid.
