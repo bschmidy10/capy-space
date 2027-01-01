@@ -1,5 +1,6 @@
 #if canImport(Vision)
 import CoreGraphics
+import CoreText
 import Foundation
 import Vision
 
@@ -55,6 +56,32 @@ public enum ScreenReader {
             context.draw(image, in: CGRect(x: margin + (width + gap) * CGFloat(copy), y: margin, width: width, height: height))
         }
         return context.makeImage()
+    }
+
+    /// Temporary: what each way of enlarging a cell reads.
+    static func trial(_ image: CGImage, at rect: CGRect, copies: Int, spacing: CGFloat, anchor: String) -> String {
+        let area = rect.integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard let cell = image.cropping(to: area), let ink = inkBox(in: cell) else { return "-" }
+        let tight = ink.insetBy(dx: -2, dy: -2).intersection(CGRect(x: 0, y: 0, width: cell.width, height: cell.height))
+        guard let glyphs = cell.cropping(to: tight) else { return "-" }
+        let scale = max(1, 44 / CGFloat(glyphs.height))
+        let width = CGFloat(glyphs.width) * scale, height = CGFloat(glyphs.height) * scale, gap = height * spacing, margin: CGFloat = 40
+        let font = CTFontCreateUIFontForLanguage(.system, 54, nil) ?? CTFontCreateWithName("Helvetica" as CFString, 54, nil)
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: anchor, attributes: [
+            NSAttributedString.Key(kCTFontAttributeName as String): font]))
+        let lead = anchor.isEmpty ? 0 : CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) + 16
+        let size = CGSize(width: lead + width * CGFloat(copies) + gap * CGFloat(copies - 1) + margin * 2, height: height + margin * 2)
+        guard let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+              let corner = glyphs.cropping(to: CGRect(x: 0, y: 0, width: 1, height: 1)) else { return "-" }
+        context.draw(corner, in: CGRect(origin: .zero, size: size))
+        context.textPosition = CGPoint(x: margin, y: margin + 2 * scale)
+        if !anchor.isEmpty { CTLineDraw(line, context) }
+        context.interpolationQuality = .high
+        for copy in 0..<copies {
+            context.draw(glyphs, in: CGRect(x: margin + lead + (width + gap) * CGFloat(copy), y: margin, width: width, height: height))
+        }
+        return context.makeImage().map { read($0, correcting: false).map(\.text).joined(separator: " ") } ?? "-"
     }
 
     /// The box around what stands out from the background, or nil for an empty cell.
