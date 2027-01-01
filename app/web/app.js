@@ -51,6 +51,14 @@ function showActionError(control, error, fallback = "") {
   if (note !== next) control.after(note);
 }
 
+// The "Turn on" button shown where a feature is off: saves the setting, then `done` redraws that place.
+async function turnOnFeature(prefs, button, done) {
+  button.disabled = true;
+  try { await api("/api/prefs/all", prefs); }
+  catch (error) { button.disabled = false; showActionError(button, error, T("Couldn’t turn it on. Try again.")); return; }
+  done?.();
+}
+
 // ---------------------------------------------------------------- repeating checks
 // One scheduler for the page's polls. A poll runs every `ms` while Capy is on screen. While it is hidden (the overlay
 // or menu-bar window is closed, or the window is minimised) nothing runs, and a poll that came due meanwhile runs as soon

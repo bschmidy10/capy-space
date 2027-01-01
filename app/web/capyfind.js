@@ -363,6 +363,14 @@ async function showCapyFind(initialQuery = "") {
         }}));
       el("Message").textContent = [page.notice, n && next != null ? T("Showing the first {count}.", {count:n.toLocaleString()})
         : !n && appliedRoots.length ? T("No matching files.") : ""].filter(Boolean).join(" ");
+      if (mode.value === "semantic" && page.notice && typeof filesIndexOffer === "function") {
+        const offer = await filesIndexOffer();
+        if (offer && view.isConnected && serial === id) {
+          el("Message").textContent = offer.title + " " + T("Showing matches by name.") + " ";
+          el("Message").append(Object.assign(document.createElement("button"), {type:"button", className:"btn sm", textContent:offer.action}));
+          el("Message").lastElementChild.dataset.filesIndex = offer.kind;
+        }
+      }
     } catch (error) {
       if (serial === id) failure(error);
     } finally {

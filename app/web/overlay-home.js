@@ -236,7 +236,13 @@ function mountOverlayDashboard(home, revision, signal) {
     return (row.text || "").replace(/\s+/g, " ").trim().slice(0, 140) || "Empty text";
   };
   let clipRows = [];
+  let clipsOff = false;
   function drawClips() {
+    if (!clipRows.length && clipsOff) {
+      clips.innerHTML = `<li class="ov-empty">${TH("Clipboard history is off. Turn it on and the text you copy is saved on this device and shows up here.")}
+        <button type="button" class="ov-link" data-ov-clips-on>${TH("Turn on")}</button></li>`;
+      return;
+    }
     if (!clipRows.length) {
       clips.innerHTML = `<li class="ov-empty">Copy something and it shows up here.</li>`;
       return;
@@ -265,6 +271,7 @@ function mountOverlayDashboard(home, revision, signal) {
       const data = await r.json();
       if (!current(request)) return;
       clipRows = Array.isArray(data.items) ? data.items : [];
+      clipsOff = data.capture?.history === false;
       drawClips();
     } catch { if (current(request)) clips.innerHTML = `<li class="ov-empty">Recent copies couldn’t be loaded.</li>`; }
   }
@@ -297,6 +304,8 @@ function mountOverlayDashboard(home, revision, signal) {
   }, {signal});
   if (capyOnScreen()) refreshStatus();
   clips.addEventListener("click", async e => {
+    const on = e.target.closest("[data-ov-clips-on]");
+    if (on) return turnOnFeature({clipboard_history:true}, on, () => { clipsOff = false; drawClips(); say(T("Clipboard history is on.")); });
     const button = e.target.closest("[data-ov-clip]");
     if (!button) return;
     const request = version;

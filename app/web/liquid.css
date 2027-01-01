@@ -162,6 +162,9 @@ select option { background:var(--panel); color:var(--text); }
 /* Menus and the Settings save bar sit over other text, so nothing shows through them. */
 .answer-options,#main #preferences .pref-actions { background:var(--panel); backdrop-filter:none; }
 
+/* The page scrolls under the header, so nothing shows through it. */
+body.overlay .content > header { background-color:var(--panel); }
+
 /* The compositor already supplied the native overlay's blurred buffer. */
 body.overlay :is(#main .ask,.content > header,#appNav,.glass-raised) { backdrop-filter:none; }
 @media(max-width:760px) {

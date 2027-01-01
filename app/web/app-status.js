@@ -371,6 +371,9 @@ $("#form").addEventListener("submit", (e) => {
 $("#q").addEventListener("input", (e) => { if (!e.target.value.trim()) timeline(); });
 main.addEventListener("click", (e) => {
   if (e.target.id === "more") return timeline(true);
+  const index = e.target.closest("[data-files-index]");
+  if (index?.dataset.filesIndex === "folders") return turnOnFeature({fileindex:true}, index, () => openPrefsField("prefs-features", "pref-files_roots"));
+  if (index) return turnOnFeature({fileindex:true}, index, () => { index.textContent = T("On. Capy is reading your files now. Ask again in a minute."); });
   if (e.target.closest("[data-shots-enable]")) {
     const button = e.target.closest("[data-shots-enable]");
     button.disabled = true;

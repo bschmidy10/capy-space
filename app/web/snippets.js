@@ -310,6 +310,17 @@ async function showSnippets(initialQuery = "", draft = null) {
     insertToken(token, select);
   };
 
+  // The tool's own switch in Settings › Toolbox is off, so nothing expands until it's on.
+  function offerToolbox() {
+    say(T("Snippets are turned off, so nothing expands yet."), T("Turn on"), async () => {
+      try {
+        const result = await api("/api/toolbox", {tools:{snippets:{on:true}}});
+        if (result.error) throw Error(result.error);
+        window.chrome?.webview?.postMessage?.("reload-shortcuts");
+        if (alive()) say(T("Snippets are on."));
+      } catch (error) { if (alive()) say(error.message); }
+    });
+  }
   function say(text, action, run) {
     status.textContent = text || "";
     if (!action) return;
@@ -556,7 +567,7 @@ async function showSnippets(initialQuery = "", draft = null) {
         trigger.focus();
         trigger.select();
       } else edit(current && items.find(s => s.id === current.id) || items[0] || null);
-      if (reply.toolbox_on === false) say(T("Snippets is switched off in Settings › Toolbox."));
+      if (reply.toolbox_on === false) offerToolbox();
     } catch (error) {
       if (alive()) say(error.message);
     }
@@ -741,7 +752,7 @@ async function showSnippets(initialQuery = "", draft = null) {
     try {
       const reply = await snippetApi("/api/snippets/enabled", {enabled:enabled.checked});
       enabled.checked = reply.enabled;
-      if (reply.toolbox_on === false) say(T("Snippets is switched off in Settings › Toolbox."));
+      if (reply.toolbox_on === false) offerToolbox();
     } catch (error) {
       enabled.checked = !enabled.checked;
       say(error.message);
