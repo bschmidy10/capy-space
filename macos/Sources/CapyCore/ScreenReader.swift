@@ -19,32 +19,41 @@ public enum ScreenReader {
     /// The number in one cell. Vision often skips a lone digit, so the cell is enlarged and repeated side by side,
     /// which gives it a line to read, and only counts when every copy reads the same.
     static func number(in image: CGImage, at rect: CGRect) -> ScreenWord? {
-        let area = rect.integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        guard area.width >= 4, area.height >= 4, let cell = image.cropping(to: area), let ink = inkBox(in: cell) else { return nil }
-        let box = ink.offsetBy(dx: area.minX, dy: area.minY)
-        // Only the digits, with a little room, so the copies stand as close as words do.
-        let pad = max(2, ink.height * 0.3)
-        let tight = ink.insetBy(dx: -pad, dy: -pad).integral.intersection(CGRect(x: 0, y: 0, width: cell.width, height: cell.height))
-        guard let glyphs = cell.cropping(to: tight), let strip = repeated(glyphs, copies: copies) else { return nil }
-        let words = read(strip, correcting: false).flatMap(\.words).map(\.text)
-        guard words.count == copies, let first = words.first, ScreenText.isNumber(first), words.allSatisfy({ $0 == first }) else { return nil }
-        return ScreenWord(text: first, box: box)
+        for spacing in spacings {
+            guard let look = closeUp(image, at: rect, copies: copies, spacing: spacing) else { return nil }
+            // The copies may come back apart or run together: "3 3 3" or "333".
+            let text = look.text.filter { !$0.isWhitespace }
+            let one = String(text.prefix(text.count / copies))
+            if ScreenText.isNumber(one), text == String(repeating: one, count: copies) { return ScreenWord(text: one, box: look.box) }
+        }
+        return nil
     }
 
     private static let copies = 3
+    private static let spacings: [CGFloat] = [0.6, 1.2]
+
+    /// What Vision reads in the cell's text enlarged and repeated, `spacing` of its height apart, and where that text is.
+    /// Nil for an empty cell.
+    static func closeUp(_ image: CGImage, at rect: CGRect, copies: Int, spacing: CGFloat) -> (text: String, box: CGRect)? {
+        let area = rect.integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard area.width >= 4, area.height >= 4, let cell = image.cropping(to: area), let ink = inkBox(in: cell) else { return nil }
+        let tight = ink.insetBy(dx: -2, dy: -2).intersection(CGRect(x: 0, y: 0, width: cell.width, height: cell.height))
+        guard let glyphs = cell.cropping(to: tight), let strip = repeated(glyphs, copies: copies, spacing: spacing) else { return nil }
+        return (read(strip, correcting: false).map(\.text).joined(separator: " "), ink.offsetBy(dx: area.minX, dy: area.minY))
+    }
 
     /// The same picture several times in a row, its text about 40 pixels high.
-    private static func repeated(_ image: CGImage, copies: Int) -> CGImage? {
-        let scale = max(1, 64 / CGFloat(image.height))
-        let width = CGFloat(image.width) * scale, height = CGFloat(image.height) * scale, margin: CGFloat = 32
-        let size = CGSize(width: width * CGFloat(copies) + margin * 2, height: height + margin * 2)
+    private static func repeated(_ image: CGImage, copies: Int, spacing: CGFloat) -> CGImage? {
+        let scale = max(1, 44 / CGFloat(image.height))
+        let width = CGFloat(image.width) * scale, height = CGFloat(image.height) * scale, gap = height * spacing, margin: CGFloat = 40
+        let size = CGSize(width: width * CGFloat(copies) + gap * CGFloat(copies - 1) + margin * 2, height: height + margin * 2)
         guard let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
               let corner = image.cropping(to: CGRect(x: 0, y: 0, width: 1, height: 1)) else { return nil }
         context.draw(corner, in: CGRect(origin: .zero, size: size))  // the cell's own background
         context.interpolationQuality = .high
         for copy in 0..<copies {
-            context.draw(image, in: CGRect(x: margin + width * CGFloat(copy), y: margin, width: width, height: height))
+            context.draw(image, in: CGRect(x: margin + (width + gap) * CGFloat(copy), y: margin, width: width, height: height))
         }
         return context.makeImage()
     }
