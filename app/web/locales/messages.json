@@ -237,6 +237,7 @@
   "All tools": {
    "where": [
     "index.html",
+    "overlay-home.js",
     "ui.js"
    ]
   },
@@ -511,6 +512,11 @@
   "Ask about the page you’re reading in Safari or Chrome. The extension sends the page’s text and address, not a screenshot, and only when you press “Ask about this page”. Pages stay in memory for 10 minutes and are never saved.": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Ask about these files": {
+   "where": [
+    "capyfind.js"
    ]
   },
   "Ask about this meeting… e.g. what did we agree about the budget? who owns the timeline?": {
@@ -4717,6 +4723,46 @@
     "app-status.js"
    ]
   },
+  "On-device model. Automatic web answers off": {
+   "where": [
+    "hub.js"
+   ]
+  },
+  "On-device model. Local sources only": {
+   "where": [
+    "hub.js"
+   ]
+  },
+  "On-device model. Public lookups may use the web": {
+   "where": [
+    "hub.js"
+   ]
+  },
+  "On-device model. Selected window included": {
+   "where": [
+    "hub.js"
+   ]
+  },
+  "On-device model. Temporary chat": {
+   "where": [
+    "hub.js"
+   ]
+  },
+  "On-device model. Web access unverified": {
+   "where": [
+    "hub.js"
+   ]
+  },
+  "On-device model. Web searches leave out private details": {
+   "where": [
+    "hub.js"
+   ]
+  },
+  "On-device model. Web sources requested": {
+   "where": [
+    "hub.js"
+   ]
+  },
   "On-device voice for spoken answers": {
    "where": [
     "settings.js"
@@ -5142,6 +5188,11 @@
   "Pause snapshots in Energy Saver or when the battery is low.": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Paused": {
+   "where": [
+    "app-status.js"
    ]
   },
   "Paused for energy saver": {
@@ -7911,6 +7962,7 @@
   "Tools": {
    "where": [
     "index.html",
+    "overlay-home.js",
     "toolsview.js"
    ]
   },

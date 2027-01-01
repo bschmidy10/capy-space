@@ -31,8 +31,8 @@ function mountOverlayDashboard(home, revision, signal) {
         <span class="ov-today-date">${esc(dateLabel())}</span></div>
       <div class="ov-today-grid"><p class="ov-empty">${TH("Loading your day…")}</p></div></section>
     <section class="ov-row" aria-labelledby="ov-tools-title">
-      <div class="ov-row-head"><h2 id="ov-tools-title">Tools</h2>
-        <button type="button" class="ov-link" data-ov-link="tools">All tools</button></div>
+      <div class="ov-row-head"><h2 id="ov-tools-title">${TH("Tools")}</h2>
+        <button type="button" class="ov-link" data-ov-link="tools">${TH("All tools")}</button></div>
       <div class="ov-tiles" role="group" aria-labelledby="ov-tools-title"></div></section>
     <section class="ov-row" aria-labelledby="ov-clips-title">
       <div class="ov-row-head"><h2 id="ov-clips-title">Recent copies</h2>

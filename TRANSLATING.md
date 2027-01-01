@@ -69,7 +69,8 @@ wrapped in `T()` yet, and the padding shows where longer translations would over
 
 Done:
 
-- Translations of the shell and the Ask Capy chat (599 of about 1,260 messages) into German (`de`), Spanish (`es`),
+- Translations of the shell, the Ask Capy home and chat, the Chats panel, search, Toolbox shortcuts and the newest
+  wording on other pages (761 of 1,775 messages) into German (`de`), Spanish (`es`),
   French (`fr`), Japanese (`ja`), Brazilian Portuguese (`pt-BR`) and Simplified Chinese (`zh-Hans`). They were
   machine-assisted: a native speaker's review is welcome, especially of the snippet and file-renaming help text.
 - The translation runtime (`app/web/i18n.js`), the message catalog and the bundling script, with tests

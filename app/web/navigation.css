@@ -451,7 +451,7 @@ body.overlay #main .conversation-home #homeRecent > summary { color: var(--text)
   header #form { order: 8; flex-basis: 100%; }
   .nav-drawer .workspace-nav:not([hidden]) {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.2fr) minmax(0, 1fr);
+    grid-template-columns: repeat(3, minmax(min-content, 1fr)) minmax(min-content, 1.2fr) minmax(min-content, 1fr);
     gap: 2px;
     padding: 3px 5px 6px;
   }
@@ -475,7 +475,7 @@ body.overlay #main .conversation-home #homeRecent > summary { color: var(--text)
   #commandTrigger { width: 36px; padding-inline: 0; }
   .workspace-nav button {
     flex-direction: column; gap: 3px; min-height: 43px;
-    font-size: var(--type-label); line-height: 1.2; white-space: normal; text-align: center;
+    font-size: var(--type-label); line-height: 1.2; white-space: normal; word-break: keep-all; text-align: center;
   }
   .workspace-nav button .ico { width: 15px; height: 15px; }
   .home-shortcuts { gap: 2px; }
