@@ -112,7 +112,7 @@ final class ClickToDo {
         Task {
             let state = await client.request("/api/clicktodo/state", body: [:]) ?? [:]
             let lines = await Task.detached(priority: .userInitiated) { Self.recognize(image) }.value
-            let panel = ClickToDoPanel(text: ScreenText.blocks(lines).map(\.text).joined(separator: "\n\n"), crop: image, client: client,
+            let panel = ClickToDoPanel(text: ScreenText.reading(lines), crop: image, client: client,
                                        shield: state["shield"] as? Bool ?? false,
                                        languages: state["langs"] as? [String] ?? ClickToDoView.defaultLanguages, title: "This screenshot",
                                        table: ScreenText.table(lines))
@@ -508,6 +508,7 @@ final class ClickToDoPanel: NSVisualEffectView {
         let close = NSButton(title: "✕", target: self, action: #selector(closeClicked))
         close.isBordered = false
         close.toolTip = "Close (Esc)"
+        close.setAccessibilityLabel("Close")
         let header = row([title, subtitle, NSView(), close])
 
         source.string = text
@@ -539,6 +540,9 @@ final class ClickToDoPanel: NSVisualEffectView {
             self.entities = entities
         }
         askField.placeholderString = "Ask about this selection…"
+        askField.setAccessibilityLabel("Ask about this selection")
+        source.setAccessibilityLabel("Text read from the selection")
+        output.setAccessibilityLabel("Result")
         askField.target = self
         askField.action = #selector(ask)
         let askButton = button("Ask", #selector(ask))
@@ -588,11 +592,15 @@ final class ClickToDoPanel: NSVisualEffectView {
         let button = NSButton(title: title, target: self, action: action)
         button.bezelStyle = .rounded
         button.controlSize = .regular
+        button.setAccessibilityLabel(title)
         return button
     }
 
     private func menuButton(_ title: String, _ action: Selector) -> NSButton {
-        button(title + " ▾", action)
+        let item = button(title + " ▾", action)
+        item.setAccessibilityLabel(title)
+        item.setAccessibilityHelp("Opens a menu")
+        return item
     }
 
     private func scroll(_ textView: NSTextView, height: CGFloat, editable: Bool) -> NSScrollView {

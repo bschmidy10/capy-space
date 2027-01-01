@@ -8,10 +8,12 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import browser_fixture
 
 sys.path.insert(0, str(browser_fixture.WEB.parent))
+import snippetroutes  # noqa: E402
 import snippets  # noqa: E402
 
 SCRIPT = r"""
@@ -31,7 +33,6 @@ const cfg = JSON.parse(fs.readFileSync(0,'utf8'));
     const api = async (p, body) => (await fetch(cfg.api + p, body && {method:'POST', body:JSON.stringify(body)})).json();
     const triggers = async () => (await api('/api/snippets')).snippets.map(s => s.trigger);
     const says = text => page.waitForFunction(t => document.querySelector('#snipStatus').textContent.includes(t), text);
-    let off = false;
     const clip = {id:9, ts:Date.now()/1000, kind:'text', text:'Use {braces} in code', app:'Notes', pinned:false};
     page.on('pageerror',e=>errors.push(String(e)));
     await page.addInitScript(()=>{ localStorage.mrBriefed=new Date().toLocaleDateString(); localStorage.mrOnboarded='1'; });
@@ -40,12 +41,12 @@ const cfg = JSON.parse(fs.readFileSync(0,'utf8'));
       if(hostname!=='capy.test')return route.abort();
       if(p==='/' || files.has(p.slice(1)))return route.fulfill({path:path.join(cfg.web,p==='/'?'index.html':p.slice(1))});
       if(p.startsWith('/api/snippets')){
-        const reply = await fetch(cfg.api + p, {method:req.method(), body:req.postData() ?? undefined});
+        const reply = await fetch(cfg.api + p, {method:req.method(), headers:{'Content-Type':'application/json'}, body:req.postData() ?? undefined});
         const json = await reply.json();
-        if (p==='/api/snippets' || p.endsWith('/enabled')) Object.assign(json, {toolbox_on:!off, app_control:'App Control'});
+        if (p==='/api/snippets') json.app_control = 'App Control';
         return route.fulfill({status:reply.status, json});
       }
-      if(p==='/api/toolbox' && req.method()==='POST'){off = !req.postDataJSON().tools.snippets.on; return route.fulfill({json:{ok:true}});}
+      if(p==='/api/toolbox' && req.method()==='POST')return route.fulfill({json:await api(p, req.postDataJSON())});
       if(p==='/api/status')return route.fulfill({json:{ui_version:1,shield:{enabled:false,healthy:true},lock:{locked:false},power:{},frames:10}});
       if(p==='/api/lock/status')return route.fulfill({json:{locked:false}});
       if(p==='/api/clips/manager')return route.fulfill({json:{items:[clip], more:false, capture:{history:true,listening:true}}});
@@ -152,7 +153,7 @@ const cfg = JSON.parse(fs.readFileSync(0,'utf8'));
     await shot('snippets-narrow');
 
     // Off in the Toolbox: this page's switch says so, and turns both on.
-    off = true;
+    await api('/api/toolbox', {tools:{snippets:{on:false}}});
     await page.evaluate(() => showSnippets());
     await page.waitForFunction(() => document.querySelector('#snipMac')?.textContent.includes('Input Monitoring and App Control in'));
     assert.equal(await get('#snipEnabled').isChecked(), false);
@@ -161,8 +162,9 @@ const cfg = JSON.parse(fs.readFileSync(0,'utf8'));
     await says('Turn on “Expand snippets');
     await get('#snipEnabled').click();
     await page.waitForFunction(() => !document.querySelector('#snipEnabled').disabled);
-    for (let i = 0; i < 40 && off; i++) await page.waitForTimeout(50);
-    assert.equal(off, false);
+    const on = async () => (await api('/api/snippets')).toolbox_on;
+    for (let i = 0; i < 40 && !await on(); i++) await page.waitForTimeout(50);
+    assert.equal(await on(), true);
     assert.equal(await get('#snipEnabled').isChecked(), true);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
@@ -171,7 +173,12 @@ const cfg = JSON.parse(fs.readFileSync(0,'utf8'));
 
 
 def serve(box):
+    cfg = {}
+
     class Handler(BaseHTTPRequestHandler):
+        def _json(self, value, status=200):
+            self.reply(value, status)
+
         def log_message(self, *args):
             pass
 
@@ -183,9 +190,12 @@ def serve(box):
             self.wfile.write(data)
 
         def do_GET(self):
-            self.reply(box.listing({}))
+            self.reply(box.listing(cfg))
 
         def do_POST(self):
+            if self.path.endswith("/enabled"):  # the real route, which reads the request itself
+                return snippetroutes.handle(self, "POST", SimpleNamespace(path=self.path), SimpleNamespace(cfg=cfg),
+                                            SimpleNamespace(DATA=box.path.parent))
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             try:
                 if self.path.endswith("/save"):
@@ -193,8 +203,9 @@ def serve(box):
                 elif self.path.endswith("/delete"):
                     box.delete(body["id"])
                     self.reply({"ok": True})
-                elif self.path.endswith("/enabled"):
-                    self.reply({"enabled": body["enabled"]})
+                elif self.path == "/api/toolbox":
+                    cfg["toolbox"] = body["tools"]
+                    self.reply({"ok": True})
                 else:
                     self.reply({**snippets.render(body["body"], body.get("values"), clipboard="(clipboard text)"),
                                 "fields": snippets.fields(body["body"])})

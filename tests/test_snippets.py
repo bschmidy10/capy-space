@@ -300,7 +300,10 @@ class RouteTests(unittest.TestCase):
 
     def test_switch_and_delete(self):
         code, live = self.call("POST", "/api/snippets/enabled", {"enabled": False})
-        self.assertEqual((code, live["triggers"]), (200, []))
+        self.assertEqual((code, live["triggers"], live["enabled"], live["toolbox_on"]), (200, [], False, True))
+        self.env.cfg = {"toolbox": {"snippets": {"on": False}}}  # off in Settings › Toolbox too
+        code, live = self.call("POST", "/api/snippets/enabled", {"enabled": True})
+        self.assertEqual((code, live["triggers"], live["enabled"], live["toolbox_on"]), (200, [], True, False))
         self.assertEqual(self.call("POST", "/api/snippets/enabled", {"enabled": "no"})[0], 400)
         self.assertEqual(self.call("POST", "/api/snippets/delete", {"id": "missing"})[0], 404)
 

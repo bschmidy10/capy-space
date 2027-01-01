@@ -74,6 +74,22 @@ public enum ScreenText {
         }
     }
 
+    /// All the text in reading order: paragraph by paragraph, and a table row by row with a tab between its cells.
+    public static func reading(_ lines: [ScreenLine]) -> String {
+        func paragraphs(_ lines: [ScreenLine]) -> [String] { blocks(lines).map(\.text) }
+        // Two columns of writing side by side also line up in rows, so only short cells count as a table here.
+        guard let rows = table(lines), let boxes = grid(lines)?.rows.joined().map(\.box), let first = boxes.first else {
+            return paragraphs(lines).joined(separator: "\n\n")
+        }
+        let cells = rows.joined().filter { !$0.isEmpty }
+        let words = cells.map { $0.split(separator: " ").count }
+        guard (words.max() ?? 0) <= 8, words.reduce(0, +) <= cells.count * 3 else { return paragraphs(lines).joined(separator: "\n\n") }
+        let area = boxes.dropFirst().reduce(first) { $0.union($1) }
+        let above = lines.filter { $0.box.midY < area.minY }, below = lines.filter { $0.box.midY > area.maxY }
+        return (paragraphs(above) + [rows.map { $0.joined(separator: "\t") }.joined(separator: "\n")] + paragraphs(below))
+            .joined(separator: "\n\n")
+    }
+
     private struct Cell { var text: String; var box: CGRect }
 
     /// One row's cells in the column each shares the most width with.

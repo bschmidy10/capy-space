@@ -27,6 +27,23 @@ final class ScreenTextTests: XCTestCase {
         XCTAssertEqual(ScreenText.table(lines), [["Item", "Price"], ["Green tea", "$3"], ["Cake", "$4"], ["(sliced)", ""], ["Total", "$7"]])
     }
 
+    func testReadingKeepsATablesRowsTogether() {
+        let table = [
+            line("Price", x: 400, y: 39), line("Item", x: 0, y: 41),
+            line("$20", x: 400, y: 80), line("Garden rakes", x: 0, y: 80),
+            line("$35", x: 400, y: 120), line("Shovels", x: 0, y: 120),
+        ]
+        XCTAssertEqual(ScreenText.reading([line("Spring order", x: 0, y: 0)] + table + [line("Thank you", x: 0, y: 200)]),
+                       "Spring order\n\nItem\tPrice\nGarden rakes\t$20\nShovels\t$35\n\nThank you")
+        // Two columns of writing stay two columns.
+        let prose = [
+            line("The garden opens in early", x: 0, y: 0), line("Tickets are sold at the", x: 400, y: 0),
+            line("spring and closes when it", x: 0, y: 25), line("gate and in the shop", x: 400, y: 25),
+        ]
+        XCTAssertEqual(ScreenText.reading(prose), "The garden opens in early\nspring and closes when it\n\nTickets are sold at the\ngate and in the shop")
+        XCTAssertEqual(ScreenText.reading([]), "")
+    }
+
     func testAMissedNumberIsLookedForAndPutBack() throws {
         let lines = [
             line("Item", x: 0, y: 0), line("Count", x: 200, y: 0), line("Price", x: 400, y: 0),
