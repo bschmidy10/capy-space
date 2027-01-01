@@ -163,7 +163,7 @@ select option { background:var(--panel); color:var(--text); }
 .answer-options,#main #preferences .pref-actions { background:var(--panel); backdrop-filter:none; }
 
 /* The page scrolls under the header, so nothing shows through it. */
-body.overlay .content > header { background-color:var(--panel); }
+body.overlay:not(.mac-window) :is(#app,.content) > header { background-color:var(--panel); }
 
 /* The compositor already supplied the native overlay's blurred buffer. */
 body.overlay :is(#main .ask,.content > header,#appNav,.glass-raised) { backdrop-filter:none; }
