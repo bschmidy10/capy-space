@@ -71,7 +71,7 @@ async function showCapyFind(initialQuery = "") {
     <p id="findError" role="alert"></p>
     <button id="findContentIndex" type="button" class="btn" hidden>Ask about your files</button>
     <details id="findAsk" class="mtrans glass-surface" hidden>
-      <summary>Ask about these files</summary>
+      <summary>${TH("Ask about these files")}</summary>
       <form id="findAskForm">
         <fieldset><legend id="findSelection"></legend><div id="findChoices"></div></fieldset>
         <label for="findQuestion">Question about selected files</label>

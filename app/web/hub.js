@@ -639,14 +639,14 @@ function updateDraftSourcePolicy() {
     force.setAttribute("aria-pressed", String(!!hub.web));
     force.classList.toggle("on", !!hub.web);
   }
-  let label = "On-device model";
-  if (hub.temporary) label += ". Temporary chat";
-  else if ($("#windowContextChip")?.dataset.state === "selected") label += ". Selected window included";
-  else if (shield === "unknown") label += ". Web access unverified";
-  else if (local) label += ". Local sources only";
-  else if (hub.web) label += ". Web sources requested";
-  else if (!allowed) label += ". Automatic web answers off";
-  else label += shield === "on" ? ". Web searches leave out private details" : ". Public lookups may use the web";
+  let label = T("On-device model. Automatic web answers off");
+  if (hub.temporary) label = T("On-device model. Temporary chat");
+  else if ($("#windowContextChip")?.dataset.state === "selected") label = T("On-device model. Selected window included");
+  else if (shield === "unknown") label = T("On-device model. Web access unverified");
+  else if (local) label = T("On-device model. Local sources only");
+  else if (hub.web) label = T("On-device model. Web sources requested");
+  else if (allowed) label = shield === "on" ? T("On-device model. Web searches leave out private details")
+    : T("On-device model. Public lookups may use the web");
   status.textContent = label;
   const menu = $("#answerSourcePolicy");
   if (menu) menu.textContent = label;

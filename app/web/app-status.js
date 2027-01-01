@@ -152,7 +152,7 @@ const capturePresentation = {
   viewer: [T("History viewer"), T("Screen recording is unavailable on this platform.")],
   unavailable: [T("History unavailable"), T("Screen recording is unavailable on this device.")],
   settings: [T("History unavailable"), T("Restore your Capy Space settings before resuming recording.")],
-  paused: ["Paused", "", "dot paused"],
+  paused: [T("Paused"), "", "dot paused"],
   low_power: [T("Paused for energy saver"), T("Recording will resume when energy saver ends.")],
   idle: [T("History idle"), T("Recording will resume when you use your computer.")],
   unchanged: [T("History on"), T("No screen changes to save.")],
@@ -190,7 +190,7 @@ function displayHistoryStatus(status) {
   } else if (status?.capture_available === false) {
     label = T("History viewer");
   } else if (status?.paused) {
-    label = "Paused";
+    label = T("Paused");
     dotClass = "dot paused";
   } else if (status) {
     const reason = status.skip_reason;
