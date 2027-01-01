@@ -646,18 +646,15 @@ final class ClickToDoPanel: NSVisualEffectView {
 
     @objc private func closeClicked() { onClose?() }
 
-    /// With Capy Shield on, only Copy text and the calendar work: you press those to put this very text somewhere. The
-    /// web, files, links and other copies stay blocked.
+    /// With Capy Shield on, only copying words and the calendar work: you press those to put this very text somewhere.
+    /// The web, files, links and the picture stay blocked.
     private func handoffAllowed() -> Bool {
         if shield { status.stringValue = "Capy Shield blocks this: see Settings." }
         return !shield
     }
 
     @objc private func copyText() { copy(text, "Text copied.") }
-    @objc private func copyResult() {
-        guard handoffAllowed() else { return }
-        copy(output.string.trimmingCharacters(in: .whitespacesAndNewlines), "Result copied.")
-    }
+    @objc private func copyResult() { copy(output.string.trimmingCharacters(in: .whitespacesAndNewlines), "Result copied.") }
 
     private func copy(_ string: String, _ message: String) {
         guard !string.isEmpty else { return }

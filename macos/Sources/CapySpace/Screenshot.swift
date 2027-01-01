@@ -351,7 +351,7 @@ final class ScreenshotTool {
     // MARK: A finished shot
 
     /// Saves the shot through the hub (Screenshots folder and clipboard history) and copies it unless Capy Shield is
-    /// on. The preview, or the editor with `markUp`, opens at once and doesn't wait for the saving. `done` gets the
+    /// on. An edited shot is copied with Shield on too, because you pressed Copy. The preview, or the editor with `markUp`, opens at once and doesn't wait for the saving. `done` gets the
     /// outcome in words and whether the shot is on the clipboard.
     func finish(_ image: CGImage, source: String, scale: CGFloat, showPreview: Bool = true, markUp: Bool = false,
                 done: ((String, Bool) -> Void)? = nil) {
@@ -373,13 +373,14 @@ final class ScreenshotTool {
                 note = Self.saveLocally(png, scrolling: source == "scroll") ? "Copied and saved" : "Copied, not saved"
             }
             let shielded = json?["shield"] as? Bool == true
-            if shielded {
+            let blocked = shielded && source != "edit"
+            if blocked {
                 note = "Saved. Capy Shield blocked copying it: see Settings"
                 self.resolveShortcut(.shielded)
             } else {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setData(png, forType: .png)
-                self.resolveShortcut(.image(png))
+                self.resolveShortcut(shielded ? .shielded : .image(png))  // a Shortcut passes it on, which Shield still blocks
             }
             if showPreview, let clip = json?["clip"] as? Int, generation == self.historyGeneration {
                 var kept = doc
@@ -396,7 +397,7 @@ final class ScreenshotTool {
             }
             if let panel, self.preview === panel { panel.show(note: note) }
             if markUp { editor?.show(status: "\(note). Mark it up, then press Return to copy it again and close.") }
-            done?(note, !shielded)
+            done?(note, !blocked)
         }
     }
 
