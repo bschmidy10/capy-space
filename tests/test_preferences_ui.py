@@ -2,7 +2,9 @@
 import json
 import os
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
 import browser_fixture
 
@@ -541,8 +543,12 @@ class PreferencesBrowserTests(unittest.TestCase):
                       deviceScript=str(browser_fixture.WEB / "devicechecks.js"),
                       css=self.runtime.config["css"] + "\n" + (browser_fixture.WEB / "liquid.css").read_text(encoding="utf-8")
                       + "\n" + (browser_fixture.WEB / "settings-workspace.css").read_text(encoding="utf-8"))
-        result = subprocess.run([self.runtime.node, "-e", BROWSER_TEST], env=self.runtime.env,
-                                input=json.dumps(config), text=True, capture_output=True, timeout=60)
+        # From a file: Windows refuses a command line as long as this script.
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "preferences.cjs"
+            script.write_text(BROWSER_TEST, encoding="utf-8")
+            result = subprocess.run([self.runtime.node, str(script)], env=self.runtime.env,
+                                    input=json.dumps(config), text=True, capture_output=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_section_navigation_keyboard_and_staged_changes(self):
