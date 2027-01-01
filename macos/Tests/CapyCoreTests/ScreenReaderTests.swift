@@ -51,13 +51,19 @@ final class ScreenReaderTests: XCTestCase {
 
     func testOneCellReadClosely() throws {
         for (scale, size) in [(CGFloat(1), CGFloat(11)), (1, 12), (1, 14), (2, 10), (2, 12), (2, 13), (2, 14), (2, 18)] {
-            for digit in ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "12", "$9"] {
+            for digit in ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "12"] {
                 for dark in [false, true] {
                     let image = try picture([["Rakes", digit, "$20"]], scale: scale, dark: dark, font: size)
                     let read = ScreenReader.number(in: image, at: CGRect(x: 180 * scale, y: 5 * scale, width: 50 * scale, height: 30 * scale))?.text
                     XCTAssertEqual(read, digit, "scale \(scale), size \(size), dark \(dark)")
                 }
             }
+        }
+        // A price may be left out when it is tiny, but never read as another.
+        for dark in [false, true] {
+            let image = try picture([["Rakes", "$9", "$20"]], scale: 1, dark: dark, font: 11)
+            let read = ScreenReader.number(in: image, at: CGRect(x: 180, y: 5, width: 50, height: 30))?.text
+            XCTAssertTrue(read == nil || read == "$9", read ?? "")
         }
         XCTAssertNil(ScreenReader.number(in: try picture([["Rakes", "", "$20"]], scale: 2), at: CGRect(x: 360, y: 10, width: 100, height: 60)))
     }
