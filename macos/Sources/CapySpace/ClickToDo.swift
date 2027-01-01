@@ -3,7 +3,6 @@ import CapyCore
 import EventKit
 import ScreenCaptureKit
 import UniformTypeIdentifiers
-import Vision
 
 /// Click to Do on the Mac, the counterpart of app/clicktodo.py on Windows: press ⌃⌥Q (`mac_clicktodo_hotkey`) and the
 /// screen under the pointer freezes and dims, with a box around each block of text Apple's on-device text recognition
@@ -216,35 +215,7 @@ final class ClickToDo {
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
     }
 
-    /// Lines and words with boxes in image pixels, origin top left (Vision's are normalized, origin bottom left).
-    nonisolated static func recognize(_ image: CGImage) -> [ScreenLine] {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = true
-        request.automaticallyDetectsLanguage = true
-        do {
-            try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
-        } catch {
-            return []
-        }
-        let width = CGFloat(image.width), height = CGFloat(image.height)
-        func pixels(_ box: CGRect) -> CGRect {
-            CGRect(x: box.minX * width, y: (1 - box.maxY) * height, width: box.width * width, height: box.height * height)
-        }
-        let wordPattern = try? NSRegularExpression(pattern: #"\S+"#)
-        return (request.results ?? []).compactMap { observation -> ScreenLine? in
-            guard let candidate = observation.topCandidates(1).first else { return nil }
-            let text = candidate.string
-            let matches = wordPattern?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []
-            var words: [ScreenWord] = matches.compactMap { match in
-                guard let range = Range(match.range, in: text),
-                      let box = try? candidate.boundingBox(for: range)?.boundingBox else { return nil }
-                return ScreenWord(text: String(text[range]), box: pixels(box))
-            }
-            if words.isEmpty { words = [ScreenWord(text: text, box: pixels(observation.boundingBox))] }
-            return ScreenLine(text: text, words: words)
-        }
-    }
+    nonisolated static func recognize(_ image: CGImage) -> [ScreenLine] { ScreenReader.lines(image) }
 }
 
 /// Borderless windows can't take the keyboard unless they say so; the action panel needs it for typing.
@@ -258,7 +229,7 @@ final class ClickToDoWindow: NSWindow {
 }
 
 extension NSWindow {
-    /// ⌘A, ⌘C, ⌘V and ⌘X in the text being typed. Capy has no Edit menu, which is where they usually come from.
+    /// ⌘A, ⌘C, ⌘V and ⌘X in the text being typed, whatever the app's Edit menu would do.
     func editText(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown, firstResponder is NSTextView,
               event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command else { return false }
@@ -477,6 +448,9 @@ final class ClickToDoPanel: NSVisualEffectView {
     private let crop: CGImage
     /// The table in the picture, row by row. The text box has it column by column, which loses whose number is whose.
     private let table: String?
+    private let original: String
+    /// The table goes along while the text is still the one it was read with.
+    private var wholeTable: [String: String] { text == original ? table.map { ["table": $0] } ?? [:] : [:] }
     private let client: HubClient
     private let shield: Bool
     private let languages: [String]
@@ -497,6 +471,7 @@ final class ClickToDoPanel: NSVisualEffectView {
          table: [[String]]? = nil) {
         self.crop = crop
         self.table = table?.map { $0.joined(separator: " | ") }.joined(separator: "\n")
+        original = text.trimmingCharacters(in: .whitespacesAndNewlines)
         self.client = client
         self.shield = shield
         self.languages = languages
@@ -711,8 +686,8 @@ final class ClickToDoPanel: NSVisualEffectView {
         onClose?()
     }
 
-    @objc private func summarize() { run("Summarize", "Summarizing…") }
-    @objc private func explain() { run("Explain", "Explaining…") }
+    @objc private func summarize() { run("Summarize", "Summarizing…", extra: wholeTable) }
+    @objc private func explain() { run("Explain", "Explaining…", extra: wholeTable) }
 
     @objc private func rewriteMenu(_ sender: NSButton) {
         popUp(["more formal", "more casual", "shorter", "fix grammar"], from: sender, action: #selector(rewrite(_:)))
@@ -785,8 +760,10 @@ final class ClickToDoPanel: NSVisualEffectView {
             guard let self, !Task.isCancelled else { return }
             self.work = nil
             guard granted else {
-                self.status.stringValue = "Capy Space isn’t allowed to add events. Turn it on in System Settings › "
-                    + "Privacy & Security › Calendars, or use Open in Calendar."
+                // The line beside the buttons is short, so what to do goes in the box above it.
+                self.status.stringValue = "Not added yet."
+                self.output.string = "Capy Space isn’t allowed to add events. Turn it on in System Settings › Privacy & Security › "
+                    + "Calendars, then press Add to Calendar again, or use Open in Calendar.\n\n" + event.details()
                 return
             }
             let item = EKEvent(eventStore: store)
@@ -799,7 +776,8 @@ final class ClickToDoPanel: NSVisualEffectView {
             do {
                 try store.save(item, span: .thisEvent, commit: true)
             } catch {
-                self.status.stringValue = "Couldn’t add the event: \(error.localizedDescription)"
+                self.status.stringValue = "Not added."
+                self.output.string = "Couldn’t add the event: \(error.localizedDescription)\n\n" + event.details()
                 return
             }
             self.dismissEvent()

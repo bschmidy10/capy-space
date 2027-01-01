@@ -27,6 +27,36 @@ final class ScreenTextTests: XCTestCase {
         XCTAssertEqual(ScreenText.table(lines), [["Item", "Price"], ["Green tea", "$3"], ["Cake", "$4"], ["(sliced)", ""], ["Total", "$7"]])
     }
 
+    func testAMissedNumberIsLookedForAndPutBack() throws {
+        let lines = [
+            line("Item", x: 0, y: 0), line("Count", x: 200, y: 0), line("Price", x: 400, y: 0),
+            line("Rakes", x: 0, y: 40), line("$20", x: 400, y: 40),
+            line("Shovels", x: 0, y: 80), line("12", x: 200, y: 80), line("$35", x: 400, y: 80),
+        ]
+        let gap = try XCTUnwrap(ScreenText.gaps(lines).first)
+        XCTAssertEqual(ScreenText.gaps(lines).count, 1)
+        XCTAssertTrue(gap.contains(CGRect(x: 200, y: 40, width: 50, height: 20)))
+        XCTAssertTrue(gap.minX > 70 && gap.maxX < 400)
+        let three = ScreenWord(text: "3", box: CGRect(x: 200, y: 41, width: 10, height: 18))
+        let filled = ScreenText.adding(three, to: lines)
+        XCTAssertEqual(filled.map(\.text), ["Item", "Count", "Price", "Rakes", "3", "$20", "Shovels", "12", "$35"])
+        XCTAssertEqual(ScreenText.table(filled)?[1], ["Rakes", "3", "$20"])
+        // The same when the row was read as one line.
+        let row = ScreenLine(text: "Rakes $20", words: lines[3].words + lines[4].words)
+        XCTAssertEqual(ScreenText.adding(three, to: [row]).map(\.text), ["Rakes 3 $20"])
+    }
+
+    func testAnEmptyCellAmongWordsIsLeftAlone() {
+        let lines = [
+            line("Item", x: 0, y: 0), line("Note", x: 200, y: 0), line("Price", x: 400, y: 0),
+            line("Rakes", x: 0, y: 40), line("$20", x: 400, y: 40),
+            line("Shovels", x: 0, y: 80), line("steel", x: 200, y: 80), line("$35", x: 400, y: 80),
+        ]
+        XCTAssertEqual(ScreenText.gaps(lines), [])
+        XCTAssertTrue(["3", "$4.50", "-12", "80%", "1,200"].allSatisfy(ScreenText.isNumber))
+        XCTAssertFalse(["", "O", "|", "3a", "$"].contains(where: ScreenText.isNumber))
+    }
+
     func testOrdinaryTextIsNotATable() {
         XCTAssertNil(ScreenText.table([]))
         XCTAssertNil(ScreenText.table([line("Dear all", x: 0, y: 0), line("thanks for coming", x: 0, y: 30)]))

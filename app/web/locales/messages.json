@@ -858,7 +858,7 @@
     "ui.js"
    ]
   },
-  "Can’t remember one? Type ;; in any app to search your snippets. If nothing happens when you type, allow Capy Space under Input Monitoring and Accessibility in System Settings › Privacy & Security.": {
+  "Can’t remember one? Type ;; in any app to search your snippets. If nothing happens when you type, allow Capy Space under Input Monitoring and {permission} in System Settings › Privacy & Security.": {
    "where": [
     "snippets.js"
    ]
@@ -6399,6 +6399,11 @@
     "features.js"
    ]
   },
+  "Saved. Turn on “Expand snippets as I type” to use {trigger}.": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "Saved. Type {trigger} in any app.": {
    "where": [
     "snippets.js"
@@ -7160,16 +7165,6 @@
     "ui.js"
    ]
   },
-  "Snippets are on.": {
-   "where": [
-    "snippets.js"
-   ]
-  },
-  "Snippets are turned off, so nothing expands yet.": {
-   "where": [
-    "snippets.js"
-   ]
-  },
   "Snippets never run in password fields.": {
    "where": [
     "snippets.js"
@@ -7287,6 +7282,11 @@
   "Start notes when a call begins. Capy writes the summary, decisions and action items when it ends.": {
    "where": [
     "meetings.js"
+   ]
+  },
+  "Start over": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Start private mode": {
@@ -7721,6 +7721,11 @@
     "features.js"
    ]
   },
+  "This is the one you hadn’t saved.": {
+   "where": [
+    "snippets.js"
+   ]
+  },
   "This item is no longer available. Choose it again.": {
    "where": [
     "hub.js"
@@ -7943,8 +7948,7 @@
   "Turn on": {
    "where": [
     "features.js",
-    "overlay-home.js",
-    "snippets.js"
+    "overlay-home.js"
    ]
   },
   "Turn on clipboard history": {
@@ -8853,6 +8857,11 @@
   "Your files are locked. Unlock Capy to ask about them.": {
    "where": [
     "hub-routing.js"
+   ]
+  },
+  "Your new snippet isn’t saved yet. Press New to go back to it.": {
+   "where": [
+    "snippets.js"
    ]
   },
   "Your own limits for plugged in and on battery.": {

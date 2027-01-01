@@ -75,7 +75,7 @@ def request(action: str, text: str = "", question: str = "", language: str = "",
             table: str = ""):
     """(system, user content, max_tokens) for one action, or a ValueError the user can read.
     `image` is a data:image/... URL of the selection (Ask and Describe look at it).
-    `table` is the table read from it, one row per line (Ask)."""
+    `table` is the table read from it, one row per line (Ask, Summarize and Explain)."""
     text = (text or "").strip()[:12000]
     if action not in ACTIONS:
         raise ValueError("Unknown action.")
@@ -104,6 +104,8 @@ def request(action: str, text: str = "", question: str = "", language: str = "",
         return f"Translate the following text into {language}. Output only the translation." + PLAIN, text, 700
     if action == "Calendar":
         return calendar_prompt(), resolve_dates(text), 200
+    if table.strip() and action in ("Summarize", "Explain"):  # the text alone can list a table column by column
+        text += f"\n\nThe table in it, one row per line:\n{table.strip()[:6000]}"
     return PROMPTS[action] + PLAIN, text, 700
 
 

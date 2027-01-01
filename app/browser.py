@@ -95,7 +95,9 @@ def _mac_inspect(app: str, want_url: bool, want_private: bool) -> dict:
             out["url"] = _osascript(f'tell application "{name}" to get URL of active tab of front window') or None
     else:
         out["private_unknown"] = want_private
-        if app == "safari" and want_url:
+        # An unconfirmed window is skipped whatever its address, so don't have macOS ask to control Safari for nothing:
+        # its question covered the screenshot picker.
+        if app == "safari" and want_url and not want_private:
             out["url"] = _osascript('tell application "Safari" to get URL of front document') or None
     out["url_unknown"] = want_url and not out["url"]
     return out

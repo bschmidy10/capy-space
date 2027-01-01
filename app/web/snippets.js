@@ -75,6 +75,9 @@ function suggestTrigger(name, text, others, group) {
   return tries.filter(Boolean).map(word => ";" + word).find(trigger => trigger.length > 1 && !snippetClash({trigger, group}, others)) || "";
 }
 
+// A new snippet you left without saving, only in this window's memory. Locking Capy clears it.
+let snippetDraft = null;
+window.addEventListener("capy-window-context-revoked", () => { snippetDraft = null; });
 async function showSnippets(initialQuery = "", draft = null) {
   setNav("snippets");
   const revision = navRevision;
@@ -239,7 +242,7 @@ async function showSnippets(initialQuery = "", draft = null) {
           <table style="width:100%;text-align:left"><thead><tr><th>Group</th><th>Prepared</th><th>Est. characters saved</th></tr></thead>
           <tbody id="localTotals"></tbody></table>
     </details>
-    <p class="muted" id="snipMac" hidden>${TH("Can’t remember one? Type ;; in any app to search your snippets. If nothing happens when you type, allow Capy Space under Input Monitoring and Accessibility in System Settings › Privacy & Security.")}</p>
+    <p class="muted" id="snipMac" hidden></p>
     <p class="muted">${TH("Snippets never run in password fields.")}</p>
   </div>`;
   const view = main.querySelector("#snippetsView");
@@ -310,16 +313,12 @@ async function showSnippets(initialQuery = "", draft = null) {
     insertToken(token, select);
   };
 
-  // The tool's own switch in Settings › Toolbox is off, so nothing expands until it's on.
-  function offerToolbox() {
-    say(T("Snippets are turned off, so nothing expands yet."), T("Turn on"), async () => {
-      try {
-        const result = await api("/api/toolbox", {tools:{snippets:{on:true}}});
-        if (result.error) throw Error(result.error);
-        window.chrome?.webview?.postMessage?.("reload-shortcuts");
-        if (alive()) say(T("Snippets are on."));
-      } catch (error) { if (alive()) say(error.message); }
-    });
+  // The tool's own switch in Settings › Toolbox can be off too. Nothing expands then, so this page's switch says off,
+  // and turning it on turns on both.
+  async function turnOnTool() {
+    const result = await api("/api/toolbox", {tools:{snippets:{on:true}}});
+    if (result.error) throw Error(result.error);
+    window.chrome?.webview?.postMessage?.("reload-shortcuts");
   }
   function say(text, action, run) {
     status.textContent = text || "";
@@ -444,13 +443,16 @@ async function showSnippets(initialQuery = "", draft = null) {
     say(T("Saving…"));
     const reply = await snippetApi("/api/snippets/save", {snippet:read()});
     if (!alive()) return null;
+    if (!current?.id) snippetDraft = null;
     current = reply.snippet;
     await load();
     return reply.snippet;
   }
-  // Opening another snippet keeps the edit you were making. False when it couldn't be saved: you stay on it.
+  // Opening another snippet saves the edit you were making. False when it couldn't be saved: you stay on it. A new
+  // one you haven't saved yet would start expanding half-typed, so it waits behind New instead.
   async function keepEdits() {
     if (!unsaved()) return true;
+    if (!current?.id) { snippetDraft = read(); return true; }
     try { return !!await save(); }
     catch (error) { if (alive()) say(error.message); return false; }
   }
@@ -459,15 +461,27 @@ async function showSnippets(initialQuery = "", draft = null) {
     if (leaving) return;
     leaving = true;
     try {
-      const kept = unsaved() ? trigger.value.trim() : "";
+      const waiting = unsaved() && !current?.id, kept = unsaved() ? trigger.value.trim() : "";
       if (!await keepEdits() || !alive()) return;
-      edit(next && items.find(s => s.id === next.id) || null);
-      if (kept) say(T("Saved {trigger}.", {trigger:kept}));
+      const found = next && items.find(s => s.id === next.id);
+      const resumed = found ? edit(found) : newSnippet();
+      if (found && waiting) say(T("Your new snippet isn’t saved yet. Press New to go back to it."));
+      else if (kept && !waiting && !resumed) say(T("Saved {trigger}.", {trigger:kept}));
       if (!next) body.focus();
       else [...list.querySelectorAll("button")].find(b => b.getAttribute("aria-current") === "true")?.focus({preventScroll:true});
     } finally { leaving = false; }
   }
 
+  function newSnippet() {
+    const draft = snippetDraft;
+    snippetDraft = null;  // it's in the form again, and kept from there
+    edit(draft);
+    if (!draft) return false;
+    current = null;
+    baseline = "";
+    say(T("This is the one you hadn’t saved."), T("Start over"), () => { edit(null); body.focus(); });
+    return true;
+  }
   function edit(snippet) {
     current = snippet;
     suggesting = !snippet;
@@ -531,6 +545,7 @@ async function showSnippets(initialQuery = "", draft = null) {
     }, 180);
   }
 
+  let opened = false;
   async function load(start = null) {
     try {
       const reply = await snippetApi("/api/snippets");
@@ -558,7 +573,12 @@ async function showSnippets(initialQuery = "", draft = null) {
       versions = reply.versions || [];
       history.replaceChildren(new Option("Select a version…"));
       for (const v of versions) history.add(new Option(v.trigger+" · "+v.name+" · "+v.saved.replace("T"," ")));
-      enabled.checked = reply.enabled;
+      enabled.checked = reply.enabled && reply.toolbox_on !== false;
+      if (reply.app_control) {
+        $s("#snipMac").textContent = T("Can’t remember one? Type ;; in any app to search your snippets. If nothing happens when you type, allow Capy Space under Input Monitoring and {permission} in System Settings › Privacy & Security.",
+          {permission:reply.app_control});
+        $s("#snipMac").hidden = false;
+      }
       if (start) {
         edit(null);
         body.value = start.body;
@@ -566,8 +586,9 @@ async function showSnippets(initialQuery = "", draft = null) {
         schedulePreview();
         trigger.focus();
         trigger.select();
-      } else edit(current && items.find(s => s.id === current.id) || items[0] || null);
-      if (reply.toolbox_on === false) offerToolbox();
+      } else if (snippetDraft && !opened) newSnippet();
+      else edit(current && items.find(s => s.id === current.id) || items[0] || null);
+      opened = true;
     } catch (error) {
       if (alive()) say(error.message);
     }
@@ -577,7 +598,9 @@ async function showSnippets(initialQuery = "", draft = null) {
     event.preventDefault();
     try {
       const saved = await save();
-      if (saved) say(T("Saved. Type {trigger} in any app.", {trigger: (saved.group?.prefix || "") + saved.trigger}));
+      const typed = {trigger: saved ? (saved.group?.prefix || "") + saved.trigger : ""};
+      if (saved) say(enabled.checked ? T("Saved. Type {trigger} in any app.", typed)
+        : T("Saved. Turn on “Expand snippets as I type” to use {trigger}.", typed));
     } catch (error) {
       if (alive()) say(error.message);
     }
@@ -620,6 +643,7 @@ async function showSnippets(initialQuery = "", draft = null) {
     if (revoked || !view.isConnected) return;
     clearPrivateFields();
     revoked = true;
+    snippetDraft = null;
     clearTimeout(previewTimer);
     items = []; current = null; baseline = ""; versions = []; logo = ""; usage = {};
     const open = document.createElement("button");
@@ -631,7 +655,10 @@ async function showSnippets(initialQuery = "", draft = null) {
   const cleanup = new MutationObserver(()=>{
     if (view.isConnected) return;
     clearTimeout(previewTimer);
-    if (!revoked && unsaved()) snippetApi("/api/snippets/save", {snippet:read()}).catch(() => {});
+    if (!revoked && unsaved()) {
+      if (current?.id) snippetApi("/api/snippets/save", {snippet:read()}).catch(() => {});
+      else snippetDraft = read();
+    }
     cleanup.disconnect();
     window.removeEventListener("capy-window-context-revoked",revokeSnippets);
   });
@@ -751,8 +778,8 @@ async function showSnippets(initialQuery = "", draft = null) {
   enabled.addEventListener("change", async () => {
     try {
       const reply = await snippetApi("/api/snippets/enabled", {enabled:enabled.checked});
+      if (reply.enabled && reply.toolbox_on === false) await turnOnTool();
       enabled.checked = reply.enabled;
-      if (reply.toolbox_on === false) offerToolbox();
     } catch (error) {
       enabled.checked = !enabled.checked;
       say(error.message);
@@ -768,8 +795,5 @@ async function showSnippets(initialQuery = "", draft = null) {
       form.requestSubmit();
     }
   });
-  if (document.documentElement.dataset.platform === "mac" || /Mac/.test(navigator.platform)) {
-    $s("#snipMac").hidden = false;
-  }
   await load(draft);
 }

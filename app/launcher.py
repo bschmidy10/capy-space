@@ -635,9 +635,14 @@ def search(query: str, src: Sources, limit: int = MAX_ITEMS) -> dict:
 
     if q and want("shots") and src.shots and (scope == "shots" or len(q) >= 3):
         try:
-            for shot in src.shots(q, 6 if scope else 2) or []:
+            shots = src.shots(q, 6 if scope else 2) or []
+            minutes = [int(shot["mtime"] // 60) for shot in shots]
+            for shot, minute in zip(shots, minutes):
                 words = re.sub(r"\[\[|\]\]", "", re.sub(r"\s+", " ", shot["snippet"] or "")).strip()
-                when = time.strftime("%b %d, %Y", time.localtime(shot["mtime"])).replace(" 0", " ")
+                # Shots of the same window have the same words, so the time tells them apart.
+                taken = time.localtime(shot["mtime"])
+                clock = "%I:%M:%S %p" if minutes.count(minute) > 1 else "%I:%M %p"
+                when = (time.strftime("%b %d, %Y", taken) + " at " + time.strftime(clock, taken)).replace(" 0", " ")
                 # With Capy Shield on, a screenshot opens only inside Capy, so the row asks Capy for this one by name.
                 name = re.sub(r"[\"“”]", " ", os.path.splitext(shot["name"])[0]).strip()[:80]
                 action = ({"type": "open", "path": shot["path"]} if shot["path"] else

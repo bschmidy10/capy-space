@@ -189,7 +189,8 @@ public enum MenuBarHub {
         if manual != nil, until > now.timeIntervalSince1970 {
             return "Until " + format(Date(timeIntervalSince1970: until))
         }
-        return manual != nil ? "On" : "By a rule"
+        // A rule's own reason, such as "Zoom is open", or "On" for the switch.
+        return manual != nil ? "On" : (reply["reasons"] as? [String])?.first { !$0.isEmpty } ?? "On"
     }
 
     /// `capy://menubar` opens the hub under the menu-bar icon and `capy://menubar/clipboard` the clipboard alone
