@@ -2,7 +2,9 @@
 import json
 import os
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
 import browser_fixture
 
@@ -51,6 +53,11 @@ async function exercise(page) {
           // The app registers the saved shortcuts again and says which ones another app holds.
           if (message === "reload-shortcuts") setTimeout(() => bridge.dispatchEvent(
             Object.assign(new Event("message"), {data:{type:"shortcuts-applied", failed:window.takenShortcuts || []}})));
+          if (message.startsWith("login-item")) {
+            const on = message === "login-item:on", blocked = on && !!window.loginBlocked;
+            setTimeout(() => bridge.dispatchEvent(Object.assign(new Event("message"),
+              {data:{type:"login-item", on:on && !blocked, blocked}})));
+          }
         },
         addEventListener: (...args) => bridge.addEventListener(...args),
         removeEventListener: (...args) => bridge.removeEventListener(...args)};
@@ -159,7 +166,7 @@ async function exercise(page) {
     await get("prefUpdates").press("Enter");
     await select("appearance");
     await page.getByRole("button", {name:"Check shortcuts…"}).press("Enter");
-    assert.deepEqual(await page.evaluate(() => hostMessages), ["check-for-updates", "check-shortcuts"]);
+    assert.deepEqual(await page.evaluate(() => hostMessages), ["login-item", "check-for-updates", "check-shortcuts"]);
     assert.equal((await reads()).includes("/api/hub/prefs"), true);
     // The shortcut editor records keys in the Mac's own spelling, refuses a clash and plain keys, and turns a
     // shortcut off with Delete (except the one that opens Capy).
@@ -281,6 +288,11 @@ async function exercise(page) {
     assert.ok(await days.evaluate(el => el === document.activeElement));
     await days.fill("28");
     await get("pmsg2").getByText("2 unsaved changes").waitFor();
+    // Leaving the page and coming back keeps the edits, still waiting to be applied.
+    await page.evaluate(() => { main.innerHTML = ""; return showPrefs(); });
+    await get("pmsg2").getByText("2 unsaved changes").waitFor();
+    assert.equal(await days.inputValue(), "28");
+    await page.evaluate(() => reads.splice(2));
     await get("prefDiscard").press("Space");
     assert.equal(await days.inputValue(), "14");
     assert.equal(await ex.inputValue(), "fictionalneedle.exe");
@@ -406,7 +418,17 @@ async function exercise(page) {
     await toggle("support");
     await get("prefReportProblem").press("Enter");
     await get("prefRemoveCapy").press("Enter");
-    assert.deepEqual(await page.evaluate(() => hostMessages), ["permissions-checkup", "report-problem", "remove-capy"]);
+    assert.deepEqual(await page.evaluate(() => hostMessages), ["login-item", "permissions-checkup", "report-problem", "remove-capy"]);
+    // Open at login follows what the app says, and leaves nothing for Apply preferences.
+    await select("features");
+    const login = get("prefLoginItem");
+    assert.equal(await login.isChecked(), false);
+    await login.check();
+    await page.waitForFunction(() => hostMessages.at(-1) === "login-item:on");
+    await page.evaluate(() => { window.loginBlocked = true; });
+    await login.uncheck(); await login.click();
+    await page.waitForFunction(() => document.querySelector("#help-loginItem").textContent.includes("Login Items"));
+    assert.equal(await login.isChecked(), false);
     assert.deepEqual((await reads()).filter(path => path === "/api/privacy/summary"), ["/api/privacy/summary"]);
   } else if (cfg.fragment) {
     await get("prefsHealth").getByText("fixture", {exact:true}).waitFor();
@@ -521,8 +543,13 @@ class PreferencesBrowserTests(unittest.TestCase):
                       deviceScript=str(browser_fixture.WEB / "devicechecks.js"),
                       css=self.runtime.config["css"] + "\n" + (browser_fixture.WEB / "liquid.css").read_text(encoding="utf-8")
                       + "\n" + (browser_fixture.WEB / "settings-workspace.css").read_text(encoding="utf-8"))
-        result = subprocess.run([self.runtime.node, "-e", BROWSER_TEST], env=self.runtime.env,
-                                input=json.dumps(config), text=True, capture_output=True, timeout=60)
+        # Read from a file, because Windows refuses a command line as long as this script. Still with -e, so Node finds
+        # Playwright from the working folder.
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "preferences.cjs"
+            script.write_text(BROWSER_TEST, encoding="utf-8")
+            result = subprocess.run([self.runtime.node, "-e", "eval(require('fs').readFileSync(process.argv[1], 'utf8'))", str(script)], env=self.runtime.env,
+                                    input=json.dumps(config), text=True, capture_output=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_section_navigation_keyboard_and_staged_changes(self):

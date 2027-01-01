@@ -361,7 +361,7 @@ function wirePreferenceNavigation(box) {
       index(summary.textContent.trim(), summary, group, terms);
     }
     for (const row of group.querySelectorAll(".pref")) {
-      const control = row.querySelector("[data-pk], [data-key], #helloDuration, #webclear, #clearScreenRange, #clearClipScope");
+      const control = row.querySelector("[data-pk], [data-key], #helloDuration, #webclear, #clearScreenRange, #clearClipScope, #prefLoginItem");
       const label = row.querySelector("b");
       if (!control || !label) continue;
       const title = [...label.childNodes].filter(n => n.nodeType === Node.TEXT_NODE)
@@ -452,6 +452,26 @@ function wirePreferenceNavigation(box) {
 
 
 // ---------------------------------------------------------------- preferences, privacy, health
+// Edits not applied yet, kept in memory so leaving Settings and coming back doesn't lose them.
+let prefsDraft = {};
+// The Mac app owns the login item, so it says whether it is on, here and after each change. The switch stays hidden
+// until it has.
+function wireLoginItem(toggle) {
+  const bridge = window.chrome?.webview;
+  if (!toggle || !bridge?.addEventListener) return;
+  const help = main.querySelector("#help-loginItem"), usual = help.textContent;
+  const listen = e => {
+    if (!toggle.isConnected) { bridge.removeEventListener("message", listen); return; }
+    if (e.data?.type !== "login-item" || typeof e.data.on !== "boolean") return;
+    toggle.checked = e.data.on;
+    toggle.closest(".pref").hidden = false;
+    help.textContent = e.data.blocked
+      ? T("macOS has this turned off. Allow Capy Space in System Settings › General › Login Items.") : usual;
+  };
+  bridge.addEventListener("message", listen);
+  toggle.addEventListener("change", () => bridge.postMessage(toggle.checked ? "login-item:on" : "login-item:off"));
+  bridge.postMessage("login-item");
+}
 function renderMorePrefs(p, shortcuts) {
   const lines = (a) => esc((a || []).join("\n"));
   const tog = (k, label, desc) => `<label class="pref pref-switch"><span class="pref-copy"><b id="label-${k}">${label}</b><span id="help-${k}" class="muted">${desc}</span></span>
@@ -625,6 +645,8 @@ function renderMorePrefs(p, shortcuts) {
     <section class="pref-group" id="prefs-features" data-icon="plug" aria-labelledby="prefs-features-title" hidden><h2 id="prefs-features-title" tabindex="-1"><span class="section-glyph" aria-hidden="true">${icon("plug")}</span>${TH("Features & power")}</h2>
     <div class="pref-body">
     <div class="prefs">
+      ${nativeMac ? `<label class="pref pref-switch" id="loginItemRow" hidden><span class="pref-copy"><b id="label-loginItem">${TH("Open at login")}</b><span id="help-loginItem" class="muted" role="status">${TH("Start Capy Space when you log in to this Mac. Changes right away.")}</span></span>
+        <input type="checkbox" id="prefLoginItem" aria-labelledby="label-loginItem" aria-describedby="help-loginItem"></label>` : ""}
       ${windows ? tog("clicktodo", T("Click to Do"), T("Hotkey overlay to act on anything on screen")) : ""}
       ${tog("livecaptions", T("Live captions"), T("Caption and translate audio"))}
       ${tog("fileindex", T("File search indexing"), T("Index documents and images in your folders"))}
@@ -727,6 +749,7 @@ function renderMorePrefs(p, shortcuts) {
     ["prefs-selfcheck", "scbox", renderSelfcheck],
     ["prefs-dashboard", "privacyDash", renderPrivacyDashboard]
   ];
+  wireLoginItem(box.querySelector("#prefLoginItem"));
   box.querySelector("#prefPermissions")?.addEventListener("click", () => window.chrome.webview.postMessage("permissions-checkup"));
   box.querySelector("#prefReportProblem")?.addEventListener("click", () => window.chrome.webview.postMessage("report-problem"));
   box.querySelector("#prefRemoveCapy")?.addEventListener("click", () => window.chrome.webview.postMessage("remove-capy"));
@@ -815,6 +838,7 @@ function renderMorePrefs(p, shortcuts) {
     if (hint.textContent !== description) hint.textContent = description;
     const edited = changes();
     const total = Object.keys(edited).length;
+    prefsDraft = edited;
     actions.hidden = !saving && !total && !feedback;
     actions.dataset.state = saving ? "saving" : state || (total ? "dirty" : "clean");
     save.disabled = saving || !total;
@@ -824,6 +848,20 @@ function renderMorePrefs(p, shortcuts) {
     for (const el of [...inputs, helloDuration]) {
       el.closest(".pref")?.classList.toggle("pref-edited", Object.hasOwn(edited, el.dataset.pk || "lock_minutes"));
     }
+  }
+  if (Object.keys(prefsDraft).length) {
+    for (const el of inputs) {
+      if (!Object.hasOwn(prefsDraft, el.dataset.pk)) continue;
+      const value = prefsDraft[el.dataset.pk];
+      if (el.type === "checkbox") el.checked = value;
+      else el.value = el.dataset.list ? value.join("\n") : value;
+    }
+    if (Object.hasOwn(prefsDraft, "lock_minutes")) {
+      helloDuration.value = prefsDraft.lock_minutes === 0 ? "session" : "timed";
+      minutes.value = prefsDraft.lock_minutes || "";
+      $("#helloTimed").hidden = helloDuration.value !== "timed";
+    }
+    box.dispatchEvent(new Event("prefs-reset"));
   }
   updateActions();
   function markEdited(event) {

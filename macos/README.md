@@ -97,7 +97,7 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   (Help › Keyboard shortcuts).
 - **Permissions checkup**: Help › **Permissions checkup…** (or Settings › Privacy & recording) lists
   Screen Recording, Accessibility, Input Monitoring, Microphone, Speech Recognition, Automation and Notifications,
-  what each is for, whether it's allowed, and a button that asks macOS or opens the right System Settings pane
+  what each is for, whether it's allowed (Accessibility under the name this macOS uses), and a button that asks macOS or opens the right System Settings pane
   (`PermissionsCheckup.swift`). It opens once by itself on first launch and rechecks every two seconds while open.
   Closing it that first time opens Ask Capy, restarting the service first if Screen Recording or Accessibility was
   just allowed. Until the chat model has downloaded, Ask Capy shows its progress (`/api/setup`) and offers questions
@@ -136,7 +136,8 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
   apply the same way: with Shield on, a screenshot is saved but not passed on. Siri and Spotlight also know "Take a
   screenshot with Capy Space", "Keep my Mac awake with Capy Space" and "Paste next with Capy Space".
 - **Click to Do › Add to calendar** reads the event, shows it, and asks: **Add to Calendar** saves it to your default
-  calendar (it asks only for write access), **Open in Calendar…** opens it to review first.
+  calendar (it asks only for write access), **Open in Calendar…** opens it to review first. This, **Copy text**
+  and **Copy table** work with Capy Shield on; searching the web, opening links and sharing the picture don't.
 - **Clipboard history** keeps copied files (their paths, never their contents) with Settings › **Save formatting and
   file lists**, as on Windows. Picking one copies the files again, ready to paste in Finder.
 - **`capy:` links** (and the older `myrecall:`): `open "capy:what%20did%20I%20work%20on%20today"` sends the question to

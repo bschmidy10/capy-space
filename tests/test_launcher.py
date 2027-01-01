@@ -208,7 +208,7 @@ class Scopes(unittest.TestCase):
         self.assertEqual(asked[-1], "tracking")
         path = None  # Capy Shield is on: it opens inside Capy
         row = L.search("shot tracking", sources(shots=shots))["items"][0]
-        self.assertEqual(row["action"], {"type": "hub", "q": "find the screenshot with tracking"})
+        self.assertEqual(row["action"], {"type": "hub", "q": 'find the screenshot with "1"'})
 
     def test_files(self):
         files = lambda q, n: [{"name": "budget 2027.xlsx", "path": "/Users/me/Documents/budget 2027.xlsx"}]  # noqa: E731
@@ -238,7 +238,7 @@ class LauncherRoute(unittest.TestCase):
             data, shot = Path(d), Path(d) / "shot.png"
             shot.write_bytes(b"x")
             box = snippetroutes.store(data)
-            box.save({"trigger": ";mine", "name": "Quarterly signature", "body": "Best, Alex", "kind": "text", "enabled": True})
+            box.save({"trigger": ";mine", "name": "Quarterly signature", "body": "Best, {{Alex}}", "kind": "text", "enabled": True})
             hits = [{"id": 1, "name": "a.png", "snippet": "[[signature]] page", "mtime": 0, "match": "all"},
                     {"id": 2, "name": "b.png", "snippet": "other", "mtime": 0, "match": "some"}]
             env = SimpleNamespace(cfg={"screenshot_search": True}, utilities={"grant_id": lambda: grant})
@@ -256,6 +256,7 @@ class LauncherRoute(unittest.TestCase):
     def test_finds_snippets_and_whole_matches_in_screenshots(self):
         items, shot = self.ask("snip quarterly")
         self.assertEqual(items[0]["action"], {"type": "snippet", "trigger": ";mine"})
+        self.assertIn("Best, {Alex}", items[0]["subtitle"])  # as it will be typed, not {{Alex}}
         items, shot = self.ask("shot signature")
         self.assertEqual([i["action"] for i in items], [{"type": "open", "path": shot}])
         self.assertEqual(self.ask("shot signature", shield=True)[0][0]["action"]["type"], "hub")

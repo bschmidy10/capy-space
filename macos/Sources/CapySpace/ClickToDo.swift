@@ -115,7 +115,8 @@ final class ClickToDo {
             let lines = await Task.detached(priority: .userInitiated) { Self.recognize(image) }.value
             let panel = ClickToDoPanel(text: ScreenText.blocks(lines).map(\.text).joined(separator: "\n\n"), crop: image, client: client,
                                        shield: state["shield"] as? Bool ?? false,
-                                       languages: state["langs"] as? [String] ?? ClickToDoView.defaultLanguages, title: "This screenshot")
+                                       languages: state["langs"] as? [String] ?? ClickToDoView.defaultLanguages, title: "This screenshot",
+                                       table: ScreenText.table(lines))
             panel.blendingMode = .behindWindow
             panel.layoutSubtreeIfNeeded()
             let size = panel.fittingSize
@@ -250,6 +251,22 @@ final class ClickToDo {
 final class ClickToDoWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        super.performKeyEquivalent(with: event) || editText(event)
+    }
+}
+
+extension NSWindow {
+    /// ⌘A, ⌘C, ⌘V and ⌘X in the text being typed. Capy has no Edit menu, which is where they usually come from.
+    func editText(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, firstResponder is NSTextView,
+              event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command else { return false }
+        let edits: [String: Selector] = ["a": #selector(NSText.selectAll(_:)), "c": #selector(NSText.copy(_:)),
+                                         "v": #selector(NSText.paste(_:)), "x": #selector(NSText.cut(_:))]
+        guard let action = edits[event.charactersIgnoringModifiers?.lowercased() ?? ""] else { return false }
+        return firstResponder?.tryToPerform(action, with: self) ?? false
+    }
 }
 
 /// The window around the actions for a screenshot. Esc closes it, even while typing.
@@ -264,6 +281,10 @@ final class ShotAskWindow: NSWindow {
             return
         }
         super.sendEvent(event)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        super.performKeyEquivalent(with: event) || editText(event)
     }
 }
 
@@ -454,6 +475,8 @@ final class ClickToDoView: NSView {
 @MainActor
 final class ClickToDoPanel: NSVisualEffectView {
     private let crop: CGImage
+    /// The table in the picture, row by row. The text box has it column by column, which loses whose number is whose.
+    private let table: String?
     private let client: HubClient
     private let shield: Bool
     private let languages: [String]
@@ -470,8 +493,10 @@ final class ClickToDoPanel: NSVisualEffectView {
     var onClose: (() -> Void)?
     var onSearchCapy: ((String) -> Void)?
 
-    init(text: String, crop: CGImage, client: HubClient, shield: Bool, languages: [String], title: String = "Click to Do") {
+    init(text: String, crop: CGImage, client: HubClient, shield: Bool, languages: [String], title: String = "Click to Do",
+         table: [[String]]? = nil) {
         self.crop = crop
+        self.table = table?.map { $0.joined(separator: " | ") }.joined(separator: "\n")
         self.client = client
         self.shield = shield
         self.languages = languages
@@ -621,17 +646,21 @@ final class ClickToDoPanel: NSVisualEffectView {
 
     @objc private func closeClicked() { onClose?() }
 
-    /// Capy Shield is on: nothing from the selection goes to another app or the clipboard.
+    /// With Capy Shield on, only Copy text and the calendar work: you press those to put this very text somewhere. The
+    /// web, files, links and other copies stay blocked.
     private func handoffAllowed() -> Bool {
-        if shield { status.stringValue = "Capy Shield blocks sharing this selection with another app." }
+        if shield { status.stringValue = "Capy Shield blocks this: see Settings." }
         return !shield
     }
 
     @objc private func copyText() { copy(text, "Text copied.") }
-    @objc private func copyResult() { copy(output.string.trimmingCharacters(in: .whitespacesAndNewlines), "Result copied.") }
+    @objc private func copyResult() {
+        guard handoffAllowed() else { return }
+        copy(output.string.trimmingCharacters(in: .whitespacesAndNewlines), "Result copied.")
+    }
 
     private func copy(_ string: String, _ message: String) {
-        guard handoffAllowed(), !string.isEmpty else { return }
+        guard !string.isEmpty else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(string, forType: .string)
         status.stringValue = message
@@ -714,7 +743,9 @@ final class ClickToDoPanel: NSVisualEffectView {
     @objc private func ask() {
         let question = askField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty else { return }
-        run("Ask", "Looking at your selection…", extra: ["question": question], image: true)
+        var extra = ["question": question]
+        if let table { extra["table"] = table }
+        run("Ask", "Looking at your selection…", extra: extra, image: true)
     }
 
     @objc private func describe() { run("Describe", "Looking at the image…", image: true) }
@@ -723,7 +754,7 @@ final class ClickToDoPanel: NSVisualEffectView {
     /// calendar with EventKit (it needs only write access); "Open in Calendar…" opens it
     /// in Calendar to review first, as on Windows.
     @objc func calendar() {
-        guard handoffAllowed(), work == nil else { return }
+        guard work == nil else { return }
         guard !text.isEmpty else { status.stringValue = "No text selected. Edit the box above or select again."; return }
         dismissEvent()
         status.stringValue = "Reading the event details…"
@@ -749,7 +780,7 @@ final class ClickToDoPanel: NSVisualEffectView {
     }
 
     @objc private func addEvent() {
-        guard let event = pendingEvent, work == nil, handoffAllowed() else { return }
+        guard let event = pendingEvent, work == nil else { return }
         status.stringValue = "Adding to Calendar…"
         work = Task { [weak self] in
             let store = EKEventStore()
@@ -782,7 +813,7 @@ final class ClickToDoPanel: NSVisualEffectView {
     }
 
     @objc private func openEvent() {
-        guard let event = pendingEvent, work == nil, handoffAllowed() else { return }
+        guard let event = pendingEvent, work == nil else { return }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("capy-event-\(Int(Date().timeIntervalSince1970)).ics")
         do {
             try event.ics().write(to: url, atomically: true, encoding: .utf8)

@@ -14,6 +14,16 @@ final class ShotGeometryTests: XCTestCase {
         XCTAssertNil(ShotGeometry.uploadURL("https://example.s3.amazonaws.com/key"))
     }
 
+    func testAPinnedShotOpensInsideTheScreen() {
+        let area = CGRect(x: 0, y: 50, width: 1000, height: 700)
+        func pin(_ width: CGFloat, _ height: CGFloat, _ x: CGFloat, _ y: CGFloat) -> CGRect {
+            ShotGeometry.pinFrame(size: CGSize(width: width, height: height), pointer: CGPoint(x: x, y: y), area: area)
+        }
+        XCTAssertEqual(pin(200, 100, 500, 400), CGRect(x: 480, y: 320, width: 200, height: 100))
+        XCTAssertEqual(pin(200, 100, 990, 60), CGRect(x: 800, y: 50, width: 200, height: 100))  // the preview's corner
+        XCTAssertEqual(pin(2000, 700, 500, 400), CGRect(x: 0, y: 70, width: 1000, height: 350))
+    }
+
     func testMeasureLabelsMatchWindows() {
         XCTAssertEqual(ShotGeometry.measureLabel(from: .zero, to: CGPoint(x: 240, y: 18)), "240 × 18 px")
         XCTAssertEqual(ShotGeometry.measureLabel(from: .zero, to: CGPoint(x: 480, y: 36), scale: 2), "240 × 18 px")

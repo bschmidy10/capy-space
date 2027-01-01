@@ -33,6 +33,9 @@ class Requests(unittest.TestCase):
         _, content, _ = clickactions.request("Ask", "Total: $40", question="What is the total?", image=IMAGE)
         self.assertEqual(content[1], {"type": "image_url", "image_url": {"url": IMAGE}})
         self.assertIn("Question: What is the total?", content[0]["text"])
+        self.assertNotIn("The table in it", content[0]["text"])
+        _, content, _ = clickactions.request("Ask", "Item Qty Rake 3", question="How many rakes?", image=IMAGE, table="Item | Qty\nRake | 3")
+        self.assertIn("one row per line:\n\"\"\"\nItem | Qty\nRake | 3\n", content[0]["text"])
         _, content, _ = clickactions.request("Describe", "", image=IMAGE)  # no text needed to describe a picture
         self.assertEqual(content[0]["text"], "Describe this.")
 
@@ -126,11 +129,12 @@ class ActionEndpoint(unittest.TestCase):
         path.unlink()
 
     def test_calendar_direct_returns_the_event_without_opening_anything(self):
+        """With Capy Shield on too: the Mac app shows the event and adds it only when asked."""
         handler = FakeHandler()
         reply = '{"title": "Dentist", "start": "2026-12-18T09:30", "end": null, "location": "Main St", "notes": null}'
         with patch.object(self.mr, "stream_chat", lambda cfg, messages, write, **kw: write(reply)), \
-             patch.object(self.mr.shieldpolicy, "enabled", return_value=False), \
-             patch.object(self.mr.shieldpolicy, "require_unprotected", return_value=None), \
+             patch.object(self.mr.shieldpolicy, "enabled", return_value=True), \
+             patch.object(self.mr.shieldpolicy, "require_unprotected", side_effect=PermissionError), \
              patch.object(self.mr.capyplatform, "open_path", side_effect=AssertionError):
             self.mr.clicktodo_action(handler, {}, {"action": "Calendar", "text": "Dentist Friday 9:30", "direct": True})
         self.assertEqual(handler.status, 200)

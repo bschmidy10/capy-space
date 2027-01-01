@@ -1,4 +1,44 @@
+#if canImport(Darwin)
+import Darwin
+#endif
 import Foundation
+
+/// The permission to read and control other apps. System Settings calls it Accessibility up to macOS 26, Device Control
+/// and Data Access in 27.0 to 27.2, and System & App Protection Override from 27.3. From 27.3 an app's request shows
+/// nothing, so the person adds the app with +. app/platform_macos.py has the same names.
+public enum AppControlPermission {
+    public static func name(major: Int, minor: Int) -> String {
+        if (major, minor) >= (27, 3) { return "System & App Protection Override" }
+        return major == 27 ? "Device Control and Data Access" : "Accessibility"
+    }
+
+    /// Whether the person adds Capy to the list by hand.
+    public static func addedByHand(major: Int, minor: Int) -> Bool { (major, minor) >= (27, 3) }
+
+    /// Ends a sentence that starts with what this turns on: "To paste for you, ".
+    public static func steps(major: Int, minor: Int) -> String {
+        "allow Capy Space in System Settings › Privacy & Security › " + name(major: major, minor: minor)
+            + (addedByHand(major: major, minor: minor) ? ": click + and choose Capy Space." : ".")
+    }
+
+    public static var name: String { name(major: mac.major, minor: mac.minor) }
+    public static var addedByHand: Bool { addedByHand(major: mac.major, minor: mac.minor) }
+    public static var steps: String { steps(major: mac.major, minor: mac.minor) }
+
+    /// From the kernel: ProcessInfo can give an older number to an app built with an older SDK.
+    private static let mac: (major: Int, minor: Int) = {
+        #if canImport(Darwin)
+        var size = 32
+        var bytes = [UInt8](repeating: 0, count: size)
+        if sysctlbyname("kern.osproductversion", &bytes, &size, nil, 0) == 0 {
+            let parts = String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self).split(separator: ".").compactMap { Int($0) }
+            if let major = parts.first { return (major, parts.dropFirst().first ?? 0) }
+        }
+        #endif
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        return (version.majorVersion, version.minorVersion)
+    }()
+}
 
 /// The Mac permissions Capy Space uses, what each one is for, and where System Settings shows it. The checkup screen
 /// (PermissionsCheckup.swift) reads the live state; this is the part that doesn't need AppKit, so it is unit-tested.
@@ -14,7 +54,7 @@ public enum MacPermission: String, CaseIterable, Sendable {
     public var title: String {
         switch self {
         case .screenRecording: "Screen Recording"
-        case .accessibility: "Accessibility"
+        case .accessibility: AppControlPermission.name
         case .inputMonitoring: "Input Monitoring"
         case .microphone: "Microphone"
         case .speechRecognition: "Speech Recognition"
@@ -29,7 +69,8 @@ public enum MacPermission: String, CaseIterable, Sendable {
         case .screenRecording:
             "Screen history, Click to Do, and Ask about my screen."
         case .accessibility:
-            "Working in app windows when you ask, and changing Mac settings for you."
+            "Pasting for you, Fix text, snippets, and working in app windows when you ask."
+                + (AppControlPermission.addedByHand ? " In System Settings, click + and choose Capy Space." : "")
         case .inputMonitoring:
             "Double-tap ⌘ to open or close Capy Space and hold ⌘ to talk."
         case .microphone:

@@ -638,9 +638,10 @@ def search(query: str, src: Sources, limit: int = MAX_ITEMS) -> dict:
             for shot in src.shots(q, 6 if scope else 2) or []:
                 words = re.sub(r"\[\[|\]\]", "", re.sub(r"\s+", " ", shot["snippet"] or "")).strip()
                 when = time.strftime("%b %d, %Y", time.localtime(shot["mtime"])).replace(" 0", " ")
-                # With Capy Shield on, a screenshot opens only inside Capy, so the row asks Capy for it there.
+                # With Capy Shield on, a screenshot opens only inside Capy, so the row asks Capy for this one by name.
+                name = re.sub(r"[\"“”]", " ", os.path.splitext(shot["name"])[0]).strip()[:80]
                 action = ({"type": "open", "path": shot["path"]} if shot["path"] else
-                          {"type": "hub", "q": f"find the screenshot with {q}"})
+                          {"type": "hub", "q": f'find the screenshot with "{name}"'})
                 results.append(item("shot", words[:90] or shot["name"], action, subtitle=f"Screenshot · {when}",
                                     id=f"shot:{shot['id']}", score=0.9 if scope else 0.52))
         except Exception:

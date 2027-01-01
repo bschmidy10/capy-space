@@ -3834,6 +3834,11 @@
     "ui.js"
    ]
   },
+  "macOS has this turned off. Allow Capy Space in System Settings › General › Login Items.": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Main navigation": {
    "where": [
     "index.html"
@@ -4671,6 +4676,11 @@
   "Open as window": {
    "where": [
     "ui.js"
+   ]
+  },
+  "Open at login": {
+   "where": [
+    "settings.js"
    ]
   },
   "Open Capy Space": {
@@ -7024,6 +7034,11 @@
     "features.js"
    ]
   },
+  "Start Capy Space when you log in to this Mac. Changes right away.": {
+   "where": [
+    "settings.js"
+   ]
+  },
   "Start notes automatically": {
    "where": [
     "settings.js"
@@ -7360,6 +7375,11 @@
     "features.js"
    ]
   },
+  "The clipboard tools need Clipboard history. Turn it on in Settings › Features & power.": {
+   "where": [
+    "features.js"
+   ]
+  },
   "The confirmed request is in progress. Preview your changes separately.": {
    "where": [
     "capyshield.js"
@@ -7554,6 +7574,11 @@
   "To": {
    "where": [
     "app.js"
+   ]
+  },
+  "To find files and the words in screenshots, turn on File search indexing and Screenshot search in Settings › Features & power.": {
+   "where": [
+    "features.js"
    ]
   },
   "To install the extension, follow the README in the browser-extension folder of the Capy Space source.": {

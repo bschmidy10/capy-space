@@ -71,9 +71,11 @@ ACTIONS = set(PROMPTS) | {"Translate", "Ask", "Describe", "Calendar"}
 PLAIN = " Write plain text only: no Markdown, no asterisks, no headings."
 
 
-def request(action: str, text: str = "", question: str = "", language: str = "", image: str | None = None):
+def request(action: str, text: str = "", question: str = "", language: str = "", image: str | None = None,
+            table: str = ""):
     """(system, user content, max_tokens) for one action, or a ValueError the user can read.
-    `image` is a data:image/... URL of the selection (Ask and Describe look at it)."""
+    `image` is a data:image/... URL of the selection (Ask and Describe look at it).
+    `table` is the table read from it, one row per line (Ask)."""
     text = (text or "").strip()[:12000]
     if action not in ACTIONS:
         raise ValueError("Unknown action.")
@@ -85,7 +87,10 @@ def request(action: str, text: str = "", question: str = "", language: str = "",
             if not question:
                 raise ValueError("Type a question first.")
             system = "Answer the user's question about the part of their screen they selected (shown as an image). Be concise."
-            words = f"Text read from the selection (may be empty):\n\"\"\"\n{text}\n\"\"\"\n\nQuestion: {question}"
+            words = f"Text read from the selection (may be empty):\n\"\"\"\n{text}\n\"\"\"\n\n"
+            if table.strip():  # text recognition reads small numbers better than the model sees them
+                words += f"The table in it, one row per line:\n\"\"\"\n{table.strip()[:6000]}\n\"\"\"\nTake names and numbers from this table.\n\n"
+            words += f"Question: {question}"
         else:
             system = ("Describe what is shown in the image clearly and concisely: the main subject, notable details, and "
                       "any visible text. Two to four sentences.")

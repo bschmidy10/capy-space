@@ -177,6 +177,18 @@ public enum ShotGeometry {
         (marks.filter { $0.kind == .step }.map(\.number).max() ?? 0) + 1
     }
 
+    /// Where a pinned shot opens: under the pointer, moved and if need be shrunk so all of it is in `area`.
+    /// AppKit's coordinates, origin bottom left.
+    public static func pinFrame(size: CGSize, pointer: CGPoint, area: CGRect) -> CGRect {
+        var frame = CGRect(x: pointer.x - 20, y: pointer.y - size.height + 20, width: size.width, height: size.height)
+        guard area.width > 0, area.height > 0, size.width > 0, size.height > 0 else { return frame }
+        let fit = min(1, area.width / size.width, area.height / size.height)
+        frame.size = CGSize(width: size.width * fit, height: size.height * fit)
+        frame.origin.x = min(max(pointer.x - 20, area.minX), area.maxX - frame.width)
+        frame.origin.y = min(max(pointer.y - frame.height + 20, area.minY), area.maxY - frame.height)
+        return frame
+    }
+
     /// A file name like "Capy 2026-12-18 at 19.30.12.png" (shots.file_name).
     public static func fileName(date: Date = Date(), scrolling: Bool = false) -> String {
         let format = DateFormatter()

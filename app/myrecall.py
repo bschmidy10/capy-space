@@ -2957,19 +2957,20 @@ def clicktodo_action(handler, cfg: dict, body: dict):
     image = image if image.startswith("data:image/") and len(image) < 4_000_000 else None
     try:
         system, content, max_tokens = clickactions.request(action, str(body.get("text", "")), str(body.get("question", "")),
-                                                           str(body.get("language", "")), image)
+                                                           str(body.get("language", "")), image, str(body.get("table") or ""))
     except ValueError as exc:
         return handler._json({"error": str(exc)}, 400)
     if action == "Calendar":
-        if shieldpolicy.enabled():
+        # "direct" gives the event back to the Mac app, which adds it only when you say so, with Capy Shield on too.
+        direct = body.get("direct") is True
+        if not direct and shieldpolicy.enabled():
             return handler._json({"error": "Capy Shield blocks sharing this selection with another app."}, 403)
         parts: list[str] = []
         stream_chat(cfg, [{"role": "user", "content": content}], parts.append, system=system, limit=20000,
                     max_tokens=max_tokens)
         try:
             ev = clickactions.parse_event("".join(parts))
-            if body.get("direct") is True:
-                shieldpolicy.require_unprotected()
+            if direct:
                 return handler._json(clickactions.event_fields(ev))
             path = Path(tempfile.gettempdir()) / f"capy-event-{int(time.time())}.ics"
             path.write_text(clickactions.make_ics(ev), encoding="utf-8", newline="")
