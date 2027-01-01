@@ -36,38 +36,28 @@ final class ScreenReaderTests: XCTestCase {
         let rows = [["Item", "Count", "Price"], ["Rakes", "3", "$20"], ["Shovels", "12", "$35"], ["Gloves", "7", "$9"], ["Buckets", "1", "$14"]]
         for (scale, dark, ruled) in [(CGFloat(2), false, false), (2, true, false), (2, false, true), (1, false, false)] {
             let image = try picture(rows, scale: scale, dark: dark, ruled: ruled)
-            print("SCREENREADER scale \(scale) dark \(dark) ruled \(ruled) first:", ScreenText.table(ScreenReader.read(image)) ?? [])
             XCTAssertEqual(ScreenText.table(ScreenReader.lines(image)), rows, "scale \(scale), dark \(dark), ruled \(ruled)")
         }
     }
 
-    func testZZDiagnostics() throws {
-        for scale: CGFloat in [1, 2] {
-            for copies in [1, 3, 5] {
-                for spacing: CGFloat in [0.3, 0.6, 1.2, 2] where copies > 1 || spacing == 0.6 {
-                    let out = try ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "12"].map { digit in
-                        let image = try picture([["Rakes", digit, "$20"]], scale: scale)
-                        return ScreenReader.closeUp(image, at: CGRect(x: 180 * scale, y: 5 * scale, width: 50 * scale, height: 30 * scale),
-                                                    copies: copies, spacing: spacing)?.text ?? "-"
-                    }
-                    print("DIAG scale \(scale) copies \(copies) spacing \(spacing):", out)
-                }
-            }
-        }
-        // Which layouts does the first reading miss?
-        for size: CGFloat in [10, 12, 14, 18] {
-            for x: [CGFloat] in [[20, 190, 290], [20, 300, 600], [20, 500, 900]] {
-                let image = try picture([["Item", "Count", "Price"], ["Rakes", "3", "$20"], ["Shovels", "12", "$35"], ["Gloves", "7", "$9"], ["Buckets", "1", "$14"]],
-                                        scale: 2, x: x, font: size)
-                print("DIAG size \(size) x \(x) first:", ScreenText.table(ScreenReader.read(image)) ?? [], "filled:", ScreenText.table(ScreenReader.lines(image)) ?? [])
-            }
+    /// Far apart like this, the first reading misses lone digits.
+    func testLoneDigitsInAWideTable() throws {
+        let rows = [["Item", "Count", "Price"], ["Rakes", "3", "$20"], ["Shovels", "12", "$35"], ["Gloves", "7", "$9"], ["Buckets", "1", "$14"]]
+        for size: CGFloat in [10, 12] {
+            let image = try picture(rows, scale: 2, x: [20, 500, 900], font: size)
+            XCTAssertEqual(ScreenText.table(ScreenReader.lines(image)), rows, "size \(size)")
         }
     }
 
     func testOneCellReadClosely() throws {
-        for digit in 0...9 {
-            let image = try picture([["Rakes", "\(digit)", "$20"]], scale: 2)
-            XCTAssertEqual(ScreenReader.number(in: image, at: CGRect(x: 360, y: 10, width: 100, height: 60))?.text, "\(digit)")
+        for (scale, size) in [(CGFloat(1), CGFloat(12)), (1, 14), (2, 10), (2, 12), (2, 14), (2, 18)] {
+            for digit in ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "12"] {
+                let image = try picture([["Rakes", digit, "$20"]], scale: scale, dark: digit == "3", font: size)
+                let read = ScreenReader.number(in: image, at: CGRect(x: 180 * scale, y: 5 * scale, width: 50 * scale, height: 30 * scale))?.text
+                if size == 14 { XCTAssertEqual(read, digit, "scale \(scale)") }
+                XCTAssertTrue(read == nil || read == digit, "\(digit) read as \(read ?? "") at scale \(scale), size \(size)")
+                if read != digit { print("CLOSEUP missed \(digit) at scale \(scale), size \(size)") }
+            }
         }
         XCTAssertNil(ScreenReader.number(in: try picture([["Rakes", "", "$20"]], scale: 2), at: CGRect(x: 360, y: 10, width: 100, height: 60)))
     }

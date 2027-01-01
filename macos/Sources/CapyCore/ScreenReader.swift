@@ -19,31 +19,30 @@ public enum ScreenReader {
     /// The number in one cell. Vision often skips a lone digit, so the cell is enlarged and repeated side by side,
     /// which gives it a line to read, and only counts when every copy reads the same.
     static func number(in image: CGImage, at rect: CGRect) -> ScreenWord? {
-        for spacing in spacings {
-            guard let look = closeUp(image, at: rect, copies: copies, spacing: spacing) else { return nil }
-            // The copies may come back apart or run together: "3 3 3" or "333".
-            let text = look.text.filter { !$0.isWhitespace }
-            let one = String(text.prefix(text.count / copies))
-            if ScreenText.isNumber(one), text == String(repeating: one, count: copies) { return ScreenWord(text: one, box: look.box) }
-        }
-        return nil
+        guard let look = closeUp(image, at: rect) else { return nil }
+        // The copies may come back apart or run together: "3 3 3 3 3" or "33333".
+        let text = look.text.filter { !$0.isWhitespace }
+        let one = String(text.prefix(text.count / copies))
+        guard ScreenText.isNumber(one), text == String(repeating: one, count: copies) else { return nil }
+        return ScreenWord(text: one, box: look.box)
     }
 
-    private static let copies = 3
-    private static let spacings: [CGFloat] = [0.6, 1.2]
+    // Of 1, 3 or 5 copies at four distances, only these read every digit right. Further apart, a 6 can come back as 9.
+    private static let copies = 5
+    private static let spacing: CGFloat = 0.3
 
-    /// What Vision reads in the cell's text enlarged and repeated, `spacing` of its height apart, and where that text is.
+    /// What Vision reads in the cell's text enlarged and repeated, and where that text is.
     /// Nil for an empty cell.
-    static func closeUp(_ image: CGImage, at rect: CGRect, copies: Int, spacing: CGFloat) -> (text: String, box: CGRect)? {
+    private static func closeUp(_ image: CGImage, at rect: CGRect) -> (text: String, box: CGRect)? {
         let area = rect.integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
         guard area.width >= 4, area.height >= 4, let cell = image.cropping(to: area), let ink = inkBox(in: cell) else { return nil }
         let tight = ink.insetBy(dx: -2, dy: -2).intersection(CGRect(x: 0, y: 0, width: cell.width, height: cell.height))
-        guard let glyphs = cell.cropping(to: tight), let strip = repeated(glyphs, copies: copies, spacing: spacing) else { return nil }
+        guard let glyphs = cell.cropping(to: tight), let strip = repeated(glyphs) else { return nil }
         return (read(strip, correcting: false).map(\.text).joined(separator: " "), ink.offsetBy(dx: area.minX, dy: area.minY))
     }
 
     /// The same picture several times in a row, its text about 40 pixels high.
-    private static func repeated(_ image: CGImage, copies: Int, spacing: CGFloat) -> CGImage? {
+    private static func repeated(_ image: CGImage) -> CGImage? {
         let scale = max(1, 44 / CGFloat(image.height))
         let width = CGFloat(image.width) * scale, height = CGFloat(image.height) * scale, gap = height * spacing, margin: CGFloat = 40
         let size = CGSize(width: width * CGFloat(copies) + gap * CGFloat(copies - 1) + margin * 2, height: height + margin * 2)
@@ -83,7 +82,7 @@ public enum ScreenReader {
     }
 
     /// Lines and words with boxes in image pixels, origin top left (Vision's are normalized, origin bottom left).
-    static func read(_ image: CGImage, correcting: Bool = true) -> [ScreenLine] {
+    private static func read(_ image: CGImage, correcting: Bool = true) -> [ScreenLine] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = correcting
