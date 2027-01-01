@@ -3,7 +3,7 @@ commands, with Ask Capy for anything else. See app/launcher.py; the bars are app
 import toolbox
 
 toolbox.register(toolbox.Tool(
-    id="launcher", name="Launcher",
+    id="launcher", name="Quick Ask",
     summary="Find apps, files, clips, snippets and screenshots, do math, and run any tool from one bar.",
     # ⌃⌥A, as on Windows. (⌃⌥Space, its first Mac shortcut, is macOS's own "Select next source in Input menu".)
     mac_hotkey="ctrl+option+a", win_hotkey="ctrl+alt+a", order=5,

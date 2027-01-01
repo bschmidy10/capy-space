@@ -509,7 +509,7 @@ final class ScreenshotTool {
                 try? VNImageRequestHandler(cgImage: image).perform([request])
                 return (request.results ?? []).compactMap(\.payloadStringValue)
             }.value
-            let text = (ScreenText.blocks(lines).map(\.text) + codes).joined(separator: "\n\n")
+            let text = ([ScreenText.reading(lines)] + codes).filter { !$0.isEmpty }.joined(separator: "\n\n")
             guard !text.isEmpty else { return done("No text found in this shot") }
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
@@ -890,6 +890,7 @@ final class ShotPreviewPanel: NSPanel {
         note.preferredMaxLayoutWidth = 236
         let copy = AccentButton(title: "Copy image", target: self, action: #selector(copyImage))
         copy.toolTip = "Copy the picture, ready to paste"
+        copy.setAccessibilityLabel("Copy image")
         let buttons = NSStackView(views: [
             Self.button("Edit", self, #selector(edit)), Self.button("Copy text", self, #selector(copyText)),
             Self.button("Pin", self, #selector(pin)), Self.button("✕", self, #selector(dismissPreview)),
@@ -927,6 +928,7 @@ final class ShotPreviewPanel: NSPanel {
         let button = NSButton(title: title, target: target, action: action)
         button.bezelStyle = .rounded
         button.controlSize = .small
+        button.setAccessibilityLabel(title)
         if primary { button.keyEquivalent = "\r" }
         return button
     }

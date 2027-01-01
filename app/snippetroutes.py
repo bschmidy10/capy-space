@@ -98,7 +98,8 @@ def handle(h, method, u, env, app):
             if type(body.get("enabled")) is not bool:
                 raise ValueError("Choose on or off.")
             box.set_enabled(body["enabled"])
-            return h._json(box.triggers(env.cfg))
+            # The page's own switch, and the Toolbox's: both have to be on for anything to expand.
+            return h._json({**box.triggers(env.cfg), "enabled": body["enabled"], "toolbox_on": snippets.toolbox_on(env.cfg)})
         if u.path == "/api/snippets/preview":
             text = body.get("body")
             if not isinstance(text, str) or len(text) > snippets.MAX_BODY:

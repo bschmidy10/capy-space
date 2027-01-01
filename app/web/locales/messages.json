@@ -3710,11 +3710,6 @@
     "hub.js"
    ]
   },
-  "Launcher and Ask Capy (mini bar)": {
-   "where": [
-    "settings.js"
-   ]
-  },
   "Leave blank to use the usual interval": {
    "where": [
     "settings.js"

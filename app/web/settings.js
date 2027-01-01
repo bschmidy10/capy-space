@@ -59,7 +59,7 @@ async function showPrefs() {
     return;
   }
   const rows = [["hub_hotkey", T("Open Capy Space (this window)"), true], ["clicktodo_hotkey", T("Click to Do"), false],
-    ["captions_hotkey", T("Live captions"), false], ["files_hotkey", "Files", false], ["clipboard_hotkey", T("Clipboard picker"), false], ["minibar_hotkey", T("Launcher and Ask Capy (mini bar)"), false],
+    ["captions_hotkey", T("Live captions"), false], ["files_hotkey", "Files", false], ["clipboard_hotkey", T("Clipboard picker"), false], ["minibar_hotkey", T("Quick Ask"), false],
     ["screenshot_hotkey", "Screenshot", false], ["scrollshot_hotkey", T("Scrolling screenshot"), false]];
   const shortcuts = `<h3>${TH("Keyboard shortcuts")}</h3>
     <p class="muted" id="shortcutHelp">${TH("Focus a box and press your shortcut. It saves right away. Delete turns off the Clipboard and Screenshot shortcuts.")}</p>
