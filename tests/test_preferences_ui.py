@@ -543,11 +543,12 @@ class PreferencesBrowserTests(unittest.TestCase):
                       deviceScript=str(browser_fixture.WEB / "devicechecks.js"),
                       css=self.runtime.config["css"] + "\n" + (browser_fixture.WEB / "liquid.css").read_text(encoding="utf-8")
                       + "\n" + (browser_fixture.WEB / "settings-workspace.css").read_text(encoding="utf-8"))
-        # From a file: Windows refuses a command line as long as this script.
+        # Read from a file, because Windows refuses a command line as long as this script. Still with -e, so Node finds
+        # Playwright from the working folder.
         with tempfile.TemporaryDirectory() as folder:
             script = Path(folder) / "preferences.cjs"
             script.write_text(BROWSER_TEST, encoding="utf-8")
-            result = subprocess.run([self.runtime.node, str(script)], env=self.runtime.env,
+            result = subprocess.run([self.runtime.node, "-e", "eval(require('fs').readFileSync(process.argv[1], 'utf8'))", str(script)], env=self.runtime.env,
                                     input=json.dumps(config), text=True, capture_output=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
 
