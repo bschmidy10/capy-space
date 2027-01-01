@@ -49,32 +49,14 @@ final class ScreenReaderTests: XCTestCase {
         }
     }
 
-    func testZZDiagnostics() throws {
-        for (copies, spacing, anchor) in [(5, CGFloat(0.3), ""), (3, 0.3, ""), (4, 0.3, ""), (5, 0.15, ""), (1, 0.3, "No."), (1, 0.3, "Total"), (1, 0.3, "Count:"),
-                                          (3, 0.3, "Total"), (3, 0.3, "Count:"), (2, 0.3, "Total"), (1, 0.3, "$"), (1, 0.3, "1,2")] {
-            var wrong: [String] = []
-            for (scale, size) in [(CGFloat(1), CGFloat(11)), (1, 12), (1, 14), (2, 10), (2, 12), (2, 13), (2, 14), (2, 18)] {
-                for digit in ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "12"] {
-                    let image = try picture([["Rakes", digit, "$20"]], scale: scale, font: size)
-                    let out = ScreenReader.trial(image, at: CGRect(x: 180 * scale, y: 5 * scale, width: 50 * scale, height: 30 * scale),
-                                                 copies: copies, spacing: spacing, anchor: anchor)
-                    if out.filter({ !$0.isWhitespace }) != anchor + String(repeating: digit, count: copies) {
-                        wrong.append("\(scale)x\(size) \(digit)=\(out)")
-                    }
-                }
-            }
-            print("DIAG copies \(copies) spacing \(spacing) anchor '\(anchor)': \(wrong.count) wrong", wrong)
-        }
-    }
-
     func testOneCellReadClosely() throws {
-        for (scale, size) in [(CGFloat(1), CGFloat(12)), (1, 14), (2, 10), (2, 12), (2, 14), (2, 18)] {
-            for digit in ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "12"] {
-                let image = try picture([["Rakes", digit, "$20"]], scale: scale, dark: digit == "3", font: size)
-                let read = ScreenReader.number(in: image, at: CGRect(x: 180 * scale, y: 5 * scale, width: 50 * scale, height: 30 * scale))?.text
-                if size == 14 { XCTAssertEqual(read, digit, "scale \(scale)") }
-                XCTAssertTrue(read == nil || read == digit, "\(digit) read as \(read ?? "") at scale \(scale), size \(size)")
-                if read != digit { print("CLOSEUP missed \(digit) at scale \(scale), size \(size)") }
+        for (scale, size) in [(CGFloat(1), CGFloat(11)), (1, 12), (1, 14), (2, 10), (2, 12), (2, 13), (2, 14), (2, 18)] {
+            for digit in ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "12", "$9"] {
+                for dark in [false, true] {
+                    let image = try picture([["Rakes", digit, "$20"]], scale: scale, dark: dark, font: size)
+                    let read = ScreenReader.number(in: image, at: CGRect(x: 180 * scale, y: 5 * scale, width: 50 * scale, height: 30 * scale))?.text
+                    XCTAssertEqual(read, digit, "scale \(scale), size \(size), dark \(dark)")
+                }
             }
         }
         XCTAssertNil(ScreenReader.number(in: try picture([["Rakes", "", "$20"]], scale: 2), at: CGRect(x: 360, y: 10, width: 100, height: 60)))

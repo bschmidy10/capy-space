@@ -17,75 +17,47 @@ public enum ScreenReader {
 
     private static let maxGaps = 24
 
-    /// The number in one cell. Vision often skips a lone digit, so the cell is enlarged and repeated side by side,
-    /// which gives it a line to read, and only counts when every copy reads the same.
+    /// The number in one cell. Vision often skips a lone digit and can take a 6 for a 9, so the cell is enlarged and
+    /// set after a word, which gives it a line to read and shows which way is up.
     static func number(in image: CGImage, at rect: CGRect) -> ScreenWord? {
-        guard let look = closeUp(image, at: rect) else { return nil }
-        // The copies may come back apart or run together: "3 3 3 3 3" or "33333".
-        let text = look.text.filter { !$0.isWhitespace }
-        let one = String(text.prefix(text.count / copies))
-        guard ScreenText.isNumber(one), text == String(repeating: one, count: copies) else { return nil }
-        return ScreenWord(text: one, box: look.box)
-    }
-
-    // Of 1, 3 or 5 copies at four distances, only these read every digit right. Further apart, a 6 can come back as 9.
-    private static let copies = 5
-    private static let spacing: CGFloat = 0.3
-
-    /// What Vision reads in the cell's text enlarged and repeated, and where that text is.
-    /// Nil for an empty cell.
-    private static func closeUp(_ image: CGImage, at rect: CGRect) -> (text: String, box: CGRect)? {
         let area = rect.integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        guard area.width >= 4, area.height >= 4, let cell = image.cropping(to: area), let ink = inkBox(in: cell) else { return nil }
-        let tight = ink.insetBy(dx: -2, dy: -2).intersection(CGRect(x: 0, y: 0, width: cell.width, height: cell.height))
-        guard let glyphs = cell.cropping(to: tight), let strip = repeated(glyphs) else { return nil }
-        return (read(strip, correcting: false).map(\.text).joined(separator: " "), ink.offsetBy(dx: area.minX, dy: area.minY))
+        guard area.width >= 4, area.height >= 4, let cell = image.cropping(to: area), let found = ink(in: cell) else { return nil }
+        let tight = found.box.insetBy(dx: -2, dy: -2).intersection(CGRect(x: 0, y: 0, width: cell.width, height: cell.height))
+        guard let digits = cell.cropping(to: tight), let line = labelled(digits, onDark: found.onDark) else { return nil }
+        let text = read(line, correcting: false).map(\.text).joined().filter { !$0.isWhitespace }
+        guard text.hasPrefix(label), ScreenText.isNumber(String(text.dropFirst(label.count))) else { return nil }
+        return ScreenWord(text: String(text.dropFirst(label.count)), box: found.box.offsetBy(dx: area.minX, dy: area.minY))
     }
 
-    /// The same picture several times in a row, its text about 40 pixels high.
-    private static func repeated(_ image: CGImage) -> CGImage? {
-        let scale = max(1, 44 / CGFloat(image.height))
-        let width = CGFloat(image.width) * scale, height = CGFloat(image.height) * scale, gap = height * spacing, margin: CGFloat = 40
-        let size = CGSize(width: width * CGFloat(copies) + gap * CGFloat(copies - 1) + margin * 2, height: height + margin * 2)
-        guard let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
+    // Of the words and repetitions tried, the one that read every digit right at every size.
+    private static let label = "Count:"
+
+    /// The label and the cell's digits on one line, the digits about 40 pixels high.
+    private static func labelled(_ digits: CGImage, onDark: Bool) -> CGImage? {
+        let scale = max(1, 44 / CGFloat(digits.height)), margin: CGFloat = 40
+        let width = CGFloat(digits.width) * scale, height = CGFloat(digits.height) * scale
+        // Capitals are about 0.7 of the font's size, and as high as the digits without the two pixels around them.
+        let size = max(12, (height - 4 * scale) / 0.72)
+        let font = CTFontCreateUIFontForLanguage(.system, size, nil) ?? CTFontCreateWithName("Helvetica" as CFString, size, nil)
+        let word = CTLineCreateWithAttributedString(NSAttributedString(string: label, attributes: [
+            NSAttributedString.Key(kCTFontAttributeName as String): font,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: onDark ? 1 : 0, alpha: 1),
+        ]))
+        let lead = margin + CGFloat(CTLineGetTypographicBounds(word, nil, nil, nil)) + size * 0.3
+        let whole = CGSize(width: lead + width + margin, height: height + margin * 2)
+        guard let context = CGContext(data: nil, width: Int(whole.width), height: Int(whole.height), bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
-              let corner = image.cropping(to: CGRect(x: 0, y: 0, width: 1, height: 1)) else { return nil }
-        context.draw(corner, in: CGRect(origin: .zero, size: size))  // the cell's own background
+              let corner = digits.cropping(to: CGRect(x: 0, y: 0, width: 1, height: 1)) else { return nil }
+        context.draw(corner, in: CGRect(origin: .zero, size: whole))  // the cell's own background
+        context.textPosition = CGPoint(x: margin, y: margin + 2 * scale)
+        CTLineDraw(word, context)
         context.interpolationQuality = .high
-        for copy in 0..<copies {
-            context.draw(image, in: CGRect(x: margin + (width + gap) * CGFloat(copy), y: margin, width: width, height: height))
-        }
+        context.draw(digits, in: CGRect(x: lead, y: margin, width: width, height: height))
         return context.makeImage()
     }
 
-    /// Temporary: what each way of enlarging a cell reads.
-    static func trial(_ image: CGImage, at rect: CGRect, copies: Int, spacing: CGFloat, anchor: String) -> String {
-        let area = rect.integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        guard let cell = image.cropping(to: area), let ink = inkBox(in: cell) else { return "-" }
-        let tight = ink.insetBy(dx: -2, dy: -2).intersection(CGRect(x: 0, y: 0, width: cell.width, height: cell.height))
-        guard let glyphs = cell.cropping(to: tight) else { return "-" }
-        let scale = max(1, 44 / CGFloat(glyphs.height))
-        let width = CGFloat(glyphs.width) * scale, height = CGFloat(glyphs.height) * scale, gap = height * spacing, margin: CGFloat = 40
-        let font = CTFontCreateUIFontForLanguage(.system, 54, nil) ?? CTFontCreateWithName("Helvetica" as CFString, 54, nil)
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: anchor, attributes: [
-            NSAttributedString.Key(kCTFontAttributeName as String): font]))
-        let lead = anchor.isEmpty ? 0 : CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) + 16
-        let size = CGSize(width: lead + width * CGFloat(copies) + gap * CGFloat(copies - 1) + margin * 2, height: height + margin * 2)
-        guard let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
-                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
-              let corner = glyphs.cropping(to: CGRect(x: 0, y: 0, width: 1, height: 1)) else { return "-" }
-        context.draw(corner, in: CGRect(origin: .zero, size: size))
-        context.textPosition = CGPoint(x: margin, y: margin + 2 * scale)
-        if !anchor.isEmpty { CTLineDraw(line, context) }
-        context.interpolationQuality = .high
-        for copy in 0..<copies {
-            context.draw(glyphs, in: CGRect(x: margin + lead + (width + gap) * CGFloat(copy), y: margin, width: width, height: height))
-        }
-        return context.makeImage().map { read($0, correcting: false).map(\.text).joined(separator: " ") } ?? "-"
-    }
-
-    /// The box around what stands out from the background, or nil for an empty cell.
-    private static func inkBox(in image: CGImage) -> CGRect? {
+    /// The box around what stands out from the background, and whether that is dark. Nil for an empty cell.
+    private static func ink(in image: CGImage) -> (box: CGRect, onDark: Bool)? {
         let width = image.width, height = image.height
         var pixels = [UInt8](repeating: 0, count: width * height)
         let drawn = pixels.withUnsafeMutableBytes { bytes -> Bool in
@@ -105,7 +77,7 @@ public enum ScreenReader {
             }
         }
         guard right - left >= 1, bottom - top >= 4 else { return nil }
-        return CGRect(x: left, y: top, width: right - left + 1, height: bottom - top + 1)
+        return (CGRect(x: left, y: top, width: right - left + 1, height: bottom - top + 1), background < 128)
     }
 
     /// Lines and words with boxes in image pixels, origin top left (Vision's are normalized, origin bottom left).
