@@ -497,7 +497,7 @@ final class ScreenshotTool {
         copyText(image) { [weak panel] in panel?.show(note: $0) }
     }
 
-    /// Reads the shot's text on this Mac (Vision) and copies it.
+    /// Reads the shot's text on this Mac (Vision) and copies it. Asked for by hand, so it copies with Capy Shield on too.
     func copyText(_ image: CGImage, done: @escaping (String) -> Void) {
         Task {
             let lines = await Task.detached(priority: .userInitiated) { ClickToDo.recognize(image) }.value
@@ -509,8 +509,6 @@ final class ScreenshotTool {
             }.value
             let text = (ScreenText.blocks(lines).map(\.text) + codes).joined(separator: "\n\n")
             guard !text.isEmpty else { return done("No text found in this shot") }
-            let state = await client.request("/api/clicktodo/state", body: [:])
-            if state?["shield"] as? Bool == true { return done("Capy Shield blocked copying this text. You can change that in Capy’s Settings") }
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
             done("Copied \(text.split(whereSeparator: \.isWhitespace).count) words")
@@ -518,12 +516,11 @@ final class ScreenshotTool {
     }
 
     /// Reads the table in the shot on this Mac and copies it as tab-separated lines, which spreadsheets paste into cells.
+    /// Like copyText, it copies with Capy Shield on too.
     func copyTable(_ image: CGImage, done: @escaping (String) -> Void) {
         Task {
             let lines = await Task.detached(priority: .userInitiated) { ClickToDo.recognize(image) }.value
             guard let rows = ScreenText.table(lines) else { return done("No table found in this shot") }
-            let state = await client.request("/api/clicktodo/state", body: [:])
-            if state?["shield"] as? Bool == true { return done("Capy Shield blocked copying this table. You can change that in Capy’s Settings") }
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(rows.map { $0.joined(separator: "\t") }.joined(separator: "\n"), forType: .string)
             done("Copied \(rows.count) rows, \(rows[0].count) columns")

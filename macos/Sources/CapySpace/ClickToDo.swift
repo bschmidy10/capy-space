@@ -646,17 +646,21 @@ final class ClickToDoPanel: NSVisualEffectView {
 
     @objc private func closeClicked() { onClose?() }
 
-    /// Capy Shield is on: nothing from the selection goes to another app or the clipboard.
+    /// With Capy Shield on, only Copy text and the calendar work: you press those to put this very text somewhere. The
+    /// web, files, links and other copies stay blocked.
     private func handoffAllowed() -> Bool {
-        if shield { status.stringValue = "Capy Shield blocks copying and sharing this: see Settings." }
+        if shield { status.stringValue = "Capy Shield blocks this: see Settings." }
         return !shield
     }
 
     @objc private func copyText() { copy(text, "Text copied.") }
-    @objc private func copyResult() { copy(output.string.trimmingCharacters(in: .whitespacesAndNewlines), "Result copied.") }
+    @objc private func copyResult() {
+        guard handoffAllowed() else { return }
+        copy(output.string.trimmingCharacters(in: .whitespacesAndNewlines), "Result copied.")
+    }
 
     private func copy(_ string: String, _ message: String) {
-        guard handoffAllowed(), !string.isEmpty else { return }
+        guard !string.isEmpty else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(string, forType: .string)
         status.stringValue = message
@@ -750,7 +754,7 @@ final class ClickToDoPanel: NSVisualEffectView {
     /// calendar with EventKit (it needs only write access); "Open in Calendar…" opens it
     /// in Calendar to review first, as on Windows.
     @objc func calendar() {
-        guard handoffAllowed(), work == nil else { return }
+        guard work == nil else { return }
         guard !text.isEmpty else { status.stringValue = "No text selected. Edit the box above or select again."; return }
         dismissEvent()
         status.stringValue = "Reading the event details…"
@@ -776,7 +780,7 @@ final class ClickToDoPanel: NSVisualEffectView {
     }
 
     @objc private func addEvent() {
-        guard let event = pendingEvent, work == nil, handoffAllowed() else { return }
+        guard let event = pendingEvent, work == nil else { return }
         status.stringValue = "Adding to Calendar…"
         work = Task { [weak self] in
             let store = EKEventStore()
@@ -809,7 +813,7 @@ final class ClickToDoPanel: NSVisualEffectView {
     }
 
     @objc private func openEvent() {
-        guard let event = pendingEvent, work == nil, handoffAllowed() else { return }
+        guard let event = pendingEvent, work == nil else { return }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("capy-event-\(Int(Date().timeIntervalSince1970)).ics")
         do {
             try event.ics().write(to: url, atomically: true, encoding: .utf8)
