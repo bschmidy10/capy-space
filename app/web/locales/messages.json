@@ -562,6 +562,11 @@
     "ui.js"
    ]
   },
+  "Ask Capy “{question}”": {
+   "where": [
+    "ui.js"
+   ]
+  },
   "Ask for your face, fingerprint or PIN before showing screen history, meeting notes or answers from your files": {
    "where": [
     "settings.js"
@@ -863,11 +868,6 @@
     "settings.js"
    ]
   },
-  "Capture is paused. Choose Resume history in the navigation menu to save new copies.": {
-   "where": [
-    "features.js"
-   ]
-  },
   "Capy always needs a shortcut to open it.": {
    "where": [
     "settings.js"
@@ -881,6 +881,16 @@
   "Capy can save personal details you mention. Each note appears with Undo. Health, money and passwords are excluded.": {
    "where": [
     "settings.js"
+   ]
+  },
+  "Capy can’t answer from your files because file reading is off. Turn it on and Capy reads the documents and images in the folders you chose. What it reads stays on this device.": {
+   "where": [
+    "hub-routing.js"
+   ]
+  },
+  "Capy can’t answer from your files yet, because no folder is chosen. Pick the folders it may read. What it reads stays on this device.": {
+   "where": [
+    "hub-routing.js"
    ]
   },
   "Capy couldn’t identify a window.": {
@@ -1331,7 +1341,8 @@
   },
   "Choose folders": {
    "where": [
-    "capyfind.js"
+    "capyfind.js",
+    "hub-routing.js"
    ]
   },
   "Choose pictures or videos, not both, to convert together.": {
@@ -1357,6 +1368,11 @@
   "Choose what Capy keeps": {
    "where": [
     "features.js"
+   ]
+  },
+  "Choose which folders Capy reads in Settings › Features & power.": {
+   "where": [
+    "hub-routing.js"
    ]
   },
   "Choose which window to include in your next question.": {
@@ -1553,9 +1569,24 @@
     "settings.js"
    ]
   },
-  "Clipboard history is off. Turn it on in Clipboard settings and apply the change.": {
+  "Clipboard history is off": {
    "where": [
     "features.js"
+   ]
+  },
+  "Clipboard history is off, so new copies aren’t saved.": {
+   "where": [
+    "features.js"
+   ]
+  },
+  "Clipboard history is off. Turn it on and the text you copy is saved on this device and shows up here.": {
+   "where": [
+    "overlay-home.js"
+   ]
+  },
+  "Clipboard history is on.": {
+   "where": [
+    "overlay-home.js"
    ]
   },
   "Clipboard items": {
@@ -1600,11 +1631,6 @@
     "chat-history.js"
    ]
   },
-  "Close command palette": {
-   "where": [
-    "index.html"
-   ]
-  },
   "Close image preview": {
    "where": [
     "ui.js"
@@ -1628,6 +1654,11 @@
   "Close overlay (Esc)": {
    "where": [
     "ui.js"
+   ]
+  },
+  "Close search": {
+   "where": [
+    "index.html"
    ]
   },
   "Close side panel": {
@@ -2171,6 +2202,11 @@
     "app.js"
    ]
   },
+  "Couldn’t search: {names}": {
+   "where": [
+    "work-assist.js"
+   ]
+  },
   "Couldn’t start recording. Check microphone and system audio permissions.": {
    "where": [
     "meetings.js"
@@ -2194,6 +2230,11 @@
   "Couldn’t stop the conversation. Try again.": {
    "where": [
     "features.js"
+   ]
+  },
+  "Couldn’t turn it on. Try again.": {
+   "where": [
+    "app.js"
    ]
   },
   "Couldn’t undo the change. Try Undo again.": {
@@ -2909,6 +2950,11 @@
     "filefix.js"
    ]
   },
+  "File reading is off.": {
+   "where": [
+    "hub-routing.js"
+   ]
+  },
   "File search": {
    "where": [
     "hub-routing.js"
@@ -2996,11 +3042,6 @@
   "Find a moment…": {
    "where": [
     "app.js"
-   ]
-  },
-  "Find a page or tool": {
-   "where": [
-    "index.html"
    ]
   },
   "Find a quote": {
@@ -3198,21 +3239,6 @@
     "settings.js"
    ]
   },
-  "Go to": {
-   "where": [
-    "index.html"
-   ]
-  },
-  "Go to a page or tool": {
-   "where": [
-    "keyboard.js"
-   ]
-  },
-  "Go to page or tool": {
-   "where": [
-    "index.html"
-   ]
-  },
   "Group chats, files, screenshots, clips and meetings, and ask about just that project.": {
    "where": [
     "index.html"
@@ -3286,6 +3312,11 @@
   "History idle": {
    "where": [
     "app-status.js"
+   ]
+  },
+  "History is paused, so new copies aren’t saved.": {
+   "where": [
+    "features.js"
    ]
   },
   "History moment": {
@@ -3466,11 +3497,6 @@
    ]
   },
   "Indexed files": {
-   "where": [
-    "hub-routing.js"
-   ]
-  },
-  "Indexed folders are set in Preferences & privacy.": {
    "where": [
     "hub-routing.js"
    ]
@@ -4344,6 +4370,11 @@
     "capyfind.js"
    ]
   },
+  "No folders chosen yet.": {
+   "where": [
+    "hub-routing.js"
+   ]
+  },
   "No lines match.": {
    "where": [
     "meetings.js"
@@ -4392,11 +4423,6 @@
   "No matching tools": {
    "where": [
     "toolsview.js"
-   ]
-  },
-  "No matching tools.": {
-   "where": [
-    "index.html"
    ]
   },
   "No meeting notes this day.": {
@@ -4559,6 +4585,7 @@
   },
   "Nothing found.": {
    "where": [
+    "index.html",
     "organize.js",
     "work-assist.js"
    ]
@@ -4688,6 +4715,11 @@
   "On. Apps you set up can ask to search.": {
    "where": [
     "aiaccess.js"
+   ]
+  },
+  "On. Capy is reading your files now. Ask again in a minute.": {
+   "where": [
+    "app-status.js"
    ]
   },
   "On. Claude Desktop is connected. Restart Claude Desktop if Capy’s tools don’t show yet.": {
@@ -6058,7 +6090,8 @@
   },
   "Resume history": {
    "where": [
-    "app-status.js"
+    "app-status.js",
+    "features.js"
    ]
   },
   "Resume screen history": {
@@ -6069,6 +6102,7 @@
   "Resume work": {
    "where": [
     "hub.js",
+    "index.html",
     "work-assist.js"
    ]
   },
@@ -6545,6 +6579,11 @@
     "features.js"
    ]
   },
+  "Search Capy": {
+   "where": [
+    "index.html"
+   ]
+  },
   "Search chats": {
    "where": [
     "chat-history.js"
@@ -6567,7 +6606,12 @@
   },
   "Search everything": {
    "where": [
-    "work-assist.js"
+    "index.html"
+   ]
+  },
+  "Search everything, or go to a page": {
+   "where": [
+    "keyboard.js"
    ]
   },
   "Search files": {
@@ -6611,22 +6655,12 @@
     "index.html"
    ]
   },
-  "Search on this device. Nothing is sent to the web.": {
-   "where": [
-    "work-assist.js"
-   ]
-  },
   "Search or pin clips. Select a clip and press Enter to copy it.": {
    "where": [
     "features.js"
    ]
   },
-  "Search pages, tools, and actions": {
-   "where": [
-    "index.html"
-   ]
-  },
-  "Search pages, tools, and actions…": {
+  "Search pages, chats, files, clips, meetings and screens…": {
    "where": [
     "index.html"
    ]
@@ -6678,7 +6712,7 @@
     "app.js"
    ]
   },
-  "Search this page or your history": {
+  "Search this page": {
    "where": [
     "keyboard.js"
    ]
@@ -6704,13 +6738,17 @@
     "organize.js"
    ]
   },
-  "Search your screen history… (Ctrl+K)": {
+  "Search your screen history…": {
    "where": [
-    "index.html",
+    "index.html"
+   ]
+  },
+  "Search your screen history… (Ctrl+F)": {
+   "where": [
     "ui.js"
    ]
   },
-  "Search your screen history… (⌘K)": {
+  "Search your screen history… (⌘F)": {
    "where": [
     "ui.js"
    ]
@@ -6719,6 +6757,11 @@
    "where": [
     "aiaccess.js",
     "settings.js"
+   ]
+  },
+  "Searches this device only. Nothing is sent to the web.": {
+   "where": [
+    "index.html"
    ]
   },
   "Searching saved history…": {
@@ -6990,6 +7033,11 @@
     "organize.js"
    ]
   },
+  "Showing matches by name.": {
+   "where": [
+    "capyfind.js"
+   ]
+  },
   "Showing the first {count}.": {
    "where": [
     "capyfind.js"
@@ -7112,7 +7160,12 @@
     "ui.js"
    ]
   },
-  "Snippets is switched off in Settings › Toolbox.": {
+  "Snippets are on.": {
+   "where": [
+    "snippets.js"
+   ]
+  },
+  "Snippets are turned off, so nothing expands yet.": {
    "where": [
     "snippets.js"
    ]
@@ -7877,9 +7930,31 @@
     "settings.js"
    ]
   },
+  "Turn it on and Capy saves the text you copy on this device, ready to search. It skips excluded apps, private windows and recognized secrets.": {
+   "where": [
+    "features.js"
+   ]
+  },
   "Turn off": {
    "where": [
     "aiaccess.js"
+   ]
+  },
+  "Turn on": {
+   "where": [
+    "features.js",
+    "overlay-home.js",
+    "snippets.js"
+   ]
+  },
+  "Turn on clipboard history": {
+   "where": [
+    "features.js"
+   ]
+  },
+  "Turn on file reading": {
+   "where": [
+    "hub-routing.js"
    ]
   },
   "Turn on screenshot search": {
@@ -8075,6 +8150,11 @@
     "settings.js"
    ]
   },
+  "Unlock to search your chats, files, clips, meetings and screens": {
+   "where": [
+    "work-assist.js"
+   ]
+  },
   "Unlock to view": {
    "where": [
     "settings.js"
@@ -8222,7 +8302,7 @@
     "settings.js"
    ]
   },
-  "Use the sidebar or open Go to to find a page or tool.": {
+  "Use the sidebar, or open Search to find a page, chat, file, clip or meeting.": {
    "where": [
     "features.js"
    ]

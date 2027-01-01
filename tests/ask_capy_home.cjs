@@ -180,6 +180,44 @@ const cases = {
     assert.deepEqual(errors, []);
     await page.context().close();
   },
+  async search(browser) {
+    const {page, errors} = await open(browser);
+    await page.evaluate(() => { fixture.assist = true; });
+    const picker = page.locator("#toolPicker"), query = page.locator("#toolQuery"), found = page.locator("#everythingResults");
+    await page.keyboard.press("Meta+k");
+    await query.fill("maya");
+    for (const text of ["Maya.pdf", "Maya design", "Copied from Maya", "Design review with Maya"])
+      await found.getByText(text, {exact:true}).waitFor();
+    assert.equal(await page.locator("#noTools").isVisible(), false);
+    // The arrow keys go through the found items and end on the question.
+    await page.keyboard.press("ArrowUp");
+    assert.equal(await page.evaluate(() => document.activeElement.id), "askFromSearch");
+    await page.keyboard.press("ArrowUp");
+    assert.match(await page.evaluate(() => document.activeElement.textContent), /Design review with Maya/);
+    // Nothing found stays behind when Capy locks, and a locked Capy offers to unlock instead of searching.
+    await page.evaluate(() => { fixture.locked = true; syncCapyChatAccess(false, true); });
+    assert.equal(await found.locator(".found").count(), 0);
+    await query.fill("may");
+    await found.getByRole("button", {name:/Unlock to search/}).waitFor();
+    assert.equal(await found.getByText("Maya.pdf").count(), 0);
+    await page.evaluate(() => { fixture.locked = false; window.capyUnlocked = true; syncCapyChatAccess(true); });
+    // Enter waits for the search, then opens the first item found.
+    await query.fill("maya pdf");
+    await page.evaluate(() => { window.openedItem = null; window.openProjectItem = item => { window.openedItem = item; }; });
+    await query.press("Enter");
+    await picker.waitFor({state:"hidden"});
+    assert.equal(await page.evaluate(() => openedItem?.kind), "file");
+    assert.equal(await query.inputValue(), "");
+    assert.equal(await found.locator(".found").count(), 0);
+    // The last row asks Capy the same words.
+    await page.keyboard.press("Meta+k");
+    await query.fill("when is the offsite");
+    await page.evaluate(() => { window.asked = null; window.handle = (...args) => { window.asked = args; }; });
+    await page.locator("#askFromSearch").click();
+    assert.deepEqual(await page.evaluate(() => asked), ["when is the offsite", "auto"]);
+    assert.deepEqual(errors, []);
+    await page.context().close();
+  },
   async layout(browser) {
     const {page, errors} = await open(browser);
     await page.locator(".ov-favorites").getByText("Q4 launch checklist").waitFor();
@@ -353,7 +391,7 @@ const cases = {
       await page.evaluate(id => openShellDestination(id), view);
       await page.locator("#" + field).waitFor();
       await page.locator("#commandTrigger").focus();
-      await page.keyboard.press("Meta+k");
+      await page.keyboard.press("Meta+f");
       assert.equal(await page.evaluate(() => document.activeElement.id), field);
     }
     await page.evaluate(() => showWhatsNew());

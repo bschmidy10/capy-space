@@ -868,7 +868,7 @@ const RECENT_UPDATES = [
     T("This works with Capy Shield on, too. It leaves private details out of the search. Turn off the globe in Ask Capy to stop automatic searches.")]],
 ];
 const TOUR = [
-  [T("Navigate Capy Space"), T("Use the sidebar or open Go to to find a page or tool."), null],
+  [T("Navigate Capy Space"), T("Use the sidebar, or open Search to find a page, chat, file, clip or meeting."), null],
   [T("Ask Capy"), T("Type a question or use the microphone to dictate. Choose Add current window to review a window before including it."), () => showHome()],
   [T("Screen history"), T("Search saved snapshots or use Rewind to revisit a moment."), () => openTile("timeline")],
   [T("Meeting notes"), T("Start a recording to create a transcript, summary, and action items."), () => showMeetings()],

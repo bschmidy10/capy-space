@@ -85,7 +85,7 @@ A small Swift app that does on the Mac what the WinForms overlay (`overlay/MyRec
 - **Double-tap Command** opens Ask Capy or closes the overlay. If a window or side panel is behind another app,
   the gesture brings it forward. Enable it in Keyboard shortcuts. It uses listen-only Input Monitoring and stays
   off on new installs until you turn it on. Upgrades keep your setting.
-  To ask about a window, select **Add current window** in Ask Capy or use **Go to** (⇧⌘K). Review the window
+  To ask about a window, select **Add current window** in Ask Capy or use **Search** (⌘K). Review the window
   label, choose **Use window**, and send a question to capture it.
 - **Hold Command to talk:** Hold one Command key on its own for a moment (0.4 s) and speak. The screen dims and
   blurs slightly while a glass card shows your words live; let go and Ask Capy opens with the question and answers or

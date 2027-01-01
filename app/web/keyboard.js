@@ -82,8 +82,8 @@
         ${row(T("Next item in a list"), "J")}${row(T("Previous item in a list"), "K")}
         ${row(T("Open the selected item"), mac ? "↩" : "Enter")}
         ${row(T("Previous or next page"), ...back)}
-        ${row(T("Go to a page or tool"), mac ? "⇧⌘K" : "Ctrl+Shift+K")}
-        ${row(T("Search this page or your history"), keyLabel("K"))}
+        ${row(T("Search everything, or go to a page"), keyLabel("K"))}
+        ${row(T("Search this page"), keyLabel("F"))}
       </dl>
       <h3>${TH("Ask Capy")}</h3><dl>
         ${row(T("Send your question"), mac ? "↩" : "Enter")}${row(T("New line"), shift + (mac ? "↩" : "Enter"))}

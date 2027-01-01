@@ -177,17 +177,15 @@ header .search { border-color: transparent !important; box-shadow: none; }
 .shield-indicator[data-state="off"] .ico { color: var(--warn); }
 .content > header #status .dot { width: 7px; height: 7px; }
 
-/* The command palette is the main way to get anywhere: a search-like capsule, compact when the page has its
-   own search field in the toolbar. */
+/* Search is the main way to get anywhere: a field-like capsule, compact on Screen history, which has its own
+   search field in the toolbar. */
 @media (min-width: 981px) {
-  .content:not(:has(header .search:not([hidden]))) #commandTrigger,
-  .content:has(.home-hub, .clipboard-workspace, #capyFindView, .tools-workspace, #preferences) #commandTrigger {
+  body[data-workspace]:not([data-workspace="timeline"]) #commandTrigger {
     min-width: 13.5rem; justify-content: flex-start;
   }
   #commandTrigger kbd { margin-inline-start: auto; }
 }
-.content:has(header .search:not([hidden])):not(:has(.home-hub, .clipboard-workspace, #capyFindView, .tools-workspace, #preferences))
-  #commandTrigger span { display: none; }
+body:is(:not([data-workspace]), [data-workspace="timeline"]) #commandTrigger span { display: none; }
 
 /* Buttons. */
 .btn { border-radius: var(--control-radius); font-weight: 550; }

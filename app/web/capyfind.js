@@ -419,9 +419,6 @@ async function showCapyFind(initialQuery = "") {
     }
   };
   view.onkeydown = (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-      e.preventDefault(); query.focus(); query.select();
-    }
     const row = e.target.closest(".mitem");
     if (e.key === "ArrowDown" && (row || e.target === query)) {
       const target = row ? row.nextElementSibling : results.firstElementChild;

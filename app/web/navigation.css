@@ -131,7 +131,7 @@ body.side-collapsed:not(.nav-drawer) #appNav .logo { flex-direction: column; pad
 }
 .workspace-arrows button:not(:disabled):hover { background: var(--hover); }
 .workspace-arrows button:disabled { color: var(--disabled-text); background: transparent; cursor: default; }
-.content:has(.home-hub, .clipboard-workspace, #capyFindView, .tools-workspace, #preferences) #commandTrigger { margin-inline-start: auto; }
+body[data-workspace]:not([data-workspace="timeline"]) #commandTrigger { margin-inline-start: auto; }
 #commandTrigger {
   min-height: 37px;
   padding-inline: 9px;
@@ -155,6 +155,7 @@ header #form input { min-width: 8ch; }
 button:disabled { cursor: default; }
 #toolPicker {
   width: min(510px, calc(100% - 24px)); color: var(--text);
+  background: var(--panel); backdrop-filter: none;  /* solid: results are hard to read over page text */
   border-radius: var(--menu-radius); padding: clamp(12px, 2vw, 18px);
 }
 #toolPicker .picker-head h2 { font-size: var(--type-title); font-weight: 690; }
@@ -167,6 +168,21 @@ button:disabled { cursor: default; }
 .command-feedback:empty { display: none; }
 .draft-source-policy { margin: 6px 2px 0; color: var(--muted); font-size: var(--type-label); }
 #toolPicker .tool-category summary { min-height: 42px; }
+/* Found items read as rows of the same list as pages and tools. */
+#everythingResults h3 { margin: 12px 9px 4px; font-size: var(--type-label); font-weight: 600; color: var(--muted); }
+#everythingResults .found-note { margin: 10px 9px; color: var(--muted); font-size: var(--type-label); }
+#everythingResults .found, #askFromSearch {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 5px 9px; text-align: start;
+  background: none; border: 0; border-radius: var(--control-radius); color: var(--text); font: inherit;
+}
+:is(#everythingResults .found, #askFromSearch):is(:hover, :focus-visible) { background: var(--hover); }
+:is(#everythingResults .found, #askFromSearch):focus-visible { outline-offset: -2px; }
+#everythingResults img { width: 48px; height: 30px; object-fit: cover; border-radius: 5px; background: var(--panel2); flex: none; }
+#everythingResults .org-result-icon { width: 30px; height: 30px; }
+#everythingResults .found-more { margin: 2px 9px 6px; }
+#askFromSearch { flex: none; border: 1px solid var(--line); }
+#askFromSearch span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#everythingNote { flex: none; margin: 0 4px; font-size: var(--type-label); }
 :is(#sessionControls, #answerOptions) {
   max-width: calc(100% - 20px); max-height: calc(100dvh - 20px);
   overflow: auto; overscroll-behavior: contain; border-radius: var(--menu-radius); padding: 6px;

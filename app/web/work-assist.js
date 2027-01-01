@@ -16,13 +16,106 @@ window.capyAssist = (() => {
   }
   window.addEventListener("capy-window-context-revoked", clear);
   document.addEventListener("visibilitychange", () => { if (!capyOnScreen()) clear(); });
-  document.addEventListener("keydown", e => {
-    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "f" &&
-        !e.isComposing && !e.repeat && !document.querySelector("dialog[open]") && capyOnScreen()) {
-      e.preventDefault();
-      open("search");
+
+  // Saved items in the one search (⌘K): chats, files, screens, clips and meetings, under the pages and tools.
+  let findRevision = 0, findTimer, findDone = true, findNext = null;
+  const findBox = () => document.getElementById("everythingResults");
+  function endFind(fill) {
+    findDone = true;
+    const box = findBox(), next = findNext;
+    findNext = null;
+    box.replaceChildren();
+    fill?.(box);
+    box.hidden = !box.childNodes.length;
+    syncNothingFound();
+    next?.();
+  }
+  const findNote = (text, role) => {
+    const p = document.createElement("p");
+    p.className = "found-note"; if (role) p.setAttribute("role", role); p.textContent = text;
+    return p;
+  };
+  function find(q) {
+    ++findRevision;
+    clearTimeout(findTimer);
+    findNext = null;
+    if (q.length < 2) return endFind();
+    if (!window.capyUnlocked || chatUnlocked === false) return endFind(offerUnlock);
+    findDone = false;
+    const box = findBox();
+    if (!box.querySelector(".found")) { box.replaceChildren(findNote(T("Searching…"))); box.hidden = false; }
+    findTimer = setTimeout(() => load(q, findRevision), 220);
+  }
+  // Runs once the search that is under way has ended; a newer search or closing drops it.
+  function whenFound(next) { if (findDone) next(); else findNext = next; }
+  function offerUnlock(box) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "found";
+    b.innerHTML = '<span class="org-result-icon" aria-hidden="true">'+icon("lock")+'</span><span>'+
+      TH("Unlock to search your chats, files, clips, meetings and screens")+'</span>';
+    b.onclick = async () => {
+      try { await requireUnlock(); } catch { return; }
+      await refreshStatus();
+      const input = document.getElementById("toolQuery");
+      if (!input.checkVisibility()) return;
+      input.focus();
+      find(input.value.trim());
+    };
+    box.append(b);
+  }
+  async function load(q, mine) {
+    let locked = false;
+    const failures = [], terms = words(q);
+    const lists = await Promise.all(PICKER_TABS.map(async ([kind, label]) => {
+      try {
+        const rows = await projectPickerResults(kind, q, quietApi);
+        return {kind, label, rows:rows.sort((a,b) => score(b.label,terms)-score(a.label,terms) || b.meta.ts-a.meta.ts)};
+      } catch (e) {
+        if (e.status === 423) locked = true;
+        failures.push(label);
+        return {kind, label, rows:[]};
+      }
+    }));
+    if (mine !== findRevision) return;
+    if (!capyOnScreen()) return endFind();
+    if (locked) return endFind(offerUnlock);
+    endFind(box => {
+      for (const {kind, label, rows} of lists) if (rows.length) box.append(foundSection(kind, label, rows));
+      if (failures.length) box.append(findNote(T("Couldn’t search: {names}", {names:failures.join(", ")})));
+    });
+  }
+  function foundSection(kind, label, rows) {
+    const section = document.createElement("section"), id = "found-" + kind;
+    section.setAttribute("aria-labelledby", id);
+    const render = count => {
+      section.innerHTML = '<h3 id="'+id+'">'+esc(label)+'</h3>'+rows.slice(0, count).map((r, i) =>
+        '<button type="button" class="found" data-found="'+i+'">'+(r.thumb ? '<img src="'+esc(r.thumb)+'" alt="" loading="lazy">' :
+          '<span class="org-result-icon" aria-hidden="true">'+icon(PROJECT_KINDS[kind].icon)+'</span>')+
+        '<span class="org-result-text"><b>'+esc(r.label || label)+'</b><span class="muted">'+esc(r.sub || "")+'</span></span></button>').join("")+
+        (rows.length > count ? '<button type="button" class="ov-link found-more">'+TH("Show more")+'</button>' : "");
+      section.querySelector(".found-more")?.addEventListener("click", () => {
+        render(count + 10);
+        section.querySelector('[data-found="'+count+'"]').focus();
+      });
+      for (const b of section.querySelectorAll("[data-found]")) b.onclick = () => openFound(kind, rows[+b.dataset.found], section);
+    };
+    render(3);
+    return section;
+  }
+  async function openFound(kind, row, section) {
+    if (kind === "chat" && (hub.chat.length || hub.temporary)) {
+      section.querySelector(".found-note")?.remove();
+      section.querySelector("h3").after(findNote(T("Start a new chat in Ask Capy, then open this saved chat."), "alert"));
+      return;
     }
-  });
+    document.getElementById("toolPicker").close();
+    const saved = document.querySelector("#chatHistory")?.openSaved;
+    if (kind === "chat" && saved) return saved(row.ref.id);
+    return openProjectItem({kind, ref:row.ref}, document.getElementById("commandTrigger"));
+  }
+  const dropFound = () => { if (document.getElementById("toolPicker").open) document.getElementById("toolPicker").close(); };
+  window.addEventListener("capy-window-context-revoked", () => find(""));
+  document.addEventListener("visibilitychange", () => { if (!capyOnScreen()) dropFound(); });
   function noteBlock(title, lines) {
     const text = lines.filter(Boolean).slice(0, 5);
     return text.length ? '<section><h3>'+esc(title)+'</h3>'+text.map(t=>'<p>'+esc(String(t).slice(0, 520))+'</p>').join("")+'</section>' : "";
@@ -45,7 +138,7 @@ window.capyAssist = (() => {
     const d = dialog = document.createElement("dialog");
     d.className = "org-picker work-assist";
     d.setAttribute("aria-labelledby", "assistHeading");
-    const heading = {resume:T("Resume work"), prep:T("Prepare for meeting"), search:T("Search everything"),
+    const heading = {resume:T("Resume work"), prep:T("Prepare for meeting"),
       project:T("Suggested items")}[mode];
     d.innerHTML = '<div class="chat-details-heading"><h2 id="assistHeading">'+esc(heading)+'</h2>'+
       '<button type="button" class="btn sm" data-close>'+TH("Done")+'</button></div>'+
@@ -70,7 +163,6 @@ window.capyAssist = (() => {
       const mine = ++revision, q = input.value.trim(), terms = words(q);
       const current = () => active() && revision === mine;
       body.replaceChildren();
-      if (!q && mode === "search") { status.textContent = T("Search on this device. Nothing is sent to the web."); return; }
       status.textContent = T("Searching…");
       const kinds = PICKER_TABS.filter(([k]) => k !== "file" || q);
       const failures = [];
@@ -153,7 +245,7 @@ window.capyAssist = (() => {
     input.value = key(title);
     await load();
   }
-  return {open, evidence};
+  return {open, find, whenFound, settled:() => findDone, evidence};
 
   // Highlight verbatim source text. A vocabulary match is a reading aid, never a truth rating.
   function evidence(answer, sources) {

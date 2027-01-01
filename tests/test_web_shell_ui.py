@@ -264,7 +264,7 @@ async function checkOverlayConversation(page, shot) {
   // Ask Capy uses the same toolbar as every other overlay page: history arrows and the page's name.
   assert.equal(await el("#workspaceTitle").isVisible(), true);
   assert.equal(await el("#workspaceTitle").textContent(), "Ask Capy");
-  assert.equal(await el("#toolPickerBtn").count(), 0, "One Go to control: the toolbar's");
+  assert.equal(await el("#toolPickerBtn").count(), 0, "One Search control: the toolbar's");
   assert.equal(await el("#commandTrigger").isVisible(), true);
   assert.equal(await el("#ovpop").getAttribute("aria-label"), "Open as window");
   assert.equal(await el("#chatMore").isVisible(), true);
@@ -340,7 +340,7 @@ async function checkOverlayConversation(page, shot) {
   assert.equal(await focus(), "hubq");
 
   // The composer names the window behind Capy before anything is added. Only its name was read.
-  await el("#windowContextChip.auto").getByText("Goes with questions about this window").waitFor();
+  await el("#windowContextChip.auto").getByText("Used when you ask about it").waitFor();
   assert.equal(await el("#windowContextLabel").textContent(), "Preview · Release checklist.pdf");
   assert.equal(await el("#windowContextActions").isVisible(), false);
   assert.deepEqual(await scanAxe(page), [], "The suggested window chip has accessibility violations");
@@ -376,7 +376,7 @@ async function checkOverlayConversation(page, shot) {
   await el("#chatMore").press("Enter");
   await el("#chatMoreMenu:popover-open").waitFor();
   assert.deepEqual(await el("#chatMoreMenu").getByRole("button").allTextContents(),
-    ["Temporary chat", "Answer details"]);
+    ["Temporary chat", "Answer details", "Resume work", "Customize Home"]);
   assert.deepEqual(await scanAxe(page), [], "The chat ⋯ menu has accessibility violations");
   await el("#chatDetailsToggle").press("Enter");
   await el("#chatDetailsDock").press("Space");
@@ -496,11 +496,12 @@ async function checkAccessibility(page, proof) {
   modal("Navigation"); check("button","Ask Capy",{focused:true}); check("button","All tools");
   check("button","Close navigation");
   await page.keyboard.press("Escape"); await el("#navDrawer").waitFor({state:"hidden"});
-  await el("#commandTrigger").press("Enter"); await el("#toolQuery").fill("nonexistentfixture");
-  await sample("Tool search without matches"); modal("Go to page or tool");check("heading","Go to page or tool",{level:2});
-  check("searchbox","Search pages, tools, and actions",{focused:true}); check("button","Close command palette");
-  check("StaticText","No matching tools.",{},children(check("status","",{live:"polite",atomic:true})));
-  await page.keyboard.press("Escape"); await sample("Tools dismissed"); check("button","Find a page or tool",{focused:true});
+  await el("#commandTrigger").press("Enter"); await el("#toolQuery").fill("nonexistentfixture"); await el("#noTools").waitFor();
+  await sample("Tool search without matches"); modal("Search Capy");check("heading","Search Capy",{level:2});
+  check("searchbox","Search everything",{focused:true}); check("button","Close search");
+  check("button","Ask Capy “nonexistentfixture”");
+  check("StaticText","Nothing found.",{},children(check("status","",{live:"polite",atomic:true})));
+  await page.keyboard.press("Escape"); await sample("Tools dismissed"); check("button","Search Capy",{focused:true});
   await el("#status").press("Enter"); await el("#menuBtn").press("Enter");
   await sample("History controls expanded");
   check("button",historyName,{expanded:true});
@@ -848,13 +849,15 @@ async function checkHistoryStatus(page, proof) {
       assert.equal(await workspace.locator(".tools-group").count(),4);
       assert.equal(await category.locator("option").count(),5);
       assert.equal(await el("header #form").isVisible(),false);
-      await page.keyboard.press("Control+k");
+      const modifier = await page.evaluate(() => commandOnMac ? "Meta" : "Control");
+      await page.keyboard.press(modifier + "+f");
       assert.equal(await focus(),"toolsSearch");
-      const commandKeys = await page.evaluate(() => commandOnMac ? "Meta+Shift+k" : "Control+Shift+k");
-      await page.keyboard.press(commandKeys);
-      assert.equal(await focus(),"toolQuery");
-      await page.keyboard.press("Escape");
-      await el("#toolPicker").waitFor({state:"hidden"});
+      for (const keys of ["+k", "+Shift+k", "+Shift+f"]) {  // one search; the older shortcuts open it too
+        await page.keyboard.press(modifier + keys);
+        assert.equal(await focus(),"toolQuery", keys);
+        await page.keyboard.press("Escape");
+        await el("#toolPicker").waitFor({state:"hidden"});
+      }
       await shot("tools-workspace-desktop");
       await search.fill("filename");  // "file name" also finds Quick file fixes (rename)
       assert.equal(await catalog.getByRole("button").count(),1);
@@ -906,7 +909,7 @@ async function checkHistoryStatus(page, proof) {
       await page.goto("https://shell.invalid/?view=prefs");await el("#preferences").waitFor();
       await el("#prefSearch:enabled").waitFor();
       assert.equal(await el("header #form").isVisible(),false);
-      await page.keyboard.press("Control+k");
+      await page.keyboard.press(modifier + "+f");
       assert.equal(await focus(),"prefSearch");
       assert.equal(await page.evaluate(()=>typeof window.mountDeviceChecks),"function");
       assert.deepEqual(await page.evaluate(()=>fixture.writes),[]);
@@ -933,7 +936,7 @@ async function checkHistoryStatus(page, proof) {
       await el("#toolQuery").fill("filename");
       assert.equal(await el("#toolPicker").getByRole("button",{name:"Files",exact:true}).count(),1);
       await el("#toolQuery").fill("nonexistent fixture tool");
-      assert.equal(await el("#noTools").isVisible(),true);
+      await el("#noTools").waitFor();
       await page.keyboard.press("Escape"); await el("#toolPicker").waitFor({state:"hidden"});
       assert.equal(await focus(),"commandTrigger");
       await el("#status").press("Enter"); await el("#menuBtn").press("Enter");
@@ -959,7 +962,7 @@ async function checkHistoryStatus(page, proof) {
         if(w===360) await shot("shell-narrow-navigation");
         await el("#closeNav").press("Enter");
         assert.ok(await el(".nav-trigger").evaluate(b=>b===document.activeElement));
-        // Go to stays in the toolbar at every width, so the drawer doesn't repeat it.
+        // Search stays in the toolbar at every width, so the drawer doesn't repeat it.
         await el("#commandTrigger").press("Enter"); assert.equal(await focus(),"toolQuery");
         await el("#toolQuery").fill("captions"); assert.equal(await el('#toolPicker [data-nav=captions]').isVisible(),true);
         await page.keyboard.press("Escape"); await el("#toolPicker").waitFor({state:"hidden"});
@@ -1105,7 +1108,7 @@ async function checkHistoryStatus(page, proof) {
       }
       assert.equal(await catalog.getByRole("button",{name:"Click to Do",exact:true}).count(),1);
       await el("#commandTrigger").press("Enter");
-      assert.equal(await el("#workspaceDestinations button:visible").count(),5);
+      assert.equal(await el("#workspaceDestinations button:visible").count(),7);
       assert.equal(await el("#toolPicker .tool-category:visible").count(),0);
       await el("#toolQuery").fill("Windows settings");
       await el("#noTools").waitFor();
@@ -1120,7 +1123,7 @@ async function checkHistoryStatus(page, proof) {
       await page.evaluate(() => fixture.receive({type:"appearance", window:true, accent:{light:"#ffc600", dark:"#ffd60a"}}));
       assert.equal(await page.evaluate(()=>document.body.classList.contains("mac-window")),true);
       assert.equal(await el("#ovpop").getAttribute("aria-label"), "Return to overlay");
-      assert.match(await el("#q").getAttribute("placeholder"), /⌘K/);
+      assert.match(await el("#q").getAttribute("placeholder"), /⌘F/);
       await page.waitForFunction(()=>/^titlebar-drag:\d+$/.test(fixture.host.at(-1)));
       const sidebarEdge = await el("#appNav").evaluate(nav=>Math.round(nav.getBoundingClientRect().right));
       assert.equal(await page.evaluate(()=>fixture.host.at(-1)),"titlebar-drag:"+sidebarEdge);

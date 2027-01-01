@@ -524,16 +524,6 @@ document.addEventListener("keydown", (e) => {
       }
     }
   }
-  if (!e.defaultPrevented && !e.isComposing && !e.shiftKey && !e.altKey &&
-      (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault();
-    if (document.querySelector("dialog[open]")) return;
-    const field = document.getElementById(workspaceSearch[document.body.dataset.workspace]);
-    if (field?.checkVisibility()) {
-      if (!field.disabled) { field.focus(); field.select(); }
-      return;
-    }
-    if (document.querySelector(".home-hub")) { setNav("timeline"); main.innerHTML = '<p class="empty">Search your history or files.</p>'; }
-    $("#q").focus(); $("#q").select(); }
   if (!viewing || document.querySelector("dialog[open]")) return;
   if (e.key === "Escape") closeViewer();
   if (e.target.closest("input, textarea, [contenteditable=true]")) return;

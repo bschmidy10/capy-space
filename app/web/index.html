@@ -622,7 +622,8 @@
   .home-hub .ask { background:var(--panel); }
   .home-hub .ask:focus-within { box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 50%,var(--line))!important; }
   .home-hub .ask textarea { min-height:62px; }
-  .content:has(.home-hub, .clipboard-workspace, #capyFindView, .tools-workspace, #preferences) header .search { display:none; }
+  /* Only Screen history keeps a search field in the toolbar. Everywhere else the toolbar has one Search button. */
+  body[data-workspace]:not([data-workspace="timeline"]) header .search { display:none; }
   .home-recent { text-align:center; margin:12px auto; }
   .home-recent > summary { width:fit-content; display:list-item; margin:auto; padding:6px; cursor:pointer; color:var(--muted); font-size:13px; }
   .home-recent .recent { text-align:left; }
@@ -793,7 +794,7 @@
     </div>
     <form class="search" id="form" role="search">
       <svg class="ico" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.5-4.5"/></svg>
-      <input id="q" aria-label="Search screen history" placeholder="Search your screen history… (Ctrl+K)" autocomplete="off">
+      <input id="q" aria-label="Search screen history" placeholder="Search your screen history…" autocomplete="off">
       <div class="modes" role="group" aria-label="Search mode">
         <button type="button" data-mode="search" data-query-label="Search screen history" class="on" aria-pressed="true">Search</button>
         <button type="button" data-mode="ask" data-query-label="Ask about screen history" aria-pressed="false">Ask</button>
@@ -801,8 +802,8 @@
       </div>
       <select id="searchMode" aria-label="Search mode"></select>
     </form>
-    <button type="button" class="btn command-trigger" id="commandTrigger" aria-controls="toolPicker" aria-haspopup="dialog" aria-label="Find a page or tool" title="Find a page or tool">
-      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><span>Go to</span><kbd>⇧⌘K</kbd>
+    <button type="button" class="btn command-trigger" id="commandTrigger" aria-controls="toolPicker" aria-haspopup="dialog" aria-label="Search Capy" title="Search Capy">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><span>Search</span><kbd>⌘K</kbd>
     </button>
     <button type="button" class="pill privacy-pill" id="status" popovertarget="sessionControls" aria-label="Privacy controls" title="Privacy controls"><span class="privacy-shield" data-privacy-shield aria-hidden="true"></span><span class="dot"></span><span>…</span></button>
     <div popover="auto" id="sessionControls" role="group" aria-label="Privacy controls">
@@ -855,12 +856,13 @@
 
 <dialog id="navDrawer" aria-label="Navigation" closedby="any"></dialog>
 <dialog id="toolPicker" aria-labelledby="toolPickerTitle">
-  <div class="picker-head"><h2 id="toolPickerTitle">Go to page or tool</h2><button type="button" class="btn" id="closeTools" aria-label="Close command palette">×</button></div>
+  <div class="picker-head"><h2 id="toolPickerTitle">Search Capy</h2><button type="button" class="btn" id="closeTools" aria-label="Close search">×</button></div>
   <label class="tool-search"><span data-icon="search" aria-hidden="true"></span>
-    <input id="toolQuery" type="search" aria-label="Search pages, tools, and actions" placeholder="Search pages, tools, and actions…" autocomplete="off"></label>
+    <input id="toolQuery" type="search" aria-label="Search everything" placeholder="Search pages, chats, files, clips, meetings and screens…" maxlength="180" autocomplete="off" aria-describedby="everythingNote"></label>
   <div id="toolPickerResults">
   <div id="workspaceCommands" class="nav" role="group" aria-label="Commands">
     <button type="button" data-command="pause" data-keywords="stop record capture screen history"><span class="command-name">Pause screen history</span></button>
+    <button type="button" data-command="resume" data-keywords="continue pick up where i left off recent work"><span class="command-name">Resume work</span></button>
     <button type="button" data-command="back" data-keywords="back navigation"><span class="command-name">Previous workspace</span><kbd></kbd></button>
     <button type="button" data-command="forward" data-keywords="forward navigation"><span class="command-name">Next workspace</span><kbd></kbd></button>
     <button type="button" data-command="window" data-keywords="switch window overlay full screen"><span class="command-name">Switch between overlay and window</span></button>
@@ -871,8 +873,8 @@
     <button type="button" data-launch="context" data-icon="screen" data-keywords="ask screenshot window context summarize source">Ask about a window</button>
     <button type="button" data-launch="timeline" data-icon="timeline" data-quick data-keywords="screen recall past history">Screen history</button>
     <button type="button" data-launch="files" data-icon="files" data-quick data-keywords="capy find search filename folders meaning semantic local documents">Files</button>
-    <button type="button" data-launch="clipboard" data-icon="clipboard" data-keywords="paste copied clips history pins maccy reuse">Clipboard</button>
-    <button type="button" data-launch="projects" data-icon="projects" data-keywords="project folder group collection workspace client">Projects</button>
+    <button type="button" data-launch="clipboard" data-icon="clipboard" data-quick data-keywords="paste copied clips history pins maccy reuse">Clipboard</button>
+    <button type="button" data-launch="projects" data-icon="projects" data-quick data-keywords="project folder group collection workspace client">Projects</button>
     <button type="button" data-launch="recap" data-icon="recap" data-keywords="end of day recap summary review evening what did i do today week weekly screen time usage hours productivity">Day in review</button>
     <button type="button" data-launch="alerts" data-icon="alerts" data-keywords="tell me when notify watch monitor price drop page change">Alerts</button>
     <button type="button" data-launch="tools" data-icon="tools" data-quick data-keywords="list browse all tools">Tools</button>
@@ -900,7 +902,9 @@
 <button data-description="Read recent Capy Space changes." data-nav="whatsnew" id="wnBtn" data-icon="whatsnew"><span class="lbl">What's new</span></button>
 <button data-description="Save a report with recent logs." data-nav="report" id="rpBtn" data-icon="chat"><span class="lbl">Report a problem</span></button>
 <button data-description="Switch between the full window and side panel." id="dockBtn" data-tool-id="compact-panel" data-icon="sidepanel" data-desktop-only hidden>Compact side panel</button>
-<button data-description="Walk through the main features." data-tool-id="tour" data-guide data-icon="home">Take a tour</button></div></details></div><p id="noTools" class="muted" role="status" hidden>No matching tools.</p></div>
+<button data-description="Walk through the main features." data-tool-id="tour" data-guide data-icon="home">Take a tour</button></div></details></div><div id="everythingResults" hidden></div><p id="noTools" class="muted" role="status" hidden>Nothing found.</p></div>
+  <button type="button" id="askFromSearch" hidden><span data-icon="chat" aria-hidden="true"></span><span></span></button>
+  <p id="everythingNote" class="muted">Searches this device only. Nothing is sent to the web.</p>
 </dialog>
 <div class="viewer" id="viewer">
   <div class="stage" id="viewerStage"></div>
